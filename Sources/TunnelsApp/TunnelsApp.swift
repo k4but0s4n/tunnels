@@ -88,7 +88,7 @@ struct MenuBarLabel: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(systemName: model.overall.symbolName)
+        Image(nsImage: MenuBarIcon.image(model.overall.iconMark))
             .accessibilityLabel(model.overall.accessibilityText)
             .onAppear { model.labelAppeared(openWindow) }
     }
@@ -110,13 +110,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension OverallState {
-    /// One shape per state, so the icon reads without colour.
-    var symbolName: String {
+    /// One mark per state on the same hill, so the icon reads without colour.
+    var iconMark: MenuBarIcon.Mark {
         switch self {
-        case .empty, .allUp: return "point.3.filled.connected.trianglepath.dotted"
-        case .reconnecting: return "arrow.triangle.2.circlepath"
-        case .failed: return "exclamationmark.triangle.fill"
-        case .allPaused: return "pause.circle"
+        case .empty, .allUp: return .none
+        case .reconnecting: return .reconnecting
+        case .failed: return .needsYou
+        case .allPaused: return .paused
         }
     }
 

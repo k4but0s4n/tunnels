@@ -14,6 +14,14 @@ Tunnels and how a release is made.
 - Tunnels is open source under the MIT License (`LICENSE`). Settings → About
   and the README say so.
 
+### Changed
+
+- **A new menu bar icon, "Through the hill":** a line drawing of a hill with
+  a tunnel at its foot. It follows the light or dark menu bar. A small mark
+  at its top right shows the state: circling arrows while reconnecting, a
+  pause sign (and a dimmed hill) when all are paused, "!" when a tunnel
+  needs you, and no mark when all are up.
+
 ### Fixed
 
 - Settings, the editor, the log and the other windows opened behind the app
