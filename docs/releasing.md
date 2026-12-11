@@ -1,4 +1,4 @@
-# Releasing Tunnels
+# Releasing
 
 Tunnels ships as a Developer ID signed, notarized and stapled app inside a
 signed, notarized and stapled DMG, so it opens on any Mac without a
@@ -27,28 +27,47 @@ Gatekeeper warning.
    `notarytool` asks for the password and keeps it in the Keychain. The
    release script only ever passes the profile name.
 
-3. **Bundle id.** Pick your own, for example `com.yourname.tunnels`, and use
-   it for every release (macOS ties notifications and Open at login to it).
+3. **Bundle id.** The default is `io.github.k4but0s4n.tunnels`. Keep the
+   same one for every release: macOS ties notifications and Open at login to
+   it. A fork should set its own with `BUNDLE_ID`.
 
 ## Each release
 
+First make the version, as [Versioning](versioning.md#making-a-version)
+describes:
+
 ```
-git tag v1.0.0
-NOTARY_PROFILE=tunnels-notary BUNDLE_ID=com.yourname.tunnels scripts/release.sh
+scripts/bump-version.sh 1.0.0
+git commit -am "Release 1.0.0"
+git tag -a v1.0.0 -m "Tunnels 1.0.0"
 ```
+
+Then build, notarize and publish:
+
+```
+NOTARY_PROFILE=tunnels-notary scripts/release.sh
+git push origin main v1.0.0
+gh release create v1.0.0 build/Tunnels-1.0.0.dmg \
+  --title "Tunnels 1.0.0" --notes-file <(scripts/changelog-section.sh 1.0.0)
+```
+
+Add `--prerelease` for a version such as `1.1.0-beta.1`.
 
 The script:
 
-1. checks the notary profile works and finds the Developer ID certificate
+1. checks that there are no uncommitted changes and that `HEAD` is tagged
+   `vVERSION`, where the version comes from the `VERSION` file. For a test
+   build of an untagged commit, set `ALLOW_UNTAGGED=1`;
+2. checks the notary profile works and finds the Developer ID certificate
    (or uses `DEVELOPER_ID="Developer ID Application: Name (TEAMID)"`);
-2. builds Release for arm64 and x86_64 (`scripts/build-app.sh`);
-3. signs the `tunnels` helper, then the app, with
+3. builds Release for arm64 and x86_64 (`scripts/build-app.sh`);
+4. signs the `tunnels` helper, then the app, with
    `codesign --options runtime --timestamp`;
-4. zips the app, submits it with
+5. zips the app, submits it with
    `xcrun notarytool submit --keychain-profile … --wait`, and staples it;
-5. makes the DMG (with an Applications link), signs it, notarizes it and
+6. makes the DMG (with an Applications link), signs it, notarizes it and
    staples it;
-6. checks with `codesign --verify --deep --strict`, `spctl -a -vv`, and
+7. checks with `codesign --verify --deep --strict`, `spctl -a -vv`, and
    `xcrun stapler validate`.
 
 Output: `build/Tunnels-VERSION.dmg`.

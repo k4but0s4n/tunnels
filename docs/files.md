@@ -1,0 +1,119 @@
+# Files and settings
+
+All of Tunnels' files are in one folder:
+
+```
+~/Library/Application Support/Tunnels/
+```
+
+The folder can be read only by you (mode 700).
+
+| File | What it is |
+| --- | --- |
+| `tunnels.json` | The tunnel list, including which tunnels are paused. Mode 600. |
+| `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. |
+| `children.pids` | The ssh processes that are running, so that Tunnels can clean them up after a crash. |
+| `tunnels.unreadable-<time>.json` | A list that could not be read, set aside (see below). |
+
+To use another folder, for example to run two copies side by side, set
+`TUNNELS_HOME` in the environment of both the app and the command.
+
+## `tunnels.json`
+
+Tunnels writes the file atomically, as pretty-printed JSON with sorted keys.
+Version 2 looks like this:
+
+```json
+{
+  "tunnels" : [
+    {
+      "forwards" : [
+        {
+          "id" : "6E1B…",
+          "kind" : "local",
+          "listenPort" : 9443,
+          "targetHost" : "localhost",
+          "targetPort" : 9443
+        }
+      ],
+      "host" : "server.example.com",
+      "id" : "0C2F…",
+      "keyPath" : "/Users/me/.ssh/id_ed25519",
+      "name" : "Cloud web",
+      "paused" : false,
+      "port" : 22,
+      "user" : "deploy"
+    }
+  ],
+  "version" : 2
+}
+```
+
+**Tunnel fields**
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `id` | UUID | Made up when missing. |
+| `name` | string | Defaults to `host`. |
+| `host` | string | Required. The server's name or address. |
+| `port` | number | Defaults to 22. |
+| `user` | string | The user to log in as. |
+| `keyPath` | string | The path to the private key. The key itself is never stored. |
+| `forwards` | array | See below. |
+| `jump` | object | Optional: `host`, `port` (default 22), `user`, `keyPath`. |
+| `sshConfigHost` | string | Optional: the `Host` from `~/.ssh/config` it was made from. |
+| `paused` | bool | Defaults to `false`. |
+
+**Forward fields**
+
+| Field | Meaning |
+| --- | --- |
+| `kind` | `local` (`-L`), `remote` (`-R`) or `dynamic` (SOCKS, `-D`). |
+| `listenPort` | Local and SOCKS: the port on this Mac. Remote: the port on the server. |
+| `bindAddress` | Remote only, optional: the address the server listens on. Missing means `localhost`. |
+| `targetHost`, `targetPort` | Where the traffic goes. For `local`, as the server sees it. For `remote`, as this Mac sees it. Not used for `dynamic`. |
+
+**Older and newer files**
+
+- Version 1, the first format, was a bare array with one forward per tunnel,
+  `identityFile` and `enabled`. It is still read, and it is rewritten as
+  version 2 on the next save.
+- A file from a newer version of Tunnels is read as far as this version
+  understands it.
+- A file that cannot be read is never overwritten. It is moved aside as
+  `tunnels.unreadable-<time>.json`, the app starts with an empty list, and
+  it tells you so.
+
+You can edit the file by hand while Tunnels is closed.
+
+## Import and export
+
+**Settings → Export…** writes the list in the same format, with every tunnel
+set to not paused. **Import…** adds tunnels from such a file, with new ids so
+that they never clash with the tunnels you have. The file holds key paths,
+not keys, so the keys must be at the same paths on the other Mac.
+
+## Things Tunnels reads but never writes
+
+- `~/.ssh/config`, and the files it `Include`s, are read when you pick a
+  `Host` in the editor.
+- Your key files: Tunnels reads the start of each one to check whether it
+  has a passphrase, and asks `ssh-keygen` for its fingerprint.
+- `~/.ssh/known_hosts` is read by `ssh` itself.
+
+## The control socket
+
+`control.sock` is a Unix socket in the folder above, so only you can reach
+it. Each request is one line of JSON, and so is each answer:
+
+```json
+{"command":"pause","name":"Cloud web"}
+```
+
+```json
+{"ok":true,"message":"Paused Cloud web."}
+```
+
+`command` is `list`, `pause`, `resume` or `reconnect`. A `list` answer
+carries `tunnels`, an array of `{id, name, paused, status, description}`.
+This protocol is internal and may change between minor versions until 1.0.

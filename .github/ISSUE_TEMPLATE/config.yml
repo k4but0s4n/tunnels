@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Documentation
+    url: https://github.com/k4but0s4n/tunnels/tree/main/docs
+    about: The user guide and troubleshooting answer most questions.

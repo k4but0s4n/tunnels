@@ -1,0 +1,99 @@
+# Architecture
+
+Tunnels is one Swift package with no dependencies. It has three products:
+
+```
+Sources/TunnelsCore/   all the logic. Foundation only, so it also builds on Linux.
+Sources/TunnelsApp/    the SwiftUI menu bar app (macOS only)
+Sources/tunnels-cli/   the `tunnels` command
+Tests/TunnelsCoreTests/
+```
+
+The app and the command are thin layers. Every rule lives in TunnelsCore,
+where the tests can reach it.
+
+## TunnelsCore
+
+| File | What it does |
+| --- | --- |
+| `Models.swift` | `Tunnel`, `Forward` (local, remote, dynamic), `JumpHost`, and `ServerKey` (host plus port, the unit of the login limit). |
+| `SSHCommand.swift` | Builds the `ssh` arguments for a tunnel, a test or a jump host's `ProxyCommand`. The anti-ban options live here. |
+| `Limits.swift` | `Backoff` (5 s → 3 min), `LoginLimiter` (3 per server per 10 min) and `LoginFailureCounter` (2 refusals stop a tunnel). |
+| `FailureClassifier.swift` | Reads ssh's stderr and decides why it ended: refused, host key changed or unknown, port in use, unreachable, closed before login, or dropped. |
+| `Supervisor.swift` | Owns every `ssh` child. Starts it, reads its output, sees it exit, and applies the rules. All its state is on one serial queue. |
+| `Launcher.swift` | Starts a child process, splits its stderr into lines, and reports its exit once. |
+| `State.swift` | `TunnelState` (connecting, up, waiting, offline, paused, failed) and the per-tunnel log. |
+| `TunnelManager.swift` | The saved list plus the supervisor. Every change is saved at once. It also answers control-socket requests. |
+| `Store.swift` | Reads and writes `tunnels.json` (versions 1 and 2), and handles import and export. |
+| `SSHConfig.swift` | Reads `~/.ssh/config`, including `Include`, wildcards, `ProxyJump` and forwards. It never writes. |
+| `Validation.swift` | The checks run on save, and the preflight key check: does the key have a passphrase, and is it unlocked? |
+| `ControlSocket.swift` | The Unix socket server, used by the app, and the client, used by the command. |
+| `Wording.swift` | Every sentence a person reads. |
+| `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
+
+## The life of a tunnel
+
+```
+         ┌──────────── paused ◀──── Pause ─────┐
+         │                                       │
+ Resume ─▼──▶ preflight ──▶ login limit ok? ──▶ connecting ──▶ up
+              (key locked?)    │ no                 │            │
+                 │ yes         ▼                    │ exit       │ exit
+                 ▼          waiting (login limit)   ▼            ▼
+               failed                         classify the exit
+                                                    │
+         ┌──────────────────────┬───────────────────┼──────────────────┐
+     refused key          host key changed    unreachable,        dropped,
+     (2nd time)           or unknown          port busy           closed before login
+         │                      │                   │                  │
+         ▼                      ▼                   ▼                  ▼
+       failed                failed        waiting (retry), with  waiting (retry)
+                                           the attempt given back
+```
+
+- **Preflight:** before any start, the key must exist and, if it has a
+  passphrase, be unlocked in the agent or the Keychain. Failing that costs
+  no login attempt.
+- **Login limit:** `LoginLimiter.nextAllowed` gives the earliest start that
+  keeps every server involved (the server and any jump host) within 3
+  logins per 10 minutes. The attempt is recorded before `ssh` starts.
+- **Up:** a child counts as up when ssh prints "Authenticated to", or once
+  it has run for 20 s with no error.
+- **Backoff:** the waits start over from 5 s once a tunnel has stayed up for
+  60 s.
+- **Network and sleep:** the app tells the supervisor when the Mac sleeps,
+  wakes, or loses or gets back the network (`NWPathMonitor`). While offline
+  every tunnel is `offline` and nothing is started. When the network comes
+  back, waiting tunnels start at once, still within the login limit.
+- **Stopping:** a child gets SIGTERM, then SIGKILL after 2 s. On quit the app
+  waits until every child is gone. Child pids are written to
+  `children.pids`, so a crashed run's leftovers are cleaned up at the next
+  start.
+
+All the numbers are in `Policy` (`Supervisor.swift`). The tests shrink them
+to run quickly, while the app always uses `Policy.standard`.
+
+## The app
+
+| File | What it does |
+| --- | --- |
+| `TunnelsApp.swift` | The `MenuBarExtra`, plus the editor, log and settings windows. |
+| `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, notifications, Open at login (`SMAppService`). |
+| `MenuContent.swift` | The menu. |
+| `EditorView.swift` | The tunnel editor, including **Test connection** and picking a `Host` from `~/.ssh/config`. |
+| `LogAndSettings.swift` | The log window and Settings. |
+
+The bundle is put together by `scripts/build-app.sh`. It holds
+`Contents/MacOS/Tunnels`, the command as `Contents/Helpers/tunnels`, and
+`Info.plist` with `LSUIElement`, so there is no Dock icon.
+
+## Tests
+
+| File | What it covers |
+| --- | --- |
+| `SSHCommandTests.swift` | The ssh arguments for each kind of tunnel: `IdentitiesOnly` always, exactly one key, no config file, and quoting. |
+| `LimitsTests.swift` | Backoff, and the login limiter simulated over an hour (never more than 3 in 10 minutes), plus the 2-refusal stop. |
+| `ParsingTests.swift` | `~/.ssh/config`, JSON versions 1 and 2, validation and wording. |
+| `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |
+| `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
+| `VersionTests.swift` | The `VERSION` file and the code agree, and the version is semantic. |

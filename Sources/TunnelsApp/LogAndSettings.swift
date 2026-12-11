@@ -70,6 +70,14 @@ struct LogView: View {
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
 
+    /// "0.8.0 (42)" from the bundle; the code's version when run unbundled.
+    private var appVersion: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? TunnelsVersion.string
+        let build = info?["CFBundleVersion"] as? String
+        return build.map { "\(short) (\($0))" } ?? short
+    }
+
     private var helperPath: String {
         Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tunnels").path
     }
@@ -108,6 +116,11 @@ struct SettingsView: View {
             Section("Staying unbanned") {
                 Text("Each tunnel offers only its own key, never more than 3 logins go to one server in 10 minutes, and a tunnel stops after the server refuses its key twice.")
                     .font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
+                Text("Tunnels \(appVersion)")
+                    .font(.caption).foregroundStyle(.secondary)
+                    .textSelection(.enabled)
             }
         }
         .formStyle(.grouped)

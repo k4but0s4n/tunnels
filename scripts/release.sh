@@ -3,13 +3,15 @@
 #   build (universal, Release) → sign with Developer ID + hardened runtime
 #   → zip → notarize → staple → DMG → sign → notarize → staple → verify.
 #
-# Needs once (see RELEASE.md): a "Developer ID Application" certificate in
+# Needs once (see docs/releasing.md): a "Developer ID Application" certificate in
 # your login keychain, and a notarytool keychain profile.
 #
 #   NOTARY_PROFILE=tunnels-notary scripts/release.sh
 #
 # Optional: DEVELOPER_ID="Developer ID Application: Name (TEAMID)" to pick a
-# certificate, VERSION=1.2.0, BUNDLE_ID=com.example.tunnels.
+# certificate, BUNDLE_ID=com.example.tunnels, ALLOW_UNTAGGED=1 for a test
+# build from a commit that is not tagged vVERSION. The version comes from the
+# VERSION file.
 #
 # This script never asks for a password and never prints one: notarytool
 # reads the credentials from the Keychain profile.
@@ -80,12 +82,18 @@ if [ -z "${DEVELOPER_ID:-}" ]; then
   say "Finding the Developer ID Application certificate"
   ids="$(keychain_retry security find-identity -v -p codesigning)"
   DEVELOPER_ID="$(grep 'Developer ID Application' <<<"$ids" | head -n 1 | sed -E 's/.*"(.*)"/\1/' || true)"
-  [ -n "$DEVELOPER_ID" ] || die "No \"Developer ID Application\" certificate found in the Keychain. See RELEASE.md, step 1."
+  [ -n "$DEVELOPER_ID" ] || die "No \"Developer ID Application\" certificate found in the Keychain. See docs/releasing.md, step 1."
 fi
 echo "Signing as: $DEVELOPER_ID"
 
-VERSION="${VERSION:-$( (git describe --tags --abbrev=0 2>/dev/null || echo v1.0.0) | sed 's/^v//')}"
+VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"   # the VERSION file is the source of truth
 export VERSION
+# A release is built from the commit tagged vVERSION, with nothing uncommitted.
+if [ -z "${ALLOW_UNTAGGED:-}" ]; then
+  [ -z "$(git status --porcelain)" ] || die "There are uncommitted changes. Commit them first (or set ALLOW_UNTAGGED=1 for a test build)."
+  tagged="$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" || true)"
+  [ "$tagged" = "$(git rev-parse HEAD)" ] || die "HEAD is not tagged v$VERSION. Run scripts/bump-version.sh, commit, then: git tag -a v$VERSION -m \"Tunnels $VERSION\" (or set ALLOW_UNTAGGED=1 for a test build)."
+fi
 APP="build/Tunnels.app"
 ZIP="build/Tunnels-$VERSION.zip"
 DMG="build/Tunnels-$VERSION.dmg"

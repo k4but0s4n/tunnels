@@ -1,0 +1,76 @@
+# Troubleshooting
+
+Every message below is shown by Tunnels exactly as written. Find yours, then
+do what the **What to do** column says. If none fits, open the tunnel's
+[log](user-guide.md#the-log). It shows ssh's own output.
+
+## The tunnel stopped
+
+| Message | What it means | What to do |
+| --- | --- | --- |
+| The server refused the key. Check the key and user, then press Reconnect. | The server refused the key twice within 10 minutes. Tunnels stopped trying, to avoid a ban. | Check the user name, and that the key's public half is in `~/.ssh/authorized_keys` on the server. Then press **Reconnect now**. |
+| The server's identity (host key) has changed. … | The server shows a different key than the one in `~/.ssh/known_hosts`. This can mean the server was reinstalled, or that someone is intercepting the connection. | Check with whoever runs the server. Only if the change is expected, run the `ssh-keygen -R …` command from the message, connect once in Terminal to accept the new key, then press **Reconnect now**. |
+| This Mac does not know the server's identity (host key) yet. … | The server is not in `~/.ssh/known_hosts`. | Run the `ssh -p …` command from the message in Terminal, check the fingerprint, answer `yes`, then press **Reconnect now**. |
+| The key id_ed25519 has a passphrase and is not unlocked. … | The key has a passphrase, and neither the agent nor the Keychain has it. | Run `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` once, then press **Reconnect now**. |
+| No key file is chosen. Edit the tunnel and pick one. | The tunnel has no key. | **Edit…** the tunnel, then choose a key. |
+| The key file … is missing or cannot be read. … | The key was moved, deleted, or its permissions changed. | **Edit…** the tunnel and choose the key again. Check it with `ls -l`; it should be mode 600. |
+| Local port 9443 is already used by another program. … | Another program, or another copy of the tunnel, is listening on that port. | Run `lsof -nP -iTCP:9443 -sTCP:LISTEN` to find it. Close it, or pick another port. |
+
+## The tunnel keeps retrying
+
+These fix themselves. Tunnels waits, then tries again.
+
+| Message | What it means |
+| --- | --- |
+| Reconnecting in 40 s | The connection dropped. The next try follows after the [wait](staying-unbanned.md#reconnecting). |
+| Waiting 6 min: 3 logins to server in the last 10 minutes. … | The [login limit](staying-unbanned.md#at-most-3-logins-per-server-in-any-10-minutes) is reached. The wait ends when the oldest of those logins is 10 minutes old. |
+| Waiting for the network | The Mac is offline or asleep. |
+| The server's port 8080 is already in use, often by an old connection that has not closed yet. … | A reverse forward cannot listen yet, usually because the server still holds the old connection. It is freed within a few minutes. If it never is, find what holds the port on the server. |
+| The server closed the connection before login. … | The server may be busy, or it may be limiting connections from your address. Tunnels retries slowly. If it lasts, ask the server's admin whether your address is blocked. |
+
+## When saving a tunnel
+
+| Message | What to do |
+| --- | --- |
+| Give the tunnel a name. / Enter the server's address. / Enter the user name to log in with. | Fill in that field. |
+| The SSH port must be between 1 and 65535 (usually 22). | Fix the port. |
+| Add at least one forward. | Add a forward under **Forwards**. |
+| Local port 9443 is used twice in this tunnel. / … is already used by another tunnel. | Pick another port. |
+| The server … could not be found. Check the name and your network. | Check the spelling. If you are on a VPN, connect it first. |
+| … is the public half of the key. Pick the private key file (the same name without .pub). | Choose the file without `.pub`. |
+| The key file … cannot be read. Check its permissions (chmod 600). | Run `chmod 600 ~/.ssh/your_key`. |
+
+## Other problems
+
+**The menu bar icon is missing.** If the menu bar is full, macOS hides some
+icons. Quit a few other menu bar apps, or hold ⌘ and drag icons to make
+room.
+
+**"The tunnel list could not be read, so it was set aside …"** The file
+`tunnels.json` was damaged. The old file is kept beside the new one as
+`tunnels.unreadable-<time>.json`. See [Files](files.md#tunnelsjson). If you
+have an export, use **Import…**.
+
+**A reverse forward listens only on the server's localhost.** The server
+needs `GatewayPorts` in its SSH settings. See
+[the user guide](user-guide.md#the-three-kinds-of-forward).
+
+**The `tunnels` command says the app is not running, but it is.** The
+command and the app must use the same folder. If you set `TUNNELS_HOME` for
+one, set it for the other too.
+
+**Notifications do not appear.** Allow them in System Settings →
+Notifications → Tunnels. Tunnels only notifies about
+[two kinds of events](user-guide.md#notifications).
+
+## Reporting a bug
+
+Open an issue at <https://github.com/k4but0s4n/tunnels/issues>. Include:
+
+- the version (from the bottom of Settings, or `tunnels --version`);
+- your macOS version;
+- the tunnel's log (**Show log** → **Copy log**), with server and user
+  names replaced if you prefer.
+
+Never paste a private key. Tunnels never needs one to diagnose a problem.
+For a security problem, see [SECURITY.md](../SECURITY.md) instead.

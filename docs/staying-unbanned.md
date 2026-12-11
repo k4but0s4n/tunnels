@@ -1,0 +1,100 @@
+# How Tunnels keeps you from being banned
+
+Many servers run fail2ban or a similar tool: after a few failed logins from
+one address, often 5, every connection from that address is blocked for a
+while. A tunnel app that reconnects in a loop, or offers every key in your
+agent, can trip that in seconds. Tunnels is built so that it cannot.
+
+These rules are fixed. There is no setting to loosen them.
+
+## The ssh command
+
+Every tunnel runs Apple's `/usr/bin/ssh` as a child process. A local forward
+looks like this (**Copy the command** in the menu shows the real one for each
+tunnel):
+
+```
+/usr/bin/ssh -N -F none \
+  -o IdentitiesOnly=yes -o BatchMode=yes -o ExitOnForwardFailure=yes \
+  -o ServerAliveInterval=30 -o ServerAliveCountMax=3 -o ConnectTimeout=15 \
+  -o StrictHostKeyChecking=yes -o PreferredAuthentications=publickey \
+  -o PasswordAuthentication=no -o KbdInteractiveAuthentication=no \
+  -o ConnectionAttempts=1 -o LogLevel=VERBOSE \
+  -o UseKeychain=yes -o AddKeysToAgent=yes \
+  -i ~/.ssh/the_one_key -p 22 -l user -L 9443:localhost:9443 -- server
+```
+
+| Option | Why |
+| --- | --- |
+| `-F none` | No ssh config file is read, so no `IdentityFile` line elsewhere can add a second key. |
+| `IdentitiesOnly=yes` and one `-i` | Only the chosen key is offered, even when the agent holds other keys. |
+| `PreferredAuthentications=publickey`, `PasswordAuthentication=no`, `KbdInteractiveAuthentication=no` | No password or keyboard-interactive tries, which would count as failures. |
+| `BatchMode=yes` | ssh never stops to ask a question. |
+| `StrictHostKeyChecking=yes` | An unknown or changed server identity stops the connection. |
+| `ConnectionAttempts=1` | One try per start. Tunnels decides when to try again, not ssh. |
+| `ExitOnForwardFailure=yes` | If a forward cannot listen, ssh exits, so the tunnel is never half up. |
+| `ServerAliveInterval=30`, `ServerAliveCountMax=3` | A dead connection is noticed within about 90 seconds. |
+| `--` before the host | A host name can never be read as an option. |
+
+A jump host is passed as a `ProxyCommand` that runs a second `/usr/bin/ssh`
+with the same rules and its own single key.
+
+## At most 3 logins per server in any 10 minutes
+
+- The limit counts across **all** tunnels to the same server. A server is
+  its host name plus its port. A jump host counts as its own server.
+- Every start of `ssh` counts **before** it runs, and so does **Test
+  connection**.
+- An attempt is given back only when ssh never reached the server's login:
+  the name was not found, the connection timed out, or it was refused or had
+  no route. The server never saw a login, so its fail2ban has nothing to
+  count.
+- When the limit is reached, the tunnel shows "Waiting 6 min (login limit)",
+  and its log says which server and why.
+
+3 in 10 minutes keeps well under the usual fail2ban `maxretry` of 5.
+
+## 2 refused logins stop the tunnel
+
+If the server refuses the key twice within 10 minutes, the tunnel stops for
+good:
+
+> The server refused the key. Check the key and user, then press Reconnect.
+
+After the first refusal, the status line says one more try will follow, and
+then the tunnel will stop. Pressing **Reconnect now** is still subject to the
+3-in-10-minutes limit.
+
+Refused logins are counted apart from network drops. A Wi-Fi that drops
+twenty times never stops a tunnel.
+
+## Locked keys cost nothing
+
+A key with a passphrase that is not unlocked in the agent or the Keychain is
+caught **before** ssh starts. It costs no login attempt. See
+[Keys](user-guide.md#keys).
+
+## Host keys
+
+Host-key checking is never turned off.
+
+- **Unknown server:** the tunnel stops and tells you the exact `ssh` command
+  to run once in Terminal, so that you can check and accept the key yourself.
+- **Changed key:** the tunnel stops with a warning. A changed key can mean
+  the server was reinstalled, or that someone is intercepting the
+  connection. Tunnels never accepts a changed key for you. The message gives
+  the `ssh-keygen -R` command to use once you have checked with whoever runs
+  the server.
+
+## Reconnecting
+
+A dropped tunnel waits before each new try. The waits are 5 s, 15 s, 30 s,
+1 min, 2 min, then every 3 minutes. Each try still has to fit the login
+limit.
+
+While the Mac sleeps or has no network, nothing is tried at all. When the
+network comes back, or the Mac wakes, Tunnels reconnects at once (it uses
+`NWPathMonitor` and the wake notification).
+
+If the server closes the connection before the login, it may be limiting
+connections from your address. Tunnels then retries slowly.

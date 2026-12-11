@@ -1,0 +1,68 @@
+# Contributing to Tunnels
+
+Thank you for helping. Tunnels is a small app for individual Mac users, and
+it stays that way: client only, no server, no account, no telemetry. See the
+[roadmap](ROADMAP.md) for what is planned and what is out of scope.
+
+## Reporting a bug or asking for a feature
+
+Open an issue and pick a template. For a bug, include the version (bottom of
+Settings, or `tunnels --version`), your macOS version, and the tunnel's log
+(**Show log** → **Copy log**). Never paste a private key.
+
+Security problems go to [SECURITY.md](SECURITY.md), not to a public issue.
+
+## Making a change
+
+1. Open an issue first for anything larger than a small fix, so that we can
+   agree on the approach.
+2. Fork, and work on a branch.
+3. Build and test, as [docs/building.md](docs/building.md) describes:
+
+   ```bash
+   swift build
+   swift test
+   ```
+
+4. Add a line for users under `## [Unreleased]` in
+   [CHANGELOG.md](CHANGELOG.md) if they will notice the change.
+5. Open a pull request and fill in the template.
+
+## Rules that do not bend
+
+These protect users' addresses from being banned, and their connections from
+being intercepted. A change that loosens one will not be merged:
+
+- ssh runs with `-F none` and `IdentitiesOnly=yes`, and offers exactly one
+  key.
+- No password or keyboard-interactive authentication.
+- At most 3 logins per server in any 10 minutes, across all tunnels.
+- A tunnel stops after the server refuses its key twice.
+- Host-key checking stays on, and a changed key is never accepted for the
+  user.
+- The app never asks for, or stores, a password, passphrase or key.
+
+## Style
+
+- **Logic goes in TunnelsCore** (Foundation only), where it can be tested.
+  The app and the command stay thin. See
+  [docs/architecture.md](docs/architecture.md).
+- **No third-party dependencies.**
+- **Words:** every sentence a person reads goes in `Wording.swift`. Use plain
+  words, say what happened and what to do next, and avoid jargon where a
+  plain word works.
+- **Status is never shown by colour alone.** Use a shape or words with it.
+- **Tests:** new rules need tests. Timing-based tests use a shrunk `Policy`,
+  not real minutes.
+
+## Versioning and releases
+
+Maintainers bump the version and publish releases. See
+[docs/versioning.md](docs/versioning.md) and
+[docs/releasing.md](docs/releasing.md).
+
+## Licence
+
+The licence is being chosen (see the roadmap). Until a `LICENSE` file is
+added, contributions are accepted on the understanding that they will be
+released under the licence chosen for the project.

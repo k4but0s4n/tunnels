@@ -1,7 +1,7 @@
 import Foundation
 import TunnelsCore
 
-// `tunnels list | pause NAME | resume NAME | reconnect NAME`
+// `tunnels list | pause NAME | resume NAME | reconnect NAME | --version`
 // Talks to the running app; when the app is not running, edits the saved
 // list so the change applies at its next start.
 
@@ -12,6 +12,7 @@ func usage() -> Never {
       tunnels pause NAME       Pause a tunnel
       tunnels resume NAME      Resume a tunnel
       tunnels reconnect NAME   Reconnect now (app must be running)
+      tunnels --version        Show the version
     NAME is the tunnel's name (any case) or a unique start of it.
     """)
     exit(2)
@@ -37,6 +38,9 @@ case "list", "pause", "resume", "reconnect":
     break
 case "-h", "--help", "help":
     usage()
+case "-v", "--version", "version":
+    print("tunnels \(TunnelsVersion.string)")
+    exit(0)
 default:
     FileHandle.standardError.write("Unknown command \(cmd).\n".data(using: .utf8)!)
     usage()

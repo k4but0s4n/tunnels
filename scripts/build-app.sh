@@ -11,8 +11,8 @@ cd "$(dirname "$0")/.."
 
 CONFIG="${CONFIG:-release}"
 ARCHS="${ARCHS:-arm64 x86_64}"
-BUNDLE_ID="${BUNDLE_ID:-dev.tunnels.Tunnels}"
-VERSION="${VERSION:-$( (git describe --tags --abbrev=0 2>/dev/null || echo v1.0.0) | sed 's/^v//')}"
+BUNDLE_ID="${BUNDLE_ID:-io.github.k4but0s4n.tunnels}"
+VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"   # the VERSION file is the source of truth
 BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"   # "-" = ad-hoc
 

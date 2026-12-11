@@ -1,5 +1,10 @@
 # Tunnels
 
+[Download](https://github.com/k4but0s4n/tunnels/releases) ·
+[Documentation](docs/README.md) ·
+[Changelog](CHANGELOG.md) ·
+[Roadmap](ROADMAP.md)
+
 A small macOS menu bar app that keeps SSH tunnels up: local forwards (`-L`),
 reverse forwards (`-R`) and SOCKS proxies (`-D`). Each tunnel is started,
 paused, resumed, edited or removed with a click, reconnects by itself after
@@ -7,7 +12,9 @@ sleep or a network change, and **cannot get your address banned** by the
 server's fail2ban.
 
 macOS 14 or later, Apple silicon and Intel. Distributed as a notarized
-Developer ID app (not the App Store). No third-party dependencies.
+Developer ID app (not the App Store). No third-party dependencies, no
+account, no telemetry. Current version: see [VERSION](VERSION) and the
+[changelog](CHANGELOG.md).
 
 ## How it keeps you from being banned
 
@@ -48,105 +55,48 @@ reconnects at once (`NWPathMonitor` and the wake notification).
 
 ## Using it
 
-- Menu bar icon: all up, some reconnecting, some failed, or all paused.
-- Each tunnel: status dot and line ("Up for 2 h", "Reconnecting in 40 s",
-  "Paused", "Failed: the server refused the key"), then Pause/Resume,
-  Reconnect now, Edit…, Copy the command, Show log, Remove….
-- New tunnel…: name, server, port, user, key file (only its path is stored),
-  forwards, optional jump host; or fill everything from a `Host` in
-  `~/.ssh/config`. Saving checks the local port is free, the key file exists
-  and is readable, and the host resolves. **Test connection** runs one login
-  (`ssh -o BatchMode=yes … true`).
-- Reverse forwards listen on the server's `localhost` by default. Another
-  address only works if the server has `GatewayPorts` set; the editor says so.
-- Keys with a passphrase: run once `ssh-add --apple-use-keychain ~/.ssh/key`.
-  The app never asks for a passphrase or password.
-- Notifications only when a tunnel stops for good, or comes back after more
-  than 5 minutes down.
-- Settings: Open at login (`SMAppService.mainApp`), import and export of the
-  list (paths only, never keys).
+- **Install:** download the DMG from
+  [Releases](https://github.com/k4but0s4n/tunnels/releases) and drag Tunnels
+  to Applications. See [Installing](docs/installing.md).
+- **Add a tunnel:** menu bar icon → **New tunnel…**, or fill it in from a
+  `Host` in `~/.ssh/config`. See the [user guide](docs/user-guide.md).
+- **Keys with a passphrase:** run `ssh-add --apple-use-keychain ~/.ssh/key`
+  once. Tunnels never asks for a passphrase or password.
+- **From Terminal:** `tunnels list | pause NAME | resume NAME | reconnect
+  NAME | --version`. See [Command line](docs/command-line.md).
+- **Something wrong?** Every message is explained in
+  [Troubleshooting](docs/troubleshooting.md).
 
-Files, in `~/Library/Application Support/Tunnels/`:
-`tunnels.json` (the list, with paused/running), `control.sock` (for the
-command line), `children.pids` (to clean up after a crash).
+## Documentation
 
-### Command line
+| For users | For contributors |
+| --- | --- |
+| [Installing](docs/installing.md) | [Building and testing](docs/building.md) |
+| [User guide](docs/user-guide.md) | [Architecture](docs/architecture.md) |
+| [How it keeps you from being banned](docs/staying-unbanned.md) | [Versioning](docs/versioning.md) |
+| [Command line](docs/command-line.md) | [Releasing](docs/releasing.md) |
+| [Files and settings](docs/files.md) | [Contributing](CONTRIBUTING.md) |
+| [Troubleshooting](docs/troubleshooting.md) | [Roadmap](ROADMAP.md) |
+| [Privacy and security](docs/privacy-and-security.md) | [Security policy](SECURITY.md) |
 
-```
-tunnels list
-tunnels pause NAME
-tunnels resume NAME
-tunnels reconnect NAME
-```
+## Build from source
 
-It talks to the running app over the local socket; when the app is not
-running it edits `tunnels.json` so the change applies at the next start.
-Install it with
-`sudo ln -sf /Applications/Tunnels.app/Contents/Helpers/tunnels /usr/local/bin/tunnels`.
-
-## Build
-
-Needs Xcode 15 or later (Swift 5.9+) on macOS 14+.
-
-```
-swift build                      # debug build of everything
-scripts/build-app.sh             # build/Tunnels.app, universal, ad-hoc signed
+```bash
+export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer   # if xcode-select points at the Command Line Tools
+swift test
+scripts/build-app.sh            # build/Tunnels.app, universal, ad-hoc signed
 open build/Tunnels.app
 ```
 
-`scripts/build-app.sh` assembles the bundle: `Contents/MacOS/Tunnels`,
-`Contents/Helpers/tunnels`, `Info.plist` with `LSUIElement` (no Dock icon),
-hardened runtime, no sandbox (the App Sandbox cannot run `/usr/bin/ssh` with
-your keys). Set `BUNDLE_ID` to your own reverse-DNS id.
+Details are in [Building and testing](docs/building.md).
 
-## Test
+## Versioning
 
-```
-swift test                       # on a Mac or Linux
-scripts/test-linux.sh            # everything, in Docker, including real sshd tests
-```
+Tunnels follows [Semantic Versioning](https://semver.org). The `VERSION`
+file is the source of truth, every release is tagged `vX.Y.Z`, and every
+change users would notice goes in [CHANGELOG.md](CHANGELOG.md). See
+[Versioning](docs/versioning.md).
 
-- Unit tests: the ssh arguments for each kind of tunnel (`IdentitiesOnly`
-  always there, exactly one key, no config file), the reconnect waits, the
-  login limiter (never more than 3 in 10 minutes, simulated over an hour),
-  the 2-failure stop, `~/.ssh/config` parsing (Include, wildcards, ProxyJump,
-  forwards), JSON load/save including the older version-1 file, validation,
-  wording.
-- Integration tests with a fake `ssh` script and real child processes:
-  start, drop and reconnect, refused key stops after 2 tries, host key
-  change, login limit shared across tunnels, pause and resume, sleep and
-  wake, network loss, "back up" notice, and quit leaves no child process.
-- End-to-end tests with the real `ssh` against a real `sshd` on port 22022
-  (`TUNNELS_REAL_SSHD=1`, run by `scripts/test-linux.sh`): local and reverse
-  forwards carry traffic, the server going away and coming back, a wrong key
-  stops after exactly 2 connections that each offer only that key (with four
-  other keys loaded in the agent), and an unknown host key stops at once.
-  They edit `~/.ssh/known_hosts`, which is why they run in a container.
+## Licence
 
-## Release
-
-See [RELEASE.md](RELEASE.md). In short:
-
-```
-NOTARY_PROFILE=tunnels-notary scripts/release.sh
-```
-
-## Layout
-
-```
-Sources/TunnelsCore/   all logic, Foundation only (builds on Linux too)
-  SSHCommand.swift       the ssh arguments
-  Limits.swift           reconnect waits, login limiter, failure counter
-  FailureClassifier.swift  reads ssh's stderr: refused, host key, network…
-  Supervisor.swift       owns each ssh child and applies the rules
-  SSHConfig.swift        reads ~/.ssh/config
-  Store.swift            tunnels.json (versions 1 and 2), import/export
-  TunnelManager.swift    the list + supervisor, used by the app and socket
-  ControlSocket.swift    the local socket for the command line
-  Validation.swift       checks before saving, key and agent checks
-  Wording.swift          every sentence a person reads
-Sources/TunnelsApp/    the SwiftUI menu bar app (macOS only)
-Sources/tunnels-cli/   the `tunnels` command
-Tests/TunnelsCoreTests/
-scripts/               build-app.sh, release.sh, test-linux.sh
-```
+Not chosen yet (MIT or GPL-3.0; see the [roadmap](ROADMAP.md)).
