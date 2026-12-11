@@ -103,4 +103,5 @@ change users would notice goes in [CHANGELOG.md](CHANGELOG.md). See
 
 ## Licence
 
-Not chosen yet (MIT or GPL-3.0; see the [roadmap](ROADMAP.md)).
+[MIT](LICENSE). Anyone can use, change and redistribute Tunnels, also in
+closed apps, as long as the copyright notice and licence text stay with it.

@@ -142,8 +142,7 @@ run by the project, and telemetry.
 
 ## Phase 3: Open source and distribution
 
-- **Licence:** **MIT** (simple, permissive) or **GPL-3.0** (forks stay open).
-  To be decided. Add `LICENSE` and a licence header policy.
+- **Licence:** ~~MIT or GPL-3.0~~ Done: **MIT**, in `LICENSE`.
 - **Community files:** `CONTRIBUTING.md` (build, test, code style, how to
   propose UI changes with screenshots), `CODE_OF_CONDUCT.md`, issue templates
   (bug, feature, "a tunnel won't connect" with the diagnostics paste), and a
@@ -185,6 +184,6 @@ run by the project, and telemetry.
 |---|---|---|
 | 0.8.0 | Versioning, documentation, Developer ID signing | Done |
 | 0.9.0 "Glass and Trust" | 1.1–1.7: glass panel, onboarding, editor, test steps, trusting a server, log and history, notifications, app icon | Done |
-| 0.10 "Open" | Licence, CI, Swift 6, diagnostics | Next |
+| 0.10 "Open" | Licence (done: MIT), CI, Swift 6, diagnostics | Next |
 | **1.0** | Sparkle updates, Homebrew, hotkey, release checklist | Later |
 | 1.1 | Phase 2 | 2 weeks |

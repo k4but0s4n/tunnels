@@ -190,7 +190,7 @@ struct AboutSettings: View {
                 Link("Report a problem", destination: URL(string: "https://github.com/k4but0s4n/tunnels/issues")!)
             }
             .font(.callout)
-            Text("Tunnels connects only to your servers. No account, no tracking, no telemetry. Open source.")
+            Text("Tunnels connects only to your servers. No account, no tracking, no telemetry. Open source under the MIT License.")
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)

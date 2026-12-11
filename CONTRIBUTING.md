@@ -63,6 +63,5 @@ Maintainers bump the version and publish releases. See
 
 ## Licence
 
-The licence is being chosen (see the roadmap). Until a `LICENSE` file is
-added, contributions are accepted on the understanding that they will be
-released under the licence chosen for the project.
+Tunnels is released under the [MIT License](LICENSE). By contributing, you
+agree that your contribution is released under the same licence.

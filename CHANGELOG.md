@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- Tunnels is open source under the MIT License (`LICENSE`). Settings → About
+  and the README say so.
+
 ## [0.9.0] - 2026-12-11
 
 A new look based on the design mockup: Liquid Glass on macOS 26, with

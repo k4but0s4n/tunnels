@@ -39,6 +39,8 @@ checks run with `SSH_ASKPASS` removed.
 - **Not sandboxed.** The App Sandbox cannot run `/usr/bin/ssh` with your keys
   and `known_hosts`, so Tunnels runs without it, like Terminal.
 - **No third-party code.** Only Apple's frameworks.
+- **Open source** under the [MIT License](../LICENSE), so anyone can read
+  exactly what it does.
 - **Host-key checking is always on**, and a changed key is never accepted for
   you. A new server's key is added to `known_hosts` only after you compare
   its fingerprint and confirm it.
