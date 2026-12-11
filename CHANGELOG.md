@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [0.9.4] - 2026-12-11
+
 ### Fixed
 
 - After you added your first tunnel, the menu bar panel kept the height of
@@ -172,7 +174,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.9.3...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.9.4...HEAD
+[0.9.4]: https://github.com/k4but0s4n/tunnels/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/k4but0s4n/tunnels/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/k4but0s4n/tunnels/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/k4but0s4n/tunnels/compare/v0.9.0...v0.9.1
