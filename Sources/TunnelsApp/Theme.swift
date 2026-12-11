@@ -265,3 +265,72 @@ final class DockPresence {
         }
     }
 }
+
+// MARK: - A menu bar panel that fits its content
+
+/// A `MenuBarExtra` window grows with its content but never shrinks: after
+/// the first tunnel replaced the taller "Add your first tunnel" card, the
+/// panel kept the old height and floated its content in the middle. This
+/// measures the content and sets the window to that height, keeping its top
+/// edge under the menu bar.
+struct FitsPanelWindow: ViewModifier {
+    @State private var height: CGFloat = 0
+
+    func body(content: Content) -> some View {
+        content
+            .background(GeometryReader { g in
+                Color.clear.preference(key: PanelHeightKey.self, value: g.size.height)
+            })
+            .onPreferenceChange(PanelHeightKey.self) { height = $0 }
+            .background(PanelWindowFitter(height: height).frame(width: 0, height: 0))
+    }
+}
+
+private struct PanelHeightKey: PreferenceKey {
+    static let defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+}
+
+private struct PanelWindowFitter: NSViewRepresentable {
+    let height: CGFloat
+
+    func makeNSView(context: Context) -> FitterView { FitterView() }
+    func updateNSView(_ v: FitterView, context: Context) {
+        v.height = height
+        DispatchQueue.main.async { v.fit() }
+    }
+
+    final class FitterView: NSView {
+        var height: CGFloat = 0
+        private var observer: NSObjectProtocol?
+
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            if let observer { NotificationCenter.default.removeObserver(observer) }
+            guard let window else { return }
+            // SwiftUI may set its own size again each time the panel opens.
+            observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                DispatchQueue.main.async { self?.fit() }
+            }
+            DispatchQueue.main.async { self.fit() }
+        }
+
+        func fit() {
+            guard let window, height > 1 else { return }
+            let content = window.contentRect(forFrameRect: window.frame)
+            guard abs(content.height - height) > 0.5 else { return }
+            let target = window.frameRect(forContentRect: NSRect(x: content.minX, y: content.minY, width: content.width, height: height))
+            var f = window.frame
+            f.origin.y = f.maxY - target.height   // keep the top edge in place
+            f.size.height = target.height
+            window.setFrame(f, display: true, animate: false)
+        }
+
+        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+    }
+}
+
+extension View {
+    /// Keeps the menu bar panel exactly as tall as its content.
+    func fitsPanelWindow() -> some View { modifier(FitsPanelWindow()) }
+}

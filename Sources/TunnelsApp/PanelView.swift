@@ -49,6 +49,8 @@ struct PanelView: View {
                 .padding(12)
         }
         .frame(width: 400)
+        .fixedSize(horizontal: false, vertical: true)
+        .fitsPanelWindow()
         .overlay(alignment: .bottom) {
             if let toast = model.toast {
                 Text(toast)

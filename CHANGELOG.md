@@ -9,6 +9,13 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- After you added your first tunnel, the menu bar panel kept the height of
+  the taller "Add your first tunnel" card. Its content floated in the middle
+  of an oversized, see-through window. The panel now always fits its
+  content, with its top edge under the menu bar.
+
 ## [0.9.3] - 2026-12-11
 
 ### Changed
