@@ -1,0 +1,182 @@
+import XCTest
+import Foundation
+@testable import TunnelsCore
+#if canImport(Glibc)
+import Glibc
+#else
+import Darwin
+#endif
+
+/// End to end with the real `ssh` against a real `sshd` on a high port.
+/// Opt in with `TUNNELS_REAL_SSHD=1` (it writes the test server's host key
+/// to your ~/.ssh/known_hosts, so run it in a throwaway container or VM;
+/// see README). Skipped otherwise.
+final class RealSSHDTests: XCTestCase {
+    var dir: URL!
+    var agent: (pid: String, sock: String)?
+    let port = 22022
+    var sup: Supervisor?
+
+    override func setUpWithError() throws {
+        guard ProcessInfo.processInfo.environment["TUNNELS_REAL_SSHD"] == "1" else {
+            throw XCTSkip("Set TUNNELS_REAL_SSHD=1 to run against a real sshd")
+        }
+        dir = URL(fileURLWithPath: "/tmp/tunnels-sshd-\(UUID().uuidString.prefix(8))")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for k in ["host", "good", "bad", "extra1", "extra2", "extra3"] {
+            try sh("ssh-keygen -q -t ed25519 -N '' -f \(dir.path)/\(k)")
+        }
+        try sh("cp \(dir.path)/good.pub \(dir.path)/authorized_keys")
+        try """
+        Port \(port)
+        ListenAddress 127.0.0.1
+        HostKey \(dir.path)/host
+        AuthorizedKeysFile \(dir.path)/authorized_keys
+        PasswordAuthentication no
+        KbdInteractiveAuthentication no
+        UsePAM no
+        StrictModes no
+        PidFile \(dir.path)/sshd.pid
+        LogLevel VERBOSE
+        AllowTcpForwarding yes
+        MaxAuthTries 6
+        """.write(to: dir.appendingPathComponent("sshd_config"), atomically: true, encoding: .utf8)
+        try startSSHD()
+        // Trust the test server's host key.
+        let hostPub = try String(contentsOf: dir.appendingPathComponent("host.pub"), encoding: .utf8)
+        let home = NSHomeDirectory()
+        try sh("mkdir -p \(home)/.ssh && chmod 700 \(home)/.ssh && ssh-keygen -R '[127.0.0.1]:\(port)' >/dev/null 2>&1; true")
+        let kh = "[127.0.0.1]:\(port) " + hostPub.split(separator: " ").prefix(2).joined(separator: " ") + "\n"
+        try sh("printf '%s' '\(kh)' >> \(home)/.ssh/known_hosts")
+        // An agent full of other keys: ssh must still offer only the chosen one.
+        let out = try sh("ssh-agent -s")
+        let sock = out.components(separatedBy: "SSH_AUTH_SOCK=")[1].components(separatedBy: ";")[0]
+        let pid = out.components(separatedBy: "SSH_AGENT_PID=")[1].components(separatedBy: ";")[0]
+        agent = (pid, sock)
+        setenv("SSH_AUTH_SOCK", sock, 1)
+        try sh("ssh-add -q \(dir.path)/extra1 \(dir.path)/extra2 \(dir.path)/extra3 \(dir.path)/bad")
+    }
+
+    override func tearDown() {
+        sup?.shutdown()
+        if dir != nil { _ = try? stopSSHD() }
+        if let a = agent { _ = try? sh("kill \(a.pid)") }
+        unsetenv("SSH_AUTH_SOCK")
+    }
+
+    func startSSHD() throws {
+        // sshd puts itself in the background and writes its pid file.
+        try sh("/usr/sbin/sshd -f \(dir.path)/sshd_config -E \(dir.path)/sshd.log")
+        waitUntil(5, "sshd listening") { !TunnelValidator.isLocalPortFree(port) }
+    }
+
+    func stopSSHD() throws {
+        // Stop the listener and every per-connection sshd, which drops tunnels.
+        try sh("kill $(cat \(dir.path)/sshd.pid); pkill -f '^sshd: root' ; true")
+        waitUntil(5, "sshd stopped") { TunnelValidator.isLocalPortFree(port) }
+    }
+
+    /// Runs a shell command with posix_spawn and waitpid. (Foundation's
+    /// Process.waitUntilExit can hang on Linux while the supervisor's own
+    /// children are running.) Output goes through a file.
+    @discardableResult
+    func sh(_ cmd: String) throws -> String {
+        let out = dir.appendingPathComponent("sh-\(UUID().uuidString).out")
+        defer { try? FileManager.default.removeItem(at: out) }
+        let script = "(\(cmd)) > '\(out.path)' 2>/dev/null < /dev/null"
+        var pid: pid_t = 0
+        let args = ["/bin/bash", "-c", script]
+        var cargs = args.map { strdup($0) } + [nil]
+        defer { cargs.forEach { free($0) } }
+        guard posix_spawn(&pid, "/bin/bash", nil, nil, &cargs, environ) == 0 else { return "" }
+        var status: Int32 = 0
+        while true {
+            let r = waitpid(pid, &status, 0)
+            if r == pid { break }
+            if r == -1 && errno == EINTR { continue }
+            // Someone else reaped it: wait until it is gone.
+            while kill(pid, 0) == 0 { usleep(10_000) }
+            break
+        }
+        return (try? String(contentsOf: out, encoding: .utf8)) ?? ""
+    }
+
+    var sshdLog: String { (try? String(contentsOf: dir.appendingPathComponent("sshd.log"), encoding: .utf8)) ?? "" }
+
+    func banner(_ port: Int) -> String? {
+        let r = try? sh("exec 3<>/dev/tcp/127.0.0.1/\(port) && timeout 2 head -c 7 <&3")
+        return r
+    }
+
+    func makeSupervisor() -> Supervisor {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.5, 1])
+        p.killGrace = 0.5
+        let s = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false))
+        sup = s
+        return s
+    }
+
+    func tunnel(key: String, forwards: [Forward]) -> Tunnel {
+        Tunnel(name: "real", host: "127.0.0.1", port: port, user: NSUserName(), keyPath: dir.appendingPathComponent(key).path, forwards: forwards)
+    }
+
+    func testForwardReverseDropAndReconnect() throws {
+        let s = makeSupervisor()
+        // Local forward to the sshd itself, and a reverse forward back to it.
+        let t = tunnel(key: "good", forwards: [.local(18080, port), .remote(18081, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(banner(18080), "SSH-2.0", "local forward carries traffic")
+        XCTAssertEqual(banner(18081), "SSH-2.0", "reverse forward carries traffic")
+        // Exactly one key was offered, despite four other keys in the agent.
+        XCTAssertEqual(sshdLog.components(separatedBy: "Failed publickey").count - 1, 0, sshdLog)
+        XCTAssertTrue(s.info(t.id)!.log.contains { $0.contains("Authenticated to") })
+
+        // The server goes away: the tunnel drops and waits.
+        try stopSSHD()
+        waitUntil(10, "dropped") { !(s.info(t.id)?.state.isUp ?? true) }
+        // Connection refused while sshd is down does not use the login budget.
+        usleep(1_500_000)
+        XCTAssertLessThanOrEqual(s.loginAttempts(for: ServerKey(host: "127.0.0.1", port: port)), 2)
+        try startSSHD()
+        waitUntil(15, "back up") { s.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(banner(18080), "SSH-2.0")
+        s.shutdown()
+        XCTAssertTrue(TunnelValidator.isLocalPortFree(18080), "quit frees the port")
+    }
+
+    func testWrongKeyStopsAfterTwoAndOffersOnlyThatKey() throws {
+        let s = makeSupervisor()
+        let t = tunnel(key: "bad", forwards: [.local(18082, port)])
+        s.apply([t])
+        waitUntil(10, "failed") { s.info(t.id)?.state.isFailed == true }
+        XCTAssertEqual(s.info(t.id)?.state, .failed(message: Wording.refusedStop))
+        usleep(2_000_000)
+        let log = sshdLog
+        // Two connections, each offering exactly one key.
+        let failed = log.components(separatedBy: "Failed publickey").count - 1
+        XCTAssertEqual(failed, 2, log)
+        XCTAssertFalse(log.contains("extra1"))
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: "127.0.0.1", port: port)), 2)
+    }
+
+    func testTestConnection() throws {
+        let s = makeSupervisor()
+        let e = expectation(description: "test")
+        s.testConnection(tunnel(key: "good", forwards: [])) { ok, msg in
+            XCTAssertTrue(ok, msg)
+            e.fulfill()
+        }
+        wait(for: [e], timeout: 20)
+    }
+
+    func testUnknownHostKeyStops() throws {
+        try sh("ssh-keygen -R '[127.0.0.1]:\(port)' >/dev/null 2>&1; true")
+        let s = makeSupervisor()
+        let t = tunnel(key: "good", forwards: [.local(18083, port)])
+        s.apply([t])
+        waitUntil(10, "failed") { s.info(t.id)?.state.isFailed == true }
+        if case .failed(let m)? = s.info(t.id)?.state { XCTAssertTrue(m.contains("does not know the server's identity"), m) }
+    }
+}

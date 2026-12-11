@@ -1,0 +1,325 @@
+import XCTest
+@testable import TunnelsCore
+
+/// Runs the real supervisor and real child processes against a fake `ssh`.
+final class SupervisorIntegrationTests: XCTestCase {
+    var fake: FakeSSH!
+    var sup: Supervisor!
+    var notices: [Notice] = []
+    let lock = NSLock()
+
+    func makeSupervisor(_ tweak: (inout Policy) -> Void = { _ in }) -> Supervisor {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.2, 0.4])
+        p.upGrace = 5
+        p.killGrace = 0.5
+        p.longDown = 300
+        tweak(&p)
+        let s = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false))
+        s.onNotice = { [weak self] n in self?.lock.lock(); self?.notices.append(n); self?.lock.unlock() }
+        return s
+    }
+
+    override func setUpWithError() throws {
+        fake = try FakeSSH()
+        notices = []
+    }
+
+    override func tearDown() {
+        sup?.shutdown()
+        sup = nil
+    }
+
+    func tunnel(_ name: String = "web", host: String = "server.test") -> Tunnel {
+        Tunnel(name: name, host: host, user: "me", keyPath: fake.makeKey(), forwards: [.local(9443, 9443)])
+    }
+
+    func state(_ id: UUID) -> TunnelState? { sup.info(id)?.state }
+
+    func testStartGoesUp() {
+        sup = makeSupervisor()
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        XCTAssertEqual(fake.calls.count, 1)
+        let call = fake.calls[0]
+        XCTAssertTrue(call.contains("-o IdentitiesOnly=yes"))
+        XCTAssertTrue(call.contains("-o BatchMode=yes"))
+        XCTAssertTrue(call.contains("-L 9443:localhost:9443"))
+        XCTAssertTrue(isAlive(sup.info(t.id)!.pid!))
+        XCTAssertTrue(sup.info(t.id)!.events.map(\.kind).contains(.connected))
+    }
+
+    func testDropAndReconnect() {
+        sup = makeSupervisor()
+        fake.setMode("drop")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "first drop") {
+            if case .waiting(_, .retry)? = state(t.id) { return true }
+            return false
+        }
+        fake.setMode("ok")
+        waitUntil(5, "back up") { state(t.id)?.isUp == true && fake.calls.count >= 2 }
+        let kinds = sup.info(t.id)!.events.map(\.kind)
+        XCTAssertTrue(kinds.contains(.dropped))
+        XCTAssertTrue(kinds.contains(.reconnected))
+        XCTAssertTrue(sup.info(t.id)!.log.contains { $0.contains("closed by remote host") })
+    }
+
+    func testRefusedKeyStopsAfterTwoTries() {
+        sup = makeSupervisor()
+        fake.setMode("refuse")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "failed") { state(t.id)?.isFailed == true }
+        XCTAssertEqual(state(t.id), .failed(message: Wording.refusedStop))
+        // And it stays stopped: no third login.
+        usleep(1_500_000)
+        XCTAssertEqual(fake.calls.count, 2)
+        lock.lock(); defer { lock.unlock() }
+        XCTAssertEqual(notices.count, 1)
+        XCTAssertEqual(notices.first?.body, Wording.refusedStop)
+    }
+
+    func testReconnectAfterRefusalStillRespectsLoginLimit() {
+        sup = makeSupervisor()
+        fake.setMode("refuse")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "failed") { state(t.id)?.isFailed == true }
+        // Person presses Reconnect: one more try (3rd login in 10 min)...
+        sup.reconnect(t.id)
+        waitUntil(5, "third call") { fake.calls.count == 3 }
+        // ...refused again, and the next one would be the 4th: held back.
+        waitUntil(5, "held back") {
+            if case .waiting(_, .loginLimit)? = state(t.id) { return true }
+            return false
+        }
+        sup.reconnect(t.id)
+        usleep(800_000)
+        XCTAssertEqual(fake.calls.count, 3, "never more than 3 logins to one server in 10 minutes")
+        if case .waiting(let until, .loginLimit)? = state(t.id) {
+            XCTAssertGreaterThan(until.timeIntervalSinceNow, 500)
+        } else {
+            XCTFail("expected a login-limit wait, got \(String(describing: state(t.id)))")
+        }
+    }
+
+    func testLoginLimitIsSharedAcrossTunnelsToOneServer() {
+        sup = makeSupervisor()
+        let list = (1...4).map { i -> Tunnel in
+            var t = tunnel("t\(i)")
+            t.forwards = [.local(9000 + i, 80)]
+            return t
+        }
+        sup.apply(list)
+        waitUntil(5, "three up") { list.filter { state($0.id)?.isUp == true }.count == 3 }
+        usleep(500_000)
+        XCTAssertEqual(fake.calls.count, 3)
+        if case .waiting(_, .loginLimit)? = state(list[3].id) {} else {
+            XCTFail("4th tunnel should wait for the login limit, got \(String(describing: state(list[3].id)))")
+        }
+        XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: "server.test", port: 22)), 3)
+    }
+
+    func testUnreachableDoesNotUseLoginBudget() {
+        sup = makeSupervisor()
+        fake.setMode("unreachable")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "several tries") { fake.calls.count >= 4 }
+        XCTAssertLessThanOrEqual(sup.loginAttempts(for: ServerKey(host: "server.test", port: 22)), 1)
+        XCTAssertFalse(state(t.id)?.isFailed ?? true)
+    }
+
+    func testHostKeyChangedStopsAtOnce() {
+        sup = makeSupervisor()
+        fake.setMode("hostkey")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "failed") { state(t.id)?.isFailed == true }
+        usleep(800_000)
+        XCTAssertEqual(fake.calls.count, 1)
+        if case .failed(let m)? = state(t.id) { XCTAssertTrue(m.contains("host key")) }
+    }
+
+    func testPauseAndResume() {
+        sup = makeSupervisor()
+        var t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let pid1 = sup.info(t.id)!.pid!
+        t.paused = true
+        sup.apply([t])
+        XCTAssertEqual(state(t.id), .paused)
+        waitUntil(3, "child gone") { !isAlive(pid1) }
+        usleep(500_000)
+        XCTAssertEqual(fake.calls.count, 1, "a paused tunnel does not reconnect")
+        t.paused = false
+        sup.apply([t])
+        waitUntil(5, "up again") { state(t.id)?.isUp == true }
+        XCTAssertNotEqual(sup.info(t.id)!.pid, pid1)
+    }
+
+    func testStartsPausedWhenSavedPaused() {
+        sup = makeSupervisor()
+        var t = tunnel()
+        t.paused = true
+        sup.apply([t])
+        usleep(300_000)
+        XCTAssertEqual(state(t.id), .paused)
+        XCTAssertTrue(fake.calls.isEmpty)
+    }
+
+    func testQuitLeavesNoChildProcess() {
+        sup = makeSupervisor()
+        let list = ["a", "b", "c"].map { tunnel($0, host: "\($0).test") }
+        sup.apply(list)
+        waitUntil(5, "all up") { list.allSatisfy { state($0.id)?.isUp == true } }
+        let pids = sup.childPIDs
+        XCTAssertEqual(pids.count, 3)
+        XCTAssertTrue(pids.allSatisfy(isAlive))
+        sup.shutdown()
+        XCTAssertTrue(pids.allSatisfy { !isAlive($0) }, "every ssh child is gone after quit")
+        XCTAssertTrue(fake.callPIDs.allSatisfy { !isAlive($0) })
+        sup = nil
+    }
+
+    func testRemovingATunnelStopsItsChild() {
+        sup = makeSupervisor()
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let pid = sup.info(t.id)!.pid!
+        sup.apply([])
+        waitUntil(3, "child gone") { !isAlive(pid) }
+        XCTAssertNil(sup.info(t.id))
+    }
+
+    func testOfflineWaitsAndReconnectsWhenNetworkReturns() {
+        sup = makeSupervisor { $0.backoff = Backoff(steps: [30]) }
+        fake.setMode("unreachable")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "waiting") {
+            if case .waiting? = state(t.id) { return true }
+            return false
+        }
+        sup.setNetwork(online: false)
+        XCTAssertEqual(state(t.id), .offline)
+        fake.setMode("ok")
+        sup.setNetwork(online: true)
+        // At once, not after the 30 s wait.
+        waitUntil(3, "up at once") { state(t.id)?.isUp == true }
+    }
+
+    func testSleepAndWake() {
+        sup = makeSupervisor { $0.backoff = Backoff(steps: [30]) }
+        fake.setMode("drop")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "dropped") {
+            if case .waiting? = state(t.id) { return true }
+            return false
+        }
+        sup.willSleep()
+        XCTAssertEqual(state(t.id), .offline)
+        fake.setMode("ok")
+        sup.didWake()
+        waitUntil(3, "up after wake") { state(t.id)?.isUp == true }
+    }
+
+    func testNoticeWhenBackAfterLongDown() {
+        sup = makeSupervisor { $0.longDown = 0.3; $0.backoff = Backoff(steps: [0.6]) }
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        kill(sup.info(t.id)!.pid!, SIGTERM)
+        waitUntil(5, "back up with notice") {
+            lock.lock(); defer { lock.unlock() }
+            return notices.contains { $0.title.contains("back up") }
+        }
+    }
+
+    func testTestConnection() {
+        sup = makeSupervisor()
+        fake.setMode("test")
+        let t = tunnel()
+        let done = expectation(description: "tested")
+        sup.testConnection(t) { ok, msg in
+            XCTAssertTrue(ok, msg)
+            XCTAssertTrue(msg.contains("Logged in"))
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertTrue(fake.calls[0].hasSuffix("-- server.test true"))
+        XCTAssertFalse(fake.calls[0].contains(" -N "))
+
+        fake.setMode("refuse")
+        let failed = expectation(description: "refused")
+        sup.testConnection(t) { ok, msg in
+            XCTAssertFalse(ok)
+            XCTAssertEqual(msg, Wording.refusedStop)
+            failed.fulfill()
+        }
+        wait(for: [failed], timeout: 5)
+    }
+
+    func testMissingKeyFailsWithoutContactingServer() {
+        sup = makeSupervisor()
+        var t = tunnel()
+        t.keyPath = "/nonexistent/key"
+        sup.apply([t])
+        waitUntil(3, "failed") { state(t.id)?.isFailed == true }
+        XCTAssertTrue(fake.calls.isEmpty)
+    }
+}
+
+final class ControlSocketTests: XCTestCase {
+    func testListPauseResumeOverSocket() throws {
+        let fake = try FakeSSH()
+        let dir = fake.dir.appendingPathComponent("home")
+        var p = Policy()
+        p.killGrace = 0.3
+        let sup = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false))
+        defer { sup.shutdown() }
+        let store = TunnelStore(url: dir.appendingPathComponent("tunnels.json"))
+        try store.save([Tunnel(name: "Cloud web", host: "server.test", user: "me", keyPath: fake.makeKey(), forwards: [.local(9443, 9443)])])
+        let manager = TunnelManager(store: store, supervisor: sup)
+        manager.start()
+
+        let path = dir.appendingPathComponent("c.sock").path
+        let server = ControlServer(path: path, handler: manager.handle)
+        try server.start()
+        defer { server.stop() }
+        XCTAssertThrowsError(try ControlServer(path: path) { _ in ControlResponse(ok: true) }.start(), "second app instance")
+
+        let client = ControlClient(path: path)
+        waitUntil(5, "up") { manager.summaries().first?.status.hasPrefix("Up for") == true }
+        var r = try client.send(ControlRequest(command: "list"))
+        XCTAssertTrue(r.ok)
+        XCTAssertEqual(r.tunnels?.first?.name, "Cloud web")
+        XCTAssertEqual(r.tunnels?.first?.description, "me@server.test: Forward local port 9443 to the server's port 9443")
+
+        r = try client.send(ControlRequest(command: "pause", name: "cloud web"))
+        XCTAssertEqual(r.message, "Paused Cloud web.")
+        XCTAssertTrue(store.load().tunnels[0].paused, "saved")
+        XCTAssertEqual(manager.summaries().first?.status, "Paused")
+
+        r = try client.send(ControlRequest(command: "resume", name: "cloud"))
+        XCTAssertTrue(r.ok)
+        XCTAssertFalse(store.load().tunnels[0].paused)
+
+        r = try client.send(ControlRequest(command: "pause", name: "nope"))
+        XCTAssertFalse(r.ok)
+        XCTAssertTrue(r.message!.contains("No tunnel"))
+
+        server.stop()
+        XCTAssertThrowsError(try client.send(ControlRequest(command: "list")))
+    }
+}
+
+extension ControlResponse {
+    init(ok: Bool) { self.init(ok: ok, message: nil, tunnels: nil) }
+}

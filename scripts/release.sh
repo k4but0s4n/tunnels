@@ -1,0 +1,143 @@
+#!/bin/bash
+# Builds Tunnels for distribution outside the App Store:
+#   build (universal, Release) → sign with Developer ID + hardened runtime
+#   → zip → notarize → staple → DMG → sign → notarize → staple → verify.
+#
+# Needs once (see RELEASE.md): a "Developer ID Application" certificate in
+# your login keychain, and a notarytool keychain profile.
+#
+#   NOTARY_PROFILE=tunnels-notary scripts/release.sh
+#
+# Optional: DEVELOPER_ID="Developer ID Application: Name (TEAMID)" to pick a
+# certificate, VERSION=1.2.0, BUNDLE_ID=com.example.tunnels.
+#
+# This script never asks for a password and never prints one: notarytool
+# reads the credentials from the Keychain profile.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+
+say() { printf '\n==> %s\n' "$*"; }
+die() { printf '\nError: %s\n' "$*" >&2; exit 1; }
+
+print_store_credentials_help() {
+  local name="${NOTARY_PROFILE:-tunnels-notary}"
+  cat >&2 <<HELP
+
+No notarization profile "${name}" in the Keychain yet. Create it once (it asks
+for an app-specific password from appleid.apple.com and stores it in the
+Keychain; this script never sees it):
+
+  xcrun notarytool store-credentials "${name}" --apple-id "YOUR_APPLE_ID_EMAIL" --team-id "YOUR_TEAM_ID"
+
+Then run:
+
+  NOTARY_PROFILE=${name} scripts/release.sh
+
+HELP
+}
+
+# Runs a command that needs the Keychain. If the Keychain does not answer
+# (the Mac may be locked), waits and retries for up to 3 minutes.
+keychain_retry() {
+  local deadline=$((SECONDS + 180)) out
+  while true; do
+    if out="$("$@" 2>&1)"; then
+      [ -n "$out" ] && printf '%s\n' "$out"
+      return 0
+    fi
+    if grep -qiE "No Keychain password item found|could not find.*profile|profile.*not found" <<<"$out"; then
+      print_store_credentials_help
+      exit 1
+    fi
+    if (( SECONDS >= deadline )); then
+      printf '%s\n' "$out" >&2
+      return 1
+    fi
+    if grep -qiE "locked|User interaction is not allowed|errSecInternalComponent|errSecInteractionNotAllowed|keychain" <<<"$out"; then
+      echo "The Keychain is not answering (the Mac may be locked). Unlock it; retrying in 15 s…" >&2
+    else
+      echo "That failed; retrying in 15 s (up to 3 minutes in all):" >&2
+      printf '%s\n' "$out" | tail -n 3 >&2
+    fi
+    sleep 15
+  done
+}
+
+[ "$(uname)" = Darwin ] || die "Releases are built on a Mac."
+command -v xcrun >/dev/null || die "Xcode command line tools are missing: run xcode-select --install"
+
+if [ -z "${NOTARY_PROFILE:-}" ]; then
+  echo "NOTARY_PROFILE is not set: it names the notarytool keychain profile to use." >&2
+  print_store_credentials_help
+  exit 1
+fi
+
+say "Checking the notarization profile \"$NOTARY_PROFILE\""
+keychain_retry xcrun notarytool history --keychain-profile "$NOTARY_PROFILE" >/dev/null
+echo "OK"
+
+if [ -z "${DEVELOPER_ID:-}" ]; then
+  say "Finding the Developer ID Application certificate"
+  ids="$(keychain_retry security find-identity -v -p codesigning)"
+  DEVELOPER_ID="$(grep 'Developer ID Application' <<<"$ids" | head -n 1 | sed -E 's/.*"(.*)"/\1/' || true)"
+  [ -n "$DEVELOPER_ID" ] || die "No \"Developer ID Application\" certificate found in the Keychain. See RELEASE.md, step 1."
+fi
+echo "Signing as: $DEVELOPER_ID"
+
+VERSION="${VERSION:-$( (git describe --tags --abbrev=0 2>/dev/null || echo v1.0.0) | sed 's/^v//')}"
+export VERSION
+APP="build/Tunnels.app"
+ZIP="build/Tunnels-$VERSION.zip"
+DMG="build/Tunnels-$VERSION.dmg"
+
+say "Building and signing Tunnels $VERSION (Release, arm64 + x86_64, hardened runtime)"
+SIGN_IDENTITY="$DEVELOPER_ID" scripts/build-app.sh
+
+# Submits a file and waits. Prints the notary log if Apple rejects it.
+notarize() {
+  local file="$1" json
+  json="$(mktemp -t notary)"
+  say "Notarizing $(basename "$file") (this usually takes a few minutes)"
+  keychain_retry xcrun notarytool submit "$file" --keychain-profile "$NOTARY_PROFILE" --wait \
+      --output-format json > "$json" || true
+  local status id
+  status="$(plutil -extract status raw -o - "$json" 2>/dev/null || echo unknown)"
+  id="$(plutil -extract id raw -o - "$json" 2>/dev/null || echo "")"
+  echo "Result: $status"
+  if [ "$status" != "Accepted" ]; then
+    [ -n "$id" ] && keychain_retry xcrun notarytool log "$id" --keychain-profile "$NOTARY_PROFILE" || cat "$json"
+    die "Apple did not accept $(basename "$file"). The log above says why."
+  fi
+  rm -f "$json"
+}
+
+say "Zipping the app for notarization"
+rm -f "$ZIP"
+ditto -c -k --keepParent "$APP" "$ZIP"
+notarize "$ZIP"
+
+say "Stapling the ticket to the app"
+xcrun stapler staple "$APP"
+
+say "Making the DMG"
+STAGE="$(mktemp -d)"
+cp -R "$APP" "$STAGE/"
+ln -s /Applications "$STAGE/Applications"
+rm -f "$DMG"
+hdiutil create -volname "Tunnels" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
+rm -rf "$STAGE"
+keychain_retry codesign --force --sign "$DEVELOPER_ID" --timestamp "$DMG"
+notarize "$DMG"
+say "Stapling the ticket to the DMG"
+xcrun stapler staple "$DMG"
+
+say "Checking"
+codesign --verify --deep --strict --verbose=2 "$APP"
+codesign --verify --strict --verbose=2 "$APP/Contents/Helpers/tunnels"
+spctl -a -vv "$APP"
+spctl -a -t open --context context:primary-signature -vv "$DMG"
+xcrun stapler validate "$APP"
+xcrun stapler validate "$DMG"
+rm -f "$ZIP"
+
+say "Done: $DMG"

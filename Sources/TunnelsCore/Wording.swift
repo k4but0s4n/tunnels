@@ -1,0 +1,124 @@
+import Foundation
+
+/// Every sentence a person reads. Plain words; each problem says what
+/// happened and what to do next.
+public enum Wording {
+    static func isLoopback(_ h: String) -> Bool {
+        ["localhost", "127.0.0.1", "::1", "[::1]"].contains(h.lowercased())
+    }
+
+    /// "Forward local port 9443 to the server's port 9443"
+    public static func describe(_ f: Forward) -> String {
+        switch f.kind {
+        case .local:
+            if isLoopback(f.targetHost) {
+                return "Forward local port \(f.listenPort) to the server's port \(f.targetPort)"
+            }
+            return "Forward local port \(f.listenPort) to \(f.targetHost) port \(f.targetPort), through the server"
+        case .remote:
+            let on = f.needsGatewayPorts ? "the server's port \(f.listenPort) (on \(f.bindAddress!))" : "the server's port \(f.listenPort)"
+            if isLoopback(f.targetHost) {
+                return "Send \(on) back to this Mac's port \(f.targetPort)"
+            }
+            return "Send \(on) back to \(f.targetHost) port \(f.targetPort), through this Mac"
+        case .dynamic:
+            return "SOCKS proxy on local port \(f.listenPort), through the server"
+        }
+    }
+
+    public static func describe(_ t: Tunnel) -> String {
+        let fw = t.forwards.map(describe).joined(separator: "; ")
+        let via = t.jump.map { " via \($0.host)" } ?? ""
+        return "\(t.user.isEmpty ? "" : t.user + "@")\(t.host)\(via): \(fw)"
+    }
+
+    public static let gatewayPortsWarning =
+        "Listening on an address other than localhost only works if the server allows it (GatewayPorts in the server's SSH settings). Without it, the server quietly uses localhost. With it, anyone who can reach the server can reach this port."
+
+    public static let refusedStop = "The server refused the key. Check the key and user, then press Reconnect."
+
+    public static func refusedOnce(retryIn: TimeInterval) -> String {
+        "The server refused the key. One more try in \(duration(retryIn)); after that the tunnel stops to avoid a ban."
+    }
+
+    public static func hostKeyChanged(_ t: Tunnel) -> String {
+        "The server's identity (host key) has changed. This can mean it was reinstalled, or that someone is intercepting the connection. Check with whoever runs \(t.host). If the change is expected, remove the old key with `ssh-keygen -R \(knownHostsName(t))`, connect once in Terminal to accept the new one, then press Reconnect."
+    }
+
+    public static func hostKeyUnknown(_ t: Tunnel) -> String {
+        "This Mac does not know the server's identity (host key) yet. Connect once in Terminal with `ssh -p \(t.port) \(t.user.isEmpty ? "" : t.user + "@")\(t.host)`, check and accept the key, then press Reconnect."
+    }
+
+    static func knownHostsName(_ t: Tunnel) -> String {
+        t.port == 22 ? t.host : "'[\(t.host)]:\(t.port)'"
+    }
+
+    public static func keyNeedsAgent(_ path: String) -> String {
+        "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked. Add it once to the Keychain in Terminal with `ssh-add --apple-use-keychain \(shellQuote(path))`, then press Reconnect. The app never asks for the passphrase itself."
+    }
+
+    public static func keyMissing(_ path: String) -> String {
+        path.isEmpty ? "No key file is chosen. Edit the tunnel and pick one."
+            : "The key file \(path) is missing or cannot be read. Edit the tunnel and pick the key again."
+    }
+
+    public static func loginLimitWait(_ until: Date, now: Date, servers: [ServerKey]) -> String {
+        "Waiting \(duration(until.timeIntervalSince(now))): 3 logins to \(servers.map(\.description).joined(separator: ", ")) in the last 10 minutes. The app holds back so the server does not ban this address."
+    }
+
+    public static func problem(_ r: ExitReason, tunnel t: Tunnel) -> String {
+        switch r {
+        case .loginRefused: return refusedStop
+        case .hostKeyChanged: return hostKeyChanged(t)
+        case .hostKeyUnknown: return hostKeyUnknown(t)
+        case .localPortInUse(let p):
+            return "Local port \(p.map(String.init) ?? "") is already used by another program. Close that program or pick another port.".replacingOccurrences(of: "port  is", with: "port is")
+        case .remotePortBusy(let p):
+            return "The server's port \(p.map(String.init) ?? "") is already in use, often by an old connection that has not closed yet. The app keeps retrying.".replacingOccurrences(of: "port  is", with: "port is")
+        case .unreachable(let m): return m
+        case .closedBeforeLogin:
+            return "The server closed the connection before login. It may be busy, or limiting connections from this address. The app retries slowly."
+        case .dropped: return "The connection dropped."
+        case .other(let line): return "ssh stopped: \(line)"
+        }
+    }
+
+    /// The short line under each tunnel in the menu.
+    public static func statusLine(_ s: TunnelState, now: Date = Date()) -> String {
+        switch s {
+        case .paused: return "Paused"
+        case .connecting: return "Connecting…"
+        case .up(let since): return "Up for \(duration(now.timeIntervalSince(since)))"
+        case .waiting(let until, let reason):
+            let left = max(0, until.timeIntervalSince(now))
+            switch reason {
+            case .retry: return "Reconnecting in \(duration(left))"
+            case .loginLimit: return "Waiting \(duration(left)) (login limit)"
+            }
+        case .offline: return "Waiting for the network"
+        case .failed(let m): return "Failed: " + shortFailure(m)
+        }
+    }
+
+    /// First sentence of a failure, lowercased start: "the server refused the key".
+    static func shortFailure(_ m: String) -> String {
+        let first = m.split(separator: ".", maxSplits: 1).first.map(String.init) ?? m
+        guard let c = first.first else { return m }
+        return c.lowercased() + first.dropFirst()
+    }
+
+    /// "40 s", "12 min", "2 h", "2 h 5 min", "3 days"
+    public static func duration(_ t: TimeInterval) -> String {
+        let s = Int(t.rounded())
+        if s < 60 { return "\(max(s, 0)) s" }
+        let m = s / 60
+        if m < 60 { return "\(m) min" }
+        let h = m / 60
+        if h < 24 {
+            let rm = m % 60
+            return rm == 0 || h >= 10 ? "\(h) h" : "\(h) h \(rm) min"
+        }
+        let d = h / 24
+        return d == 1 ? "1 day" : "\(d) days"
+    }
+}

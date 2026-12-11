@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<!--
+  Not sandboxed on purpose: the App Sandbox cannot run /usr/bin/ssh with the
+  user's keys and ~/.ssh/known_hosts. The hardened runtime is on (set by
+  `codesign --options runtime`) and needs no exceptions: the app only starts
+  Apple's own /usr/bin/ssh, ssh-add and ssh-keygen.
+-->
+<dict>
+</dict>
+</plist>

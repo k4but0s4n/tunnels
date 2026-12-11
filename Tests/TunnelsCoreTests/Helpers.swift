@@ -1,0 +1,122 @@
+import XCTest
+import Foundation
+@testable import TunnelsCore
+#if canImport(Glibc)
+import Glibc
+#else
+import Darwin
+#endif
+
+/// Holds a TCP port on 127.0.0.1 so validation sees it as taken.
+final class ControlLikeListener {
+    let fd: Int32
+    let port: Int
+    init() throws {
+        #if os(Linux)
+        let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+        self.fd = fd
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = 0
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        _ = withUnsafePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) } }
+        listen(fd, 1)
+        var out = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &out) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(fd, $0, &len) } }
+        port = Int(UInt16(bigEndian: out.sin_port))
+    }
+    func close() { _ = Glibc_or_Darwin_close(fd) }
+}
+
+@inline(__always) func Glibc_or_Darwin_close(_ fd: Int32) -> Int32 {
+    #if canImport(Glibc)
+    return Glibc.close(fd)
+    #else
+    return Darwin.close(fd)
+    #endif
+}
+
+/// A stand-in for /usr/bin/ssh. Each run appends "pid args" to `calls` and
+/// behaves as the first line of `mode` says:
+///   ok          logs in, then holds the tunnel open until killed
+///   drop        logs in, then the connection drops after 0.3 s
+///   refuse      the server refuses the key
+///   hostkey     the server's host key changed
+///   unreachable the connection is refused before any login
+///   test        exits 0 (a successful `ssh … true`)
+final class FakeSSH {
+    let dir: URL
+    var path: String { dir.appendingPathComponent("ssh").path }
+
+    init() throws {
+        dir = FileManager.default.temporaryDirectory.appendingPathComponent("fakessh-" + UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let script = """
+        #!/bin/bash
+        d='\(dir.path)'
+        echo "$$ $*" >> "$d/calls"
+        mode=$(head -n1 "$d/mode" 2>/dev/null || echo ok)
+        host="${@: -1}"
+        case "$mode" in
+          ok) echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2; exec sleep 1000 ;;
+          drop) echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2; sleep 0.3; echo "Connection to $host closed by remote host." >&2; exit 255 ;;
+          refuse) echo "me@$host: Permission denied (publickey)." >&2; exit 255 ;;
+          hostkey) echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2; echo "Host key verification failed." >&2; exit 255 ;;
+          unreachable) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
+          test) exit 0 ;;
+        esac
+        """
+        try script.write(toFile: path, atomically: true, encoding: .utf8)
+        chmod(path, 0o755)
+        setMode("ok")
+    }
+
+    func setMode(_ m: String) {
+        try! (m + "\n").write(to: dir.appendingPathComponent("mode"), atomically: true, encoding: .utf8)
+    }
+
+    var calls: [String] {
+        ((try? String(contentsOf: dir.appendingPathComponent("calls"), encoding: .utf8)) ?? "")
+            .split(separator: "\n").map(String.init)
+    }
+
+    var callPIDs: [Int32] { calls.compactMap { Int32($0.split(separator: " ").first ?? "") } }
+
+    func makeKey() -> String {
+        let k = dir.appendingPathComponent("id_test_\(UUID().uuidString.prefix(6))")
+        try! "not a real key".write(to: k, atomically: true, encoding: .utf8)
+        return k.path
+    }
+
+    deinit { try? FileManager.default.removeItem(at: dir) }
+}
+
+func isAlive(_ pid: Int32) -> Bool {
+    guard pid > 0 else { return false }
+    if kill(pid, 0) != 0 { return false }
+    // A zombie still answers kill(0); check its state on Linux.
+    #if os(Linux)
+    if let s = try? String(contentsOfFile: "/proc/\(pid)/stat", encoding: .utf8),
+       let close = s.lastIndex(of: ")") {
+        let state = s[s.index(close, offsetBy: 2)]
+        if state == "Z" { return false }
+    }
+    #endif
+    return true
+}
+
+extension XCTestCase {
+    func waitUntil(_ timeout: TimeInterval = 5, _ what: String = "condition", file: StaticString = #filePath, line: UInt = #line,
+                   _ cond: () -> Bool) {
+        let end = Date().addingTimeInterval(timeout)
+        while Date() < end {
+            if cond() { return }
+            usleep(20_000)
+        }
+        XCTFail("Timed out waiting for \(what)", file: file, line: line)
+    }
+}

@@ -1,0 +1,85 @@
+import Foundation
+
+public enum WaitReason: String, Codable, Sendable {
+    /// Ordinary growing wait after a drop.
+    case retry
+    /// Held back so no more than 3 logins go to one server in 10 minutes.
+    case loginLimit
+}
+
+public enum TunnelState: Equatable, Codable, Sendable {
+    case paused
+    case connecting
+    case up(since: Date)
+    case waiting(until: Date, reason: WaitReason)
+    /// No network, or the Mac is asleep: nothing is tried until it is back.
+    case offline
+    /// Stopped for good until the person presses Reconnect.
+    case failed(message: String)
+
+    public var isUp: Bool { if case .up = self { return true }; return false }
+    public var isFailed: Bool { if case .failed = self { return true }; return false }
+}
+
+public enum EventKind: String, Codable, Sendable {
+    case started, connected, reconnected, dropped, refused, failed, paused, resumed, waiting
+}
+
+public struct TunnelEvent: Codable, Equatable, Sendable {
+    public var date: Date
+    public var kind: EventKind
+    public var detail: String?
+    public init(date: Date = Date(), kind: EventKind, detail: String? = nil) {
+        self.date = date
+        self.kind = kind
+        self.detail = detail
+    }
+}
+
+/// What the app shows for one tunnel.
+public struct RuntimeInfo: Sendable {
+    public var state: TunnelState
+    /// The last thing that went wrong, in plain words.
+    public var lastProblem: String?
+    /// Last 500 lines of ssh's stderr.
+    public var log: [String]
+    public var events: [TunnelEvent]
+    public var pid: Int32?
+}
+
+/// The look of the menu bar icon.
+public enum OverallState: String, Sendable {
+    case empty, allUp, reconnecting, failed, allPaused
+
+    public static func from(_ states: [TunnelState]) -> OverallState {
+        if states.isEmpty { return .empty }
+        if states.contains(where: { $0.isFailed }) { return .failed }
+        if states.allSatisfy({ $0 == .paused }) { return .allPaused }
+        if states.contains(where: {
+            switch $0 {
+            case .connecting, .waiting, .offline: return true
+            default: return false
+            }
+        }) { return .reconnecting }
+        return .allUp
+    }
+}
+
+/// A notification worth showing: a tunnel failed for good, or came back
+/// after more than 5 minutes down.
+public struct Notice: Sendable, Equatable {
+    public var tunnelID: UUID
+    public var title: String
+    public var body: String
+}
+
+/// A fixed-size log of the most recent lines.
+struct RingBuffer<T> {
+    let capacity: Int
+    private(set) var items: [T] = []
+    init(capacity: Int) { self.capacity = capacity }
+    mutating func append(_ x: T) {
+        items.append(x)
+        if items.count > capacity { items.removeFirst(items.count - capacity) }
+    }
+}

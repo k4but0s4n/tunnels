@@ -1,0 +1,215 @@
+import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+
+public struct Problem: Equatable, Sendable {
+    public var message: String
+    /// Warnings do not block saving.
+    public var isWarning: Bool
+    public init(_ message: String, warning: Bool = false) {
+        self.message = message
+        self.isWarning = warning
+    }
+}
+
+/// The checks made before saving a tunnel.
+public enum TunnelValidator {
+    /// - Parameters:
+    ///   - others: the other saved tunnels (to catch two tunnels on one port).
+    ///   - portsHeldByThisTunnel: local ports the tunnel being edited holds
+    ///     right now, which are of course "in use".
+    ///   - checkSystem: check ports, files and DNS for real (off in some tests).
+    public static func validate(_ t: Tunnel, others: [Tunnel] = [], portsHeldByThisTunnel: Set<Int> = [],
+                                checkSystem: Bool = true) -> [Problem] {
+        var p: [Problem] = []
+        if t.name.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("Give the tunnel a name.")) }
+        if t.host.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("Enter the server's address.")) }
+        if !(1...65535).contains(t.port) { p.append(Problem("The SSH port must be between 1 and 65535 (usually 22).")) }
+        if t.user.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("Enter the user name to log in with.")) }
+        if t.forwards.isEmpty { p.append(Problem("Add at least one forward.")) }
+
+        var seenLocal = Set<Int>()
+        let otherLocal = Set(others.filter { $0.id != t.id }.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
+        for f in t.forwards {
+            if !(1...65535).contains(f.listenPort) { p.append(Problem("Port \(f.listenPort) is not a valid port (1 to 65535).")); continue }
+            if f.kind != .dynamic {
+                if f.targetHost.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("\(Wording.describe(f)): enter where the traffic goes.")) }
+                if !(1...65535).contains(f.targetPort) { p.append(Problem("Target port \(f.targetPort) is not a valid port (1 to 65535).")) }
+            }
+            if f.kind == .remote {
+                if f.needsGatewayPorts { p.append(Problem(Wording.gatewayPortsWarning, warning: true)) }
+                continue
+            }
+            if !seenLocal.insert(f.listenPort).inserted {
+                p.append(Problem("Local port \(f.listenPort) is used twice in this tunnel."))
+            } else if otherLocal.contains(f.listenPort) {
+                p.append(Problem("Local port \(f.listenPort) is already used by another tunnel."))
+            } else if checkSystem && !portsHeldByThisTunnel.contains(f.listenPort) && !isLocalPortFree(f.listenPort) {
+                p.append(Problem("Local port \(f.listenPort) is already used by another program. Pick another port, or close that program."))
+            }
+        }
+
+        if checkSystem {
+            if let m = keyProblem(t.keyPath) { p.append(Problem(m)) }
+            if let j = t.jump {
+                if j.host.isEmpty { p.append(Problem("Enter the jump host's address, or remove the jump host.")) }
+                if let m = keyProblem(j.keyPath) { p.append(Problem("Jump host: " + m)) }
+                if !j.host.isEmpty && !resolves(j.host) {
+                    p.append(Problem("The jump host \(j.host) could not be found. Check the name and your network."))
+                }
+                // The target is resolved by the jump host, not by this Mac.
+            } else if !t.host.isEmpty && !resolves(t.host) {
+                p.append(Problem("The server \(t.host) could not be found. Check the name and your network."))
+            }
+        }
+        return p
+    }
+
+    public static func keyProblem(_ path: String) -> String? {
+        if path.isEmpty { return "Choose the key file to log in with." }
+        var isDir: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isDir), !isDir.boolValue else {
+            return "The key file \(path) does not exist. Pick it again."
+        }
+        guard FileManager.default.isReadableFile(atPath: path) else {
+            return "The key file \(path) cannot be read. Check its permissions (chmod 600)."
+        }
+        if path.hasSuffix(".pub") {
+            return "\((path as NSString).lastPathComponent) is the public half of the key. Pick the private key file (the same name without .pub)."
+        }
+        return nil
+    }
+
+    /// True if nothing listens on the port on this Mac's loopback.
+    public static func isLocalPortFree(_ port: Int) -> Bool {
+        #if os(Linux)
+        let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
+        #else
+        let fd = socket(AF_INET, SOCK_STREAM, 0)
+        #endif
+        guard fd >= 0 else { return true }
+        defer { close(fd) }
+        var yes: Int32 = 1
+        setsockopt(fd, SOL_SOCKET, SO_REUSEADDR, &yes, socklen_t(MemoryLayout<Int32>.size))
+        var addr = sockaddr_in()
+        addr.sin_family = sa_family_t(AF_INET)
+        addr.sin_port = in_port_t(UInt16(port).bigEndian)
+        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        let r = withUnsafePointer(to: &addr) {
+            $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
+        }
+        return r == 0
+    }
+
+    /// True if the name resolves (may take a moment: call off the main thread).
+    public static func resolves(_ host: String) -> Bool {
+        var hints = addrinfo()
+        #if os(Linux)
+        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        #else
+        hints.ai_socktype = SOCK_STREAM
+        #endif
+        var res: UnsafeMutablePointer<addrinfo>?
+        let h = host.hasPrefix("[") && host.hasSuffix("]") ? String(host.dropFirst().dropLast()) : host
+        let r = getaddrinfo(h, nil, &hints, &res)
+        if res != nil { freeaddrinfo(res) }
+        return r == 0
+    }
+}
+
+/// Looks at a private key file without decrypting it.
+public enum KeyInspector {
+    /// True when the key file is protected by a passphrase.
+    public static func isEncrypted(path: String) -> Bool {
+        guard let text = try? String(contentsOfFile: path, encoding: .utf8) else { return false }
+        if text.contains("ENCRYPTED") { return true } // PEM / PKCS#8
+        guard text.contains("BEGIN OPENSSH PRIVATE KEY") else { return false }
+        let body = text.components(separatedBy: .newlines)
+            .filter { !$0.hasPrefix("-----") }
+            .joined()
+        guard let data = Data(base64Encoded: body) else { return false }
+        // "openssh-key-v1\0" then a length-prefixed cipher name.
+        let magic = Array("openssh-key-v1".utf8) + [0]
+        let bytes = [UInt8](data)
+        guard bytes.count > magic.count + 4, Array(bytes[0..<magic.count]) == magic else { return false }
+        let i = magic.count
+        let len = Int(bytes[i]) << 24 | Int(bytes[i + 1]) << 16 | Int(bytes[i + 2]) << 8 | Int(bytes[i + 3])
+        guard bytes.count >= i + 4 + len else { return false }
+        let cipher = String(decoding: bytes[(i + 4)..<(i + 4 + len)], as: UTF8.self)
+        return cipher != "none"
+    }
+}
+
+/// Checks made just before each start, so a launch that is bound to fail
+/// never costs a login attempt at the server.
+public protocol Preflight: Sendable {
+    /// Returns a plain-words problem, or nil when ssh may start.
+    func check(_ t: Tunnel) -> String?
+}
+
+public struct StandardPreflight: Preflight {
+    public init() {}
+    public func check(_ t: Tunnel) -> String? {
+        if let m = keyCheck(t.keyPath) { return m }
+        if let j = t.jump, let m = keyCheck(j.keyPath) { return "Jump host: " + m }
+        return nil
+    }
+
+    func keyCheck(_ path: String) -> String? {
+        if TunnelValidator.keyProblem(path) != nil { return Wording.keyMissing(path) }
+        #if os(macOS)
+        if KeyInspector.isEncrypted(path: path) && !AgentCheck.keyIsUnlocked(path) {
+            return Wording.keyNeedsAgent(path)
+        }
+        #endif
+        return nil
+    }
+}
+
+#if os(macOS)
+/// Is a passphrase key usable without a prompt (in the agent, or loadable
+/// from the macOS Keychain)? Runs only local commands; nothing goes to the
+/// server.
+enum AgentCheck {
+    static func keyIsUnlocked(_ path: String) -> Bool {
+        guard let fp = fingerprint(path) else { return true } // can't tell: let ssh try
+        if agentFingerprints().contains(fp) { return true }
+        // Load keys whose passphrase is saved in the Keychain. Never prompts.
+        _ = run("/usr/bin/ssh-add", ["--apple-load-keychain", "-q"])
+        return agentFingerprints().contains(fp)
+    }
+
+    static func fingerprint(_ path: String) -> String? {
+        let pub = FileManager.default.fileExists(atPath: path + ".pub") ? path + ".pub" : path
+        guard let out = run("/usr/bin/ssh-keygen", ["-l", "-E", "sha256", "-f", pub]) else { return nil }
+        return out.split(separator: " ").dropFirst().first.map(String.init)
+    }
+
+    static func agentFingerprints() -> Set<String> {
+        guard let out = run("/usr/bin/ssh-add", ["-l", "-E", "sha256"]) else { return [] }
+        return Set(out.split(separator: "\n").compactMap { $0.split(separator: " ").dropFirst().first.map(String.init) })
+    }
+
+    static func run(_ path: String, _ args: [String]) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = args
+        p.standardInput = FileHandle.nullDevice
+        var env = ProcessInfo.processInfo.environment
+        env.removeValue(forKey: "SSH_ASKPASS")
+        env["SSH_ASKPASS_REQUIRE"] = "never"
+        env.removeValue(forKey: "DISPLAY")
+        p.environment = env
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+    }
+}
+#endif
