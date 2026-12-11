@@ -289,7 +289,10 @@ final class ControlSocketTests: XCTestCase {
         let manager = TunnelManager(store: store, supervisor: sup)
         manager.start()
 
-        let path = dir.appendingPathComponent("c.sock").path
+        // macOS limits a Unix socket path to 104 bytes and the temporary
+        // folder is too deep for that, so the socket goes in /tmp.
+        let path = "/tmp/tunnels-test-\(UUID().uuidString.prefix(8)).sock"
+        defer { unlink(path) }
         let server = ControlServer(path: path, handler: manager.handle)
         try server.start()
         defer { server.stop() }

@@ -4,7 +4,7 @@
 <!--
   Not sandboxed on purpose: the App Sandbox cannot run /usr/bin/ssh with the
   user's keys and ~/.ssh/known_hosts. The hardened runtime is on (set by
-  `codesign --options runtime`) and needs no exceptions: the app only starts
+  codesign with the runtime option) and needs no exceptions: the app only starts
   Apple's own /usr/bin/ssh, ssh-add and ssh-keygen.
 -->
 <dict>
