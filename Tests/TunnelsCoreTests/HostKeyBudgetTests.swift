@@ -69,3 +69,12 @@ final class HostKeysTests: XCTestCase {
     }
     #endif
 }
+
+final class ShortFailureTests: XCTestCase {
+    func testFirstSentenceKeepsPathsWhole() {
+        XCTAssertEqual(Wording.shortFailure(Wording.keyMissing("/Users/me/.ssh/id_ed25519")),
+                       "the key file /Users/me/.ssh/id_ed25519 is missing or cannot be read")
+        XCTAssertEqual(Wording.shortFailure(Wording.refusedStop), "the server refused the key")
+        XCTAssertEqual(Wording.shortFailure("The connection dropped."), "the connection dropped")
+    }
+}

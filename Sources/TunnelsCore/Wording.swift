@@ -102,7 +102,10 @@ public enum Wording {
 
     /// First sentence of a failure, lowercased start: "the server refused the key".
     static func shortFailure(_ m: String) -> String {
-        let first = m.split(separator: ".", maxSplits: 1).first.map(String.init) ?? m
+        // A sentence ends at ". " or at the end, never at a dot inside a path
+        // or a host name ("/Users/me/.ssh/id", "cloud-01.example.net").
+        var first = m.components(separatedBy: ". ").first ?? m
+        if first.hasSuffix(".") { first.removeLast() }
         guard let c = first.first else { return m }
         return c.lowercased() + first.dropFirst()
     }

@@ -70,6 +70,11 @@ standard materials on macOS 14 and 15.
 - Building needs Xcode 26 or later (for the Liquid Glass APIs). The app
   still runs on macOS 14.
 
+### Fixed
+
+- A stopped tunnel's short status was cut off at the first dot, even when
+  the dot was inside a path such as `~/.ssh`.
+
 ## [0.8.0] - 2026-12-11
 
 The first versioned build, signed with a Developer ID certificate. It was
