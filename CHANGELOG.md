@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-11
+
 ### Added
 
 - Tunnels is open source under the MIT License (`LICENSE`). Settings → About
@@ -139,6 +141,7 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/k4but0s4n/tunnels/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/k4but0s4n/tunnels/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/k4but0s4n/tunnels/releases/tag/v0.8.0
