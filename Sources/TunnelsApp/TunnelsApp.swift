@@ -36,12 +36,14 @@ struct TunnelsApp: App {
 
         WindowGroup("Tunnel", id: "editor", for: EditorTarget.self) { $target in
             EditorView(target: target ?? EditorTarget())
+                .opensInFront()
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
 
         WindowGroup("Log", id: "log", for: UUID.self) { $id in
             LogView(selection: id)
+                .opensInFront()
                 .environmentObject(model)
         }
         .defaultSize(width: 980, height: 700)
@@ -49,6 +51,7 @@ struct TunnelsApp: App {
         WindowGroup("Test connection", id: "test", for: UUID.self) { $id in
             if let id {
                 TestConnectionWindow(tunnelID: id)
+                .opensInFront()
                     .environmentObject(model)
             }
         }
@@ -57,6 +60,7 @@ struct TunnelsApp: App {
         WindowGroup("Server identity", id: "trust", for: TrustTarget.self) { $target in
             if let target {
                 TrustView(target: target)
+                .opensInFront()
                     .environmentObject(model)
             }
         }
@@ -64,12 +68,14 @@ struct TunnelsApp: App {
 
         Window("Welcome to Tunnels", id: "onboarding") {
             OnboardingView()
+                .opensInFront()
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
 
         Settings {
             SettingsView()
+                .opensInFront()
                 .environmentObject(model)
         }
     }

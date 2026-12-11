@@ -14,6 +14,11 @@ Tunnels and how a release is made.
 - Tunnels is open source under the MIT License (`LICENSE`). Settings → About
   and the README say so.
 
+### Fixed
+
+- Settings, the editor, the log and the other windows opened behind the app
+  you were using. They now open in front and take the keyboard.
+
 ## [0.9.0] - 2026-12-11
 
 A new look based on the design mockup: Liquid Glass on macOS 26, with

@@ -176,3 +176,51 @@ enum UptimeSegment: Equatable {
         }
     }
 }
+
+// MARK: - Bringing windows to the front
+
+/// Tunnels has no Dock icon, so macOS does not always bring its windows in
+/// front of the app you were using. Every window uses this: when it appears
+/// (or is opened again), the app activates and the window comes to the front
+/// and takes the keyboard.
+struct BringToFront: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { FrontView() }
+    func updateNSView(_ nsView: NSView, context: Context) {}
+
+    final class FrontView: NSView {
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            guard let window else { return }
+            DispatchQueue.main.async { Self.raise(window) }
+        }
+
+        static func raise(_ window: NSWindow) {
+            if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+            window.collectionBehavior.insert(.moveToActiveSpace)
+            // Lift it above other apps' windows for a moment, even if macOS
+            // keeps another app active, then let it behave like any window.
+            window.level = .floating
+            window.makeKeyAndOrderFront(nil)
+            window.orderFrontRegardless()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { window.level = .normal }
+        }
+    }
+}
+
+extension View {
+    /// Opens this window in front of other apps. See `BringToFront`.
+    func opensInFront() -> some View {
+        background(BringToFront().frame(width: 0, height: 0))
+    }
+}
+
+/// Brings every visible Tunnels window that has the given identifier, or the
+/// last one, to the front; for windows that were already open.
+@MainActor
+enum WindowRaiser {
+    static func raise(matching id: String? = nil) {
+        let windows = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.canBecomeKey }
+        let target = id.flatMap { i in windows.last { $0.identifier?.rawValue.hasPrefix(i) == true } } ?? windows.last
+        if let w = target { BringToFront.FrontView.raise(w) }
+    }
+}

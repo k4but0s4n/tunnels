@@ -4,6 +4,15 @@ import TunnelsCore
 /// The glass panel under the menu bar icon.
 struct PanelView: View {
     @EnvironmentObject private var model: AppModel
+    @Environment(\.openSettings) private var openSettings
+
+    private func openSettingsInFront() {
+        NSApp.activate()
+        openSettings()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) {
+            MainActor.assumeIsolated { WindowRaiser.raise(matching: "com_apple_SwiftUI_Settings") }
+        }
+    }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -90,7 +99,8 @@ struct PanelView: View {
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
                 Divider()
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
-                SettingsLink { Text("Settings…") }
+                Button("Settings…") { openSettingsInFront() }
+                    .keyboardShortcut(",")
                 Divider()
                 Button("Quit Tunnels") { NSApp.terminate(nil) }
             } label: {
