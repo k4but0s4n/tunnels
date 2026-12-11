@@ -98,6 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         // No Dock icon (also set by LSUIElement in Info.plist).
         NSApp.setActivationPolicy(.accessory)
+        // While a window is open, show in Cmd-Tab and the Dock.
+        MainActor.assumeIsolated { DockPresence.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }
     }
 

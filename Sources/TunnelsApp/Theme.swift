@@ -224,3 +224,44 @@ enum WindowRaiser {
         if let w = target { BringToFront.FrontView.raise(w) }
     }
 }
+
+// MARK: - Cmd-Tab while a window is open
+
+/// Tunnels is a menu bar app (no Dock icon), and macOS leaves such apps out
+/// of Cmd-Tab and the Dock. So while one of its windows (Settings, a tunnel,
+/// the log…) is open, it becomes a normal app: it shows in Cmd-Tab and the
+/// Dock, and you can switch back to it. When the last window closes it goes
+/// back to living in the menu bar only.
+@MainActor
+final class DockPresence {
+    static let shared = DockPresence()
+    private var observers: [NSObjectProtocol] = []
+
+    func start() {
+        let nc = NotificationCenter.default
+        for name in [NSWindow.didBecomeKeyNotification, NSWindow.didBecomeMainNotification,
+                     NSWindow.willCloseNotification, NSWindow.didMiniaturizeNotification] {
+            observers.append(nc.addObserver(forName: name, object: nil, queue: .main) { _ in
+                // After the window has finished opening or closing.
+                DispatchQueue.main.async { MainActor.assumeIsolated { DockPresence.shared.update() } }
+            })
+        }
+    }
+
+    /// A window of ours that a person would want to switch back to: titled,
+    /// not the menu bar panel, and not closing.
+    static func isAppWindow(_ w: NSWindow) -> Bool {
+        (w.isVisible || w.isMiniaturized) && w.styleMask.contains(.titled) && !(w is NSPanel)
+            && w.className != "NSStatusBarWindow" && !w.className.contains("MenuBarExtra")
+    }
+
+    func update() {
+        let wanted: NSApplication.ActivationPolicy = NSApp.windows.contains(where: Self.isAppWindow) ? .regular : .accessory
+        guard NSApp.activationPolicy() != wanted else { return }
+        NSApp.setActivationPolicy(wanted)
+        if wanted == .regular {
+            // The Dock icon appears; keep our window in front.
+            if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
+        }
+    }
+}

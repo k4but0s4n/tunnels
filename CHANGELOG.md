@@ -9,6 +9,13 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- Cmd-Tab could not bring back Settings, a tunnel's window or the log once
+  you switched to another app. While one of these windows is open, Tunnels
+  now shows in Cmd-Tab and the Dock, and goes back to the menu bar only
+  when you close the last one.
+
 ## [0.9.1] - 2026-12-11
 
 ### Added
