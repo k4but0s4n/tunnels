@@ -35,6 +35,7 @@ sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" \
     -e "s/__COPYRIGHT__/© $(date +%Y)/" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 for f in "$APP/Contents/MacOS/Tunnels" "$APP/Contents/Helpers/tunnels"; do
   echo "  $(lipo -archs "$f")  ${f#build/}"

@@ -24,9 +24,13 @@ host, and whether the tunnel is paused. See [Files](files.md).
   [How Tunnels keeps you from being banned](staying-unbanned.md#the-ssh-command).
 - `/usr/bin/ssh-keygen -l` to read a key's fingerprint, and `/usr/bin/ssh-add
   -l` and `--apple-load-keychain` to see which keys are unlocked.
+- `/usr/bin/ssh-keyscan`, only when you open **Check its identity…** for a
+  new server, to show its fingerprint. It counts against the login limit.
+- `/usr/sbin/lsof`, to name the program that holds a port that you typed in
+  the editor. This is local only.
 
-Each runs as a child process with `SSH_ASKPASS` removed, so nothing can pop
-up a password prompt.
+None of them can ask for a password: ssh runs in batch mode, and the key
+checks run with `SSH_ASKPASS` removed.
 
 ## How the app is built
 
@@ -36,7 +40,8 @@ up a password prompt.
   and `known_hosts`, so Tunnels runs without it, like Terminal.
 - **No third-party code.** Only Apple's frameworks.
 - **Host-key checking is always on**, and a changed key is never accepted for
-  you.
+  you. A new server's key is added to `known_hosts` only after you compare
+  its fingerprint and confirm it.
 - **Local-only control.** The `tunnels` command reaches the app over a Unix
   socket (mode 600) in your own folder, so other users on the Mac cannot use
   it.

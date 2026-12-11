@@ -1,0 +1,385 @@
+import SwiftUI
+import TunnelsCore
+
+/// The glass panel under the menu bar icon.
+struct PanelView: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+                .padding(.horizontal, 16)
+                .padding(.top, 14)
+                .padding(.bottom, 10)
+
+            if let n = model.notice {
+                NoticeBanner(text: n) { model.notice = nil }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 8)
+            }
+
+            if model.tunnels.isEmpty {
+                EmptyPanel()
+                    .padding(.horizontal, 12)
+            } else {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(model.tunnels) { t in
+                            TunnelCard(tunnel: t)
+                        }
+                    }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 4)
+                }
+                .scrollIndicators(.never)
+                .frame(maxHeight: 560)
+                .fixedSize(horizontal: false, vertical: true)
+            }
+
+            footer
+                .padding(12)
+        }
+        .frame(width: 400)
+        .overlay(alignment: .bottom) {
+            if let toast = model.toast {
+                Text(toast)
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 8)
+                    .glassSurface(cornerRadius: 20)
+                    .padding(.bottom, 58)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(duration: 0.3), value: model.toast)
+    }
+
+    private var header: some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Tunnels").font(.title3.weight(.semibold))
+                Text(model.summary)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+            Spacer()
+            if !model.tunnels.isEmpty {
+                if model.anyRunning {
+                    Button("Pause all") { model.pauseAll() }.softButton().controlSize(.small)
+                } else {
+                    Button("Resume all") { model.resumeAll() }.softButton().controlSize(.small)
+                }
+            }
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button {
+                model.show(.editor(EditorTarget()))
+            } label: {
+                Label("New tunnel", systemImage: "plus")
+            }
+            .prominentButton()
+            .keyboardShortcut("n")
+
+            Spacer()
+
+            Menu {
+                Button("Log and history") { model.show(.log(model.expanded)) }
+                Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
+                Divider()
+                Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+                SettingsLink { Text("Settings…") }
+                Divider()
+                Button("Quit Tunnels") { NSApp.terminate(nil) }
+            } label: {
+                Image(systemName: "ellipsis")
+                    .frame(width: 22, height: 18)
+            }
+            .menuStyle(.borderlessButton)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .accessibilityLabel("More")
+        }
+    }
+}
+
+struct NoticeBanner: View {
+    let text: String
+    let onClose: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            Image(systemName: "info.circle.fill").foregroundStyle(.blue)
+            Text(text).font(.callout).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button("OK", action: onClose).controlSize(.small)
+        }
+        .padding(10)
+        .card()
+    }
+}
+
+/// The panel before the first tunnel.
+struct EmptyPanel: View {
+    @EnvironmentObject private var model: AppModel
+    private let hosts = SSHConfig.load().hostAliases
+
+    var body: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                Circle().fill(Color.accentColor.opacity(0.12)).frame(width: 72, height: 72)
+                Image(systemName: "point.3.filled.connected.trianglepath.dotted")
+                    .font(.system(size: 30, weight: .medium))
+                    .foregroundStyle(Color.accentColor)
+            }
+            .padding(.top, 8)
+            Text("Add your first tunnel").font(.headline)
+            Text("Reach a service on your server as if it ran on this Mac, or let your server reach this Mac. Tunnels keeps it up after sleep and network changes.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+            if !hosts.isEmpty {
+                Button("Import from ~/.ssh/config (\(hosts.count) host\(hosts.count == 1 ? "" : "s"))") {
+                    model.show(.onboarding)
+                }
+                .softButton()
+            }
+            Label {
+                Text("Tunnels only offers the key you choose, and never more than 3 logins to a server in 10 minutes, so a server's ban rules never lock you out.")
+                    .fixedSize(horizontal: false, vertical: true)
+            } icon: {
+                Image(systemName: "checkmark.shield")
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            .padding(10)
+            .card()
+        }
+        .padding(16)
+        .card(cornerRadius: 16)
+    }
+}
+
+/// One tunnel. Click to open it; failed tunnels show what to do at once.
+struct TunnelCard: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    let tunnel: Tunnel
+    @State private var hovering = false
+
+    private var isOpen: Bool { model.expanded == tunnel.id }
+
+    var body: some View {
+        let state = model.state(tunnel.id)
+        VStack(alignment: .leading, spacing: 10) {
+            Button {
+                withAnimation(reduceMotion ? nil : .spring(duration: 0.35, bounce: 0.2)) {
+                    model.expanded = isOpen ? nil : tunnel.id
+                }
+            } label: {
+                HStack(alignment: .top, spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(tunnel.name)
+                            .font(.body.weight(.semibold))
+                            .lineLimit(1)
+                        Text(Route.line(tunnel))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    VStack(alignment: .trailing, spacing: 4) {
+                        StatusPill(state: state, now: model.now, retryStart: model.waitStart(tunnel.id))
+                        KindBadge(text: Route.kind(tunnel))
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityHint(isOpen ? "Closes the details" : "Shows the details")
+
+            if case .failed(let message) = state {
+                failure(message)
+            }
+            if isOpen {
+                details
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+            }
+        }
+        .padding(12)
+        .card(highlighted: hovering || isOpen)
+        .onHover { hovering = $0 }
+        .contextMenu { actionsMenu(state) }
+    }
+
+    @ViewBuilder
+    private func failure(_ message: String) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(message)
+                .font(.callout)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                if let kind = model.hostKeyProblem(tunnel.id) {
+                    Button(kind == .unknown ? "Check its identity…" : "What changed…") {
+                        model.show(.trust(TrustTarget(kind: kind, host: tunnel.host, port: tunnel.port, tunnelID: tunnel.id)))
+                    }
+                    .prominentButton()
+                } else {
+                    Button("Reconnect") { model.reconnect(tunnel.id) }.prominentButton()
+                }
+                Button("Edit…") { model.show(.editor(EditorTarget(id: tunnel.id))) }.softButton()
+                Button("Show log") { model.show(.log(tunnel.id)) }.softButton()
+            }
+            .controlSize(.small)
+        }
+        .padding(10)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.red.opacity(0.08)))
+    }
+
+    private var details: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            VStack(alignment: .leading, spacing: 6) {
+                SectionTitle("Forwards")
+                ForEach(tunnel.forwards) { f in
+                    HStack {
+                        Text(Wording.describe(f))
+                            .font(.callout)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Spacer(minLength: 4)
+                        if f.kind == .local && model.state(tunnel.id).isUp {
+                            Button("Open ↗") { model.open(port: f.listenPort) }
+                                .buttonStyle(.link)
+                                .help("Opens http://localhost:\(f.listenPort) in your browser")
+                        }
+                    }
+                }
+                if let j = tunnel.jump {
+                    Text("Through the jump host \(j.host)")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            let events = Array((model.info[tunnel.id]?.events ?? []).suffix(3).reversed())
+            if !events.isEmpty {
+                VStack(alignment: .leading, spacing: 4) {
+                    SectionTitle("Recently")
+                    ForEach(events.indices, id: \.self) { i in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text(events[i].date.formatted(date: .omitted, time: .shortened))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .leading)
+                            Text(EventWords.sentence(events[i]))
+                                .font(.caption)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 4) {
+                UptimeBar(segments: model.history.segments(tunnel.id, now: model.now))
+                HStack {
+                    Text("24 h ago")
+                    Spacer()
+                    if let p = model.history.summary(tunnel.id, now: model.now).percentUp {
+                        Text("\(p)% up").fontWeight(.medium)
+                    }
+                    Spacer()
+                    Text("now")
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 6) {
+                if tunnel.paused {
+                    Button("Resume") { model.resume(tunnel.id) }
+                } else {
+                    Button("Reconnect now") { model.reconnect(tunnel.id) }
+                }
+                Button("Copy command") { model.copyCommand(tunnel.id) }
+                Button("Log") { model.show(.log(tunnel.id)) }
+                Button("Edit…") { model.show(.editor(EditorTarget(id: tunnel.id))) }
+                Spacer(minLength: 0)
+                Menu {
+                    actionsMenu(model.state(tunnel.id))
+                } label: {
+                    Image(systemName: "ellipsis.circle")
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .accessibilityLabel("More actions")
+            }
+            .softButton()
+            .controlSize(.small)
+        }
+    }
+
+    @ViewBuilder
+    private func actionsMenu(_ state: TunnelState) -> some View {
+        if tunnel.paused {
+            Button("Resume") { model.resume(tunnel.id) }
+        } else {
+            Button("Pause") { model.pause(tunnel.id) }
+        }
+        Button("Reconnect now") { model.reconnect(tunnel.id) }
+        Button("Test connection…") { model.show(.test(tunnel.id)) }
+        Divider()
+        Button("Edit…") { model.show(.editor(EditorTarget(id: tunnel.id))) }
+        Button("Copy the command") { model.copyCommand(tunnel.id) }
+        Button("Show log") { model.show(.log(tunnel.id)) }
+        Divider()
+        Button("Remove…", role: .destructive) { model.remove(tunnel.id) }
+    }
+}
+
+struct SectionTitle: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text.uppercased())
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .tracking(0.6)
+    }
+}
+
+/// Events in plain words.
+enum EventWords {
+    static func label(_ k: EventKind) -> String {
+        switch k {
+        case .started: return "Started"
+        case .connected: return "Connected"
+        case .reconnected: return "Back up"
+        case .dropped: return "Dropped"
+        case .refused: return "The server refused the key"
+        case .failed: return "Stopped"
+        case .paused: return "Paused"
+        case .resumed: return "Resumed"
+        case .waiting: return "Waiting"
+        }
+    }
+
+    static func symbol(_ k: EventKind) -> (String, Color) {
+        switch k {
+        case .started, .resumed: return ("play.circle", .secondary)
+        case .connected, .reconnected: return ("checkmark.circle.fill", .green)
+        case .dropped: return ("bolt.horizontal.circle", .orange)
+        case .refused, .failed: return ("exclamationmark.triangle.fill", .red)
+        case .paused: return ("pause.circle", .secondary)
+        case .waiting: return ("hourglass", .orange)
+        }
+    }
+
+    /// "Dropped: The connection dropped."
+    static func sentence(_ e: TunnelEvent) -> String {
+        guard let d = e.detail, !d.isEmpty else { return label(e.kind) }
+        return "\(label(e.kind)): \(d)"
+    }
+}

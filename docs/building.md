@@ -3,8 +3,10 @@
 ## What you need
 
 - macOS 14 or later.
-- Xcode 15 or later (Swift 5.9 or later). Building the universal app (Apple
-  silicon and Intel) needs the full Xcode, not just the Command Line Tools.
+- Xcode 26 or later. The app uses the Liquid Glass APIs from the macOS 26
+  SDK. It still runs on macOS 14 and 15, where it falls back to standard
+  materials. Building the universal app (Apple silicon and Intel) needs the
+  full Xcode, not just the Command Line Tools.
 - For the end-to-end tests: Docker.
 
 If `xcode-select -p` points at the Command Line Tools, either switch it with
@@ -61,6 +63,12 @@ The end-to-end tests check that:
 - a wrong key stops after exactly 2 connections, each offering only that key,
   even with four other keys loaded in the agent;
 - an unknown host key stops at once.
+
+## The app icon
+
+`Resources/AppIcon.icns` is drawn by code. To change it, edit
+`scripts/make-icon.swift` and run `scripts/make-icon.sh`. The script writes
+`Resources/Icon/icon-1024.png` and the `.icns` file.
 
 ## Running two copies
 

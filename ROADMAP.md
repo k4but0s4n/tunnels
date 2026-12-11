@@ -181,10 +181,10 @@ run by the project, and telemetry.
 
 ## Order
 
-| Milestone | Contents | Rough size |
+| Milestone | Contents | Status |
 |---|---|---|
-| 0.9 "Open" | Licence, CONTRIBUTING, CI, Swift 6, diagnostics | 2–3 days |
-| 0.10 "Glass" | 1.1–1.4: icon, panel, onboarding, editor | 1–2 weeks |
-| 0.11 "Trust" | 1.5–1.7: trust a server, log view, notifications | 4–5 days |
-| **1.0** | 1.8 app icon, signed releases, Sparkle, Homebrew, release checklist | 3–4 days |
+| 0.8.0 | Versioning, documentation, Developer ID signing | Done |
+| 0.9.0 "Glass and Trust" | 1.1–1.7: glass panel, onboarding, editor, test steps, trusting a server, log and history, notifications, app icon | Done |
+| 0.10 "Open" | Licence, CI, Swift 6, diagnostics | Next |
+| **1.0** | Sparkle updates, Homebrew, hotkey, release checklist | Later |
 | 1.1 | Phase 2 | 2 weeks |

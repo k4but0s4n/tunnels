@@ -1,12 +1,12 @@
 # Command line
 
-The app contains a `tunnels` command. To install it once:
+The app contains a `tunnels` command. Install it from **Settings → General →
+Command line → Install**, which links it into `~/.local/bin`. To install it
+for every user instead:
 
 ```bash
 sudo ln -sf /Applications/Tunnels.app/Contents/Helpers/tunnels /usr/local/bin/tunnels
 ```
-
-Settings shows the same command, with the path of your copy of the app.
 
 ## Commands
 

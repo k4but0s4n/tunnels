@@ -9,10 +9,71 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-11
+
+A new look based on the design mockup: Liquid Glass on macOS 26, with
+standard materials on macOS 14 and 15.
+
+### Added
+
+- **A glass panel instead of a plain menu.**
+  - It opens with a summary, such as "2 up · 1 reconnecting · 1 needs you".
+  - Each tunnel is a card with its route, its kind, and a status label that
+    uses shape, colour and words.
+  - While a tunnel waits to reconnect, a ring counts down. It stays still
+    when Reduce motion is on.
+  - Clicking a card opens it: the forwards in words, with **Open ↗** for web
+    ports; recent events; a bar of the last 24 hours; and quick actions.
+  - A stopped tunnel shows what happened and what to do.
+- **The menu bar icon** has a different shape for each state: all up,
+  reconnecting, needs you, and all paused.
+- **A first-run welcome screen** lists the servers in `~/.ssh/config`. Each
+  server shows whether it is ready, has a key with a passphrase, uses a jump
+  host or needs a key. An editor opens, filled in, for each server you pick.
+- **A screen for when there are no tunnels yet**, with **New tunnel** and
+  **Import from ~/.ssh/config**.
+- **A new editor.** It has:
+  - a choice of Forward, Reverse or SOCKS;
+  - a diagram of where the traffic goes;
+  - checks as you type: the server name is found, the key is readable, and
+    the app holding a busy port is named, with a free port offered;
+  - templates: web app, database, browsing proxy, local dev server;
+  - a live preview of the exact ssh command;
+  - how many logins a test would use;
+  - **Save and start**.
+- **Test connection as steps:** find the server, connect, check its identity,
+  log in. It stops where something fails, says what to check and offers
+  **Copy the public key**. It never sends a login to a server whose identity
+  is not known yet.
+- **Trusting a new server in the app.** You compare its fingerprint, and
+  Tunnels adds the key to `~/.ssh/known_hosts`, only when you confirm it.
+  Reading the key counts against the login limit.
+- **A clear warning when a server's identity changed.** It shows the old and
+  new fingerprints, and the exact command to remove the old key. A changed
+  key is still never accepted for you.
+- **Log and history** in one window, with a sidebar:
+  - a bar of the last 24 hours (kept across restarts in `history.json`);
+  - "96% up · 3 drops · longest 7 min";
+  - a timeline in plain words;
+  - ssh output you can search, copy and save.
+- **Notifications with Reconnect and Show log buttons.** Several failures at
+  once become one notification, and each kind can be turned off.
+- **Settings in tabs:**
+  - **General**: notifications, and installing the `tunnels` command into
+    `~/.local/bin` without a password;
+  - **Keys**: each key and whether it is unlocked;
+  - **About**.
+- **A new app icon.**
+
+### Changed
+
+- Building needs Xcode 26 or later (for the Liquid Glass APIs). The app
+  still runs on macOS 14.
+
 ## [0.8.0] - 2026-12-11
 
-The first versioned build. It is signed with a Developer ID certificate and
-notarized by Apple.
+The first versioned build, signed with a Developer ID certificate. It was
+tagged but not published as a download.
 
 ### Added
 
@@ -55,5 +116,6 @@ notarized by Apple.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/k4but0s4n/tunnels/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/k4but0s4n/tunnels/releases/tag/v0.8.0

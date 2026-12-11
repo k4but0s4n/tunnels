@@ -13,6 +13,7 @@ The folder can be read only by you (mode 700).
 | `tunnels.json` | The tunnel list, including which tunnels are paused. Mode 600. |
 | `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. |
 | `children.pids` | The ssh processes that are running, so that Tunnels can clean them up after a crash. |
+| `history.json` | When each tunnel was up, down or paused in the last 24 hours, for the history bar. |
 | `tunnels.unreadable-<time>.json` | A list that could not be read, set aside (see below). |
 
 To use another folder, for example to run two copies side by side, set
@@ -93,13 +94,16 @@ set to not paused. **Import…** adds tunnels from such a file, with new ids so
 that they never clash with the tunnels you have. The file holds key paths,
 not keys, so the keys must be at the same paths on the other Mac.
 
-## Things Tunnels reads but never writes
+## Things Tunnels reads, and mostly never writes
 
 - `~/.ssh/config`, and the files it `Include`s, are read when you pick a
   `Host` in the editor.
 - Your key files: Tunnels reads the start of each one to check whether it
   has a passphrase, and asks `ssh-keygen` for its fingerprint.
-- `~/.ssh/known_hosts` is read by `ssh` itself.
+- `~/.ssh/known_hosts` is read by `ssh` itself. Tunnels reads it to tell
+  whether a server is known. It writes to it in one case only: when you
+  check a new server's fingerprint and press **It matches**, it adds that
+  server's key at the end, as ssh does. It never changes or removes a line.
 
 ## The control socket
 

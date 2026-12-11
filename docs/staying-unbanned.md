@@ -44,7 +44,8 @@ with the same rules and its own single key.
 - The limit counts across **all** tunnels to the same server. A server is
   its host name plus its port. A jump host counts as its own server.
 - Every start of `ssh` counts **before** it runs, and so does **Test
-  connection**.
+  connection**. Asking a new server for its key, so that you can check its
+  identity, counts too.
 - An attempt is given back only when ssh never reached the server's login:
   the name was not found, the connection timed out, or it was refused or had
   no route. The server never saw a login, so its fail2ban has nothing to
@@ -78,8 +79,11 @@ caught **before** ssh starts. It costs no login attempt. See
 
 Host-key checking is never turned off.
 
-- **Unknown server:** the tunnel stops and tells you the exact `ssh` command
-  to run once in Terminal, so that you can check and accept the key yourself.
+- **Unknown server:** the tunnel stops. **Check its identity…** shows the
+  server's fingerprint so that you can compare it, and adds the key to
+  `~/.ssh/known_hosts` only when you confirm it matches. Tunnels only ever
+  adds a key for a server that has none. **Test connection** sends no login
+  at all to a server whose identity is not known yet.
 - **Changed key:** the tunnel stops with a warning. A changed key can mean
   the server was reinstalled, or that someone is intercepting the
   connection. Tunnels never accepts a changed key for you. The message gives

@@ -12,20 +12,35 @@ final class AppModel: ObservableObject {
 
     let supervisor: Supervisor
     let manager: TunnelManager
+    let history = UptimeHistory()
 
     @Published private(set) var tunnels: [Tunnel] = []
     @Published private(set) var info: [UUID: RuntimeInfo] = [:]
-    /// Ticks every second so "Up for…" and "Reconnecting in…" stay current.
+    /// Ticks every second so "Up · 2 h" and "Reconnecting in 12 s" stay current.
     @Published private(set) var now = Date()
     @Published private(set) var openAtLogin = false
     /// A message to show once (for example: the saved list was unreadable).
     @Published var notice: String?
+    /// A short confirmation at the bottom of the panel ("Copied the ssh command").
+    @Published var toast: String?
+    /// The card that is open in the panel.
+    @Published var expanded: UUID?
+
+    @AppStorage("notifyStops") var notifyStops = true
+    @AppStorage("notifyBack") var notifyBack = true
+    @AppStorage("didOnboard") var didOnboard = false
+
+    /// When each tunnel began its current wait, for the countdown ring.
+    private(set) var waitStarted: [UUID: Date] = [:]
+    /// Set by the menu bar label, which is alive for the whole run.
+    var openWindow: OpenWindowAction?
 
     private var server: ControlServer?
     private var pathMonitor: NWPathMonitor?
     private var timer: Timer?
     private var refreshPending = false
     private var started = false
+    private var toastTask: Task<Void, Never>?
 
     private init() {
         // A crash in an earlier run may have left ssh children behind.
@@ -40,7 +55,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in self?.scheduleRefresh() }
         }
         supervisor.onNotice = { notice in
-            Task { @MainActor in Notifier.post(notice) }
+            Task { @MainActor in Notifier.shared.post(notice) }
         }
         manager.onListChange = { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
@@ -66,7 +81,7 @@ final class AppModel: ObservableObject {
             notice = "The `tunnels` command will not work this session: the app could not open its control socket (\(error))."
         }
 
-        Notifier.requestPermission()
+        Notifier.shared.setUp()
         watchNetworkAndSleep()
         manager.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
@@ -75,10 +90,45 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
+    /// Called once the menu bar label exists (so windows can be opened).
+    func labelAppeared(_ open: OpenWindowAction) {
+        let first = openWindow == nil
+        openWindow = open
+        guard first else { return }
+        if tunnels.isEmpty && !didOnboard && !SSHConfig.load().hostAliases.isEmpty {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                MainActor.assumeIsolated { self?.show(.onboarding) }
+            }
+        }
+    }
+
     func shutdown() {
         server?.stop()
         pathMonitor?.cancel()
+        history.save()
         supervisor.shutdown()
+    }
+
+    // MARK: Windows
+
+    enum Destination {
+        case editor(EditorTarget)
+        case log(UUID?)
+        case onboarding
+        case test(UUID?)
+        case trust(TrustTarget)
+    }
+
+    func show(_ d: Destination) {
+        NSApp.activate(ignoringOtherApps: true)
+        guard let openWindow else { return }
+        switch d {
+        case .editor(let t): openWindow(id: "editor", value: t)
+        case .log(let id): openWindow(id: "log", value: id ?? tunnels.first?.id ?? UUID())
+        case .onboarding: openWindow(id: "onboarding")
+        case .test(let id): if let id { openWindow(id: "test", value: id) }
+        case .trust(let t): openWindow(id: "trust", value: t)
+        }
     }
 
     // MARK: Reading state
@@ -93,6 +143,34 @@ final class AppModel: ObservableObject {
 
     var anyRunning: Bool { tunnels.contains { !$0.paused } }
     var anyPaused: Bool { tunnels.contains { $0.paused } }
+
+    /// "2 up · 1 reconnecting · 1 needs you", or "All 3 up".
+    var summary: String {
+        let states = tunnels.map { state($0.id) }
+        let up = states.filter(\.isUp).count
+        let failed = states.filter(\.isFailed).count
+        let paused = states.filter { $0 == .paused }.count
+        let other = states.count - up - failed - paused
+        if states.isEmpty { return "No tunnels yet" }
+        if up == states.count { return states.count == 1 ? "Up" : "All \(up) up" }
+        if paused == states.count { return "All paused" }
+        var parts: [String] = []
+        if up > 0 { parts.append("\(up) up") }
+        if other > 0 { parts.append("\(other) reconnecting") }
+        if paused > 0 { parts.append("\(paused) paused") }
+        if failed > 0 { parts.append("\(failed) need\(failed == 1 ? "s" : "") you") }
+        return parts.joined(separator: " · ")
+    }
+
+    func waitStart(_ id: UUID) -> Date? { waitStarted[id] }
+
+    /// The kind of host-key problem a failed tunnel has, if any.
+    func hostKeyProblem(_ id: UUID) -> TrustTarget.Kind? {
+        guard let t = tunnels.first(where: { $0.id == id }), case .failed(let m) = state(id) else { return nil }
+        if m == Wording.hostKeyUnknown(t) { return .unknown }
+        if m == Wording.hostKeyChanged(t) { return .changed }
+        return nil
+    }
 
     private func scheduleRefresh() {
         guard !refreshPending else { return }
@@ -109,6 +187,24 @@ final class AppModel: ObservableObject {
         tunnels = manager.tunnels
         info = supervisor.allInfo()
         now = Date()
+        for t in tunnels {
+            let s = state(t.id)
+            if case .waiting = s {
+                if waitStarted[t.id] == nil || !(isWaiting(previous[t.id])) { waitStarted[t.id] = now }
+            } else {
+                waitStarted[t.id] = nil
+            }
+            previous[t.id] = s
+            history.record(t.id, s, at: now)
+        }
+        history.forget(except: Set(tunnels.map(\.id)))
+        if !tunnels.isEmpty { didOnboard = true }
+    }
+
+    private var previous: [UUID: TunnelState] = [:]
+    private func isWaiting(_ s: TunnelState?) -> Bool {
+        if case .waiting = s { return true }
+        return false
     }
 
     // MARK: Actions
@@ -133,8 +229,27 @@ final class AppModel: ObservableObject {
 
     func copyCommand(_ id: UUID) {
         guard let t = manager.tunnel(id) else { return }
+        copy(supervisor.builder.commandLine(for: t), toast: "Copied the ssh command")
+    }
+
+    func copy(_ text: String, toast message: String? = nil) {
         NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(supervisor.builder.commandLine(for: t), forType: .string)
+        NSPasteboard.general.setString(text, forType: .string)
+        if let message { showToast(message) }
+    }
+
+    func showToast(_ m: String) {
+        toast = m
+        toastTask?.cancel()
+        toastTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_500_000_000)
+            if !Task.isCancelled { toast = nil }
+        }
+    }
+
+    /// Opens a local forward's port in the browser.
+    func open(port: Int) {
+        if let url = URL(string: "http://localhost:\(port)") { NSWorkspace.shared.open(url) }
     }
 
     func setOpenAtLogin(_ on: Bool) {
@@ -189,18 +304,255 @@ final class AppModel: ObservableObject {
     }
 }
 
-/// macOS notifications: only when a tunnel fails for good, or comes back
-/// after a long time down (the supervisor decides).
-enum Notifier {
-    static func requestPermission() {
-        UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
+// MARK: - Words for the panel
+
+enum Route {
+    /// "cloud-01" from "cloud-01.example.net"; addresses stay whole.
+    static func short(_ host: String) -> String {
+        if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return host }
+        return String(host.split(separator: ".").first ?? Substring(host))
     }
 
-    static func post(_ n: Notice) {
+    static func isLoopback(_ h: String) -> Bool {
+        ["localhost", "127.0.0.1", "::1", "[::1]"].contains(h.lowercased())
+    }
+
+    /// "This Mac :9443 → cloud-01 :9443"
+    static func line(_ f: Forward, in t: Tunnel) -> String {
+        let server = short(t.host)
+        switch f.kind {
+        case .local:
+            let target = isLoopback(f.targetHost) ? server : short(f.targetHost)
+            return "This Mac :\(f.listenPort) → \(target) :\(f.targetPort)"
+        case .remote:
+            let target = isLoopback(f.targetHost) ? "this Mac" : short(f.targetHost)
+            return "\(server) :\(f.listenPort) → \(target) :\(f.targetPort)"
+        case .dynamic:
+            return "Web proxy on this Mac :\(f.listenPort)"
+        }
+    }
+
+    /// The card's route: the first forward, "+ 1 more", and "via bastion".
+    static func line(_ t: Tunnel) -> String {
+        guard let first = t.forwards.first else { return t.host }
+        var s = line(first, in: t)
+        if t.forwards.count > 1 { s += "  + \(t.forwards.count - 1) more" }
+        if let j = t.jump { s += " via \(short(j.host))" }
+        return s
+    }
+
+    static func kind(_ t: Tunnel) -> String {
+        let kinds = Set(t.forwards.map(\.kind))
+        if kinds.count > 1 { return "Mixed" }
+        switch kinds.first {
+        case .local: return "Forward"
+        case .remote: return "Reverse"
+        case .dynamic: return "SOCKS"
+        case nil: return "Empty"
+        }
+    }
+}
+
+// MARK: - Uptime history
+
+/// When each tunnel was up, down or paused over the last 24 hours. Kept in
+/// `history.json` beside the tunnel list, so the bar survives a restart.
+/// Time when the app was not running shows as "no data".
+@MainActor
+final class UptimeHistory {
+    struct Mark: Codable, Equatable {
+        var date: Date
+        var kind: String   // up, down, paused, unknown
+    }
+
+    private var marks: [UUID: [Mark]] = [:]
+    private var dirty = false
+    private var lastSave = Date.distantPast
+    private let url = AppPaths.directory.appendingPathComponent("history.json")
+
+    init() {
+        if let data = try? Data(contentsOf: url) {
+            let dec = JSONDecoder()
+            dec.dateDecodingStrategy = .iso8601
+            marks = (try? dec.decode([UUID: [Mark]].self, from: data)) ?? [:]
+        }
+        // The app was not running between the last mark and now.
+        let now = Date()
+        for id in marks.keys { append(id, Mark(date: now.addingTimeInterval(-0.001), kind: "unknown")) }
+    }
+
+    static func kind(_ s: TunnelState) -> String {
+        switch s {
+        case .up: return "up"
+        case .paused: return "paused"
+        default: return "down"
+        }
+    }
+
+    func record(_ id: UUID, _ s: TunnelState, at date: Date) {
+        append(id, Mark(date: date, kind: Self.kind(s)))
+        if dirty && date.timeIntervalSince(lastSave) > 30 { save() }
+    }
+
+    private func append(_ id: UUID, _ m: Mark) {
+        var list = marks[id] ?? []
+        if list.last?.kind == m.kind { return }
+        list.append(m)
+        let cutoff = Date().addingTimeInterval(-25 * 3600)
+        if let firstKept = list.lastIndex(where: { $0.date < cutoff }), firstKept > 0 {
+            list.removeFirst(firstKept)
+        }
+        marks[id] = list
+        dirty = true
+    }
+
+    func forget(except ids: Set<UUID>) {
+        for id in marks.keys where !ids.contains(id) { marks[id] = nil; dirty = true }
+    }
+
+    func save() {
+        guard dirty else { return }
+        let enc = JSONEncoder()
+        enc.dateEncodingStrategy = .iso8601
+        if let data = try? enc.encode(marks) {
+            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? data.write(to: url, options: .atomic)
+        }
+        dirty = false
+        lastSave = Date()
+    }
+
+    private func kind(_ id: UUID, at date: Date) -> UptimeSegment {
+        guard let list = marks[id], let m = list.last(where: { $0.date <= date }) else { return .unknown }
+        switch m.kind {
+        case "up": return .up
+        case "down": return .down
+        case "paused": return .paused
+        default: return .unknown
+        }
+    }
+
+    /// The last 24 hours in `count` slices, oldest first.
+    func segments(_ id: UUID, now: Date, count: Int = 48) -> [UptimeSegment] {
+        let slice = 24 * 3600 / Double(count)
+        return (0..<count).map { i in
+            kind(id, at: now.addingTimeInterval(-24 * 3600 + (Double(i) + 0.5) * slice))
+        }
+    }
+
+    struct Summary {
+        var percentUp: Int?
+        var drops: Int
+        var longestDown: TimeInterval
+    }
+
+    /// "96% up · 3 drops · longest 7 min" for the last 24 hours. Paused time
+    /// and time without data are left out of the percentage.
+    func summary(_ id: UUID, now: Date) -> Summary {
+        let start = now.addingTimeInterval(-24 * 3600)
+        let list = marks[id] ?? []
+        var up: TimeInterval = 0, down: TimeInterval = 0, longest: TimeInterval = 0
+        var drops = 0
+        for (i, m) in list.enumerated() {
+            let from = max(m.date, start)
+            let to = i + 1 < list.count ? list[i + 1].date : now
+            guard to > from else { continue }
+            let d = to.timeIntervalSince(from)
+            if m.kind == "up" { up += d }
+            if m.kind == "down" {
+                down += d
+                longest = max(longest, d)
+                if i > 0, list[i - 1].kind == "up", m.date >= start { drops += 1 }
+            }
+        }
+        let total = up + down
+        return Summary(percentUp: total > 0 ? Int((up / total * 100).rounded(.down)) : nil, drops: drops, longestDown: longest)
+    }
+}
+
+// MARK: - Notifications
+
+/// macOS notifications: only when a tunnel stops for good, or comes back
+/// after more than 5 minutes down (the supervisor decides). Several at once
+/// become one. "Reconnect" and "Show log" work from the notification.
+@MainActor
+final class Notifier: NSObject, UNUserNotificationCenterDelegate {
+    static let shared = Notifier()
+    private var pending: [Notice] = []
+    private var flushScheduled = false
+
+    func setUp() {
+        let center = UNUserNotificationCenter.current()
+        center.delegate = self
+        let reconnect = UNNotificationAction(identifier: "reconnect", title: "Reconnect")
+        let log = UNNotificationAction(identifier: "log", title: "Show log", options: [.foreground])
+        center.setNotificationCategories([
+            UNNotificationCategory(identifier: "stopped", actions: [reconnect, log], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "back", actions: [log], intentIdentifiers: []),
+        ])
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+    }
+
+    func post(_ n: Notice) {
+        let back = n.title.hasSuffix(" is back up")
+        let model = AppModel.shared
+        if back ? !model.notifyBack : !model.notifyStops { return }
+        pending.append(n)
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+            MainActor.assumeIsolated { self?.flush() }
+        }
+    }
+
+    private func flush() {
+        flushScheduled = false
+        let batch = pending
+        pending = []
+        let stops = batch.filter { !$0.title.hasSuffix(" is back up") }
+        let backs = batch.filter { $0.title.hasSuffix(" is back up") }
+        if stops.count > 1 {
+            let names = stops.compactMap { n in AppModel.shared.tunnels.first { $0.id == n.tunnelID }?.name }
+            deliver(title: "\(stops.count) tunnels stopped", body: names.joined(separator: ", ") + ". Open Tunnels to see why.",
+                    category: "stopped", id: nil)
+        } else if let n = stops.first {
+            deliver(title: n.title, body: n.body, category: "stopped", id: n.tunnelID)
+        }
+        if backs.count > 1 {
+            deliver(title: "\(backs.count) tunnels are back up", body: "They were down for more than 5 minutes.", category: "back", id: nil)
+        } else if let n = backs.first {
+            deliver(title: n.title, body: n.body, category: "back", id: n.tunnelID)
+        }
+    }
+
+    private func deliver(title: String, body: String, category: String, id: UUID?) {
         let content = UNMutableNotificationContent()
-        content.title = n.title
-        content.body = n.body
-        let req = UNNotificationRequest(identifier: "\(n.tunnelID)-\(Date().timeIntervalSince1970)", content: content, trigger: nil)
+        content.title = title
+        content.body = body
+        content.categoryIdentifier = category
+        if let id { content.userInfo = ["tunnel": id.uuidString] }
+        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .sound])
+    }
+
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
+        let action = response.actionIdentifier
+        let id = (response.notification.request.content.userInfo["tunnel"] as? String).flatMap(UUID.init(uuidString:))
+        Task { @MainActor in
+            let model = AppModel.shared
+            switch action {
+            case "reconnect":
+                if let id { model.reconnect(id) }
+            default:
+                model.show(.log(id))
+            }
+            completionHandler()
+        }
     }
 }

@@ -1,9 +1,22 @@
 import SwiftUI
 import TunnelsCore
 
-/// Identifies an editor window: an existing tunnel, or a new one.
+/// Identifies an editor window: an existing tunnel, a new one, or a new one
+/// filled from a `Host` in ~/.ssh/config or from a template.
 struct EditorTarget: Codable, Hashable {
     var id: UUID?
+    var configHost: String?
+    var template: TunnelTemplate?
+}
+
+/// Identifies a "trust this server" window.
+struct TrustTarget: Codable, Hashable {
+    enum Kind: String, Codable { case unknown, changed }
+    var kind: Kind
+    var host: String
+    var port: Int
+    /// The tunnel that stopped, if any.
+    var tunnelID: UUID?
 }
 
 @main
@@ -13,31 +26,65 @@ struct TunnelsApp: App {
 
     var body: some Scene {
         MenuBarExtra {
-            MenuContent()
+            PanelView()
                 .environmentObject(model)
         } label: {
-            Image(systemName: model.overall.symbolName)
-                .accessibilityLabel(model.overall.accessibilityText)
+            MenuBarLabel()
+                .environmentObject(model)
         }
-        .menuBarExtraStyle(.menu)
+        .menuBarExtraStyle(.window)
 
         WindowGroup("Tunnel", id: "editor", for: EditorTarget.self) { $target in
-            EditorView(target: target ?? EditorTarget(id: nil))
+            EditorView(target: target ?? EditorTarget())
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
 
         WindowGroup("Log", id: "log", for: UUID.self) { $id in
+            LogView(selection: id)
+                .environmentObject(model)
+        }
+        .defaultSize(width: 980, height: 700)
+
+        WindowGroup("Test connection", id: "test", for: UUID.self) { $id in
             if let id {
-                LogView(tunnelID: id)
+                TestConnectionWindow(tunnelID: id)
                     .environmentObject(model)
             }
         }
+        .windowResizability(.contentSize)
+
+        WindowGroup("Server identity", id: "trust", for: TrustTarget.self) { $target in
+            if let target {
+                TrustView(target: target)
+                    .environmentObject(model)
+            }
+        }
+        .windowResizability(.contentSize)
+
+        Window("Welcome to Tunnels", id: "onboarding") {
+            OnboardingView()
+                .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
 
         Settings {
             SettingsView()
                 .environmentObject(model)
         }
+    }
+}
+
+/// The menu bar icon. It is alive for the whole run, so it also hands the
+/// window opener to the model.
+struct MenuBarLabel: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.openWindow) private var openWindow
+
+    var body: some View {
+        Image(systemName: model.overall.symbolName)
+            .accessibilityLabel(model.overall.accessibilityText)
+            .onAppear { model.labelAppeared(openWindow) }
     }
 }
 
@@ -57,9 +104,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 }
 
 extension OverallState {
+    /// One shape per state, so the icon reads without colour.
     var symbolName: String {
         switch self {
-        case .empty, .allUp: return "network"
+        case .empty, .allUp: return "point.3.filled.connected.trianglepath.dotted"
         case .reconnecting: return "arrow.triangle.2.circlepath"
         case .failed: return "exclamationmark.triangle.fill"
         case .allPaused: return "pause.circle"
@@ -71,20 +119,8 @@ extension OverallState {
         case .empty: return "Tunnels: none yet"
         case .allUp: return "Tunnels: all up"
         case .reconnecting: return "Tunnels: some reconnecting"
-        case .failed: return "Tunnels: some failed"
+        case .failed: return "Tunnels: a tunnel needs you"
         case .allPaused: return "Tunnels: all paused"
-        }
-    }
-}
-
-extension TunnelState {
-    /// The status dot in the menu.
-    var dot: String {
-        switch self {
-        case .up: return "🟢"
-        case .connecting, .waiting, .offline: return "🟡"
-        case .failed: return "🔴"
-        case .paused: return "⚪️"
         }
     }
 }

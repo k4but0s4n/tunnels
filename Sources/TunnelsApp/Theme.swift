@@ -1,0 +1,178 @@
+import SwiftUI
+import TunnelsCore
+
+// The look: Liquid Glass on macOS 26 and later, regular materials before.
+// Status is always shape + colour + words, never colour alone.
+
+extension View {
+    /// A glass surface (macOS 26+) or a material one.
+    @ViewBuilder
+    func glassSurface(cornerRadius: CGFloat = 16) -> some View {
+        if #available(macOS 26.0, *) {
+            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        } else {
+            self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+        }
+    }
+
+    /// A card that sits on glass: a light tint, not glass on glass.
+    func card(cornerRadius: CGFloat = 14, highlighted: Bool = false) -> some View {
+        self
+            .background(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .fill(Color.primary.opacity(highlighted ? 0.08 : 0.045))
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
+    }
+
+    /// The prominent action: glass on macOS 26+, bordered prominent before.
+    @ViewBuilder
+    func prominentButton() -> some View {
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glassProminent)
+        } else {
+            self.buttonStyle(.borderedProminent)
+        }
+    }
+
+    /// A secondary action.
+    @ViewBuilder
+    func softButton() -> some View {
+        if #available(macOS 26.0, *) {
+            self.buttonStyle(.glass)
+        } else {
+            self.buttonStyle(.bordered)
+        }
+    }
+}
+
+/// How a state looks: symbol (shape), colour and words.
+struct StatusLook {
+    var symbol: String
+    var color: Color
+    var words: String
+
+    static func of(_ s: TunnelState, now: Date) -> StatusLook {
+        switch s {
+        case .up(let since):
+            return StatusLook(symbol: "checkmark.circle.fill", color: .green,
+                              words: "Up · \(Wording.duration(now.timeIntervalSince(since)))")
+        case .connecting:
+            return StatusLook(symbol: "arrow.triangle.2.circlepath", color: .orange, words: "Connecting…")
+        case .waiting(let until, let reason):
+            let left = Wording.duration(max(0, until.timeIntervalSince(now)))
+            switch reason {
+            case .retry:
+                return StatusLook(symbol: "arrow.triangle.2.circlepath", color: .orange, words: "Reconnecting in \(left)")
+            case .loginLimit:
+                return StatusLook(symbol: "hourglass", color: .orange, words: "Waiting \(left) · login limit")
+            }
+        case .offline:
+            return StatusLook(symbol: "wifi.slash", color: .gray, words: "Waiting for the network")
+        case .paused:
+            return StatusLook(symbol: "pause.circle.fill", color: .secondary, words: "Paused")
+        case .failed:
+            return StatusLook(symbol: "exclamationmark.triangle.fill", color: .red, words: "Stopped")
+        }
+    }
+}
+
+/// "✓ Up · 2 h" as a small capsule.
+struct StatusPill: View {
+    let state: TunnelState
+    let now: Date
+    var retryStart: Date?
+
+    var body: some View {
+        let look = StatusLook.of(state, now: now)
+        HStack(spacing: 5) {
+            if case .waiting(let until, .retry) = state, let start = retryStart {
+                CountdownRing(start: start, end: until, now: now, color: look.color)
+                    .frame(width: 11, height: 11)
+            } else {
+                Image(systemName: look.symbol)
+                    .imageScale(.small)
+                    .foregroundStyle(look.color)
+            }
+            Text(look.words)
+                .font(.caption.weight(.medium))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(look.color.opacity(0.14)))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The reconnect ring: empties as the wait runs out. Still when Reduce
+/// motion is on (it then only shows a full ring).
+struct CountdownRing: View {
+    let start: Date
+    let end: Date
+    let now: Date
+    let color: Color
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    var body: some View {
+        let total = max(end.timeIntervalSince(start), 1)
+        let left = max(0, min(1, end.timeIntervalSince(now) / total))
+        ZStack {
+            Circle().stroke(color.opacity(0.25), lineWidth: 2)
+            Circle()
+                .trim(from: 0, to: reduceMotion ? 1 : left)
+                .stroke(color, style: StrokeStyle(lineWidth: 2, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+    }
+}
+
+/// A small label for the kind of tunnel.
+struct KindBadge: View {
+    let text: String
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.semibold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(Capsule().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5))
+    }
+}
+
+/// The last 24 hours as a bar: green up, red down, grey paused, faint where
+/// the app was not running.
+struct UptimeBar: View {
+    let segments: [UptimeSegment]
+    var height: CGFloat = 8
+
+    var body: some View {
+        GeometryReader { geo in
+            HStack(spacing: 1) {
+                ForEach(segments.indices, id: \.self) { i in
+                    RoundedRectangle(cornerRadius: 1.5)
+                        .fill(segments[i].color)
+                        .frame(width: max(1, (geo.size.width - CGFloat(segments.count - 1)) / CGFloat(max(segments.count, 1))))
+                }
+            }
+        }
+        .frame(height: height)
+        .accessibilityHidden(true)
+    }
+}
+
+enum UptimeSegment: Equatable {
+    case up, down, paused, unknown
+    var color: Color {
+        switch self {
+        case .up: return .green.opacity(0.85)
+        case .down: return .red.opacity(0.85)
+        case .paused: return .gray.opacity(0.45)
+        case .unknown: return .primary.opacity(0.08)
+        }
+    }
+}

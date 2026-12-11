@@ -29,6 +29,7 @@ where the tests can reach it.
 | `Validation.swift` | The checks run on save, and the preflight key check: does the key have a passphrase, and is it unlocked? |
 | `ControlSocket.swift` | The Unix socket server, used by the app, and the client, used by the command. |
 | `Wording.swift` | Every sentence a person reads. |
+| `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
 
 ## The life of a tunnel
@@ -77,11 +78,16 @@ to run quickly, while the app always uses `Policy.standard`.
 
 | File | What it does |
 | --- | --- |
-| `TunnelsApp.swift` | The `MenuBarExtra`, plus the editor, log and settings windows. |
-| `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, notifications, Open at login (`SMAppService`). |
-| `MenuContent.swift` | The menu. |
-| `EditorView.swift` | The tunnel editor, including **Test connection** and picking a `Host` from `~/.ssh/config`. |
-| `LogAndSettings.swift` | The log window and Settings. |
+| `TunnelsApp.swift` | The `MenuBarExtra` panel and every window: editor, log, test, server identity, welcome and settings. |
+| `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |
+| `Theme.swift` | Liquid Glass on macOS 26 and later, with material fallbacks. Status labels (shape, colour and words), the reconnect ring and the uptime bar. |
+| `PanelView.swift` | The glass panel: the summary, tunnel cards and the empty state. |
+| `EditorView.swift` | The editor: the diagram, live checks, templates and the command preview. |
+| `TestConnectionView.swift` | Test connection as steps. |
+| `TrustView.swift` | Meeting a new server, or a changed identity. |
+| `OnboardingView.swift` | The first run: picking servers from `~/.ssh/config`. |
+| `LogView.swift` | Log and history. |
+| `SettingsView.swift` | Settings, and installing the command into `~/.local/bin`. |
 
 The bundle is put together by `scripts/build-app.sh`. It holds
 `Contents/MacOS/Tunnels`, the command as `Contents/Helpers/tunnels`, and
@@ -97,3 +103,4 @@ The bundle is put together by `scripts/build-app.sh`. It holds
 | `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |
 | `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
 | `VersionTests.swift` | The `VERSION` file and the code agree, and the version is semantic. |
+| `HostKeyBudgetTests.swift` | Reading a host key counts against the same login limit, and a known key is never replaced. |

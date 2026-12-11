@@ -83,3 +83,26 @@ struct RingBuffer<T> {
         if items.count > capacity { items.removeFirst(items.count - capacity) }
     }
 }
+
+/// What "Test connection" found.
+public struct TestOutcome: Sendable {
+    public enum Stage: String, Sendable {
+        /// Stopped before ssh ran: the key is missing or locked.
+        case preflight
+        /// Not run: the server has had 3 logins in the last 10 minutes.
+        case loginLimit
+        /// ssh ran and ended (see `reason`).
+        case ssh
+        /// The server did not answer in time.
+        case timeout
+        /// Logged in.
+        case done
+    }
+    public var ok: Bool
+    public var message: String
+    public var stage: Stage
+    /// Why ssh ended, when it ran and failed.
+    public var reason: ExitReason?
+    /// ssh's output.
+    public var lines: [String]
+}

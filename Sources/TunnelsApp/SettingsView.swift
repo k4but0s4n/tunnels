@@ -1,0 +1,260 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+import UniformTypeIdentifiers
+
+struct SettingsView: View {
+    var body: some View {
+        TabView {
+            GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            KeysSettings().tabItem { Label("Keys", systemImage: "key") }
+            AboutSettings().tabItem { Label("About", systemImage: "info.circle") }
+        }
+        .frame(width: 600)
+    }
+}
+
+struct GeneralSettings: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var cli = CommandLineTool.status()
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+            }
+            Section("Notifications") {
+                Toggle(isOn: $model.notifyStops) {
+                    Text("Tell me when a tunnel stops for good")
+                    Text("A refused key, a changed server identity, or a port that's taken")
+                }
+                Toggle(isOn: $model.notifyBack) {
+                    Text("Tell me when it's back after a long drop")
+                    Text("Only after more than 5 minutes down, never for short drops")
+                }
+            }
+            Section("Command line") {
+                LabeledContent {
+                    if cli.installed {
+                        Button("Uninstall") { CommandLineTool.uninstall(); cli = CommandLineTool.status() }
+                    } else {
+                        Button("Install") {
+                            if let error = CommandLineTool.install() { model.notice = error }
+                            cli = CommandLineTool.status()
+                        }
+                    }
+                } label: {
+                    Text("tunnels")
+                        .font(.system(.body, design: .monospaced))
+                    Text(cli.text)
+                }
+                if cli.installed && !cli.inPath {
+                    Text("Add ~/.local/bin to your PATH, for example: echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.zshrc")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .textSelection(.enabled)
+                }
+            }
+            Section("Your tunnel list") {
+                LabeledContent {
+                    HStack {
+                        Button("Import…") { importList() }
+                        Button("Export…") { exportList() }
+                    }
+                } label: {
+                    Text("Import or export")
+                    Text("Exports names, servers and key paths. Never the keys.")
+                }
+                Button("Show in Finder") {
+                    NSWorkspace.shared.activateFileViewerSelecting([AppPaths.tunnelsFile])
+                }
+                if let n = model.notice {
+                    Text(n).font(.caption)
+                }
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 520)
+    }
+
+    private func importList() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.json]
+        panel.allowsMultipleSelection = false
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url { model.importTunnels(from: url) }
+    }
+
+    private func exportList() {
+        let panel = NSSavePanel()
+        panel.allowedContentTypes = [.json]
+        panel.nameFieldStringValue = "tunnels-export.json"
+        NSApp.activate(ignoringOtherApps: true)
+        if panel.runModal() == .OK, let url = panel.url { model.exportTunnels(to: url) }
+    }
+}
+
+struct KeysSettings: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var rows: [KeyRow] = []
+
+    struct KeyRow: Identifiable {
+        var id: String { path }
+        var path: String
+        var usedBy: [String]
+        var symbol: String
+        var color: Color
+        var status: String
+    }
+
+    var body: some View {
+        Form {
+            Section("Keys your tunnels use") {
+                if rows.isEmpty {
+                    Text("No tunnels yet.").foregroundStyle(.secondary)
+                }
+                ForEach(rows) { r in
+                    HStack(alignment: .top) {
+                        Image(systemName: r.symbol).foregroundStyle(r.color)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text((r.path as NSString).abbreviatingWithTildeInPath)
+                                .font(.system(.body, design: .monospaced))
+                            Text(r.status).font(.caption)
+                            Text("Used by " + r.usedBy.joined(separator: ", "))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            Section("Keys with a passphrase") {
+                Text("Tunnels never asks for a passphrase. Add the key to the macOS Keychain once, in Terminal:")
+                CodeLine("ssh-add --apple-use-keychain ~/.ssh/your_key")
+            }
+            Section("Staying unbanned") {
+                Text("Each tunnel offers only its own key, never more than 3 logins go to one server in 10 minutes, and a tunnel stops after the server refuses its key twice. These rules can't be turned off.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .formStyle(.grouped)
+        .frame(height: 520)
+        .task { await load() }
+    }
+
+    private func load() async {
+        var byKey: [String: [String]] = [:]
+        for t in model.tunnels {
+            if !t.keyPath.isEmpty { byKey[t.keyPath, default: []].append(t.name) }
+            if let j = t.jump, !j.keyPath.isEmpty { byKey[j.keyPath, default: []].append("\(t.name) (jump host)") }
+        }
+        let list = byKey.sorted { $0.key < $1.key }
+        rows = await Task.detached { () -> [KeyRow] in
+            list.map { path, names in
+                if let p = TunnelValidator.keyProblem(path) {
+                    return KeyRow(path: path, usedBy: names, symbol: "xmark.octagon.fill", color: .red, status: p)
+                }
+                let dummy = Tunnel(name: "", host: "", user: "", keyPath: path, forwards: [])
+                if KeyInspector.isEncrypted(path: path) {
+                    if StandardPreflight().check(dummy) == nil {
+                        return KeyRow(path: path, usedBy: names, symbol: "lock.open.fill", color: .green, status: "Has a passphrase · unlocked in the Keychain")
+                    }
+                    return KeyRow(path: path, usedBy: names, symbol: "lock.fill", color: .orange,
+                                  status: "Has a passphrase · not unlocked. Run ssh-add --apple-use-keychain \(shellQuote(path))")
+                }
+                return KeyRow(path: path, usedBy: names, symbol: "checkmark.circle.fill", color: .green, status: "Ready · no passphrase")
+            }
+        }.value
+    }
+}
+
+struct AboutSettings: View {
+    private var version: String {
+        let info = Bundle.main.infoDictionary
+        let short = info?["CFBundleShortVersionString"] as? String ?? TunnelsVersion.string
+        let build = info?["CFBundleVersion"] as? String
+        return build.map { "\(short) (\($0))" } ?? short
+    }
+
+    var body: some View {
+        VStack(spacing: 14) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 96, height: 96)
+            Text("Tunnels").font(.title.weight(.semibold))
+            Text("Version \(version)").foregroundStyle(.secondary).textSelection(.enabled)
+            HStack {
+                Link("Releases and updates", destination: URL(string: "https://github.com/k4but0s4n/tunnels/releases")!)
+                Text("·").foregroundStyle(.secondary)
+                Link("Documentation", destination: URL(string: "https://github.com/k4but0s4n/tunnels/tree/main/docs")!)
+                Text("·").foregroundStyle(.secondary)
+                Link("Report a problem", destination: URL(string: "https://github.com/k4but0s4n/tunnels/issues")!)
+            }
+            .font(.callout)
+            Text("Tunnels connects only to your servers. No account, no tracking, no telemetry. Open source.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.horizontal, 40)
+        }
+        .padding(30)
+        .frame(maxWidth: .infinity)
+        .frame(height: 520)
+    }
+}
+
+/// Puts the `tunnels` command in ~/.local/bin as a link into the app, so no
+/// administrator password is needed.
+enum CommandLineTool {
+    static var helperPath: String { Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tunnels").path }
+    static var linkPath: String { NSHomeDirectory() + "/.local/bin/tunnels" }
+    static let legacyLink = "/usr/local/bin/tunnels"
+
+    struct Status { var installed: Bool; var inPath: Bool; var text: String }
+
+    static func status() -> Status {
+        let fm = FileManager.default
+        for path in [linkPath, legacyLink] {
+            if let dest = try? fm.destinationOfSymbolicLink(atPath: path), dest == helperPath {
+                let dir = (path as NSString).deletingLastPathComponent
+                let inPath = shellPath().contains(dir)
+                return Status(installed: true, inPath: inPath, text: "is installed in \((dir as NSString).abbreviatingWithTildeInPath)")
+            }
+        }
+        return Status(installed: false, inPath: false, text: "Pause, resume and list tunnels from Terminal")
+    }
+
+    /// Returns a message when it fails.
+    static func install() -> String? {
+        let fm = FileManager.default
+        do {
+            try fm.createDirectory(atPath: (linkPath as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+            if (try? fm.destinationOfSymbolicLink(atPath: linkPath)) != nil { try fm.removeItem(atPath: linkPath) }
+            if fm.fileExists(atPath: linkPath) { return "\(linkPath) already exists and is not a link to Tunnels. Remove it first." }
+            try fm.createSymbolicLink(atPath: linkPath, withDestinationPath: helperPath)
+            return nil
+        } catch {
+            return "Could not install the command: \(error.localizedDescription)"
+        }
+    }
+
+    static func uninstall() {
+        if let dest = try? FileManager.default.destinationOfSymbolicLink(atPath: linkPath), dest == helperPath {
+            try? FileManager.default.removeItem(atPath: linkPath)
+        }
+    }
+
+    /// The PATH a login shell sees (the app's own PATH is minimal).
+    static func shellPath() -> String {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        p.arguments = ["-lc", "echo $PATH"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return "" }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+    }
+}

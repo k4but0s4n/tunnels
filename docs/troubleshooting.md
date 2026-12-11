@@ -10,11 +10,11 @@ do what the **What to do** column says. If none fits, open the tunnel's
 | --- | --- | --- |
 | The server refused the key. Check the key and user, then press Reconnect. | The server refused the key twice within 10 minutes. Tunnels stopped trying, to avoid a ban. | Check the user name, and that the key's public half is in `~/.ssh/authorized_keys` on the server. Then press **Reconnect now**. |
 | The server's identity (host key) has changed. … | The server shows a different key than the one in `~/.ssh/known_hosts`. This can mean the server was reinstalled, or that someone is intercepting the connection. | Check with whoever runs the server. Only if the change is expected, run the `ssh-keygen -R …` command from the message, connect once in Terminal to accept the new key, then press **Reconnect now**. |
-| This Mac does not know the server's identity (host key) yet. … | The server is not in `~/.ssh/known_hosts`. | Run the `ssh -p …` command from the message in Terminal, check the fingerprint, answer `yes`, then press **Reconnect now**. |
+| This Mac does not know the server's identity (host key) yet. … | The server is not in `~/.ssh/known_hosts`. | Press **Check its identity…** on the card, compare the fingerprint with the server's, then press **It matches**. Behind a jump host, run the `ssh -p …` command from the message in Terminal instead. |
 | The key id_ed25519 has a passphrase and is not unlocked. … | The key has a passphrase, and neither the agent nor the Keychain has it. | Run `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` once, then press **Reconnect now**. |
 | No key file is chosen. Edit the tunnel and pick one. | The tunnel has no key. | **Edit…** the tunnel, then choose a key. |
 | The key file … is missing or cannot be read. … | The key was moved, deleted, or its permissions changed. | **Edit…** the tunnel and choose the key again. Check it with `ls -l`; it should be mode 600. |
-| Local port 9443 is already used by another program. … | Another program, or another copy of the tunnel, is listening on that port. | Run `lsof -nP -iTCP:9443 -sTCP:LISTEN` to find it. Close it, or pick another port. |
+| Local port 9443 is already used by another program. … | Another program, or another copy of the tunnel, is listening on that port. | **Edit…** the tunnel: the editor names the program and offers a free port. Or run `lsof -nP -iTCP:9443 -sTCP:LISTEN` to find it. |
 
 ## The tunnel keeps retrying
 
@@ -42,6 +42,10 @@ These fix themselves. Tunnels waits, then tries again.
 
 ## Other problems
 
+**Test connection stops at "Check the server's identity" and sends nothing.**
+This Mac doesn't know the server yet, and ssh would refuse it. Press **Check
+its identity…**.
+
 **The menu bar icon is missing.** If the menu bar is full, macOS hides some
 icons. Quit a few other menu bar apps, or hold ⌘ and drag icons to make
 room.
@@ -67,7 +71,7 @@ Notifications → Tunnels. Tunnels only notifies about
 
 Open an issue at <https://github.com/k4but0s4n/tunnels/issues>. Include:
 
-- the version (from the bottom of Settings, or `tunnels --version`);
+- the version (**Settings → About**, or `tunnels --version`);
 - your macOS version;
 - the tunnel's log (**Show log** → **Copy log**), with server and user
   names replaced if you prefer.

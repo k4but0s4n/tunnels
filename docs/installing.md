@@ -24,8 +24,10 @@ spctl -a -vv /Applications/Tunnels.app
 
 The output should say `accepted` and `source=Notarized Developer ID`.
 
-The first time a tunnel stops or comes back, macOS asks whether Tunnels may
-send notifications. See [Notifications](user-guide.md#notifications) for
+On the first run, if `~/.ssh/config` lists servers, Tunnels offers to make
+tunnels for them. See [First run](user-guide.md#first-run).
+
+The first time Tunnels starts, macOS asks whether it may send notifications. See [Notifications](user-guide.md#notifications) for
 what it sends.
 
 ## Open at login
@@ -36,7 +38,10 @@ Items.
 
 ## The `tunnels` command (optional)
 
-The app contains a command-line tool. To use it from Terminal, link it once:
+The app contains a command-line tool. Open **Settings → General → Command
+line** and press **Install**. This puts a link in `~/.local/bin`, and needs
+no password. If that folder is not on your `PATH`, Settings shows the line to
+add to `~/.zshrc`. Or, to install it for every user:
 
 ```bash
 sudo ln -sf /Applications/Tunnels.app/Contents/Helpers/tunnels /usr/local/bin/tunnels
@@ -72,9 +77,10 @@ To see which version you have, look at the bottom of Settings, or run
 
    ```bash
    rm -r ~/Library/Application\ Support/Tunnels
-   sudo rm /usr/local/bin/tunnels
+   rm ~/.local/bin/tunnels     # or: sudo rm /usr/local/bin/tunnels
    ```
 
 Tunnels never writes to `~/.ssh/config` or to your keys. The one file in
-`~/.ssh` that can change is `known_hosts`. Tunnels itself does not write to
-it, but `ssh` adds a server there when you accept its key in Terminal.
+`~/.ssh` that can change is `known_hosts`. Tunnels adds a server there only
+when you confirm its fingerprint, and those lines stay after you remove the
+app, just as they would for ssh.

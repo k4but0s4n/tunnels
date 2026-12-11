@@ -1,3 +1,5 @@
+<img src="docs/images/icon.png" width="96" alt="">
+
 # Tunnels
 
 [Download](https://github.com/k4but0s4n/tunnels/releases) ·
@@ -15,6 +17,8 @@ macOS 14 or later, Apple silicon and Intel. Distributed as a notarized
 Developer ID app (not the App Store). No third-party dependencies, no
 account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
+
+<img src="docs/images/panel.png" width="400" alt="The Tunnels panel: four tunnel cards, each with its route and status">
 
 ## How it keeps you from being banned
 

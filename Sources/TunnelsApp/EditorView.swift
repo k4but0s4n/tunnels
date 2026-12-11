@@ -12,7 +12,11 @@ struct ForwardDraft: Identifiable, Hashable {
     var targetHost = "localhost"
     var targetPort = ""
 
-    init(kind: ForwardKind = .local) { self.kind = kind }
+    init(kind: ForwardKind = .local, listen: Int? = nil, target: Int? = nil) {
+        self.kind = kind
+        listenPort = listen.map(String.init) ?? ""
+        targetPort = target.map(String.init) ?? ""
+    }
 
     init(_ f: Forward) {
         id = f.id
@@ -29,6 +33,62 @@ struct ForwardDraft: Identifiable, Hashable {
                     ? bindAddress.trimmingCharacters(in: .whitespaces) : nil,
                 targetHost: kind == .dynamic ? "" : targetHost.trimmingCharacters(in: .whitespaces),
                 targetPort: kind == .dynamic ? 0 : Int(targetPort.trimmingCharacters(in: .whitespaces)) ?? 0)
+    }
+
+    /// Ports typed in full: worth describing and drawing.
+    var isComplete: Bool { Int(listenPort) != nil && (kind == .dynamic || Int(targetPort) != nil) }
+
+    /// The port this forward opens on this Mac, if any.
+    var localPort: Int? { kind == .remote ? nil : Int(listenPort) }
+}
+
+/// Starting points in the editor.
+enum TunnelTemplate: String, Codable, CaseIterable, Hashable {
+    case webApp, database, proxy, devServer
+
+    var title: String {
+        switch self {
+        case .webApp: return "Web app on my server"
+        case .database: return "Database"
+        case .proxy: return "Private browsing proxy"
+        case .devServer: return "Show my local dev server"
+        }
+    }
+
+    var subtitle: String {
+        switch self {
+        case .webApp: return "Forward · then “Open in browser”"
+        case .database: return "Forward · Postgres 5432, MySQL 3306"
+        case .proxy: return "SOCKS · browse through your server"
+        case .devServer: return "Reverse · the server reaches this Mac"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .webApp: return "globe"
+        case .database: return "cylinder.split.1x2"
+        case .proxy: return "lock.shield"
+        case .devServer: return "laptopcomputer.and.arrow.down"
+        }
+    }
+
+    var forward: ForwardDraft {
+        switch self {
+        case .webApp: return ForwardDraft(kind: .local, listen: 8080, target: 8080)
+        case .database: return ForwardDraft(kind: .local, listen: 5433, target: 5432)
+        case .proxy: return ForwardDraft(kind: .dynamic, listen: 1080)
+        case .devServer: return ForwardDraft(kind: .remote, listen: 8080, target: 3000)
+        }
+    }
+
+    var defaultName: String {
+        switch self {
+        case .webApp: return "Web app"
+        case .database: return "Database"
+        case .proxy: return "Browsing proxy"
+        case .devServer: return "Dev server"
+        }
     }
 }
 
@@ -49,8 +109,14 @@ final class EditorState: ObservableObject {
 
     @Published var problems: [Problem] = []
     @Published var notes: [String] = []
-    @Published var testResult: (ok: Bool, message: String)?
     @Published var busy = false
+
+    // Live checks
+    enum HostCheck: Equatable { case none, checking, found(String), notFound(String) }
+    @Published var hostCheck: HostCheck = .none
+    @Published var keyCheck: (ok: Bool, text: String)?
+    /// Local ports taken by another program: who holds it, and a free one.
+    @Published var portIssues: [UUID: (owner: String?, suggestion: Int?)] = [:]
 
     var id = UUID()
     var paused = false
@@ -80,15 +146,34 @@ final class EditorState: ObservableObject {
     func fill(fromConfigHost alias: String) {
         let (t, notes) = SSHConfig.load().tunnel(from: alias)
         let keepForwards = forwards.filter { !$0.listenPort.isEmpty }
+        let keepName = name
         var copy = t
         copy.id = id
         copy.paused = paused
         let wasNew = isNew
         load(copy)
         isNew = wasNew
+        if !keepName.isEmpty { name = keepName }
         if t.forwards.isEmpty { forwards = keepForwards.isEmpty ? [ForwardDraft()] : keepForwards }
         if t.jump == nil { useJump = false }
         self.notes = notes
+    }
+
+    func apply(_ template: TunnelTemplate) {
+        if forwards.count == 1 && !forwards[0].isComplete || forwards.isEmpty {
+            forwards = [template.forward]
+        } else {
+            forwards.append(template.forward)
+        }
+        if name.isEmpty { name = template.defaultName }
+    }
+
+    /// The first forward's kind, chosen at the top.
+    var mainKind: ForwardKind {
+        get { forwards.first?.kind ?? .local }
+        set {
+            if forwards.isEmpty { forwards = [ForwardDraft(kind: newValue)] } else { forwards[0].kind = newValue }
+        }
     }
 
     var tunnel: Tunnel {
@@ -101,6 +186,11 @@ final class EditorState: ObservableObject {
                                         keyPath: jumpKey) : nil,
                sshConfigHost: sshConfigHost, paused: paused)
     }
+
+    /// Changes worth re-checking, for `.task(id:)`.
+    var checkKey: String {
+        ([host, keyPath, useJump ? jumpHost : ""] + forwards.map { "\($0.kind.rawValue):\($0.listenPort)" }).joined(separator: "|")
+    }
 }
 
 struct EditorView: View {
@@ -109,109 +199,327 @@ struct EditorView: View {
     @Environment(\.dismiss) private var dismiss
     @StateObject private var s = EditorState()
     @State private var loaded = false
+    @State private var testing: Tunnel?
+    private let aliases = SSHConfig.load().hostAliases
 
     var body: some View {
-        Form {
-            Section {
-                let aliases = SSHConfig.load().hostAliases
-                if !aliases.isEmpty {
-                    Picker("From ~/.ssh/config", selection: Binding(
+        VStack(spacing: 0) {
+            HStack(alignment: .top, spacing: 0) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 18) {
+                        header
+                        diagramSection
+                        connectionSection
+                        forwardsSection
+                        jumpSection
+                        messages
+                    }
+                    .padding(22)
+                }
+                .frame(width: 580)
+
+                Divider()
+
+                sidebar
+                    .frame(width: 280)
+            }
+            Divider()
+            bottomBar
+        }
+        .frame(height: 720)
+        .navigationTitle(s.isNew ? "New tunnel" : "Edit \(s.name)")
+        .sheet(item: $testing) { t in
+            TestConnectionView(tunnel: t, onClose: { testing = nil })
+                .environmentObject(model)
+        }
+        .task(id: s.checkKey) { await runChecks() }
+        .onAppear {
+            guard !loaded else { return }
+            loaded = true
+            if let id = target.id, let t = model.manager.tunnel(id) { s.load(t) }
+            if let alias = target.configHost { s.fill(fromConfigHost: alias) }
+            if let tpl = target.template { s.apply(tpl) }
+            NSApp.activate(ignoringOtherApps: true)
+        }
+    }
+
+    // MARK: Sections
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(s.isNew ? "New tunnel" : s.name.isEmpty ? "Edit tunnel" : s.name)
+                .font(.title2.weight(.semibold))
+            Picker("Kind", selection: Binding(get: { s.mainKind }, set: { s.mainKind = $0 })) {
+                Text("Forward").tag(ForwardKind.local)
+                Text("Reverse").tag(ForwardKind.remote)
+                Text("SOCKS proxy").tag(ForwardKind.dynamic)
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .frame(maxWidth: 360)
+        }
+    }
+
+    private var diagramSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            if let f = s.forwards.first {
+                TunnelDiagram(forward: f.forward, server: s.host.isEmpty ? "your server" : Route.short(s.host),
+                              jump: s.useJump && !s.jumpHost.isEmpty ? Route.short(s.jumpHost) : nil)
+                Text(f.isComplete ? Wording.describe(f.forward) + "." : "Fill in the ports to see where the traffic goes.")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(14)
+        .card()
+    }
+
+    private var connectionSection: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if !aliases.isEmpty {
+                Field("SSH config") {
+                    Picker("", selection: Binding(
                         get: { s.sshConfigHost ?? "" },
                         set: { if !$0.isEmpty { s.fill(fromConfigHost: $0) } })) {
                         Text("Not used").tag("")
                         ForEach(aliases, id: \.self) { Text($0).tag($0) }
                     }
-                }
-                TextField("Name", text: $s.name, prompt: Text("Cloud web"))
-                TextField("Server", text: $s.host, prompt: Text("server.example.com"))
-                TextField("SSH port", text: $s.port)
-                TextField("User", text: $s.user)
-                KeyPicker(title: "Key file", path: $s.keyPath)
-            }
-
-            Section("Forwards") {
-                ForEach($s.forwards) { $f in
-                    ForwardRow(f: $f) {
-                        s.forwards.removeAll { $0.id == f.id }
-                    }
-                }
-                Menu("Add a forward") {
-                    Button("Local port to the server") { s.forwards.append(ForwardDraft(kind: .local)) }
-                    Button("Server port back to this Mac") { s.forwards.append(ForwardDraft(kind: .remote)) }
-                    Button("SOCKS proxy") { s.forwards.append(ForwardDraft(kind: .dynamic)) }
-                }
-                .fixedSize()
-            }
-
-            Section {
-                Toggle("Go through a jump host", isOn: $s.useJump)
-                if s.useJump {
-                    TextField("Jump host", text: $s.jumpHost)
-                    TextField("Jump port", text: $s.jumpPort)
-                    TextField("Jump user", text: $s.jumpUser)
-                    KeyPicker(title: "Jump key file", path: $s.jumpKey)
+                    .labelsHidden()
+                    .frame(maxWidth: 260, alignment: .leading)
                 }
             }
-
-            if !s.notes.isEmpty || !s.problems.isEmpty || s.testResult != nil {
-                Section {
-                    ForEach(s.notes, id: \.self) { Label($0, systemImage: "info.circle") }
-                    ForEach(s.problems, id: \.message) { p in
-                        Label(p.message, systemImage: p.isWarning ? "exclamationmark.triangle" : "xmark.octagon")
-                            .foregroundStyle(p.isWarning ? Color.orange : Color.red)
-                    }
-                    if let r = s.testResult {
-                        Label(r.message, systemImage: r.ok ? "checkmark.circle" : "xmark.octagon")
-                            .foregroundStyle(r.ok ? Color.green : Color.red)
-                    }
+            Field("Name") {
+                TextField("", text: $s.name, prompt: Text("Cloud web"))
+                    .textFieldStyle(.roundedBorder)
+            }
+            Field("Server") {
+                HStack(spacing: 6) {
+                    TextField("", text: $s.host, prompt: Text("server.example.com"))
+                        .textFieldStyle(.roundedBorder)
+                    Text("port").foregroundStyle(.secondary)
+                    TextField("", text: $s.port)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 60)
                 }
+            } check: {
+                switch s.hostCheck {
+                case .none: EmptyView()
+                case .checking: CheckLine(ok: nil, text: "Looking for \(s.host)…")
+                case .found(let h): CheckLine(ok: true, text: "Found \(h)")
+                case .notFound(let h): CheckLine(ok: false, text: "\(h) can't be found. Check the name and your network.")
+                }
+            }
+            Field("User") {
+                TextField("", text: $s.user)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(maxWidth: 220)
+            }
+            Field("Key file") {
+                KeyPicker(path: $s.keyPath)
+            } check: {
+                if let k = s.keyCheck { CheckLine(ok: k.ok, text: k.text) }
             }
         }
-        .formStyle(.grouped)
-        .frame(width: 560)
-        .frame(minHeight: 480)
-        .toolbar {
-            ToolbarItemGroup(placement: .confirmationAction) {
-                if s.busy { ProgressView().controlSize(.small) }
-                Button("Test connection") { test() }
-                    .disabled(s.busy)
-                    .help("Logs in once (ssh -o BatchMode=yes … true). Counts toward the 3-logins-in-10-minutes limit.")
-                Button("Save") { save() }
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(s.busy)
+    }
+
+    private var forwardsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("Forwards")
+            ForEach($s.forwards) { $f in
+                ForwardRow(f: $f, issue: s.portIssues[f.id], canRemove: s.forwards.count > 1) {
+                    s.forwards.removeAll { $0.id == f.id }
+                }
             }
-            ToolbarItem(placement: .cancellationAction) {
-                Button("Cancel") { dismiss() }
+            Menu {
+                Button("This Mac's port to the server (forward)") { s.forwards.append(ForwardDraft(kind: .local)) }
+                Button("The server's port to this Mac (reverse)") { s.forwards.append(ForwardDraft(kind: .remote)) }
+                Button("SOCKS proxy") { s.forwards.append(ForwardDraft(kind: .dynamic)) }
+            } label: {
+                Label("Add another forward", systemImage: "plus")
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+        }
+    }
+
+    private var jumpSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle("Go through a jump host", isOn: $s.useJump.animation())
+            if s.useJump {
+                VStack(alignment: .leading, spacing: 10) {
+                    Field("Jump host") {
+                        HStack(spacing: 6) {
+                            TextField("", text: $s.jumpHost, prompt: Text("bastion.example.net"))
+                                .textFieldStyle(.roundedBorder)
+                            Text("port").foregroundStyle(.secondary)
+                            TextField("", text: $s.jumpPort).textFieldStyle(.roundedBorder).frame(width: 60)
+                        }
+                    }
+                    Field("Jump user") {
+                        TextField("", text: $s.jumpUser).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                    }
+                    Field("Jump key") { KeyPicker(path: $s.jumpKey) }
+                }
+                .padding(12)
+                .card()
             }
         }
-        .navigationTitle(s.isNew ? "New tunnel" : "Edit \(s.name)")
-        .onAppear {
-            guard !loaded else { return }
-            loaded = true
-            if let id = target.id, let t = model.manager.tunnel(id) { s.load(t) }
-            NSApp.activate(ignoringOtherApps: true)
+    }
+
+    @ViewBuilder
+    private var messages: some View {
+        if !s.notes.isEmpty || !s.problems.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(s.notes, id: \.self) { Label($0, systemImage: "info.circle").font(.callout) }
+                ForEach(s.problems, id: \.message) { p in
+                    Label(p.message, systemImage: p.isWarning ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
+                        .font(.callout)
+                        .foregroundStyle(p.isWarning ? Color.orange : Color.red)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(12)
+            .card()
         }
+    }
+
+    private var sidebar: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            SectionTitle("Start from a template")
+            ForEach(TunnelTemplate.allCases, id: \.self) { tpl in
+                Button { s.apply(tpl) } label: {
+                    HStack(spacing: 10) {
+                        Image(systemName: tpl.symbol)
+                            .frame(width: 22)
+                            .foregroundStyle(Color.accentColor)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(tpl.title).font(.callout.weight(.medium))
+                            Text(tpl.subtitle).font(.caption).foregroundStyle(.secondary)
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(8)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .card(cornerRadius: 10)
+            }
+
+            Spacer(minLength: 8)
+
+            SectionTitle("The command Tunnels runs")
+            ScrollView {
+                Text(model.supervisor.builder.commandLine(for: s.tunnel))
+                    .font(.system(.caption, design: .monospaced))
+                    .textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 150)
+            .padding(8)
+            .card(cornerRadius: 10)
+            Button("Copy command") { model.copy(model.supervisor.builder.commandLine(for: s.tunnel)) }
+                .softButton()
+                .controlSize(.small)
+        }
+        .padding(18)
+        .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    private var bottomBar: some View {
+        HStack(spacing: 10) {
+            Button("Test connection") { test() }
+                .softButton()
+                .disabled(s.busy)
+            Text(loginNote)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
+            Spacer()
+            if s.busy { ProgressView().controlSize(.small) }
+            Button("Cancel") { dismiss() }
+                .keyboardShortcut(.cancelAction)
+            Button(s.isNew ? "Save and start" : "Save") { save() }
+                .prominentButton()
+                .keyboardShortcut(.defaultAction)
+                .disabled(s.busy)
+        }
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
+    }
+
+    private var loginNote: String {
+        let host = s.host.trimmingCharacters(in: .whitespaces)
+        guard !host.isEmpty else { return "A test is one login, and counts toward the 3 allowed per server every 10 minutes." }
+        let budget = model.supervisor.loginBudget(for: ServerKey(host: host, port: Int(s.port) ?? 22))
+        let used = budget.used > 0 ? " \(budget.used) used so far." : ""
+        return "Uses 1 of \(budget.limit) logins allowed to \(Route.short(host)) every 10 minutes.\(used)"
+    }
+
+    // MARK: Checks and actions
+
+    private func runChecks() async {
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        if Task.isCancelled { return }
+        let host = s.host.trimmingCharacters(in: .whitespaces)
+        let key = s.keyPath
+        let tunnelID = s.id
+        let drafts = s.forwards
+        let others = model.tunnels.filter { $0.id != tunnelID }
+        var held = Set<Int>()
+        if let old = model.manager.tunnel(tunnelID), !old.paused {
+            held = Set(old.forwards.filter { $0.kind != .remote }.map(\.listenPort))
+        }
+        if host.isEmpty { s.hostCheck = .none } else { s.hostCheck = .checking }
+
+        let result = await Task.detached(priority: .userInitiated) { () -> (EditorState.HostCheck, (Bool, String)?, [UUID: (String?, Int?)]) in
+            var hostCheck = EditorState.HostCheck.none
+            if !host.isEmpty {
+                hostCheck = TunnelValidator.resolves(host) ? .found(host) : .notFound(host)
+            }
+            var keyCheck: (Bool, String)?
+            if !key.isEmpty {
+                if let p = TunnelValidator.keyProblem(key) {
+                    keyCheck = (false, p)
+                } else if KeyInspector.isEncrypted(path: key) {
+                    keyCheck = (true, "Has a passphrase · unlock it once with ssh-add --apple-use-keychain")
+                } else {
+                    keyCheck = (true, "Readable · only this key is offered")
+                }
+            }
+            var issues: [UUID: (String?, Int?)] = [:]
+            let usedByOthers = Set(others.flatMap { $0.forwards.compactMap { $0.kind == .remote ? nil : $0.listenPort } })
+            let mine = Set(drafts.compactMap(\.localPort))
+            for d in drafts {
+                guard let p = d.localPort, (1...65535).contains(p), !held.contains(p) else { continue }
+                if usedByOthers.contains(p) {
+                    issues[d.id] = ("another tunnel", PortCheck.nextFree(after: p, avoiding: usedByOthers.union(mine)))
+                } else if !TunnelValidator.isLocalPortFree(p) {
+                    issues[d.id] = (PortCheck.owner(of: p), PortCheck.nextFree(after: p, avoiding: usedByOthers.union(mine)))
+                }
+            }
+            return (hostCheck, keyCheck, issues)
+        }.value
+        if Task.isCancelled { return }
+        s.hostCheck = result.0
+        s.keyCheck = result.1.map { (ok: $0.0, text: $0.1) }
+        s.portIssues = result.2.mapValues { (owner: $0.0, suggestion: $0.1) }
     }
 
     private func test() {
-        s.testResult = nil
         let problems = TunnelValidator.validate(s.tunnel, checkSystem: false).filter { !$0.isWarning }
         if !problems.isEmpty { s.problems = problems; return }
-        s.busy = true
-        model.supervisor.testConnection(s.tunnel) { ok, msg in
-            Task { @MainActor in
-                s.busy = false
-                s.testResult = (ok, msg)
-            }
-        }
+        s.problems = []
+        testing = s.tunnel
     }
 
     private func save() {
-        let t = s.tunnel
+        var t = s.tunnel
+        if s.isNew { t.paused = false }
         let others = model.tunnels
         // Ports this tunnel already holds while running are not "in use".
         var held = Set<Int>()
-        if let old = model.manager.tunnel(t.id), model.state(t.id).isUp {
+        if let old = model.manager.tunnel(t.id), !old.paused {
             held = Set(old.forwards.filter { $0.kind != .remote }.map(\.listenPort))
         }
         s.busy = true
@@ -223,6 +531,7 @@ struct EditorView: View {
                 s.problems = problems
                 if !problems.contains(where: { !$0.isWarning }) {
                     model.save(t)
+                    model.showToast(s.isNew ? "Saved \(t.name). Starting…" : "Saved \(t.name)")
                     dismiss()
                 }
             }
@@ -230,73 +539,155 @@ struct EditorView: View {
     }
 }
 
+/// A labelled field with an optional live check under it.
+struct Field<Content: View, Check: View>: View {
+    let label: String
+    let content: Content
+    let check: Check
+
+    init(_ label: String, @ViewBuilder content: () -> Content, @ViewBuilder check: () -> Check) {
+        self.label = label
+        self.content = content()
+        self.check = check()
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
+            Text(label)
+                .foregroundStyle(.secondary)
+                .frame(width: 100, alignment: .trailing)
+            VStack(alignment: .leading, spacing: 4) {
+                content
+                check
+            }
+        }
+    }
+}
+
+extension Field where Check == EmptyView {
+    init(_ label: String, @ViewBuilder content: () -> Content) {
+        self.init(label, content: content, check: { EmptyView() })
+    }
+}
+
+/// "✓ Found cloud-01.example.net" under a field.
+struct CheckLine: View {
+    let ok: Bool?
+    let text: String
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            switch ok {
+            case .some(true): Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+            case .some(false): Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            case .none: ProgressView().controlSize(.mini)
+            }
+            Text(text).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.caption)
+        .foregroundStyle(.secondary)
+    }
+}
+
 struct ForwardRow: View {
     @Binding var f: ForwardDraft
+    let issue: (owner: String?, suggestion: Int?)?
+    let canRemove: Bool
     var onRemove: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                Picker("", selection: $f.kind) {
-                    Text("Local port to the server").tag(ForwardKind.local)
-                    Text("Server port back to this Mac").tag(ForwardKind.remote)
-                    Text("SOCKS proxy").tag(ForwardKind.dynamic)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 6) {
+                switch f.kind {
+                case .local:
+                    Text("This Mac's port")
+                    port($f.listenPort)
+                    Text("to")
+                    TextField("", text: $f.targetHost, prompt: Text("localhost"))
+                        .textFieldStyle(.roundedBorder)
+                        .help("As the server sees it: localhost is the server itself.")
+                    Text("port")
+                    port($f.targetPort)
+                case .remote:
+                    Text("Server's port")
+                    port($f.listenPort)
+                    Text("to")
+                    TextField("", text: $f.targetHost, prompt: Text("localhost"))
+                        .textFieldStyle(.roundedBorder)
+                        .help("As this Mac sees it: localhost is this Mac.")
+                    Text("port")
+                    port($f.targetPort)
+                case .dynamic:
+                    Text("SOCKS proxy on this Mac's port")
+                    port($f.listenPort)
+                    Spacer()
                 }
-                .labelsHidden()
-                .fixedSize()
-                Spacer()
-                Button(role: .destructive, action: onRemove) { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless)
-                    .help("Remove this forward")
+                if canRemove {
+                    Button(role: .destructive, action: onRemove) { Image(systemName: "minus.circle") }
+                        .buttonStyle(.borderless)
+                        .help("Remove this forward")
+                }
             }
-            switch f.kind {
-            case .local:
-                HStack {
-                    TextField("Local port", text: $f.listenPort).frame(width: 90)
-                    Text("to")
-                    TextField("Host, seen from the server", text: $f.targetHost)
-                    TextField("Port", text: $f.targetPort).frame(width: 70)
+            .font(.callout)
+
+            if f.kind == .remote {
+                HStack(spacing: 6) {
+                    Text("Server listens on").font(.caption).foregroundStyle(.secondary)
+                    TextField("", text: $f.bindAddress, prompt: Text("localhost"))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 160)
                 }
-            case .remote:
-                HStack {
-                    TextField("Server port", text: $f.listenPort).frame(width: 90)
-                    Text("to")
-                    TextField("Host, seen from this Mac", text: $f.targetHost)
-                    TextField("Port", text: $f.targetPort).frame(width: 70)
-                }
-                TextField("Server listens on", text: $f.bindAddress, prompt: Text("localhost"))
                 if f.forward.needsGatewayPorts {
-                    Text(Wording.gatewayPortsWarning)
+                    Label(Wording.gatewayPortsWarning, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
                         .foregroundStyle(.orange)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-            case .dynamic:
-                TextField("Local port", text: $f.listenPort).frame(width: 90)
             }
-            if Int(f.listenPort) != nil && (f.kind == .dynamic || Int(f.targetPort) != nil) {
-                Text(Wording.describe(f.forward))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+
+            if let issue, let p = Int(f.listenPort) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Group {
+                        if let owner = issue.owner {
+                            Text("Port \(p) is already used on this Mac by ") + Text(owner).bold() + Text(". Stop it, or use another port.")
+                        } else {
+                            Text("Port \(p) is already used on this Mac by another program. Stop it, or use another port.")
+                        }
+                    }
+                    .fixedSize(horizontal: false, vertical: true)
+                    if let n = issue.suggestion {
+                        Button("Use \(String(n))") { f.listenPort = String(n) }
+                            .softButton()
+                            .controlSize(.small)
+                    }
+                }
+                .font(.caption)
             }
         }
-        .padding(.vertical, 2)
+        .padding(12)
+        .card()
+    }
+
+    private func port(_ text: Binding<String>) -> some View {
+        TextField("", text: text, prompt: Text("port"))
+            .textFieldStyle(.roundedBorder)
+            .frame(width: 64)
+            .monospacedDigit()
     }
 }
 
 /// Chooses a key file. Only its path is stored; the key is never copied.
 struct KeyPicker: View {
-    let title: String
     @Binding var path: String
 
     var body: some View {
-        LabeledContent(title) {
-            HStack {
-                Text(path.isEmpty ? "None chosen" : (path as NSString).abbreviatingWithTildeInPath)
-                    .foregroundStyle(path.isEmpty ? .secondary : .primary)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                Button("Choose…") { choose() }
-            }
+        HStack {
+            Text(path.isEmpty ? "None chosen" : (path as NSString).abbreviatingWithTildeInPath)
+                .foregroundStyle(path.isEmpty ? .secondary : .primary)
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .font(.system(.callout, design: .monospaced))
+            Button("Choose…") { choose() }.controlSize(.small)
         }
     }
 
@@ -310,5 +701,108 @@ struct KeyPicker: View {
         panel.showsHiddenFiles = true
         panel.directoryURL = URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent(".ssh")
         if panel.runModal() == .OK, let url = panel.url { path = url.path }
+    }
+}
+
+/// Who holds a local port, and a free one nearby. Local only.
+enum PortCheck {
+    static func owner(of port: Int) -> String? {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
+        p.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fc"]
+        let out = Pipe()
+        p.standardOutput = out
+        p.standardError = FileHandle.nullDevice
+        do { try p.run() } catch { return nil }
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        p.waitUntilExit()
+        return String(decoding: data, as: UTF8.self)
+            .split(separator: "\n")
+            .first { $0.hasPrefix("c") }
+            .map { String($0.dropFirst()) }
+    }
+
+    static func nextFree(after port: Int, avoiding: Set<Int>) -> Int? {
+        var p = port + 1
+        while p <= min(port + 50, 65535) {
+            if !avoiding.contains(p) && TunnelValidator.isLocalPortFree(p) { return p }
+            p += 1
+        }
+        return nil
+    }
+}
+
+/// This Mac ⇄ server ⇄ target, drawn for the first forward.
+struct TunnelDiagram: View {
+    let forward: Forward
+    let server: String
+    let jump: String?
+
+    var body: some View {
+        HStack(spacing: 0) {
+            switch forward.kind {
+            case .local:
+                node("laptopcomputer", "This Mac", portText(forward.listenPort))
+                pipe
+                node("server.rack", server, jump.map { "via \($0)" })
+                link
+                node(Route.isLoopback(forward.targetHost) ? "app.connected.to.app.below.fill" : "network",
+                     Route.isLoopback(forward.targetHost) ? "On the server" : Route.short(forward.targetHost),
+                     portText(forward.targetPort))
+            case .remote:
+                node("server.rack", server, portText(forward.listenPort))
+                pipe
+                node("laptopcomputer", "This Mac", jump.map { "via \($0)" })
+                link
+                node(Route.isLoopback(forward.targetHost) ? "app.connected.to.app.below.fill" : "network",
+                     Route.isLoopback(forward.targetHost) ? "On this Mac" : Route.short(forward.targetHost),
+                     portText(forward.targetPort))
+            case .dynamic:
+                node("laptopcomputer", "This Mac", forward.listenPort > 0 ? "SOCKS :\(forward.listenPort)" : "SOCKS")
+                pipe
+                node("server.rack", server, jump.map { "via \($0)" })
+                link
+                node("globe", "The internet", "from the server")
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Wording.describe(forward))
+    }
+
+    private func portText(_ p: Int) -> String? { p > 0 ? "port \(p)" : nil }
+
+    private func node(_ symbol: String, _ title: String, _ subtitle: String?) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: symbol)
+                .font(.system(size: 22, weight: .regular))
+                .frame(width: 46, height: 46)
+                .background(Circle().fill(Color.accentColor.opacity(0.12)))
+                .foregroundStyle(Color.accentColor)
+            Text(title).font(.caption.weight(.semibold)).lineLimit(1)
+            Text(subtitle ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+        }
+        .frame(width: 112)
+    }
+
+    private var pipe: some View {
+        VStack(spacing: 3) {
+            Capsule()
+                .fill(LinearGradient(colors: [.accentColor.opacity(0.7), .teal.opacity(0.7)], startPoint: .leading, endPoint: .trailing))
+                .frame(height: 6)
+            Label("encrypted SSH", systemImage: "lock.fill")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.bottom, 24)
+    }
+
+    private var link: some View {
+        Rectangle()
+            .fill(Color.secondary.opacity(0.4))
+            .frame(height: 1)
+            .frame(maxWidth: 40)
+            .padding(.bottom, 24)
     }
 }

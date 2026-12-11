@@ -1,0 +1,304 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+
+/// "Test connection" as steps that stop where it fails and say what to check.
+/// At most one login is sent, and none when the result is already known
+/// (the server's identity is unknown, or the key is locked).
+struct TestConnectionView: View {
+    let tunnel: Tunnel
+    var onClose: () -> Void
+    @EnvironmentObject private var model: AppModel
+    @StateObject private var run = TestRun()
+    @State private var showOutput = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Testing “\(tunnel.name.isEmpty ? tunnel.host : tunnel.name)”")
+                    .font(.title3.weight(.semibold))
+                Text(subtitle).font(.callout).foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(run.steps.indices, id: \.self) { i in
+                    StepRow(step: run.steps[i], isLast: i == run.steps.count - 1)
+                }
+            }
+
+            if run.help != nil || run.trustTarget != nil {
+                let help = run.help ?? []
+                VStack(alignment: .leading, spacing: 6) {
+                    SectionTitle("What to check")
+                    ForEach(help.indices, id: \.self) { i in
+                        Text("\(i + 1). \(help[i])").font(.callout).fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack {
+                        if run.offerPublicKey {
+                            Button("Copy the public key") { copyPublicKey() }.softButton()
+                        }
+                        if let target = run.trustTarget {
+                            Button(target.kind == .unknown ? "Check its identity…" : "What changed…") {
+                                model.show(.trust(target))
+                            }
+                            .prominentButton()
+                        }
+                    }
+                    .controlSize(.small)
+                }
+                .padding(12)
+                .card()
+            }
+
+            if let budget = run.budgetLine {
+                Label(budget, systemImage: "shield.lefthalf.filled")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            if !run.output.isEmpty {
+                DisclosureGroup("Show ssh output", isExpanded: $showOutput) {
+                    ScrollView {
+                        Text(run.output.joined(separator: "\n"))
+                            .font(.system(.caption2, design: .monospaced))
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: 120)
+                }
+                .font(.callout)
+            }
+
+            HStack {
+                Spacer()
+                if run.finished && !run.ok {
+                    Button("Test again") { run.start(tunnel, model: model) }.softButton()
+                }
+                Button("Done", action: onClose)
+                    .prominentButton()
+                    .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22)
+        .frame(width: 540)
+        .onAppear { run.start(tunnel, model: model) }
+    }
+
+    private var subtitle: String {
+        let who = tunnel.user.isEmpty ? tunnel.host : "\(tunnel.user)@\(tunnel.host)"
+        if let j = tunnel.jump { return "One login to \(who) through \(Route.short(j.host))" }
+        return "One login to \(who)"
+    }
+
+    private func copyPublicKey() {
+        let pub = tunnel.keyPath + ".pub"
+        if let text = try? String(contentsOfFile: pub, encoding: .utf8) {
+            model.copy(text.trimmingCharacters(in: .whitespacesAndNewlines), toast: "Copied the public key")
+        } else {
+            model.notice = "There is no \((pub as NSString).lastPathComponent) beside the key. In Terminal, ssh-keygen -y -f \(shellQuote(tunnel.keyPath)) prints it."
+        }
+    }
+}
+
+/// The window version, opened from the panel.
+struct TestConnectionWindow: View {
+    let tunnelID: UUID
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        if let t = model.tunnels.first(where: { $0.id == tunnelID }) {
+            TestConnectionView(tunnel: t, onClose: { dismiss() })
+        } else {
+            Text("This tunnel was removed.").padding(40)
+        }
+    }
+}
+
+struct TestStep: Equatable {
+    enum State: Equatable { case waiting, running, ok, failed, notReached }
+    var title: String
+    var detail: String
+    var state: State
+}
+
+struct StepRow: View {
+    let step: TestStep
+    let isLast: Bool
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            VStack(spacing: 0) {
+                icon.frame(width: 22, height: 22)
+                if !isLast {
+                    Rectangle().fill(Color.secondary.opacity(0.25)).frame(width: 1.5).frame(minHeight: 16)
+                }
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(step.title)
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(step.state == .notReached ? .secondary : .primary)
+                if !step.detail.isEmpty {
+                    Text(step.detail)
+                        .font(.callout)
+                        .foregroundStyle(step.state == .failed ? .primary : .secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .padding(.bottom, isLast ? 0 : 12)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var icon: some View {
+        switch step.state {
+        case .waiting: Image(systemName: "circle").foregroundStyle(.tertiary)
+        case .running: ProgressView().controlSize(.small)
+        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .notReached: Image(systemName: "minus.circle").foregroundStyle(.tertiary)
+        }
+    }
+}
+
+@MainActor
+final class TestRun: ObservableObject {
+    @Published var steps: [TestStep] = []
+    @Published var help: [String]?
+    @Published var offerPublicKey = false
+    /// The server to check, when its identity is the problem.
+    @Published var trustTarget: TrustTarget?
+    @Published var budgetLine: String?
+    @Published var output: [String] = []
+    @Published var finished = false
+    @Published var ok = false
+
+    private enum I { static let find = 0, connect = 1, identity = 2, login = 3 }
+
+    func start(_ t: Tunnel, model: AppModel) {
+        let via = t.jump.map { " through \(Route.short($0.host))" } ?? ""
+        steps = [
+            TestStep(title: "Find the server", detail: "", state: .running),
+            TestStep(title: "Connect", detail: "To \(t.host), port \(t.port)\(via)", state: .waiting),
+            TestStep(title: "Check the server's identity", detail: "", state: .waiting),
+            TestStep(title: "Log in with your key", detail: (t.keyPath as NSString).abbreviatingWithTildeInPath, state: .waiting),
+        ]
+        help = nil; offerPublicKey = false; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
+
+        Task {
+            // 1. Name lookup, on this Mac only.
+            let lookupHost = t.jump?.host ?? t.host
+            let (found, ms) = await Task.detached { () -> (Bool, Int) in
+                let start = Date()
+                let ok = TunnelValidator.resolves(lookupHost)
+                return (ok, Int(Date().timeIntervalSince(start) * 1000))
+            }.value
+            guard found else {
+                fail(I.find, "\(lookupHost) can't be found. Check the name, and connect to your VPN if it needs one.",
+                     help: ["Is the name spelled right?", "Does it need a VPN, or a jump host?"])
+                return
+            }
+            set(I.find, .ok, "\(lookupHost) found in \(ms) ms")
+
+            // 2–3. Is the server's identity known? Checked locally, before any login.
+            let known = await Task.detached { HostKeys.knownFingerprints(host: t.host, port: t.port) }.value
+            let jumpKnown = await Task.detached { t.jump.map { !HostKeys.knownFingerprints(host: $0.host, port: $0.port).isEmpty } ?? true }.value
+            if !jumpKnown, let j = t.jump {
+                set(I.connect, .notReached, steps[I.connect].detail)
+                fail(I.identity, "This Mac doesn't know the jump host \(Route.short(j.host))'s identity yet, so ssh would refuse to connect. Check it once; then Tunnels remembers it.",
+                     help: ["Compare the server's fingerprint with what its owner or hosting panel shows."])
+                trustTarget = TrustTarget(kind: .unknown, host: j.host, port: j.port, tunnelID: t.id)
+                budgetLine = "No login was sent."
+                return
+            }
+            if known.isEmpty {
+                set(I.connect, .notReached, steps[I.connect].detail)
+                if t.jump == nil {
+                    fail(I.identity, "This Mac doesn't know \(Route.short(t.host))'s identity yet, so ssh would refuse to connect. Check it once; then Tunnels remembers it.",
+                         help: ["Compare the server's fingerprint with what its owner or hosting panel shows."])
+                    trustTarget = TrustTarget(kind: .unknown, host: t.host, port: t.port, tunnelID: t.id)
+                } else {
+                    fail(I.identity, Wording.hostKeyUnknown(t), help: nil)
+                }
+                budgetLine = "No login was sent."
+                return
+            }
+
+            // 4. One login.
+            set(I.connect, .running, steps[I.connect].detail)
+            let outcome = await withCheckedContinuation { (c: CheckedContinuation<TestOutcome, Never>) in
+                model.supervisor.test(t) { c.resume(returning: $0) }
+            }
+            output = outcome.lines
+            budget(t, model: model, sent: outcome.stage == .ssh || outcome.stage == .done || outcome.stage == .timeout)
+
+            switch outcome.stage {
+            case .done:
+                set(I.connect, .ok, steps[I.connect].detail)
+                set(I.identity, .ok, known.isEmpty ? "Checked by ssh" : "Its key matches the one in known_hosts")
+                set(I.login, .ok, outcome.message)
+                ok = true
+                finished = true
+            case .preflight:
+                set(I.connect, .notReached, steps[I.connect].detail)
+                set(I.identity, .notReached, "")
+                fail(I.login, outcome.message, help: nil)
+            case .loginLimit:
+                set(I.connect, .notReached, steps[I.connect].detail)
+                set(I.identity, .notReached, "")
+                fail(I.login, outcome.message, help: nil)
+            case .timeout:
+                fail(I.connect, outcome.message, help: ["Is the server on, and is port \(t.port) open in its firewall?"])
+            case .ssh:
+                switch outcome.reason {
+                case .unreachable, .closedBeforeLogin, .none, .other:
+                    fail(I.connect, outcome.message, help: ["Is the server on, and is port \(t.port) open in its firewall?",
+                                                             "Could your address be blocked by the server?"])
+                case .hostKeyUnknown:
+                    set(I.connect, .ok, steps[I.connect].detail)
+                    fail(I.identity, outcome.message, help: nil)
+                    if t.jump == nil { trustTarget = TrustTarget(kind: .unknown, host: t.host, port: t.port, tunnelID: t.id) }
+                case .hostKeyChanged:
+                    set(I.connect, .ok, steps[I.connect].detail)
+                    fail(I.identity, outcome.message, help: nil)
+                    trustTarget = TrustTarget(kind: .changed, host: t.host, port: t.port, tunnelID: t.id)
+                case .loginRefused:
+                    set(I.connect, .ok, steps[I.connect].detail)
+                    set(I.identity, .ok, "Its key matches the one in known_hosts")
+                    fail(I.login, "The server refused \((t.keyPath as NSString).abbreviatingWithTildeInPath) for the user “\(t.user)”.",
+                         help: ["Is “\(t.user)” the right user name on this server?",
+                                "Is this key's public half in the server's ~/.ssh/authorized_keys?"])
+                    offerPublicKey = true
+                case .localPortInUse, .remotePortBusy, .dropped:
+                    set(I.connect, .ok, steps[I.connect].detail)
+                    set(I.identity, .ok, "")
+                    set(I.login, .ok, outcome.message)
+                    ok = true
+                    finished = true
+                }
+            }
+        }
+    }
+
+    private func set(_ i: Int, _ s: TestStep.State, _ detail: String) {
+        steps[i].state = s
+        steps[i].detail = detail
+    }
+
+    private func fail(_ i: Int, _ message: String, help: [String]?) {
+        set(i, .failed, message)
+        for j in (i + 1)..<steps.count { steps[j].state = .notReached }
+        self.help = help
+        finished = true
+    }
+
+    private func budget(_ t: Tunnel, model: AppModel, sent: Bool) {
+        let b = model.supervisor.loginBudget(for: ServerKey(host: t.host, port: t.port))
+        let left = max(0, b.limit - b.used)
+        var line = "\(left) of \(b.limit) logins to this server left"
+        if let at = b.freesAt { line += " until \(at.formatted(date: .omitted, time: .shortened))" }
+        line += sent ? ". No retry was sent." : ". No login was sent."
+        budgetLine = line
+    }
+}

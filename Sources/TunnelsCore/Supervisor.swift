@@ -224,22 +224,33 @@ public final class Supervisor {
     /// login limit like any other attempt.
     public func testConnection(_ t: Tunnel, timeout: TimeInterval = 30,
                                completion: @escaping (_ ok: Bool, _ message: String) -> Void) {
+        test(t, timeout: timeout) { completion($0.ok, $0.message) }
+    }
+
+    /// Like `testConnection`, with the reason and ssh's output, so the app can
+    /// show which step failed.
+    public func test(_ t: Tunnel, timeout: TimeInterval = 30,
+                     completion: @escaping (TestOutcome) -> Void) {
         queue.async { [self] in
-            if let m = preflight.check(t) { completion(false, m); return }
+            if let m = preflight.check(t) {
+                completion(TestOutcome(ok: false, message: m, stage: .preflight, reason: nil, lines: []))
+                return
+            }
             let servers = t.servers
             let at = now()
             let next = limiter.nextAllowed(servers, now: at)
             if next > at {
-                completion(false, "Not testing now: " + Wording.loginLimitWait(next, now: at, servers: servers))
+                completion(TestOutcome(ok: false, message: "Not testing now: " + Wording.loginLimitWait(next, now: at, servers: servers),
+                                       stage: .loginLimit, reason: nil, lines: []))
                 return
             }
             limiter.record(servers, at: at)
             final class Run { var lines: [String] = []; var done = false; var authenticated = false }
             let run = Run()
-            let finish: (Bool, String) -> Void = { ok, m in
+            let finish: (Bool, String, ExitReason?, TestOutcome.Stage) -> Void = { ok, m, reason, stage in
                 if run.done { return }
                 run.done = true
-                completion(ok, m)
+                completion(TestOutcome(ok: ok, message: m, stage: stage, reason: reason, lines: run.lines))
             }
             let q = queue
             do {
@@ -252,19 +263,19 @@ public final class Supervisor {
                     onExit: { [weak self] code in q.async {
                         guard let self else { return }
                         if code == 0 {
-                            finish(true, "Logged in to \(t.host) as \(t.user) with \((t.keyPath as NSString).lastPathComponent).")
+                            finish(true, "Logged in to \(t.host) as \(t.user) with \((t.keyPath as NSString).lastPathComponent).", nil, .done)
                         } else {
                             let reason = FailureClassifier.classify(lines: run.lines, authenticated: run.authenticated, exitCode: code)
                             if !reason.reachedLogin && t.jump == nil { self.limiter.refund(servers, at: at) }
-                            finish(false, Wording.problem(reason, tunnel: t))
+                            finish(false, Wording.problem(reason, tunnel: t), reason, .ssh)
                         }
                     } })
                 queue.asyncAfter(deadline: .now() + timeout) {
-                    if !run.done { child.kill(); finish(false, "The server did not answer within \(Int(timeout)) s.") }
+                    if !run.done { child.kill(); finish(false, "The server did not answer within \(Int(timeout)) s.", nil, .timeout) }
                 }
             } catch {
                 limiter.refund(servers, at: at)
-                finish(false, "Could not start \(builder.sshPath): \(error.localizedDescription)")
+                finish(false, "Could not start \(builder.sshPath): \(error.localizedDescription)", nil, .ssh)
             }
         }
     }
@@ -272,6 +283,31 @@ public final class Supervisor {
     /// Login attempts recorded for a server in the current window (tests, log).
     public func loginAttempts(for server: ServerKey) -> Int {
         sync { limiter.count(for: server, now: now()) }
+    }
+
+    /// How much of the login limit is used for `server`: attempts in the
+    /// current window, the limit, and when the oldest of them leaves the
+    /// window (nil when none are recorded).
+    public func loginBudget(for server: ServerKey) -> (used: Int, limit: Int, freesAt: Date?) {
+        sync {
+            let at = now()
+            let recent = limiter.attemptTimes(for: server).filter { at.timeIntervalSince($0) < policy.loginWindow }.sorted()
+            return (recent.count, policy.maxLoginAttempts, recent.first.map { $0.addingTimeInterval(policy.loginWindow) })
+        }
+    }
+
+    /// Counts a connection that is not a tunnel (reading a server's host key
+    /// with ssh-keyscan) against the login limit, exactly like a login.
+    /// Returns nil when it may go ahead (and records it), or the time when it
+    /// may.
+    public func reserveConnection(to servers: [ServerKey]) -> Date? {
+        sync {
+            let at = now()
+            let next = limiter.nextAllowed(servers, now: at)
+            if next > at { return next }
+            limiter.record(servers, at: at)
+            return nil
+        }
     }
 
     // MARK: Rules (on the queue)
