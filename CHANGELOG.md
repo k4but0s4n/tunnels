@@ -9,6 +9,19 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- The tunnel editor no longer fills in this Mac's user name as the server
+  user. That guess was often wrong, and the server refused the login. The
+  field now starts empty and says what to type.
+- You can type or paste `user@server` into Server, as in an ssh command.
+  The part before `@` goes to User.
+
+### Fixed
+
+- An error such as "Enter the user name to log in with." stayed on screen
+  after you had fixed it. It now goes away as soon as you change a field.
+
 ## [0.9.2] - 2026-12-11
 
 ### Fixed

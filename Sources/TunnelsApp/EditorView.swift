@@ -95,9 +95,21 @@ enum TunnelTemplate: String, Codable, CaseIterable, Hashable {
 @MainActor
 final class EditorState: ObservableObject {
     @Published var name = ""
-    @Published var host = ""
+    /// Accepts "user@server" as typed in an ssh command: the part before
+    /// "@" goes to User.
+    @Published var host = "" {
+        didSet {
+            guard let at = host.lastIndex(of: "@") else { return }
+            let u = host[..<at].trimmingCharacters(in: .whitespaces)
+            let h = String(host[host.index(after: at)...])
+            if !u.isEmpty { user = u }
+            host = h
+        }
+    }
     @Published var port = "22"
-    @Published var user = NSUserName()
+    /// Empty at first: guessing this Mac's user name gave logins the server
+    /// refused.
+    @Published var user = ""
     @Published var keyPath = ""
     @Published var forwards: [ForwardDraft] = [ForwardDraft()]
     @Published var useJump = false
@@ -188,6 +200,11 @@ final class EditorState: ObservableObject {
     }
 
     /// Changes worth re-checking, for `.task(id:)`.
+    /// Every field a person types in, to clear an error once they change something.
+    var formKey: String {
+        ([name, host, port, user, jumpUser, jumpPort, jumpKey] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
+    }
+
     var checkKey: String {
         ([host, keyPath, useJump ? jumpHost : ""] + forwards.map { "\($0.kind.rawValue):\($0.listenPort)" }).joined(separator: "|")
     }
@@ -233,6 +250,7 @@ struct EditorView: View {
                 .environmentObject(model)
         }
         .task(id: s.checkKey) { await runChecks() }
+        .onChange(of: s.formKey) { if !s.problems.isEmpty { s.problems = [] } }
         .onAppear {
             guard !loaded else { return }
             loaded = true
@@ -311,9 +329,9 @@ struct EditorView: View {
                 }
             }
             Field("User") {
-                TextField("", text: $s.user)
+                TextField("", text: $s.user, prompt: Text("the name before @ in name@server"))
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 220)
+                    .frame(maxWidth: 300)
             }
             Field("Key file") {
                 KeyPicker(path: $s.keyPath)
