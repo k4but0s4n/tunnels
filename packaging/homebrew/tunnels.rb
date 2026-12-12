@@ -3,8 +3,8 @@
 # repository and its releases are public. scripts/update-cask.sh fills in
 # version and sha256 from a release DMG. See docs/releasing.md.
 cask "tunnels" do
-  version "1.0.0"
-  sha256 "72bc1f84c0e636bca18c5bace91aac008289c43f484491922013496d073f45f5"
+  version "1.0.1"
+  sha256 "9c90959a2951c8cb99819f6abad5db9312b54fbab9aa10015ff7aee969fafe45"
 
   url "https://github.com/k4but0s4n/tunnels/releases/download/v#{version}/Tunnels-#{version}.dmg"
   name "Tunnels"
