@@ -177,7 +177,7 @@ public enum SSHCommandParser {
         return .success(Result(tunnel: t, notes: notes))
     }
 
-    /// "deploy 9443" style: the host's first label and the first port.
+    /// "app 9443" style: the host's first label and the first port.
     static func defaultName(host: String, forwards: [Forward]) -> String {
         let isIP = host.allSatisfy { $0.isNumber || $0 == "." || $0 == ":" }
         let base = isIP ? host : String(host.split(separator: ".").first ?? Substring(host))

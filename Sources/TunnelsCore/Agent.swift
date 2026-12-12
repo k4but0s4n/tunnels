@@ -42,7 +42,7 @@ public struct AgentKey: Codable, Hashable, Sendable {
     /// "1Password", "Secretive"… or "the ssh agent".
     public var agentName: String { AgentPreset.name(forSocket: socket) }
 
-    /// A short label for menus: "deploy deploy (ED25519)".
+    /// A short label for menus: "deploy (ED25519)".
     public var label: String {
         let kind = type.replacingOccurrences(of: "ssh-", with: "").replacingOccurrences(of: "sk-", with: "").uppercased()
         let name = comment.isEmpty ? "…" + String(blob.suffix(8)) : comment

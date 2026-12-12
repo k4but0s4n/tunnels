@@ -10,11 +10,11 @@ final class SSHCommandParserTests: XCTestCase {
     }
 
     func testTypicalForwardCommand() throws {
-        let r = try XCTUnwrap(ok("ssh -N -o IdentitiesOnly=yes -L 9443:localhost:9443 -i ~/.ssh/id_ed25519_deploy_vpc deploy@192.0.2.10"))
+        let r = try XCTUnwrap(ok("ssh -N -o IdentitiesOnly=yes -L 9443:localhost:9443 -i ~/.ssh/id_ed25519_app deploy@192.0.2.10"))
         XCTAssertEqual(r.tunnel.host, "192.0.2.10")
         XCTAssertEqual(r.tunnel.user, "deploy")
         XCTAssertEqual(r.tunnel.port, 22)
-        XCTAssertEqual(r.tunnel.keyPath, "~/.ssh/id_ed25519_deploy_vpc")
+        XCTAssertEqual(r.tunnel.keyPath, "~/.ssh/id_ed25519_app")
         XCTAssertEqual(r.tunnel.forwards.count, 1)
         let f = r.tunnel.forwards[0]
         XCTAssertEqual(f.kind, .local)

@@ -127,20 +127,20 @@ final class AgentTests: XCTestCase {
     }
 
     func testDiagnosticsHideWhatIdentifiesYou() {
-        var t = Tunnel(name: "deploy control", host: "cloud-01.example.net", user: "deploy",
-                       keyPath: "/Users/me/.ssh/id_ed25519_deploy", forwards: [.local(9443, 9443)])
+        var t = Tunnel(name: "App control", host: "cloud-01.example.net", user: "deploy",
+                       keyPath: "/Users/me/.ssh/id_ed25519_app", forwards: [.local(9443, 9443)])
         t.healthCheck = HealthCheck(kind: .web, port: 9443, https: true)
         let info = RuntimeInfo(state: .failed(message: "The server refused the key for deploy@cloud-01.example.net."),
                                lastProblem: nil,
                                log: ["debug1: Connecting to cloud-01.example.net [192.0.2.10] port 22.",
-                                     "debug1: Offering public key: /Users/me/.ssh/id_ed25519_deploy ED25519 SHA256:8SiEK+CyPspT0fvD9ZttMb6GaH0OHPQfhlm3nZYG6Dc explicit",
+                                     "debug1: Offering public key: /Users/me/.ssh/id_ed25519_app ED25519 SHA256:8SiEK+CyPspT0fvD9ZttMb6GaH0OHPQfhlm3nZYG6Dc explicit",
                                      "Authenticated to cloud-01.example.net at 12:34:56"],
                                events: [TunnelEvent(kind: .dropped, detail: "cloud-01.example.net went away")], pid: nil)
         let env = Diagnostics.Environment(appVersion: "0.11.0", macOS: "Version 26.1", ssh: "OpenSSH_9.9p2", architecture: "arm64")
         let snap = Diagnostics.TunnelSnapshot(tunnel: t, info: info, service: "answers", loginsUsed: 2, loginLimit: 3)
 
         let hidden = Diagnostics.report([snap], environment: env, home: "/Users/me")
-        for secret in ["deploy", "cloud-01", "deploy", "192.0.2", "id_ed25519_deploy", "/Users/me", "8SiEK"] {
+        for secret in ["App control", "cloud-01", "deploy", "192.0.2", "id_ed25519_app", "/Users/me", "8SiEK"] {
             XCTAssertFalse(hidden.contains(secret), "leaked \(secret):\n\(hidden)")
         }
         XCTAssertTrue(hidden.contains("server-1"))
