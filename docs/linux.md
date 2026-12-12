@@ -64,7 +64,7 @@ curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh
 [`get.sh`](../linux/get.sh) downloads the latest release for your processor,
 checks its SHA-256 and runs its `install.sh`, which works in your home
 folder only and never asks for sudo. On Omarchy it also adds the bar panel.
-Run the same line again to update. Options go after `sh -s --`, for example
+Run the same line again, or `tunnels update`, to update. Options go after `sh -s --`, for example
 `… | sh -s -- --no-omarchy`.
 
 ### From the release download (.tar.gz)
@@ -163,7 +163,7 @@ The icon shows all your tunnels at a glance, by shape as well as colour:
 <p>
 <img src="images/linux-new-tunnel.png" width="300" alt="The new-tunnel form in the panel: a pasted ssh command filled in the kind, name, server, key and ports; the checks say the port is free, the key is ready and the server is new, with its fingerprint to check on save">
 <img src="images/linux-log-history.png" width="300" alt="A tunnel's log and history in the panel: the last 24 hours as a bar, 97% up with 2 drops, what happened, the ssh output with Copy, and the ssh command">
-<img src="images/linux-settings.png" width="300" alt="Settings in the panel: start with your session, the two notification switches, updates, diagnostics for a bug report, and the tunnel list">
+<img src="images/linux-settings.png" width="300" alt="Settings in the panel: start with your session, the two notification switches, the daily update check with an Update button, diagnostics for a bug report, and the tunnel list">
 </p>
 
 - **Middle click:** pause or resume everything.
@@ -197,6 +197,7 @@ tunnels log NAME [-f]         Its history and ssh's own output
 tunnels diagnostics [--names] A report for a bug report (names hidden)
 tunnels remove NAME           Delete it
 tunnels watch                 One JSON line per change (what the bar uses)
+tunnels update [--check]      Install the latest version (see Updates)
 tunnels ui [--new|--import]   The full-screen interface
 ```
 
@@ -216,8 +217,39 @@ On Omarchy they go through Omarchy's own notifications; elsewhere through
 be turned off in the panel's Settings, or in `~/.config/tunnels/settings.json`:
 
 ```json
-{ "notifyBack" : true, "notifyStops" : true }
+{ "checkUpdates" : true, "notifyBack" : true, "notifyStops" : true }
 ```
+
+## Updates
+
+Once a day tunnelsd asks GitHub which release is the latest (one request
+to `github.com/k4but0s4n/tunnels/releases/latest`, the same one a browser
+makes; nothing about you or your tunnels is sent). When there is a newer
+one, you get one notification for it (with an **Update** button on
+Omarchy), the panel shows **Tunnels X is available**, and so do
+`tunnels list` and `tunnels ui`. Turn the check off in the panel's
+Settings, or set `"checkUpdates" : false` in `settings.json`.
+
+To update, press **Update** in the panel, **U** in `tunnels ui`, or run:
+
+```bash
+tunnels update           # install the latest version
+tunnels update --check   # only look
+```
+
+It updates the way you installed Tunnels:
+
+| Installed with | `tunnels update` |
+| --- | --- |
+| `get.sh` or the `.tar.gz` | Downloads the new release, checks its SHA-256 and runs its `install.sh`, in your home folder, without sudo |
+| The `.deb` | Downloads the new `.deb`, checks its SHA-256 and installs it with `apt-get` (sudo asks for your password) |
+| The `.rpm` | The same with the `.rpm`, through `dnf`, `zypper` or `rpm` |
+| The AUR | Tells you to use your AUR helper (`yay -Syu tunnels-bin`) |
+
+After a package update it restarts the service and, on Omarchy, updates the
+bar panel. Your tunnels reconnect once, which stays well inside the login
+limit. Started from the panel or a notification, it opens in a terminal, so
+it can ask for your password. `--yes` skips the question.
 
 ## Keys and the ssh agent
 

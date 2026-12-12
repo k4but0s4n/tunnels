@@ -41,6 +41,8 @@ final class TUI {
     private let lock = NSLock()
     private var tunnels: [TunnelSummary] = []
     private var running = false
+    /// A newer version, when tunnelsd's daily check found one.
+    private var update: String?
     private var dirty = true
 
     private var selected = 0
@@ -180,6 +182,7 @@ final class TUI {
                     try ControlClient().watch { r in
                         lock.lock()
                         tunnels = r.tunnels ?? []
+                        update = r.update
                         running = true
                         if let name = selectName, let i = tunnels.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) {
                             selected = i
@@ -300,6 +303,8 @@ final class TUI {
                     say(r?.status == 0 ? "Started the service." : "Could not start it. Try: systemctl --user enable --now tunnels", error: r?.status != 0)
                 }
             }
+        case .char("U"):
+            suspended { _ = runAttached(selfPath, ["update"]); pause() }
         case .char("?"): showHelp = true
         default: break
         }
@@ -472,12 +477,14 @@ final class TUI {
         let isUp = running
         let msg = message, msgErr = messageIsError
         let help = showHelp
+        let newer = update
         lock.unlock()
         if isUp, list.indices.contains(sel) { fetchDetails(list[sel].id) }
 
         var screen: [String] = []
         let upCount = list.filter { $0.state == "up" }.count
-        let title = isUp ? "Tunnels · \(upCount) up of \(list.count)" : "Tunnels · \(serviceName) is not running"
+        var title = isUp ? "Tunnels · \(upCount) up of \(list.count)" : "Tunnels · \(serviceName) is not running"
+        if let v = newer { title += " · \(v) available" }
 
         // The list.
         var lines: [String] = []
@@ -544,7 +551,9 @@ final class TUI {
         }
 
         // Footer.
-        if !msg.isEmpty { screen.append(" " + c(msgErr ? "31" : "33", msg)) } else { screen.append("") }
+        if !msg.isEmpty { screen.append(" " + c(msgErr ? "31" : "33", msg)) }
+        else if let v = newer { screen.append(" " + c("36", "Tunnels \(v) is available (you have \(TunnelsVersion.string)). Press U to update.")) }
+        else { screen.append("") }
         let keys: [(String, String)] = isUp
             ? [("j/k", "move"), ("↵", "pause/resume"), ("r", "reconnect"), ("o", "open"), ("n", "new"), ("e", "edit"),
                ("t", "test"), ("i", "trust"), ("l", "log"), ("d", "delete"), ("?", "help"), ("q", "quit")]
@@ -597,7 +606,7 @@ final class TUI {
             "n         new tunnel         e         edit",
             "i         trust a new server l         history and ssh output",
             "I         import ~/.ssh/config  d     delete",
-            "q esc     quit",
+            "U         update Tunnels     q esc     quit",
             "",
             "The anti-ban rules always apply: one key per tunnel, at most 3 logins",
             "per server in 10 minutes, and 2 refused logins stop a tunnel.",

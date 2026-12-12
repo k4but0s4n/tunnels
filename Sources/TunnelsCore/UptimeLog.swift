@@ -136,6 +136,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var notifyStops = true
     /// Tell me when it's back after a long drop.
     public var notifyBack = true
+    /// Check for a new version once a day, and say when there is one.
+    public var checkUpdates = true
 
     public init() {}
 
@@ -143,6 +145,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         notifyStops = try c.decodeIfPresent(Bool.self, forKey: .notifyStops) ?? true
         notifyBack = try c.decodeIfPresent(Bool.self, forKey: .notifyBack) ?? true
+        checkUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkUpdates) ?? true
     }
 
     public static var file: URL { AppPaths.directory.appendingPathComponent("settings.json") }

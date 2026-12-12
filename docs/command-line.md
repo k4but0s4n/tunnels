@@ -19,6 +19,7 @@ tunnels list             Show each tunnel and its state
 tunnels pause NAME       Pause a tunnel
 tunnels resume NAME      Resume a tunnel
 tunnels reconnect NAME   Reconnect now (app must be running)
+tunnels update           Install the latest version (Linux; --check only looks)
 tunnels --version        Show the version
 tunnels --help           Show this list
 ```

@@ -65,6 +65,17 @@ FocusScope {
     copyProc.running = true
   }
 
+  // How `tunnels update` will install, from `tunnels form settings`.
+  function updateHow(method) {
+    switch (String(method || "")) {
+      case "aur": return "It came from the AUR: update it with your AUR helper (yay -Syu tunnels-bin)."
+      case "deb": return "Update downloads the new .deb, checks it and installs it with apt (asks for your password)."
+      case "rpm": return "Update downloads the new .rpm, checks it and installs it with dnf or zypper (asks for your password)."
+      case "unknown": return "It's in a system folder: update it the way you installed it."
+      default: return "Update downloads the new release, checks it and installs it in your home folder, no sudo."
+    }
+  }
+
   function open(url) { Quickshell.execDetached(["xdg-open", url]) }
 
   Component.onCompleted: { load(); settings.forceActiveFocus() }
@@ -121,6 +132,20 @@ FocusScope {
       if (exitCode === 0) settings.say(settings.diagnosticsNames ? "Copied the diagnostics." : "Copied the diagnostics, with names hidden.", false)
       else if (exitCode === 3) settings.say("The service isn't running, so there's nothing to report.", true)
       else settings.say("Could not copy: wl-copy is missing (sudo pacman -S wl-clipboard).", true)
+    }
+  }
+
+  // "Check now": `tunnels update --check` saves what it found, then the
+  // page reloads to show it.
+  Process {
+    id: checkProc
+    running: false
+    stdout: StdioCollector { id: checkOut; waitForEnd: true }
+    stderr: StdioCollector { id: checkErr; waitForEnd: true }
+    onExited: function(exitCode) {
+      var text = String((exitCode === 0 ? checkOut.text : checkErr.text) || "").trim().split("\n")[0]
+      settings.say(text, exitCode !== 0)
+      settings.load()
     }
   }
 
@@ -296,12 +321,31 @@ FocusScope {
       }
 
       Caption { text: "Updates" }
+      SwitchRow {
+        label: "Check for updates once a day"
+        detail: "Asks GitHub for the latest release's number, and tells you once when there's a new one. Nothing about you or your tunnels is sent."
+        checked: settings.values.checkUpdates !== false
+        onToggled: function(on) { settings.setValue("checkUpdates", on) }
+      }
       ButtonRow {
-        label: "Updates come from where you installed Tunnels"
-        detail: "The AUR package (tunnels-bin) updates with your system. A download updates by installing the new one."
-        buttonText: "Releases"
-        buttonIcon: "󰏌"
-        onClicked: settings.open(settings.repo + "/releases")
+        visible: !!settings.values.latest
+        label: "Tunnels " + (settings.values.latest || "") + " is available"
+        detail: "You have " + (settings.values.version || "?") + ". " + settings.updateHow(settings.values.installMethod)
+        buttonText: settings.values.installMethod === "aur" ? "What's new" : "Update"
+        buttonIcon: "󰚰"
+        onClicked: {
+          if (settings.values.installMethod === "aur") settings.open(settings.repo + "/releases/tag/v" + settings.values.latest)
+          else if (settings.svc) settings.svc.installUpdate()
+        }
+      }
+      ButtonRow {
+        visible: !settings.values.latest
+        label: "You have Tunnels " + (settings.values.version || "")
+        detail: (settings.values.checkedAt ? "Checked " + settings.values.checkedAt + ". " : "")
+          + settings.updateHow(settings.values.installMethod)
+        buttonText: checkProc.running ? "Checking…" : "Check now"
+        buttonIcon: "󰑓"
+        onClicked: settings.run(checkProc, ["update", "--check"])
       }
 
       Caption { text: "Troubleshooting" }

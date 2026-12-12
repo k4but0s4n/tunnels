@@ -24,6 +24,8 @@ Item {
   property bool everConnected: false
   property var tunnels: []
   property string overall: "empty"
+  // A newer release, when tunnelsd's daily check found one ("" otherwise).
+  property string newVersion: ""
   // The last action's answer ("Paused Cloud web.") or problem.
   property string message: ""
   property bool messageIsError: false
@@ -44,6 +46,7 @@ Item {
     try { r = JSON.parse(s) } catch (e) { return }
     root.tunnels = Array.isArray(r.tunnels) ? r.tunnels : []
     root.overall = r.overall ? String(r.overall) : "empty"
+    root.newVersion = r.update ? String(r.update) : ""
     root.running = true
     root.everConnected = true
     root._retryMs = 2000
@@ -84,6 +87,9 @@ Item {
   function openUi(extra) {
     Quickshell.execDetached(root.argv(["ui"].concat(extra || [])))
   }
+  // `tunnels update` opens in a terminal (it may ask for a password).
+  function installUpdate() { Quickshell.execDetached(root.argv(["update"])) }
+  function checkForUpdate() { run(["update", "--check"]) }
   function openUrl(url) { if (url) Quickshell.execDetached(["xdg-open", String(url)]) }
   function startService() {
     root.message = "Starting the service…"
