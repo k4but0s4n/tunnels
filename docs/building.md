@@ -70,6 +70,24 @@ The end-to-end tests check that:
 `scripts/make-icon.swift` and run `scripts/make-icon.sh`. The script writes
 `Resources/Icon/icon-1024.png` and the `.icns` file.
 
+It is the menu bar icon's drawing ("Through the hill", in
+`Sources/TunnelsApp/MenuBarIcon.swift`) on the brand gradient. Change both
+together so they keep matching.
+
+## The DMG window
+
+The installer window is drawn by code too. `scripts/make-dmg-background.swift`
+draws the 660 × 420 background (1x and 2x); `scripts/make-dmg-background.sh`
+joins them into `Resources/DMG/background.tiff`. `scripts/make-dmg.sh` makes
+the DMG: it has Finder place the app on the left and the Applications link on
+the right, hides the toolbar and path bar, and gives the disk the app's icon.
+
+Finder does the layout through AppleScript, so the first run asks whether
+your terminal may control Finder. Without that permission the DMG still
+works, but looks plain, and the script says so. Finder draws the icon labels
+in black on a background picture, even in dark mode, so keep the background
+light.
+
 ## Running two copies
 
 Set `TUNNELS_HOME` to another folder to keep a development copy's tunnels

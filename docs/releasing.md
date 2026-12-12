@@ -65,7 +65,8 @@ The script:
    `codesign --options runtime --timestamp`;
 5. zips the app, submits it with
    `xcrun notarytool submit --keychain-profile … --wait`, and staples it;
-6. makes the DMG (with an Applications link), signs it, notarizes it and
+6. makes the DMG with `scripts/make-dmg.sh` (the branded window, see
+   [Building](building.md#the-dmg-window)), signs it, notarizes it and
    staples it;
 7. checks with `codesign --verify --deep --strict`, `spctl -a -vv`, and
    `xcrun stapler validate`.

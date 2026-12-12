@@ -128,12 +128,8 @@ say "Stapling the ticket to the app"
 xcrun stapler staple "$APP"
 
 say "Making the DMG"
-STAGE="$(mktemp -d)"
-cp -R "$APP" "$STAGE/"
-ln -s /Applications "$STAGE/Applications"
-rm -f "$DMG"
-hdiutil create -volname "Tunnels" -srcfolder "$STAGE" -ov -format UDZO "$DMG" >/dev/null
-rm -rf "$STAGE"
+# The branded window: background, icon places, the disk's icon (see the script).
+scripts/make-dmg.sh "$APP" "$DMG"
 keychain_retry codesign --force --sign "$DEVELOPER_ID" --timestamp "$DMG"
 notarize "$DMG"
 say "Stapling the ticket to the DMG"

@@ -9,6 +9,15 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **A new app icon** that matches the menu bar icon: the same hill with a
+  tunnel at its foot, in white on the indigo-to-teal tile, with light at
+  the end of the tunnel.
+- **A nicer installer window.** The DMG opens on a light, branded window:
+  Tunnels on the left, an arrow, the Applications folder on the right, and
+  one line saying what to do. The disk has the app's icon.
+
 ## [0.10.0] - 2026-12-11
 
 ### Added
