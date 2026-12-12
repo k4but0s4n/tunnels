@@ -304,6 +304,18 @@ struct UpdatesSection: View {
             Toggle("Check for updates automatically", isOn: Binding(
                 get: { updates.checksAutomatically },
                 set: { updates.checksAutomatically = $0 }))
+            Toggle(isOn: Binding(get: { updates.notifyUpdates }, set: { updates.notifyUpdates = $0 })) {
+                Text("Tell me when an update is available")
+                Text("A quiet note at the top of the panel and one notification per new version, instead of a window popping up.")
+            }
+            if let a = updates.available {
+                HStack {
+                    Text("Tunnels \(a.version) is available.")
+                    Spacer()
+                    Button("What's new") { updates.openNotes() }
+                    Button("Install…") { updates.checkNow() }
+                }
+            }
             HStack {
                 Text("Updates are signed, and Tunnels checks the signature before it installs one.")
                     .font(.caption)

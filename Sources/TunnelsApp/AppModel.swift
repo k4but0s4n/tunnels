@@ -542,6 +542,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "stopped", actions: [reconnect, log], intentIdentifiers: []),
             UNNotificationCategory(identifier: "back", actions: [log], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "update",
+                                   actions: [UNNotificationAction(identifier: "install", title: "Install…", options: [.foreground])],
+                                   intentIdentifiers: []),
         ])
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
     }
@@ -578,12 +581,21 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    private func deliver(title: String, body: String, category: String, id: UUID?) {
+    /// "Tunnels 1.2.0 is available": once per version (see Updates.found).
+    func postUpdate(version: String) {
+        deliver(title: "Tunnels \(version) is available",
+                body: "Click to see what's new and install it. Your tunnels restart for a few seconds.",
+                category: "update", id: nil, extra: ["update": version])
+    }
+
+    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:]) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
         content.categoryIdentifier = category
-        if let id { content.userInfo = ["tunnel": id.uuidString] }
+        var info: [String: String] = extra
+        if let id { info["tunnel"] = id.uuidString }
+        content.userInfo = info
         let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
     }
@@ -597,8 +609,15 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                                             withCompletionHandler completionHandler: @escaping () -> Void) {
         let action = response.actionIdentifier
         let id = (response.notification.request.content.userInfo["tunnel"] as? String).flatMap(UUID.init(uuidString:))
+        let isUpdate = response.notification.request.content.userInfo["update"] != nil
         Task { @MainActor in
             let model = AppModel.shared
+            if isUpdate {
+                // The notification itself or its Install… button: Sparkle's update window.
+                Updates.shared.checkNow()
+                completionHandler()
+                return
+            }
             switch action {
             case "reconnect":
                 if let id { model.reconnect(id) }

@@ -21,6 +21,10 @@ struct PanelView: View {
                 .padding(.top, 14)
                 .padding(.bottom, 10)
 
+            UpdateBanner()
+                .padding(.horizontal, 12)
+                .padding(.bottom, 8)
+
             if let n = model.notice {
                 NoticeBanner(text: n) { model.notice = nil }
                     .padding(.horizontal, 12)
@@ -104,7 +108,11 @@ struct PanelView: View {
                 Divider()
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
                 if Updates.shared.isOn {
-                    Button("Check for Updates…") { Updates.shared.checkNow() }
+                    if let a = Updates.shared.available {
+                        Button("Install update \(a.version)…") { Updates.shared.checkNow() }
+                    } else {
+                        Button("Check for Updates…") { Updates.shared.checkNow() }
+                    }
                 }
                 Button("Settings…") { openSettingsInFront() }
                     .keyboardShortcut(",")
@@ -118,6 +126,38 @@ struct PanelView: View {
             .menuIndicator(.hidden)
             .fixedSize()
             .accessibilityLabel("More")
+        }
+    }
+}
+
+/// "Update available": a quiet row at the top of the panel, instead of a
+/// window popping up. Install… opens Sparkle's usual update window.
+struct UpdateBanner: View {
+    @ObservedObject private var updates = Updates.shared
+
+    var body: some View {
+        if let a = updates.notice {
+            HStack(alignment: .center, spacing: 10) {
+                Image(systemName: "arrow.down.circle.fill")
+                    .font(.title3)
+                    .foregroundStyle(Color.accentColor)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("Update available").font(.callout.weight(.semibold))
+                    Text("Tunnels \(a.version)").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer(minLength: 6)
+                Button("What's new") { updates.openNotes() }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                Button("Install…") { updates.checkNow() }
+                    .prominentButton()
+                    .controlSize(.small)
+            }
+            .padding(10)
+            .card()
+            .accessibilityElement(children: .contain)
+            .accessibilityLabel("Update available: Tunnels \(a.version)")
         }
     }
 }
