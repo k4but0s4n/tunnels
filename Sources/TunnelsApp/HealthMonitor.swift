@@ -144,8 +144,9 @@ enum HealthProbe {
             switch e.code {
             case .timedOut: return "\(url.absoluteString) didn't answer within \(Int(timeout)) s."
             case .networkConnectionLost, .badServerResponse, .cannotParseResponse, .zeroByteResource:
-                if c.https { return "\(url.absoluteString) closed the connection. Is the service running, and does it use https?" }
-                return "\(url.absoluteString) closed the connection. Is the service running? If it uses https, change the check to https."
+                // Through ssh -L, a service that isn't running shows up as a closed connection.
+                let hint = c.https ? "" : " If it only speaks https, change the check to https."
+                return "Nothing answers at \(url.absoluteString): the connection closed at once. Is the service running on the server?\(hint)"
             case .cannotConnectToHost: return "Port \(c.port) on this Mac doesn't accept connections."
             case .secureConnectionFailed, .serverCertificateUntrusted, .clientCertificateRejected:
                 return "\(url.absoluteString) doesn't speak https. Change the check to http."

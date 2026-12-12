@@ -46,7 +46,11 @@ public enum Wording {
     }
 
     public static func hostKeyUnknown(_ t: Tunnel) -> String {
-        "This Mac does not know the server's identity (host key) yet. Connect once in Terminal with `ssh -p \(t.port) \(t.user.isEmpty ? "" : t.user + "@")\(t.host)`, check and accept the key, then press Reconnect."
+        if t.jump == nil {
+            return "This Mac does not know the server's identity (host key) yet. Press Check its identity… to compare its fingerprint with the server's and trust it."
+        }
+        // Behind a jump host Tunnels can't fetch the key itself.
+        return "This Mac does not know the server's identity (host key) yet. Connect once in Terminal with “ssh -J \(t.jump!.host) -p \(t.port) \(t.user.isEmpty ? "" : t.user + "@")\(t.host)”, check and accept the key, then press Reconnect."
     }
 
     static func knownHostsName(_ t: Tunnel) -> String {

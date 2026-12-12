@@ -9,6 +9,17 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- A tunnel to a new server said to connect once in Terminal, while its
+  **Check its identity…** button does that inside Tunnels. The message now
+  points to the button (Terminal only behind a jump host, where the button
+  can't help).
+- The service check's message for a service that isn't running now says so
+  first, instead of leading with an https hint.
+- The example in **Paste ssh command…** no longer shows the address as a
+  link.
+
 ## [0.10.1] - 2026-12-11
 
 ### Changed

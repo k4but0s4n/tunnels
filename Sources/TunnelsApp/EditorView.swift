@@ -1000,7 +1000,7 @@ struct PasteCommandSheet: View {
                 .padding(4)
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
                 .onChange(of: text) { error = nil }
-            Text("For example: ssh -N -L 9443:localhost:9443 -i ~/.ssh/id_ed25519 me@server.example.com")
+            Text(verbatim: "For example: ssh -N -L 9443:localhost:9443 -i ~/.ssh/id_ed25519 me@server.example.com")
                 .font(.caption.monospaced())
                 .foregroundStyle(.secondary)
                 .textSelection(.enabled)
