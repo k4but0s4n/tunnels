@@ -81,9 +81,38 @@ Item {
   function startService() {
     root.message = "Starting the service…"
     root.messageIsError = false
-    Quickshell.execDetached(["systemctl", "--user", "enable", "--now", "tunnels"])
-    retry.interval = 1500
-    retry.restart()
+    starter.running = true
+  }
+
+  // systemctl's own answer, so a service that will not start says why
+  // instead of "Starting the service…" staying up.
+  Process {
+    id: starter
+    running: false
+    command: ["systemctl", "--user", "enable", "--now", "tunnels"]
+    stderr: StdioCollector { id: starterErr; waitForEnd: true }
+    onExited: function(exitCode) {
+      if (exitCode === 0) {
+        root.message = ""
+        retry.interval = 1500
+        retry.restart()
+        startCheck.restart()
+      } else {
+        var why = String(starterErr.text || "").trim().split("\n")[0]
+        root.message = "Could not start it. " + (why.length > 0 ? why + " " : "") + "See: journalctl --user -u tunnels"
+        root.messageIsError = true
+      }
+    }
+  }
+
+  // The service started but went away again (it crashed on start): say so.
+  Timer {
+    id: startCheck
+    interval: 4000
+    onTriggered: if (!root.running && root.message === "") {
+      root.message = "The service stopped right after starting. See: journalctl --user -u tunnels"
+      root.messageIsError = true
+    }
   }
 
   Process {

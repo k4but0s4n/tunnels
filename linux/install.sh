@@ -119,6 +119,13 @@ else
 fi
 
 if [[ $only_omarchy == no ]]; then
+  # A download for another processor (x86_64 on an ARM machine) would
+  # install fine and then fail to start; say so now instead.
+  if ! "$src_tunnelsd" --version >/dev/null 2>&1; then
+    echo "install.sh: $src_tunnelsd does not run on this machine ($(uname -m))." >&2
+    echo "Download the tunnels-…-linux-$(uname -m).tar.gz that matches it." >&2
+    exit 1
+  fi
   say "Installing tunnels and tunnelsd to $bindir"
   mkdir -p "$bindir"
   install -m 755 "$src_tunnels" "$bindir/tunnels.new" && mv -f "$bindir/tunnels.new" "$bindir/tunnels"
