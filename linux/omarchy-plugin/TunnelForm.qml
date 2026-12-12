@@ -3,6 +3,7 @@ import Quickshell.Io
 import qs.Commons
 import qs.Commons as Commons
 import qs.Ui
+import "Model.js" as Model
 
 // The new-tunnel and edit form inside the panel: the graphical version of
 // the Mac app's editor. It holds no rules of its own: `tunnels form check`
@@ -18,8 +19,8 @@ FocusScope {
   property string editingId: ""
   property color foreground: Commons.Color.foreground
   property color accent: Commons.Color.accent
-  property color urgent: Commons.Color.urgent
-  property color warning: Commons.Color.warning
+  property color urgent: Model.readable(Commons.Color.urgent, Commons.Color.accent, Commons.Color.background, foreground)
+  property color warning: Model.readable(Commons.Color.warning, Commons.Color.accent, Commons.Color.background, foreground)
   property color good: Commons.Color.foreground
   readonly property color dim: Qt.darker(foreground, 1.55)
   property string fontFamily: Style.font.family

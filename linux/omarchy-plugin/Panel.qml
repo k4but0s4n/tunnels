@@ -45,8 +45,8 @@ Panel {
   property double nowMs: Date.now()
 
   readonly property color foreground: bar ? bar.foreground : Commons.Color.foreground
-  readonly property color urgent: bar ? bar.urgent : Commons.Color.urgent
-  readonly property color warning: Commons.Color.warning
+  readonly property color urgent: Model.readable(bar ? bar.urgent : Commons.Color.urgent, Commons.Color.urgent, Commons.Color.background, foreground)
+  readonly property color warning: Model.readable(Commons.Color.warning, Commons.Color.accent, Commons.Color.background, foreground)
   readonly property color dim: Qt.darker(foreground, 1.55)
   readonly property string fontFamily: bar ? bar.fontFamily : Style.font.family
 

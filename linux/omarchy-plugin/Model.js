@@ -72,3 +72,27 @@ function anyActive(tunnels) {
   for (var i = 0; i < (tunnels || []).length; i++) if (!tunnels[i].paused) return true
   return false
 }
+
+// A theme colour that is safe to draw text in. Older Omarchy builds have no
+// Color.warning, which QML turns into black, so a missing colour falls back,
+// and any colour too close to the panel background (like black on a dark
+// theme) gives way to the foreground.
+function readable(c, fallback, background, foreground) {
+  var pick = valid(c) ? c : (valid(fallback) ? fallback : foreground)
+  if (valid(background) && valid(pick) && contrast(pick, background) < 2.2) return foreground
+  return pick
+}
+
+function valid(c) {
+  return c !== undefined && c !== null && typeof c === "object" && typeof c.r === "number"
+}
+
+function luminance(c) {
+  function ch(v) { return v <= 0.03928 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4) }
+  return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+}
+
+function contrast(a, b) {
+  var la = luminance(a), lb = luminance(b)
+  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05)
+}

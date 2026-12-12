@@ -2,6 +2,7 @@ import QtQuick
 import QtQuick.Shapes
 import qs.Commons
 import qs.Commons as Commons
+import "Model.js" as Model
 
 // The Tunnels mark, drawn natively: a tunnel arch in a hill, on a 24-unit
 // grid, stroked in the bar's foreground. A small badge tells the state by
@@ -12,8 +13,8 @@ Item {
 
   property real iconSize: Style.font.icon
   property color color: Commons.Color.foreground
-  property color badgeColor: Commons.Color.urgent
-  property color warnColor: Commons.Color.warning
+  property color badgeColor: Model.readable(Commons.Color.urgent, Commons.Color.accent, Commons.Color.bar.background, color)
+  property color warnColor: Model.readable(Commons.Color.warning, Commons.Color.accent, Commons.Color.bar.background, color)
   property color cutoutColor: Commons.Color.bar.background
   // empty, allUp, reconnecting, failed, allPaused, off
   property string state: "allUp"
