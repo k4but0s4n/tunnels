@@ -13,9 +13,12 @@ final class AppModel: ObservableObject {
     let supervisor: Supervisor
     let manager: TunnelManager
     let history = UptimeHistory()
+    let healthMonitor = HealthMonitor()
 
     @Published private(set) var tunnels: [Tunnel] = []
     @Published private(set) var info: [UUID: RuntimeInfo] = [:]
+    /// The optional service checks, per tunnel.
+    @Published private(set) var health: [UUID: ServiceHealth] = [:]
     /// Ticks every second so "Up · 2 h" and "Reconnecting in 12 s" stay current.
     @Published private(set) var now = Date()
     @Published private(set) var openAtLogin = false
@@ -60,6 +63,10 @@ final class AppModel: ObservableObject {
         manager.onListChange = { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }
+        healthMonitor.onChange = { [weak self] in
+            guard let self else { return }
+            self.health = self.healthMonitor.results
+        }
     }
 
     func start() {
@@ -85,7 +92,11 @@ final class AppModel: ObservableObject {
         watchNetworkAndSleep()
         manager.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.now = Date() }
+            Task { @MainActor in
+                guard let self else { return }
+                self.now = Date()
+                self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
+            }
         }
         refresh()
     }
@@ -249,9 +260,23 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Opens a local forward's port in the browser.
-    func open(port: Int) {
-        if let url = URL(string: "http://localhost:\(port)") { NSWorkspace.shared.open(url) }
+    /// Opens a local forward in the browser (https or http, as set or guessed).
+    func open(_ f: Forward) {
+        if let url = f.localURL { NSWorkspace.shared.open(url) }
+    }
+
+    /// The forward a tunnel's "Open" button opens: the first web page on this Mac.
+    func webForward(_ t: Tunnel) -> Forward? {
+        t.forwards.first { $0.localURL != nil }
+    }
+
+    func copyAddress(_ f: Forward) {
+        let text = f.localURL?.absoluteString ?? "localhost:\(f.listenPort)"
+        copy(text, toast: "Copied \(text)")
+    }
+
+    func checkServiceNow(_ id: UUID) {
+        if let t = tunnels.first(where: { $0.id == id }) { healthMonitor.checkNow(t) }
     }
 
     func setOpenAtLogin(_ on: Bool) {

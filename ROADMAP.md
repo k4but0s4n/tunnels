@@ -121,7 +121,7 @@ run by the project, and telemetry.
     by choosing the agent socket. With `-F none`, an `IdentityAgent` line in
     `~/.ssh/config` is ignored today.
   - Detect security keys that need a touch and say so plainly.
-- **Health check:** an optional check through the tunnel (TCP or HTTP) that
+- **Health check:** (done in 0.10.0) an optional check through the tunnel (TCP or HTTP) that
   shows "Up, but the service does not answer".
 - **Busy port:** name the app holding a busy local port, and say what to do.
 - **Safe storage:** a backup of `tunnels.json` before each format upgrade, and

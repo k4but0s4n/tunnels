@@ -9,6 +9,30 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Paste an ssh command.** Paste the command you already use, such as
+  `ssh -N -L 9443:localhost:9443 -i ~/.ssh/key me@server`, and Tunnels fills
+  in the new tunnel: server, user, port, key, `-L`/`-R`/`-D` forwards and
+  `-J` jump host. It says what it left out. Find it at the top of the
+  editor, in the empty panel and in the panel's **⋯** menu.
+- **Check that the service answers.** An optional check, through the tunnel,
+  that a web page answers (https or http, any path) or that a port answers.
+  It runs every minute while the tunnel is up and never logs in to the
+  server again. The card shows "Service answers" or "Service not
+  answering", and why.
+- **Open on the card.** A web forward that is up has an **Open** button right
+  on its card. Right-click to copy `https://localhost:9443` and the other
+  addresses.
+
+### Changed
+
+- **Open** now uses https for ports ending in 443 (443, 8443, 9443…) and
+  offers no Open for database and mail ports. You can set it per forward
+  under **In the browser**.
+- Renaming a tunnel, or changing its service check or **In the browser**,
+  no longer restarts it.
+
 ## [0.9.4] - 2026-12-11
 
 ### Fixed

@@ -62,7 +62,8 @@ reconnects at once (`NWPathMonitor` and the wake notification).
 - **Install:** download the DMG from
   [Releases](https://github.com/k4but0s4n/tunnels/releases) and drag Tunnels
   to Applications. See [Installing](docs/installing.md).
-- **Add a tunnel:** menu bar icon → **New tunnel…**, or fill it in from a
+- **Add a tunnel:** menu bar icon → **New tunnel…**, paste the ssh command you
+  already use, or fill it in from a
   `Host` in `~/.ssh/config`. See the [user guide](docs/user-guide.md).
 - **Keys with a passphrase:** run `ssh-add --apple-use-keychain ~/.ssh/key`
   once. Tunnels never asks for a passphrase or password.

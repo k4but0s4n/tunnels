@@ -35,15 +35,16 @@ Tunnels reads `~/.ssh/config`, but never writes to it.
 
 ## The panel
 
-Click the Tunnels icon in the menu bar. The icon's shape tells you the overall
+Click the Tunnels icon in the menu bar: a line drawing of a hill with a
+tunnel at its foot. A small mark at its top right tells you the overall
 state, so you can read it without relying on colour:
 
-| Icon | Meaning |
+| Mark | Meaning |
 | --- | --- |
-| Three connected dots | All tunnels are up, or there are none yet. |
+| No mark | All tunnels are up, or there are none yet. |
 | Circling arrows | At least one tunnel is connecting or reconnecting. |
-| Warning triangle | A tunnel needs you. |
-| Pause circle | All tunnels are paused. |
+| "!" in a dot | A tunnel needs you. |
+| Pause sign, with the hill dimmed | All tunnels are paused. |
 
 At the top of the panel is a summary, such as "2 up · 1 reconnecting · 1
 needs you", and **Pause all** or **Resume all**.
@@ -53,7 +54,10 @@ Each tunnel is a card. A card shows:
 - the tunnel's name;
 - its route, for example "This Mac :9443 → cloud-01 :9443";
 - a status label, such as "Up · 2 h 14 min";
-- the kind of tunnel: Forward, Reverse or SOCKS.
+- the kind of tunnel: Forward, Reverse or SOCKS;
+- while it is up: **Open**, for a forward that is a web page, and the
+  service check's result, if the tunnel has one (see
+  [Checking the service](#checking-the-service)).
 
 While a tunnel waits to reconnect, a ring empties as the wait runs out. With
 **Reduce motion** turned on, the ring does not move.
@@ -66,17 +70,20 @@ or **What changed…** instead.
 **Click a card to open it.** An open card shows:
 
 - every forward, in words. A local forward that is up has **Open ↗**, which
-  opens `http://localhost:PORT` in your browser.
+  opens it in your browser, as `https://localhost:PORT` or
+  `http://localhost:PORT` (see [Opening in the browser](#opening-in-the-browser)).
+- the service check, with **Check now**, if the tunnel has one.
 - **Recently**: the last three events.
 - A bar of the last 24 hours, with the percentage of time the tunnel was up.
 - Buttons: **Reconnect now** (or **Resume**), **Copy command**, **Log** and
   **Edit…**. The **⋯** button holds the rest: **Pause**, **Test
   connection…**, **Show log** and **Remove…**.
 
-Right-click a card for the same actions.
+Right-click a card for the same actions, plus **Open** and **Copy** the
+address of each port on this Mac (for example `https://localhost:9443`).
 
 At the bottom of the panel, **New tunnel** (⌘N) opens the editor. The **⋯**
-menu holds **Log and history**, **Add servers from ~/.ssh/config…**, **Open
+menu holds **New tunnel from an ssh command…**, **Log and history**, **Add servers from ~/.ssh/config…**, **Open
 at login**, **Settings…** and **Quit Tunnels**. Quitting closes every tunnel
 that Tunnels started.
 
@@ -99,6 +106,21 @@ On the right is **Start from a template**:
 | Private browsing proxy | A SOCKS proxy on this Mac's port 1080 |
 | Show my local dev server | A reverse forward from the server's port 8080 to port 3000 on this Mac |
 
+**Already have an ssh command?** Click **Paste ssh command…** at the top of
+the editor and paste it, for example:
+
+```
+ssh -N -L 9443:localhost:9443 -i ~/.ssh/id_ed25519 me@cloud-01.example.net
+```
+
+Tunnels fills in the server, user, port, key, forwards (`-L`, `-R`, `-D`)
+and jump host (`-J`). It also reads `-p`, `-l`, `ssh://user@host:port`, and
+the matching `-o` options (`User`, `Port`, `IdentityFile`, `ProxyJump`,
+`LocalForward`…). It leaves out everything else, such as `-v`, a remote
+command or other `-o` options, and says what it left out. If the clipboard
+holds an ssh command, it is already in the box. The empty panel and the
+**⋯** menu also offer this.
+
 Below the templates is **the exact command Tunnels will run**, which updates
 as you type. You can copy it.
 
@@ -113,7 +135,11 @@ Fill in:
 - **User:** the user to log in as.
 - **Key file:** the private key, not the `.pub` file. Tunnels stores only its
   path.
-- **Forwards:** one or more. **Add another forward** adds more.
+- **Forwards:** one or more. **Add another forward** adds more. A forward
+  from this Mac also has **In the browser**: how **Open** opens it (see
+  [Opening in the browser](#opening-in-the-browser)).
+- **Check that the service answers:** optional (see
+  [Checking the service](#checking-the-service)).
 
 The editor checks what you type as you go:
 
@@ -129,6 +155,43 @@ The editor checks what you type as you go:
 starts it. For a tunnel that already exists, the button is **Save**, and the
 tunnel restarts if it was running. Anything wrong is listed in plain words,
 and nothing is saved until it is fixed.
+
+## Opening in the browser
+
+A forward from this Mac that is a web page gets an **Open** button on its
+card. Tunnels guesses how to open it from the port numbers:
+
+- a port ending in 443 (443, 8443, 9443…) opens as `https://localhost:PORT`;
+- database, mail and other ports that are not web pages (5432, 3306, 6379,
+  22…) get no **Open** button;
+- any other port opens as `http://localhost:PORT`.
+
+If the guess is wrong, change **In the browser** under the forward in the
+editor: **https://**, **http://** or **Not a website**.
+
+## Checking the service
+
+"Up" means the SSH connection is up. The service behind it, such as your web
+app, can still be down. Turn on **Check that the service answers** in the
+editor, and Tunnels checks it through the tunnel:
+
+- **A web page answers:** Tunnels asks for a page, such as
+  `https://localhost:9443/` or `/health`. Any answer counts, even a login
+  page or "not found". A server error (5xx), no answer within 10 seconds, or
+  a closed connection means the service is down. Self-signed certificates are
+  accepted, for localhost only.
+- **The port answers:** for databases and other services that aren't web
+  pages. The connection must open and stay open. When nothing runs on the
+  server, ssh closes it at once, and Tunnels says so.
+
+The check runs 2 seconds after the tunnel comes up, then every minute, and
+every 20 seconds while the service is down. It connects only to the port on
+this Mac, so it never logs in to the server again and never counts toward the
+3 logins allowed in 10 minutes.
+
+The card shows **Service answers** in green, or **Service not answering ·
+5 min** in orange. Hover over it, or open the card, to read why. Editing the
+check, the name or **In the browser** does not restart the tunnel.
 
 ## The three kinds of forward
 

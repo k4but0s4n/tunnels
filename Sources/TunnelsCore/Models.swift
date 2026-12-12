@@ -10,6 +10,13 @@ public enum ForwardKind: String, Codable, CaseIterable, Sendable {
     case dynamic
 }
 
+/// How a local forward opens in the browser.
+public enum WebScheme: String, Codable, CaseIterable, Sendable {
+    case https, http
+    /// Not a website (a database, ssh, …): no Open button.
+    case none
+}
+
 public struct Forward: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var kind: ForwardKind
@@ -22,15 +29,45 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
     /// this Mac for a reverse forward. Unused for SOCKS.
     public var targetHost: String
     public var targetPort: Int
+    /// Local forwards: how it opens in the browser. `nil` means guessed from
+    /// the port (see `webScheme`).
+    public var web: WebScheme?
 
     public init(id: UUID = UUID(), kind: ForwardKind, listenPort: Int, bindAddress: String? = nil,
-                targetHost: String = "localhost", targetPort: Int = 0) {
+                targetHost: String = "localhost", targetPort: Int = 0, web: WebScheme? = nil) {
         self.id = id
         self.kind = kind
         self.listenPort = listenPort
         self.bindAddress = bindAddress
         self.targetHost = targetHost
         self.targetPort = targetPort
+        self.web = web
+    }
+
+    /// Ports that are almost never a web page.
+    static let notWebPorts: Set<Int> = [21, 22, 25, 53, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 1521,
+                                        2049, 3306, 3389, 5432, 5672, 5900, 6379, 9042, 9092, 11211, 27017]
+
+    /// A guess from the port numbers: 443, 8443, 9443… are https; database
+    /// and mail ports are not web pages; anything else is http.
+    public static func guessWeb(port: Int, targetPort: Int) -> WebScheme {
+        let ports = [targetPort, port].filter { $0 > 0 }
+        if ports.contains(where: { $0 % 1000 == 443 || $0 == 443 }) { return .https }
+        if ports.contains(where: { notWebPorts.contains($0) }) { return .none }
+        return .http
+    }
+
+    /// How this forward opens in the browser; `.none` for reverse and SOCKS.
+    public var webScheme: WebScheme {
+        guard kind == .local, listenPort > 0 else { return .none }
+        return web ?? Self.guessWeb(port: listenPort, targetPort: targetPort)
+    }
+
+    /// The address to open on this Mac, such as https://localhost:9443.
+    public var localURL: URL? {
+        let s = webScheme
+        guard s != .none else { return nil }
+        return URL(string: "\(s.rawValue)://localhost:\(listenPort)")
     }
 
     public static func local(_ port: Int, to host: String = "localhost", _ targetPort: Int) -> Forward {
@@ -50,7 +87,7 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         return !["localhost", "127.0.0.1", "::1"].contains(b.lowercased())
     }
 
-    enum CodingKeys: String, CodingKey { case id, kind, listenPort, bindAddress, targetHost, targetPort }
+    enum CodingKeys: String, CodingKey { case id, kind, listenPort, bindAddress, targetHost, targetPort, web }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -60,6 +97,58 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         bindAddress = try c.decodeIfPresent(String.self, forKey: .bindAddress)
         targetHost = try c.decodeIfPresent(String.self, forKey: .targetHost) ?? "localhost"
         targetPort = try c.decodeIfPresent(Int.self, forKey: .targetPort) ?? 0
+        web = try c.decodeIfPresent(WebScheme.self, forKey: .web)
+    }
+}
+
+/// An optional check that the service behind a local forward answers,
+/// through the tunnel, while the tunnel is up.
+public struct HealthCheck: Codable, Hashable, Sendable {
+    public enum Kind: String, Codable, CaseIterable, Sendable {
+        /// The port on this Mac accepts a connection and the server end
+        /// does not close it at once.
+        case port
+        /// An HTTP(S) request gets an answer that is not a server error (5xx).
+        case web
+    }
+    public var kind: Kind
+    /// The port on this Mac (a local forward's port).
+    public var port: Int
+    /// For `.web`: the path to ask for, such as "/" or "/health".
+    public var path: String
+    /// For `.web`: https or http.
+    public var https: Bool
+
+    public init(kind: Kind, port: Int, path: String = "/", https: Bool = false) {
+        self.kind = kind
+        self.port = port
+        self.path = path
+        self.https = https
+    }
+
+    /// The address a `.web` check asks for.
+    public var url: URL? {
+        var p = path.trimmingCharacters(in: .whitespaces)
+        if p.isEmpty { p = "/" }
+        if !p.hasPrefix("/") { p = "/" + p }
+        return URL(string: "\(https ? "https" : "http")://localhost:\(port)\(p)")
+    }
+
+    /// "https://localhost:9443/health answers" or "port 5433 answers".
+    public var summary: String {
+        switch kind {
+        case .port: return "port \(port) answers"
+        case .web: return "\(url?.absoluteString ?? "localhost:\(port)") answers"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey { case kind, port, path, https }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        kind = try c.decodeIfPresent(Kind.self, forKey: .kind) ?? .port
+        port = try c.decode(Int.self, forKey: .port)
+        path = try c.decodeIfPresent(String.self, forKey: .path) ?? "/"
+        https = try c.decodeIfPresent(Bool.self, forKey: .https) ?? false
     }
 }
 
@@ -102,9 +191,12 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     public var sshConfigHost: String?
     /// Remembered across restarts.
     public var paused: Bool
+    /// Optional: check the service behind the tunnel answers.
+    public var healthCheck: HealthCheck?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
-                forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false) {
+                forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
+                healthCheck: HealthCheck? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -115,9 +207,10 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.jump = jump
         self.sshConfigHost = sshConfigHost
         self.paused = paused
+        self.healthCheck = healthCheck
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused }
+    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -131,13 +224,19 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         jump = try c.decodeIfPresent(JumpHost.self, forKey: .jump)
         sshConfigHost = try c.decodeIfPresent(String.self, forKey: .sshConfigHost)
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
+        healthCheck = try c.decodeIfPresent(HealthCheck.self, forKey: .healthCheck)
     }
 
     /// The same tunnel with the run state ignored: used to tell whether an
     /// edit needs a restart.
+    /// The health check and how a forward opens in the browser do not
+    /// change the ssh connection, so editing them does not restart it.
     public var configurationOnly: Tunnel {
         var t = self
         t.paused = false
+        t.healthCheck = nil
+        t.name = ""
+        for i in t.forwards.indices { t.forwards[i].web = nil }
         return t
     }
 

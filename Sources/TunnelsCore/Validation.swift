@@ -30,6 +30,14 @@ public enum TunnelValidator {
         if !(1...65535).contains(t.port) { p.append(Problem("The SSH port must be between 1 and 65535 (usually 22).")) }
         if t.user.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("Enter the user name to log in with.")) }
         if t.forwards.isEmpty { p.append(Problem("Add at least one forward.")) }
+        if let c = t.healthCheck {
+            let localPorts = t.forwards.filter { $0.kind == .local }.map(\.listenPort)
+            if localPorts.isEmpty {
+                p.append(Problem("The service check needs a forward from this Mac to the server. Add one, or turn the check off."))
+            } else if !localPorts.contains(c.port) {
+                p.append(Problem("The service check must use one of this tunnel's ports on this Mac (\(localPorts.map(String.init).joined(separator: ", ")))."))
+            }
+        }
 
         var seenLocal = Set<Int>()
         let otherLocal = Set(others.filter { $0.id != t.id }.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })

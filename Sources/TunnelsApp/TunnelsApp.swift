@@ -7,6 +7,8 @@ struct EditorTarget: Codable, Hashable {
     var id: UUID?
     var configHost: String?
     var template: TunnelTemplate?
+    /// Open the "Paste your ssh command" sheet at once.
+    var pasteCommand: Bool?
 }
 
 /// Identifies a "trust this server" window.

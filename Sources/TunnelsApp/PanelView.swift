@@ -97,6 +97,7 @@ struct PanelView: View {
             Spacer()
 
             Menu {
+                Button("New tunnel from an ssh command…") { model.show(.editor(EditorTarget(pasteCommand: true))) }
                 Button("Log and history") { model.show(.log(model.expanded)) }
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
                 Divider()
@@ -153,6 +154,12 @@ struct EmptyPanel: View {
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
                 .fixedSize(horizontal: false, vertical: true)
+            Button {
+                model.show(.editor(EditorTarget(pasteCommand: true)))
+            } label: {
+                Label("Paste an ssh command you already use", systemImage: "doc.on.clipboard")
+            }
+            .softButton()
             if !hosts.isEmpty {
                 Button("Import from ~/.ssh/config (\(hosts.count) host\(hosts.count == 1 ? "" : "s"))") {
                     model.show(.onboarding)
@@ -213,6 +220,10 @@ struct TunnelCard: View {
             .buttonStyle(.plain)
             .accessibilityHint(isOpen ? "Closes the details" : "Shows the details")
 
+            if state.isUp, tunnel.healthCheck != nil || model.webForward(tunnel) != nil {
+                quickRow
+            }
+
             if case .failed(let message) = state {
                 failure(message)
             }
@@ -225,6 +236,50 @@ struct TunnelCard: View {
         .card(highlighted: hovering || isOpen)
         .onHover { hovering = $0 }
         .contextMenu { actionsMenu(state) }
+    }
+
+    /// Open in the browser, and the service check, right on the card.
+    private var quickRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+            if tunnel.healthCheck != nil {
+                serviceLine
+            }
+            Spacer(minLength: 4)
+            if let f = model.webForward(tunnel), let url = f.localURL {
+                Button {
+                    model.open(f)
+                } label: {
+                    Label("Open", systemImage: "arrow.up.right.square")
+                }
+                .softButton()
+                .controlSize(.small)
+                .help("Opens \(url.absoluteString) in your browser")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var serviceLine: some View {
+        switch model.health[tunnel.id] {
+        case .ok?:
+            Label("Service answers", systemImage: "checkmark.seal.fill")
+                .font(.caption)
+                .foregroundStyle(.green)
+                .help(tunnel.healthCheck.map { "Checked every minute: \($0.summary)" } ?? "")
+        case .down(let message, let since)?:
+            Label {
+                Text("Service not answering · \(Wording.duration(model.now.timeIntervalSince(since)))")
+            } icon: {
+                Image(systemName: "exclamationmark.triangle.fill")
+            }
+            .font(.caption)
+            .foregroundStyle(.orange)
+            .help(message)
+        case .checking?, nil:
+            Label("Checking the service…", systemImage: "ellipsis.circle")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
     }
 
     @ViewBuilder
@@ -261,10 +316,10 @@ struct TunnelCard: View {
                             .font(.callout)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
-                        if f.kind == .local && model.state(tunnel.id).isUp {
-                            Button("Open ↗") { model.open(port: f.listenPort) }
+                        if model.state(tunnel.id).isUp, let url = f.localURL {
+                            Button("Open ↗") { model.open(f) }
                                 .buttonStyle(.link)
-                                .help("Opens http://localhost:\(f.listenPort) in your browser")
+                                .help("Opens \(url.absoluteString) in your browser")
                         }
                     }
                 }
@@ -272,6 +327,29 @@ struct TunnelCard: View {
                     Text("Through the jump host \(j.host)")
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                }
+            }
+
+            if let c = tunnel.healthCheck {
+                VStack(alignment: .leading, spacing: 4) {
+                    SectionTitle("Service check")
+                    HStack(alignment: .firstTextBaseline) {
+                        Text("Every minute: \(c.summary).")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        Spacer(minLength: 4)
+                        if model.state(tunnel.id).isUp {
+                            Button("Check now") { model.checkServiceNow(tunnel.id) }
+                                .buttonStyle(.link)
+                                .font(.caption)
+                        }
+                    }
+                    if case .down(let message, _)? = model.health[tunnel.id] {
+                        Text(message)
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 }
             }
 
@@ -342,6 +420,18 @@ struct TunnelCard: View {
         }
         Button("Reconnect now") { model.reconnect(tunnel.id) }
         Button("Test connection…") { model.show(.test(tunnel.id)) }
+        if let f = model.webForward(tunnel), let url = f.localURL {
+            Divider()
+            Button("Open \(url.absoluteString)") { model.open(f) }
+                .disabled(!state.isUp)
+        }
+        let locals = tunnel.forwards.filter { $0.kind != .remote }
+        if !locals.isEmpty {
+            if model.webForward(tunnel) == nil { Divider() }
+            ForEach(locals) { f in
+                Button("Copy \(f.localURL?.absoluteString ?? "localhost:\(f.listenPort)")") { model.copyAddress(f) }
+            }
+        }
         Divider()
         Button("Edit…") { model.show(.editor(EditorTarget(id: tunnel.id))) }
         Button("Copy the command") { model.copyCommand(tunnel.id) }

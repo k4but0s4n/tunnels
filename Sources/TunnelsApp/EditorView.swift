@@ -11,6 +11,8 @@ struct ForwardDraft: Identifiable, Hashable {
     var bindAddress = ""
     var targetHost = "localhost"
     var targetPort = ""
+    /// Local forwards: how it opens in the browser; nil = guessed from the port.
+    var web: WebScheme?
 
     init(kind: ForwardKind = .local, listen: Int? = nil, target: Int? = nil) {
         self.kind = kind
@@ -25,6 +27,7 @@ struct ForwardDraft: Identifiable, Hashable {
         bindAddress = f.bindAddress ?? ""
         targetHost = f.targetHost
         targetPort = f.kind == .dynamic ? "" : String(f.targetPort)
+        web = f.web
     }
 
     var forward: Forward {
@@ -32,7 +35,8 @@ struct ForwardDraft: Identifiable, Hashable {
                 bindAddress: kind == .remote && !bindAddress.trimmingCharacters(in: .whitespaces).isEmpty
                     ? bindAddress.trimmingCharacters(in: .whitespaces) : nil,
                 targetHost: kind == .dynamic ? "" : targetHost.trimmingCharacters(in: .whitespaces),
-                targetPort: kind == .dynamic ? 0 : Int(targetPort.trimmingCharacters(in: .whitespaces)) ?? 0)
+                targetPort: kind == .dynamic ? 0 : Int(targetPort.trimmingCharacters(in: .whitespaces)) ?? 0,
+                web: kind == .local ? web : nil)
     }
 
     /// Ports typed in full: worth describing and drawing.
@@ -119,6 +123,13 @@ final class EditorState: ObservableObject {
     @Published var jumpKey = ""
     @Published var sshConfigHost: String?
 
+    // Service check
+    @Published var checkOn = false
+    @Published var checkKind: HealthCheck.Kind = .web
+    @Published var checkPort = ""
+    @Published var checkPath = "/"
+    @Published var checkHTTPS = true
+
     @Published var problems: [Problem] = []
     @Published var notes: [String] = []
     @Published var busy = false
@@ -145,6 +156,15 @@ final class EditorState: ObservableObject {
         keyPath = t.keyPath
         forwards = t.forwards.map(ForwardDraft.init)
         sshConfigHost = t.sshConfigHost
+        if let c = t.healthCheck {
+            checkOn = true
+            checkKind = c.kind
+            checkPort = String(c.port)
+            checkPath = c.path
+            checkHTTPS = c.https
+        } else {
+            checkOn = false
+        }
         if let j = t.jump {
             useJump = true
             jumpHost = j.host
@@ -196,13 +216,46 @@ final class EditorState: ObservableObject {
                                         port: Int(jumpPort) ?? 22,
                                         user: jumpUser.trimmingCharacters(in: .whitespaces),
                                         keyPath: jumpKey) : nil,
-               sshConfigHost: sshConfigHost, paused: paused)
+               sshConfigHost: sshConfigHost, paused: paused, healthCheck: healthCheck)
     }
 
     /// Changes worth re-checking, for `.task(id:)`.
+    var healthCheck: HealthCheck? {
+        guard checkOn, let p = Int(checkPort.trimmingCharacters(in: .whitespaces)) else { return nil }
+        return HealthCheck(kind: checkKind, port: p, path: checkPath, https: checkHTTPS)
+    }
+
+    /// Turns the service check on with sensible values from the first
+    /// forward from this Mac.
+    func suggestCheck() {
+        guard let f = forwards.first(where: { $0.kind == .local && $0.isComplete })?.forward else { return }
+        checkPort = String(f.listenPort)
+        switch f.webScheme {
+        case .https: checkKind = .web; checkHTTPS = true
+        case .http: checkKind = .web; checkHTTPS = false
+        case .none: checkKind = .port
+        }
+    }
+
+    /// Fills the form from a pasted ssh command. Keeps the name if one was typed.
+    func fill(fromCommand t: Tunnel, notes: [String]) {
+        let keepName = name
+        var copy = t
+        copy.id = id
+        copy.paused = paused
+        let wasNew = isNew
+        load(copy)
+        isNew = wasNew
+        sshConfigHost = nil
+        if !keepName.isEmpty { name = keepName }
+        if forwards.isEmpty { forwards = [ForwardDraft()] }
+        useJump = t.jump != nil
+        self.notes = notes
+    }
+
     /// Every field a person types in, to clear an error once they change something.
     var formKey: String {
-        ([name, host, port, user, jumpUser, jumpPort, jumpKey] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
+        ([name, host, port, user, jumpUser, jumpPort, jumpKey, checkOn ? "c" : "", checkPort, checkPath] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
     }
 
     var checkKey: String {
@@ -217,6 +270,7 @@ struct EditorView: View {
     @StateObject private var s = EditorState()
     @State private var loaded = false
     @State private var testing: Tunnel?
+    @State private var pasting = false
     private let aliases = SSHConfig.load().hostAliases
 
     var body: some View {
@@ -228,6 +282,7 @@ struct EditorView: View {
                         diagramSection
                         connectionSection
                         forwardsSection
+                        checkSection
                         jumpSection
                         messages
                     }
@@ -245,6 +300,12 @@ struct EditorView: View {
         }
         .frame(height: 720)
         .navigationTitle(s.isNew ? "New tunnel" : "Edit \(s.name)")
+        .sheet(isPresented: $pasting) {
+            PasteCommandSheet { t, notes in
+                s.fill(fromCommand: t, notes: notes)
+                pasting = false
+            } onCancel: { pasting = false }
+        }
         .sheet(item: $testing) { t in
             TestConnectionView(tunnel: t, onClose: { testing = nil })
                 .environmentObject(model)
@@ -257,6 +318,7 @@ struct EditorView: View {
             if let id = target.id, let t = model.manager.tunnel(id) { s.load(t) }
             if let alias = target.configHost { s.fill(fromConfigHost: alias) }
             if let tpl = target.template { s.apply(tpl) }
+            if target.pasteCommand == true { pasting = true }
             NSApp.activate(ignoringOtherApps: true)
         }
     }
@@ -265,8 +327,19 @@ struct EditorView: View {
 
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(s.isNew ? "New tunnel" : s.name.isEmpty ? "Edit tunnel" : s.name)
-                .font(.title2.weight(.semibold))
+            HStack(alignment: .firstTextBaseline) {
+                Text(s.isNew ? "New tunnel" : s.name.isEmpty ? "Edit tunnel" : s.name)
+                    .font(.title2.weight(.semibold))
+                Spacer()
+                Button {
+                    pasting = true
+                } label: {
+                    Label("Paste ssh command…", systemImage: "doc.on.clipboard")
+                }
+                .softButton()
+                .controlSize(.small)
+                .help("Fill this form from an ssh command you already use")
+            }
             Picker("Kind", selection: Binding(get: { s.mainKind }, set: { s.mainKind = $0 })) {
                 Text("Forward").tag(ForwardKind.local)
                 Text("Reverse").tag(ForwardKind.remote)
@@ -358,6 +431,65 @@ struct EditorView: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
+        }
+    }
+
+    private var checkSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Toggle(isOn: Binding(get: { s.checkOn }, set: { on in
+                withAnimation { s.checkOn = on }
+                if on && s.checkPort.isEmpty { s.suggestCheck() }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Check that the service answers")
+                    Text("While the tunnel is up, Tunnels knocks on the port on this Mac every minute. It never logs in to the server again.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .disabled(!s.forwards.contains { $0.kind == .local })
+            if s.checkOn {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("", selection: $s.checkKind) {
+                        Text("A web page answers").tag(HealthCheck.Kind.web)
+                        Text("The port answers").tag(HealthCheck.Kind.port)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 320)
+                    HStack(spacing: 6) {
+                        if s.checkKind == .web {
+                            Picker("", selection: $s.checkHTTPS) {
+                                Text("https://").tag(true)
+                                Text("http://").tag(false)
+                            }
+                            .labelsHidden()
+                            .fixedSize()
+                            Text("localhost:").foregroundStyle(.secondary)
+                            TextField("", text: $s.checkPort, prompt: Text("port"))
+                                .textFieldStyle(.roundedBorder).frame(width: 64).monospacedDigit()
+                            TextField("", text: $s.checkPath, prompt: Text("/"))
+                                .textFieldStyle(.roundedBorder)
+                                .help("The page to ask for, such as / or /health")
+                        } else {
+                            Text("Port on this Mac").foregroundStyle(.secondary)
+                            TextField("", text: $s.checkPort, prompt: Text("port"))
+                                .textFieldStyle(.roundedBorder).frame(width: 64).monospacedDigit()
+                            Spacer()
+                        }
+                    }
+                    .font(.callout)
+                    Text(s.checkKind == .web
+                         ? "Fine when any page comes back, even a login page or “not found”. A server error (5xx), no answer in 10 s, or a closed connection means the service is down."
+                         : "Fine when the connection opens and stays open. Use this for databases and other services that aren't web pages.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(12)
+                .card()
+            }
         }
     }
 
@@ -647,6 +779,21 @@ struct ForwardRow: View {
             }
             .font(.callout)
 
+            if f.kind == .local, f.isComplete {
+                HStack(spacing: 6) {
+                    Text("In the browser").font(.caption).foregroundStyle(.secondary)
+                    Picker("", selection: $f.web) {
+                        Text("Guess (\(Self.label(Forward.guessWeb(port: Int(f.listenPort) ?? 0, targetPort: Int(f.targetPort) ?? 0))))").tag(WebScheme?.none)
+                        Divider()
+                        ForEach(WebScheme.allCases, id: \.self) { w in Text(Self.label(w)).tag(WebScheme?.some(w)) }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+                    .fixedSize()
+                    .help("How “Open” on the tunnel's card opens this port")
+                }
+            }
+
             if f.kind == .remote {
                 HStack(spacing: 6) {
                     Text("Server listens on").font(.caption).foregroundStyle(.secondary)
@@ -684,6 +831,14 @@ struct ForwardRow: View {
         }
         .padding(12)
         .card()
+    }
+
+    static func label(_ w: WebScheme) -> String {
+        switch w {
+        case .https: return "https://"
+        case .http: return "http://"
+        case .none: return "Not a website"
+        }
     }
 
     private func port(_ text: Binding<String>) -> some View {
@@ -822,5 +977,63 @@ struct TunnelDiagram: View {
             .frame(height: 1)
             .frame(maxWidth: 40)
             .padding(.bottom, 24)
+    }
+}
+
+/// Fills the editor from an ssh command someone already uses.
+struct PasteCommandSheet: View {
+    var onFill: (Tunnel, [String]) -> Void
+    var onCancel: () -> Void
+    @State private var text = ""
+    @State private var error: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Paste your ssh command").font(.title3.weight(.semibold))
+            Text("Tunnels reads the server, user, port, key and the -L, -R and -D forwards. It leaves out everything else and adds its own safe options.")
+                .font(.callout)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            TextEditor(text: $text)
+                .font(.system(.body, design: .monospaced))
+                .frame(height: 96)
+                .padding(4)
+                .overlay(RoundedRectangle(cornerRadius: 6).stroke(Color.secondary.opacity(0.3)))
+                .onChange(of: text) { error = nil }
+            Text("For example: ssh -N -L 9443:localhost:9443 -i ~/.ssh/id_ed25519 me@server.example.com")
+                .font(.caption.monospaced())
+                .foregroundStyle(.secondary)
+                .textSelection(.enabled)
+            if let error {
+                Label(error, systemImage: "xmark.octagon.fill")
+                    .font(.callout)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            HStack {
+                Spacer()
+                Button("Cancel", action: onCancel).keyboardShortcut(.cancelAction)
+                Button("Fill in") { fill() }
+                    .prominentButton()
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
+        }
+        .padding(20)
+        .frame(width: 560)
+        .onAppear {
+            // Start with the clipboard when it holds an ssh command.
+            if let c = NSPasteboard.general.string(forType: .string),
+               case .success = SSHCommandParser.parse(c) {
+                text = c.trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+        }
+    }
+
+    private func fill() {
+        switch SSHCommandParser.parse(text) {
+        case .success(let r): onFill(r.tunnel, r.notes)
+        case .failure(let e): error = e.description
+        }
     }
 }
