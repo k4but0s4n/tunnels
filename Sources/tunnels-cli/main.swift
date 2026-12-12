@@ -366,6 +366,9 @@ case "trust":
     guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
     finish(t)
 
+case "form":
+    runFormCommand(args)
+
 case "ui":
     var select: String?
     if let i = args.firstIndex(of: "--select"), i + 1 < args.count { select = args[i + 1] }

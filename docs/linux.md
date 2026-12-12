@@ -83,6 +83,11 @@ The icon shows all your tunnels at a glance, by shape as well as colour:
   pause or resume it, a live status ("Up · 2 h 14 m", "Retry in 11 s") and
   its route. The selected one shows the server, the service check and
   **Reconnect**, **Open** and **Log**.
+- **+** (or `n`) opens the new-tunnel form right in the panel: paste the ssh
+  command you'd type and the fields fill in, or pick the kind and fill in the
+  server, key and ports. Checks run as you type. A server this computer
+  doesn't know yet shows its fingerprint before the tunnel starts. **Edit**
+  (or `e`) opens a tunnel in the same form.
 - **Right click:** `tunnels ui`.
 - **Middle click:** pause or resume everything.
 

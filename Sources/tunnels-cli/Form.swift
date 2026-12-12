@@ -29,7 +29,9 @@ final class TunnelForm {
     private var generation = 0
     var onChecksChanged: (() -> Void)?
 
-    init(editing t: Tunnel? = nil) {
+    convenience init() { self.init(editing: nil) }
+
+    init(editing t: Tunnel?) {
         editing = t
         if let t { load(t) } else {
             values[.key] = Self.defaultKey()
@@ -169,10 +171,20 @@ final class TunnelForm {
     private func pasteCommand() {
         let text = (values[.paste] ?? "").trimmingCharacters(in: .whitespaces)
         guard !text.isEmpty else { focus = .name; return }
+        let r = applyPaste()
+        if let e = r.error { message = e; messageIsError = true; return }
+        message = r.note ?? "Filled in from the command. Check the fields, then ^s to save."
+        messageIsError = r.multiple
+        focus = .name
+        refreshChecks()
+    }
+
+    /// Parses the paste field into the other fields.
+    func applyPaste() -> (error: String?, note: String?, multiple: Bool) {
+        let text = (values[.paste] ?? "").trimmingCharacters(in: .whitespaces)
         switch SSHCommandParser.parse(text, name: values[.name]?.isEmpty == false ? values[.name] : nil) {
         case .failure(let e):
-            message = e.description
-            messageIsError = true
+            return (e.description, nil, false)
         case .success(let r):
             let keep = values[.name] ?? ""
             let keyBefore = values[.key] ?? ""
@@ -185,16 +197,11 @@ final class TunnelForm {
                 notes.removeAll { $0.contains("names no key") }
                 if let k = values[.key], !k.isEmpty { notes.insert("The command names no key, so it uses \(k). Change it if that's not the one.", at: 0) }
             }
-            if r.tunnel.forwards.count > 1 {
-                message = "That command has \(r.tunnel.forwards.count) forwards; the form keeps the first. Use `tunnels add` for all of them."
-                messageIsError = true
-            } else {
-                message = notes.first ?? "Filled in from the command. Check the fields, then ^s to save."
-                messageIsError = false
-            }
             values[.paste] = ""
-            focus = .name
-            refreshChecks()
+            if r.tunnel.forwards.count > 1 {
+                return (nil, "That command has \(r.tunnel.forwards.count) forwards; the form keeps the first. Use `tunnels add` for all of them.", true)
+            }
+            return (nil, notes.first, false)
         }
     }
 
@@ -311,41 +318,47 @@ final class TunnelForm {
             guard let self else { return }
             self.lock.lock(); let stale = gen != self.generation; self.lock.unlock()
             if stale { return }
-            var out: [Check] = []
-            switch built {
-            case .failure(let m):
-                out.append(Check(ok: false, warning: true, text: m.description))
-            case .success(let t):
-                let others = TunnelStore().load().tunnels.filter { $0.id != editingID }
-                let problems = TunnelValidator.validate(t, others: others, portsHeldByThisTunnel: held)
-                for p in problems { out.append(Check(ok: false, warning: p.isWarning, text: p.message)) }
-                let text = problems.map(\.message).joined(separator: " ")
-                if let f = t.forwards.first, f.kind != .remote, !text.contains("port \(f.listenPort)") {
-                    out.append(Check(ok: true, warning: false, text: "Port \(f.listenPort) is free on \(Wording.here)"))
-                }
-                if TunnelValidator.keyProblem(t.keyPath) == nil {
-                    if let m = StandardPreflight().check(t) {
-                        out.append(Check(ok: false, warning: true, text: m))
-                    } else {
-                        out.append(Check(ok: true, warning: false, text: "Key \((t.keyPath as NSString).lastPathComponent) is readable and ready"))
-                    }
-                }
-                for s in t.servers {
-                    if HostKeys.knownFingerprints(host: s.host, port: s.port).isEmpty {
-                        out.append(Check(ok: false, warning: true, text: "\(s.description) is new to \(Wording.here): you'll check its fingerprint when you save"))
-                    } else {
-                        out.append(Check(ok: true, warning: false, text: "\(s.description) is in known_hosts"))
-                    }
-                }
-                if let j = t.jump {
-                    out.append(Check(ok: false, warning: true, text: "Each connection is two logins: \(j.host), then \(t.host)"))
-                }
-            }
+            let out = Self.checks(for: built, editingID: editingID, held: held)
             self.lock.lock()
             if gen == self.generation { self.checks = out }
             self.lock.unlock()
             self.onChecksChanged?()
         }
+    }
+
+    /// The checks for what the fields make (it looks at ports, files and DNS).
+    static func checks(for built: Result<Tunnel, FormError>, editingID: UUID?, held: Set<Int>) -> [Check] {
+        var out: [Check] = []
+        switch built {
+        case .failure(let m):
+            out.append(Check(ok: false, warning: true, text: m.description))
+        case .success(let t):
+            let others = TunnelStore().load().tunnels.filter { $0.id != editingID }
+            let problems = TunnelValidator.validate(t, others: others, portsHeldByThisTunnel: held)
+            for p in problems { out.append(Check(ok: false, warning: p.isWarning, text: p.message)) }
+            let text = problems.map(\.message).joined(separator: " ")
+            if let f = t.forwards.first, f.kind != .remote, !text.contains("port \(f.listenPort)") {
+                out.append(Check(ok: true, warning: false, text: "Port \(f.listenPort) is free on \(Wording.here)"))
+            }
+            if TunnelValidator.keyProblem(t.keyPath) == nil {
+                if let m = StandardPreflight().check(t) {
+                    out.append(Check(ok: false, warning: true, text: m))
+                } else {
+                    out.append(Check(ok: true, warning: false, text: "Key \((t.keyPath as NSString).lastPathComponent) is readable and ready"))
+                }
+            }
+            for s in t.servers {
+                if HostKeys.knownFingerprints(host: s.host, port: s.port).isEmpty {
+                    out.append(Check(ok: false, warning: true, text: "\(s.description) is new to \(Wording.here): you'll check its fingerprint when you save"))
+                } else {
+                    out.append(Check(ok: true, warning: false, text: "\(s.description) is in known_hosts"))
+                }
+            }
+            if let j = t.jump {
+                out.append(Check(ok: false, warning: true, text: "Each connection is two logins: \(j.host), then \(t.host)"))
+            }
+        }
+        return out
     }
 
     // MARK: Drawing

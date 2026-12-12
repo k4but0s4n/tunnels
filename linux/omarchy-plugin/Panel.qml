@@ -35,6 +35,10 @@ Panel {
   readonly property Item panelFlick: panel.loadedContent ? panel.loadedContent.panelFlick : null
   readonly property Item rowColumn: panel.loadedContent ? panel.loadedContent.rowColumn : null
 
+  // "list", or "form" while adding or editing a tunnel.
+  property string view: "list"
+  property string formEditingId: ""
+
   property int rowIndex: 0
   property string focusSection: "rows"   // "header" or "rows"
   property bool cursorActive: false
@@ -100,12 +104,26 @@ Panel {
     })
   }
 
+  // The new-tunnel / edit form, inside the panel.
+  function showForm(t) {
+    if (!root.serviceRunning) { root.openUi(t ? ["--select", t.name] : ["--new"]); return }
+    root.formEditingId = t ? t.id : ""
+    root.view = "form"
+  }
+
+  function closeForm(message) {
+    root.view = "list"
+    if (message && root.svc) { root.svc.message = message; root.svc.messageIsError = false }
+    Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
+  }
+
   function openUi(extra) {
     if (svc) svc.openUi(extra)
     root.close()
   }
 
   onOpenedChanged: if (opened) {
+    if (view !== "form") view = "list"
     cursorActive = false
     nowMs = Date.now()
     if (panelFlick) panelFlick.contentY = 0
@@ -162,14 +180,16 @@ Panel {
     open: root.opened
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(620))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(root.view === "form" ? 760 : 620))
 
     content: PanelKeyCatcher {
       id: keyCatcher
       property alias panelFlick: panelFlick
       property alias rowColumn: rowColumn
-      implicitHeight: column.implicitHeight
+      implicitHeight: root.view === "form" && formLoader.item ? formLoader.item.implicitHeight : column.implicitHeight
       anchors.fill: parent
+      // The form's text fields get every key while it is open.
+      blocked: root.view !== "list"
       onMoveRequested: function(dx, dy) {
         if (!root.cursorActive) { root.cursorActive = true; return }
         root.moveCursor(dy)
@@ -183,15 +203,46 @@ Panel {
         if (t === "r" && s) root.svc.reconnect(s)
         else if (t === "o" && s && s.url) root.svc.openUrl(s.url)
         else if (t === "l" && s) root.openUi(["--select", s.name])
-        else if (t === "e" && s) root.openUi(["--select", s.name])
-        else if (t === "n") root.openUi(["--new"])
+        else if (t === "e" && s) root.showForm(s)
+        else if (t === "n") root.showForm(null)
         else if (t === "p") root.svc.setAllPaused(Model.anyActive(root.tunnels))
         else if (t === "s" && !root.serviceRunning) root.svc.startService()
       }
 
       Flickable {
+        id: formFlick
+        anchors.fill: parent
+        visible: root.view === "form"
+        contentWidth: width
+        contentHeight: formLoader.item ? formLoader.item.implicitHeight : 0
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        Loader {
+          id: formLoader
+          width: formFlick.width
+          active: root.view === "form"
+          sourceComponent: TunnelForm {
+            objectName: "tunnelForm"
+            width: formLoader.width
+            svc: root.svc
+            editingId: root.formEditingId
+            foreground: root.foreground
+            urgent: root.urgent
+            warning: root.warning
+            fontFamily: root.fontFamily
+            onFinished: function(message) { root.closeForm(message) }
+          }
+          onLoaded: item.forceActiveFocus()
+        }
+      }
+
+      Flickable {
         id: panelFlick
         anchors.fill: parent
+        visible: root.view === "list"
         contentWidth: width
         contentHeight: column.implicitHeight
         clip: true
@@ -238,7 +289,7 @@ Panel {
                     foreground: hero.foreground
                     fontFamily: hero.fontFamily
                     anchors.verticalCenter: parent.verticalCenter
-                    onClicked: root.openUi(["--new"])
+                    onClicked: root.showForm(null)
                   }
 
                   ToggleSwitch {
@@ -316,7 +367,7 @@ Panel {
               glyph: "󰐕"
               label: "New tunnel"
               detail: "Paste an ssh command, or fill in the fields"
-              onActivated: root.openUi(["--new"])
+              onActivated: root.showForm(null)
             }
           }
 
@@ -561,6 +612,7 @@ Panel {
           spacing: Style.space(6)
           PanelActionButton { iconText: "󰑐"; tooltipText: "Reconnect (r)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: if (root.svc) root.svc.reconnect(row.tunnel) }
           PanelActionButton { iconText: "󰏌"; tooltipText: "Open " + (row.tunnel && row.tunnel.url ? row.tunnel.url : "") + " (o)"; visible: row.tunnel && !!row.tunnel.url; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: if (root.svc) root.svc.openUrl(row.tunnel.url) }
+          PanelActionButton { iconText: "󰏫"; tooltipText: "Edit (e)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: root.showForm(row.tunnel) }
           PanelActionButton { iconText: "󰉹"; tooltipText: "Log and details (l)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: root.openUi(["--select", row.tunnel.name]) }
           Item { Layout.fillWidth: true }
         }
