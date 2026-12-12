@@ -3,7 +3,8 @@
 All of Tunnels' files are in one folder:
 
 ```
-~/Library/Application Support/Tunnels/
+~/Library/Application Support/Tunnels/     on the Mac
+~/.config/tunnels/                         on Linux ($XDG_CONFIG_HOME/tunnels)
 ```
 
 The folder can be read only by you (mode 700).
@@ -11,9 +12,10 @@ The folder can be read only by you (mode 700).
 | File | What it is |
 | --- | --- |
 | `tunnels.json` | The tunnel list, including which tunnels are paused. Mode 600. |
-| `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. |
+| `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. On Linux it is `$XDG_RUNTIME_DIR/tunnels.sock` instead. |
 | `children.pids` | The ssh processes that are running, so that Tunnels can clean them up after a crash. |
 | `history.json` | When each tunnel was up, down or paused in the last 24 hours, for the history bar. |
+| `settings.json` | Linux only: the two notification switches (`notifyStops`, `notifyBack`). The Mac keeps its settings in its own preferences. |
 | `tunnels.unreadable-<time>.json` | A list that could not be read, set aside (see below). |
 
 To use another folder, for example to run two copies side by side, set

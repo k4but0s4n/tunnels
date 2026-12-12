@@ -103,12 +103,16 @@ TunnelsCore applies unchanged.
 
 | File | What it does |
 | --- | --- |
-| `tunnelsd/main.swift` | Starts the manager and the control socket, sends desktop notifications, and stops every ssh child on SIGTERM. SIGHUP reloads `tunnels.json`. |
+| `tunnelsd/main.swift` | Starts the manager and the control socket, sends desktop notifications, records the 24-hour history every second, and stops every ssh child on SIGTERM. SIGHUP reloads `tunnels.json`. |
 | `tunnelsd/Watchers.swift` | Network changes from netlink (a default route appears or goes), wake from sleep (`CLOCK_BOOTTIME` running ahead of `CLOCK_MONOTONIC`), and notifications through `omarchy-notification-send` or `notify-send`. |
 | `tunnelsd/HealthChecker.swift` | The optional service checks ("Service answers"). |
 | `TunnelsCore/Spawn.swift` | Short helper commands (`ssh-add`, `ssh-keygen`, `curl`) through `posix_spawn`: Foundation's `Process` can hang on Linux while ssh children run. |
-| `tunnels-cli/TUI.swift` | `tunnels ui`, drawn with the terminal's 16 colours so it follows the theme. |
-| `linux/omarchy-plugin/` | The Omarchy bar plugin: `Service.qml` runs `tunnels watch` and keeps the latest state, `Panel.qml` is the icon and panel (built from Omarchy's own `qs.Ui` parts), `Model.js` the wording. |
+| `TunnelsCore/UptimeLog.swift` | The 24-hour history (`history.json`) and the Linux settings (`settings.json`, `Preferences`). |
+| `tunnels-cli/TUI.swift`, `Form.swift` | `tunnels ui` and its new-tunnel form, drawn with the terminal's 16 colours so they follow the theme. |
+| `tunnels-cli/FormCommand.swift` | `tunnels form …`: one JSON object in or out per call, for the panel's form, log, settings and keys pages, with the same checks as `tunnels ui`. |
+| `linux/omarchy-plugin/` | The Omarchy bar plugin: `Service.qml` runs `tunnels watch` and keeps the latest state, `Panel.qml` is the icon and panel (built from Omarchy's own `qs.Ui` parts), `TunnelForm.qml`, `TunnelDetails.qml` and `TunnelSettings.qml` its pages, `Model.js` the wording. |
+| `linux/install.sh`, `linux/get.sh` | Installs for one user without sudo; `get.sh` downloads and checks a release first. |
+| `packaging/linux/`, `scripts/package-linux.sh` | The `.deb` and `.rpm`, made with nfpm from the release download. |
 
 The control socket gains a `watch` request on both systems: the connection
 stays open and gets one JSON line per change (each watcher is sent a line
@@ -126,6 +130,7 @@ only when its contents changed). That is what the bar plugin and
 | `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
 | `VersionTests.swift` | The `VERSION` file and the code agree, and the version is semantic. |
 | `HostKeyBudgetTests.swift` | Reading a host key counts against the same login limit, and a known key is never replaced. |
+| `UptimeLogTests.swift` | The 24-hour history (short drops stay visible, a start isn't counted as down) and the Linux settings file. |
 | `ServiceTests.swift` | What the Linux service and the bar read: the live status fields, `watch` sending each change once, an imported tunnel staying paused, and trusting only the fingerprint that was shown. |
 
 `linux/tests/model.test.js` (run with Node) covers the bar plugin's wording.

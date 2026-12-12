@@ -18,6 +18,17 @@ final class UptimeLogTests: XCTestCase {
         XCTAssertEqual(s.drops, 1)
         XCTAssertEqual(s.longestDown, 600)
         XCTAssertEqual(s.text, "83% up · 1 drop · longest 10 min")
+        // The 10-minute drop is shorter than a 30-minute slice, and still shows.
+        XCTAssertTrue(log.segments(id, now: now, count: 48).contains("down"))
+    }
+
+    func testConnectingAfterAStartIsNotDown() {
+        var log = UptimeLog()
+        log.record(id, .connecting, at: now.addingTimeInterval(-60))
+        XCTAssertNil(log.marks[id])
+        log.record(id, .up(since: now), at: now.addingTimeInterval(-50))
+        log.record(id, .connecting, at: now.addingTimeInterval(-40))
+        XCTAssertEqual(log.marks[id]?.last?.kind, "down")
     }
 
     func testSegmentsAndGap() {

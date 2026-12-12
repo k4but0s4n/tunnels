@@ -1,7 +1,7 @@
 # Tunnels roadmap
 
-Tunnels is an **open-source Mac app for people**, not for companies: one person,
-their own Mac, their own servers and keys. It stays a client only. There is no
+Tunnels is an **open-source Mac and Linux app for people**, not for
+companies: one person, their own computer, their own servers and keys. It stays a client only. There is no
 server component, account, cloud service or telemetry, and it has no admin
 features.
 
@@ -165,6 +165,24 @@ run by the project, and telemetry.
   ("Why can't I get banned?", "GatewayPorts", "agent keys"), and a CHANGELOG.
 - **Privacy:** a short `PRIVACY.md`: no network calls except your ssh
   connections and the update check, and no telemetry.
+
+---
+
+## Linux
+
+Both systems are maintained together from one core (`TunnelsCore`), so the
+anti-ban rules are the same code on each. Done: `tunnelsd`, `tunnels ui`,
+the Omarchy bar panel (new tunnel, log and history, settings), and the
+`.deb`, `.rpm` and one-line installer for x86_64 and arm64.
+
+Next:
+
+- **First release with Linux** (the release workflow attaches every Linux
+  file), then publish `tunnels-bin` on the AUR.
+- **Package repositories**, so updates come with the system's own: an APT
+  repository (or a PPA) and a Fedora COPR.
+- **A tray icon outside Omarchy** (GNOME through the AppIndicator
+  extension, KDE), with the same menu as the Omarchy panel.
 
 ---
 

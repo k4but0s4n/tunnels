@@ -1,6 +1,10 @@
 # Command line
 
-The app contains a `tunnels` command. Install it from **Settings → General →
+On Linux, `tunnels` is installed with Tunnels itself and has more commands:
+see [Tunnels on Linux](linux.md#in-a-terminal-any-desktop). This page is
+about the Mac.
+
+The Mac app contains a `tunnels` command. Install it from **Settings → General →
 Command line → Install**, which links it into `~/.local/bin`. To install it
 for every user instead:
 
