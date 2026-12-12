@@ -20,7 +20,11 @@ ICON="Resources/AppIcon.icns"
 
 WORK="$(mktemp -d)"
 MNT=""
-trap '[ -n "$MNT" ] && hdiutil detach "$MNT" -quiet -force 2>/dev/null; rm -rf "$WORK"' EXIT
+cleanup() {
+  if [ -n "$MNT" ]; then hdiutil detach "$MNT" -quiet -force 2>/dev/null || true; fi
+  rm -rf "$WORK"
+}
+trap cleanup EXIT
 STAGE="$WORK/stage"
 mkdir -p "$STAGE/.background"
 ditto "$APP" "$STAGE/$(basename "$APP")"
@@ -94,6 +98,7 @@ fi
 chmod -Rf go-w "$MNT" 2>/dev/null || true
 sync
 hdiutil detach "$MNT" -quiet || { sleep 2; hdiutil detach "$MNT" -force -quiet; }
+MNT=""
 rm -f "$DMG"
 hdiutil convert "$WORK/rw.dmg" -format UDZO -imagekey zlib-level=9 -o "$DMG" 2>&1 >/dev/null | grep -v deprecated >&2 || true
 echo "Wrote $DMG"
