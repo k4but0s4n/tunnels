@@ -163,10 +163,16 @@ if [[ $omarchy == yes ]]; then
     rm -rf "$plugindir"
     mv "$plugindir.new" "$plugindir"
     if have omarchy-shell; then
-      # A rescan finds a new plugin but keeps an already-loaded one's old
-      # code; an update needs the plugins reloaded.
+      # A rescan finds a new plugin, but the shell keeps running an
+      # already-loaded one's old code (even after reloadPlugins, which keeps
+      # Qt's compiled copy): an update needs the shell restarted.
       if [[ $updating == yes ]]; then
-        omarchy-shell shell reloadPlugins >/dev/null 2>&1 || true
+        say "Restarting the Omarchy shell to load the new panel"
+        if have omarchy-restart-shell; then
+          omarchy-restart-shell >/dev/null 2>&1 || echo "Run: omarchy restart shell"
+        else
+          omarchy-shell shell reloadPlugins >/dev/null 2>&1 || true
+        fi
       else
         omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
       fi
