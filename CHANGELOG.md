@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-12
+
 ### Changed
 
 - **A bigger, bolder menu bar icon.** The hill now fills the menu bar's
@@ -300,7 +302,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v1.0.1...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v1.1.0...HEAD
+[1.1.0]: https://github.com/k4but0s4n/tunnels/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/k4but0s4n/tunnels/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/k4but0s4n/tunnels/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/k4but0s4n/tunnels/compare/v0.10.2...v0.11.0
