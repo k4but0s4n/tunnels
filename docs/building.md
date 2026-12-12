@@ -58,12 +58,17 @@ is set. They start a real `sshd` on port 22022 and edit
 
 ## On GitHub
 
-Two workflows in `.github/workflows`:
+Three workflows in `.github/workflows`:
 
 - **Linux tests** (`linux-tests.yml`) runs every test, the real-sshd ones
   included, in the same `swift:6.0-noble` container as
-  `scripts/test-linux.sh`, on every push and pull request. Linux runners are
-  free.
+  `scripts/test-linux.sh`, on every push and pull request. It also checks
+  the Omarchy plugin and the install scripts, and builds the `.deb` and
+  `.rpm` as a release does, then installs and runs them on Ubuntu, Debian 11
+  and Fedora. Linux runners are free.
+- **Linux release** (`linux-release.yml`) builds the Linux downloads and
+  packages and attaches them to a published release (see
+  [Releasing](releasing.md#linux)).
 - **Mac build** (`mac-build.yml`) runs `swift test` and
   `scripts/build-app.sh` on a Mac and keeps the ad-hoc signed app for 7 days.
   It runs only when started by hand (**Actions → Mac build → Run

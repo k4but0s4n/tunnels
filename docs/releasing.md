@@ -148,11 +148,32 @@ themselves: install 1.0.0 by hand, once.
 
 ## Linux
 
-Publishing the GitHub release starts the **Linux release** workflow. It builds
-`tunnels-X.Y.Z-linux-x86_64.tar.gz` and `-aarch64.tar.gz` (static binaries,
-the systemd unit, the Omarchy plugin and `install.sh`), each with a
-`.sha256`, and attaches them to the release. To build one locally:
-`scripts/build-linux.sh` on Linux, or `scripts/build-linux.sh --docker`.
+Publishing the GitHub release starts the **Linux release** workflow. For
+x86_64 and arm64 it builds, on Ubuntu 20.04 so the binaries need only
+glibc 2.29:
+
+| File | For |
+| --- | --- |
+| `tunnels-X.Y.Z-linux-ARCH.tar.gz` | Any distribution: static Swift binaries, the systemd unit, the Omarchy plugin and `install.sh`. `linux/get.sh` downloads this one. |
+| `tunnels_X.Y.Z-1_amd64.deb`, `_arm64.deb` | Debian, Ubuntu and their relatives |
+| `tunnels-X.Y.Z-1.x86_64.rpm`, `.aarch64.rpm` | Fedora, RHEL, openSUSE |
+
+each with a `.sha256`, and attaches them to the release. The packages are
+made from the `.tar.gz` by `scripts/package-linux.sh` with
+[nfpm](https://nfpm.goreleaser.com) (`packaging/linux/nfpm.yaml`), which
+`scripts/get-nfpm.sh` downloads at a pinned version and checks against its
+SHA-256. To build them locally:
+
+```sh
+scripts/build-linux.sh --docker                   # the .tar.gz, in Docker
+PATH="$(scripts/get-nfpm.sh):$PATH" scripts/package-linux.sh   # the .deb and .rpm
+```
+
+The **Linux tests** workflow builds the `.deb` the same way on every push,
+and installs and runs it on Ubuntu, Debian 11 and Fedora.
+
+`linux/get.sh` always installs the newest full release (it follows
+`releases/latest`), so it needs no change per release.
 
 Then update the AUR package:
 

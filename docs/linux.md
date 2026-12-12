@@ -9,15 +9,68 @@ Tunnels on Linux is three small pieces:
 - on [Omarchy](https://omarchy.org) 4.6 and later, a **bar plugin**: an icon in
   the top bar and a panel in Omarchy's own style that follows your theme.
 
-Any recent x86_64 or arm64 distribution with systemd and OpenSSH works. The
-bar plugin needs Omarchy 4.6 or later (the Quickshell bar); on other desktops
-use `tunnels ui` and the desktop notifications.
+<img src="images/linux-panel.png" width="460" alt="The Tunnels panel in the Omarchy bar: five tunnels with their state, route and a switch each; the selected one shows its server, its service check and the Reconnect, Open, Edit and Log buttons">
+
+It runs on any x86_64 or arm64 distribution with systemd and OpenSSH:
+Debian 11, Ubuntu 20.04, Fedora, RHEL 9, openSUSE, Arch and newer. The bar
+plugin needs Omarchy 4.6 or later (the Quickshell bar); on other desktops
+(GNOME, KDE, …) use `tunnels ui` and the desktop notifications.
 
 ## Install
 
-### From a release download
+Pick the way that fits your system. Each one gives you the same `tunnels`
+and `tunnelsd`; only where the files go differs.
 
-Download `tunnels-X.Y.Z-linux-x86_64.tar.gz` (or `-aarch64`) from
+| System | Install with |
+| --- | --- |
+| Ubuntu, Debian, Mint, Pop!_OS | the `.deb` |
+| Fedora, RHEL, Rocky, Alma, openSUSE | the `.rpm` |
+| Omarchy | the one-line installer (it adds the bar panel too) |
+| Arch | the AUR, or the one-line installer |
+| Anything else with systemd | the one-line installer, or the `.tar.gz` |
+
+### Ubuntu and Debian (.deb)
+
+Download `tunnels_X.Y.Z-1_amd64.deb` (or `_arm64.deb`) from
+[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), then:
+
+```bash
+sudo apt install ./tunnels_X.Y.Z-1_amd64.deb
+systemctl --user enable --now tunnels
+```
+
+### Fedora, RHEL and openSUSE (.rpm)
+
+Download `tunnels-X.Y.Z-1.x86_64.rpm` (or `.aarch64.rpm`), then:
+
+```bash
+sudo dnf install ./tunnels-X.Y.Z-1.x86_64.rpm      # openSUSE: sudo zypper install ./tunnels-…rpm
+systemctl --user enable --now tunnels
+```
+
+Both packages put `tunnels` and `tunnelsd` in `/usr/bin` and the unit in
+`/usr/lib/systemd/user`, and pull in the OpenSSH client. The service runs as
+you, with your keys, so each person who uses Tunnels on the computer starts
+it for themselves with the `systemctl --user` line (no sudo). To remove it:
+`sudo apt remove tunnels` or `sudo dnf remove tunnels` (your
+`~/.config/tunnels` stays).
+
+### Any distribution, in one line
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh
+```
+
+[`get.sh`](../linux/get.sh) downloads the latest release for your processor,
+checks its SHA-256 and runs its `install.sh`, which works in your home
+folder only and never asks for sudo. On Omarchy it also adds the bar panel.
+Run the same line again to update. Options go after `sh -s --`, for example
+`… | sh -s -- --no-omarchy`.
+
+### From the release download (.tar.gz)
+
+What `get.sh` does, by hand. Download `tunnels-X.Y.Z-linux-x86_64.tar.gz`
+(or `-aarch64`) from
 [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), check it
 against the `.sha256` next to it, then:
 
@@ -27,8 +80,8 @@ cd tunnels-X.Y.Z-linux-x86_64
 ./install.sh
 ```
 
-The binaries are static, so nothing else is needed. `install.sh` works in
-your home folder only and never asks for sudo:
+Swift is built into the binaries, so nothing else is needed. `install.sh`
+puts everything in your home folder:
 
 | What | Where |
 | --- | --- |
@@ -40,20 +93,29 @@ your home folder only and never asks for sudo:
 
 `./install.sh --no-omarchy` skips the Omarchy parts. Running it again
 updates everything in place and restarts the service.
+`./install.sh --uninstall` removes it all (your tunnels stay in
+`~/.config/tunnels`).
 
-### On Arch and Omarchy, from the AUR
+### Omarchy with a package
+
+Installed with the `.deb`, the `.rpm` or the AUR? Omarchy only loads bar
+plugins from your home folder, so add the panel with:
+
+```bash
+/usr/share/tunnels/install.sh --omarchy-only
+```
+
+It copies the plugin and adds the key and the window rule, and nothing
+else. Run it again after an upgrade to update the panel.
+
+### On Arch, from the AUR
 
 ```bash
 yay -S tunnels-bin
 systemctl --user enable --now tunnels
-/usr/share/tunnels/install.sh --omarchy-only
 ```
 
-The package puts the binaries in `/usr/bin`, the unit in
-`/usr/lib/systemd/user` and the plugin in `/usr/share/tunnels`. Omarchy only
-loads plugins from your home folder, so the last line copies the plugin
-there and adds the key and the window rule (and nothing else). Run it again
-after an upgrade to update the plugin.
+(On Omarchy, add the panel as above.)
 
 ### From source
 
@@ -97,16 +159,25 @@ The icon shows all your tunnels at a glance, by shape as well as colour:
   the keys your tunnels use and whether each is ready, and About. Settings
   live in `~/.config/tunnels/settings.json`.
 - **Right click** on the bar icon: `tunnels ui`.
+
+<p>
+<img src="images/linux-new-tunnel.png" width="300" alt="The new-tunnel form in the panel: a pasted ssh command filled in the kind, name, server, key and ports; the checks say the port is free, the key is ready and the server is new, with its fingerprint to check on save">
+<img src="images/linux-log-history.png" width="300" alt="A tunnel's log and history in the panel: the last 24 hours as a bar, 97% up with 2 drops, what happened, the ssh output with Copy, and the ssh command">
+<img src="images/linux-settings.png" width="300" alt="Settings in the panel: start with your session, the two notification switches, updates, diagnostics for a bug report, and the tunnel list">
+</p>
+
 - **Middle click:** pause or resume everything.
 
 The panel works with the keyboard: `j`/`k` or the arrows move, `Enter`
 pauses or resumes, `r` reconnects, `o` opens, `l` shows the log and history,
 `n` adds a tunnel, `,` opens Settings, `Esc` goes back or closes.
 
-### In a terminal
+### In a terminal (any desktop)
+
+<img src="images/linux-tui.png" width="720" alt="tunnels ui in a terminal: three tunnels up, the selected one's server, key and forward, its history, and the keys along the bottom">
 
 `tunnels ui` (or plain `tunnels` in a terminal) is the full-screen
-interface. **n** opens the new-tunnel form (the panel's **+** opens it too):
+interface, and the way to use Tunnels on GNOME, KDE and other desktops. **n** opens the new-tunnel form (the panel's **+** opens it too):
 pick the kind, fill in the server, key and ports, or paste the ssh command
 you'd type and the fields fill in. Checks run as you type, and saving a
 tunnel to a server this computer doesn't know yet shows its fingerprint
@@ -123,6 +194,7 @@ tunnels test NAME             One test login, within the login limit
 tunnels trust NAME            Check and trust a server's identity, once
 tunnels edit NAME             Edit a tunnel as JSON in $EDITOR
 tunnels log NAME [-f]         Its history and ssh's own output
+tunnels diagnostics [--names] A report for a bug report (names hidden)
 tunnels remove NAME           Delete it
 tunnels watch                 One JSON line per change (what the bar uses)
 tunnels ui [--new|--import]   The full-screen interface
@@ -139,13 +211,21 @@ tunnels add "Cloud web" -- ssh -N -L 9443:localhost:9443 deploy@server.example.c
 tunnelsd tells you when a tunnel stops for good (with **Reconnect** and
 **Show log** buttons on Omarchy) and when one comes back after a long time
 down. Everything else (a dropped connection that comes back) stays quiet.
+On Omarchy they go through Omarchy's own notifications; elsewhere through
+`notify-send` (the `libnotify-bin` or `libnotify` package). Either kind can
+be turned off in the panel's Settings, or in `~/.config/tunnels/settings.json`:
+
+```json
+{ "notifyBack" : true, "notifyStops" : true }
+```
 
 ## Keys and the ssh agent
 
 Each tunnel uses exactly one key file. If that key has a passphrase, it must
 be unlocked in your ssh agent first: Tunnels never asks for a passphrase and
 never starts a login that would fail. On Omarchy, turn on the agent in
-**Setup → Security → SSH Agent**, then once per login:
+**Setup → Security → SSH Agent**; GNOME and KDE start one for you. Then,
+once per login:
 
 ```bash
 ssh-add ~/.ssh/id_ed25519
@@ -168,17 +248,22 @@ shows its fingerprint and asks you).
 | What | Where |
 | --- | --- |
 | Your tunnels | `~/.config/tunnels/tunnels.json` |
+| Settings (notifications) | `~/.config/tunnels/settings.json` |
+| The last 24 hours, for the history bar | `~/.config/tunnels/history.json` |
 | Control socket | `$XDG_RUNTIME_DIR/tunnels.sock` |
 | Service log | `journalctl --user -u tunnels` |
 
 ## Uninstall
 
-```bash
-./install.sh --uninstall
-```
+- **.deb:** `systemctl --user disable --now tunnels`, then `sudo apt remove tunnels`
+- **.rpm:** `systemctl --user disable --now tunnels`, then `sudo dnf remove tunnels`
+- **The one-line installer or the .tar.gz:** `./install.sh --uninstall`
+  from the download folder, or in one line:
+  `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh -s -- --uninstall`.
+  It stops and removes the service, the binaries, the plugin and the marked
+  blocks in your Hyprland config.
 
-stops and removes the service, the binaries, the plugin and the marked
-blocks in your Hyprland config. Your `tunnels.json` stays.
+Your tunnels stay in `~/.config/tunnels` either way.
 
 ## Troubleshooting
 
@@ -191,6 +276,8 @@ blocks in your Hyprland config. Your `tunnels.json` stays.
 - **"This computer doesn't know the server yet".** Run `tunnels trust NAME`
   (or press `i` in `tunnels ui`) and compare the fingerprint with the one
   your server's admin gives you.
+- **"version `GLIBC_2.29' not found".** The system is older than Debian 11
+  or Ubuntu 20.04, which Tunnels doesn't support.
 - **The panel doesn't show up in the bar.** `omarchy plugin list` should list
   `k4but0s4n.tunnels` as enabled; if not, `omarchy plugin enable
   k4but0s4n.tunnels`.

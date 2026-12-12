@@ -22,8 +22,12 @@ Tunnels and how a release is made.
   anti-ban rules as the Mac app. On Omarchy 4.6 and later, an icon in the top
   bar shows them at a glance and opens a panel in Omarchy's style and theme
   (**Super + Ctrl + U**): pause, resume, reconnect, open, and see why one
-  stopped. Download the Linux `.tar.gz` from the release and run
-  `./install.sh`. See [Tunnels on Linux](docs/linux.md).
+  stopped. On any desktop, `tunnels ui` is a full-screen terminal
+  interface. See [Tunnels on Linux](docs/linux.md).
+- **Linux packages for every distribution:** a `.deb` for Debian and Ubuntu,
+  an `.rpm` for Fedora, RHEL and openSUSE, and a one-line installer for
+  everything else (`curl -fsSL …/linux/get.sh | sh`), for x86_64 and arm64.
+  They run on Debian 11, Ubuntu 20.04 and newer.
 - The Omarchy panel has the new-tunnel form, each tunnel's log and 24-hour
   history, and Settings (notifications, start with your session,
   diagnostics, keys, about), all in the panel itself.

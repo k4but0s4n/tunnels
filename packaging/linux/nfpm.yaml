@@ -1,0 +1,62 @@
+# The .deb (Debian, Ubuntu, Mint, Pop!_OS…) and .rpm (Fedora, RHEL, openSUSE…)
+# packages, made from a release download by scripts/package-linux.sh (which
+# fills in the ${…} values) with
+# nfpm (https://nfpm.goreleaser.com). Swift is linked in statically and the
+# binaries are built on an old glibc (2.29), so they run on Debian 11,
+# Ubuntu 20.04, Fedora, RHEL 9 and newer; besides the C and C++ runtimes
+# every system has, the only dependency is the OpenSSH client.
+name: tunnels
+arch: ${PKG_ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: kabutosan <271223604+k4but0s4n@users.noreply.github.com>
+vendor: Tunnels
+homepage: https://github.com/k4but0s4n/tunnels
+license: MIT
+description: |-
+  Keeps SSH tunnels up without getting you banned.
+  A background service (a systemd user unit) runs your tunnels with strict
+  anti-ban rules: one key per tunnel, at most 3 logins per server in 10
+  minutes, a stop after 2 refused logins, and host keys never accepted
+  blindly. Control it with `tunnels` and `tunnels ui`; on Omarchy it adds a
+  panel to the top bar.
+
+contents:
+  - src: ${SRC}/bin/tunnels
+    dst: /usr/bin/tunnels
+    file_info: { mode: 0755 }
+  - src: ${SRC}/bin/tunnelsd
+    dst: /usr/bin/tunnelsd
+    file_info: { mode: 0755 }
+  - src: ${STAGE}/tunnels.service
+    dst: /usr/lib/systemd/user/tunnels.service
+    file_info: { mode: 0644 }
+  - src: ${SRC}/install.sh
+    dst: /usr/share/tunnels/install.sh
+    file_info: { mode: 0755 }
+  - src: ${SRC}/systemd/tunnels.service
+    dst: /usr/share/tunnels/systemd/tunnels.service
+    file_info: { mode: 0644 }
+  - src: ${SRC}/omarchy-plugin
+    dst: /usr/share/tunnels/omarchy-plugin
+    type: tree
+  - src: ${SRC}/README.md
+    dst: /usr/share/doc/tunnels/README.md
+    file_info: { mode: 0644 }
+  - src: ${SRC}/LICENSE
+    dst: /usr/share/doc/tunnels/copyright
+    file_info: { mode: 0644 }
+
+scripts:
+  postinstall: ${STAGE}/postinstall.sh
+
+overrides:
+  deb:
+    depends: [openssh-client, "libc6 (>= 2.29)", libstdc++6]
+    recommends: [libnotify-bin, curl]
+  rpm:
+    depends: [openssh-clients, libstdc++]
+    recommends: [libnotify, curl]

@@ -64,6 +64,9 @@ public struct UptimeLog: Sendable {
     }
 
     public mutating func record(_ id: UUID, _ s: TunnelState, at date: Date = Date()) {
+        // Connecting right after a start, a resume or a gap is not time down:
+        // only a tunnel that was up can drop.
+        if case .connecting = s, marks[id]?.last?.kind != "up" { return }
         append(id, Mark(date: date, kind: Self.kind(s)), now: date)
     }
 
@@ -88,10 +91,19 @@ public struct UptimeLog: Sendable {
     }
 
     /// The last 24 hours in `count` slices, oldest first: up, down, paused
-    /// or unknown.
+    /// or unknown. A slice with any time down shows as down, so a short drop
+    /// stays visible; otherwise it shows what the slice was mostly.
     public func segments(_ id: UUID, now: Date, count: Int = 48) -> [String] {
         let slice = 24 * 3600 / Double(count)
-        return (0..<count).map { kind(id, at: now.addingTimeInterval(-24 * 3600 + (Double($0) + 0.5) * slice)) }
+        let list = marks[id] ?? []
+        return (0..<count).map { i in
+            let from = now.addingTimeInterval(-24 * 3600 + Double(i) * slice)
+            let to = from.addingTimeInterval(slice)
+            if kind(id, at: from) == "down" || list.contains(where: { $0.kind == "down" && $0.date > from && $0.date < to }) {
+                return "down"
+            }
+            return kind(id, at: from.addingTimeInterval(slice / 2))
+        }
     }
 
     /// Paused time and time without data are left out of the percentage.

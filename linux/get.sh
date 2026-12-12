@@ -1,0 +1,43 @@
+#!/bin/sh
+# Installs (or updates) Tunnels from the latest GitHub release, on any Linux
+# with systemd: it downloads the release for this processor, checks its
+# SHA-256, and runs its install.sh for you (your home folder only, no sudo).
+#
+#   curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh
+#   curl -fsSL …/get.sh | sh -s -- --no-omarchy     options go to install.sh
+#   TUNNELS_VERSION=1.1.0 sh get.sh                  a given version
+#
+# On Debian, Ubuntu, Fedora and openSUSE you can install the .deb or .rpm
+# from the release page instead (see docs/linux.md).
+set -eu
+
+repo=k4but0s4n/tunnels
+case $(uname -m) in
+x86_64 | amd64) arch=x86_64 ;;
+aarch64 | arm64) arch=aarch64 ;;
+*) echo "Tunnels has Linux builds for x86_64 and aarch64, not $(uname -m)." >&2; exit 1 ;;
+esac
+command -v curl >/dev/null || { echo "get.sh needs curl." >&2; exit 1; }
+command -v sha256sum >/dev/null || { echo "get.sh needs sha256sum (coreutils)." >&2; exit 1; }
+
+version=${TUNNELS_VERSION:-}
+if [ -z "$version" ]; then
+  # The latest release's tag, from where /releases/latest redirects to.
+  url=$(curl -fsSLI -o /dev/null -w '%{url_effective}' "https://github.com/$repo/releases/latest")
+  version=${url##*/v}
+  case $version in
+  [0-9]*) ;;
+  *) echo "Could not find the latest release of Tunnels." >&2; exit 1 ;;
+  esac
+fi
+
+name="tunnels-$version-linux-$arch"
+base=${TUNNELS_BASE_URL:-"https://github.com/$repo/releases/download/v$version"}
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+echo "Downloading Tunnels $version for $arch…"
+curl -fsSL -o "$tmp/$name.tar.gz" "$base/$name.tar.gz"
+curl -fsSL -o "$tmp/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256"
+(cd "$tmp" && sha256sum -c --quiet "$name.tar.gz.sha256") || { echo "The download's checksum does not match; nothing was installed." >&2; exit 1; }
+tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
+"$tmp/$name/install.sh" "$@"
