@@ -145,3 +145,22 @@ without them never check, and their Settings show no Updates section.
 
 Copies built without the key (0.10.x and earlier) can't update themselves:
 people install the first version with updates by hand, once.
+
+## Homebrew
+
+The cask is in `packaging/homebrew/tunnels.rb`. It is published in a tap,
+a separate public repository named `homebrew-tap`, so people can run
+`brew install --cask k4but0s4n/tap/tunnels`.
+
+After each full release:
+
+```sh
+scripts/update-cask.sh X.Y.Z          # sets version and sha256 from build/Tunnels-X.Y.Z.dmg
+```
+
+then copy `packaging/homebrew/tunnels.rb` to `Casks/tunnels.rb` in the tap
+and push it. Once updates are on, the cask says `auto_updates true`, so
+Homebrew leaves updating to Sparkle.
+
+The tap needs the main repository's releases to be public: Homebrew
+downloads the DMG without logging in.

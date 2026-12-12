@@ -2,6 +2,11 @@
 
 # Tunnels
 
+[![Linux tests](https://github.com/k4but0s4n/tunnels/actions/workflows/linux-tests.yml/badge.svg)](https://github.com/k4but0s4n/tunnels/actions/workflows/linux-tests.yml)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
+![macOS 14+](https://img.shields.io/badge/macOS-14%2B-black.svg)
+![Apple silicon and Intel](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-black.svg)
+
 [Download](https://github.com/k4but0s4n/tunnels/releases) ·
 [Documentation](docs/README.md) ·
 [Changelog](CHANGELOG.md) ·
@@ -20,6 +25,18 @@ first public release); no account, no telemetry. Current version: see [VERSION](
 [changelog](CHANGELOG.md).
 
 <img src="docs/images/panel.png" width="400" alt="The Tunnels panel: four tunnel cards, each with its route and status">
+
+## Install
+
+- **Download:** get `Tunnels-X.Y.Z.dmg` from
+  [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), open it
+  and drag Tunnels onto Applications. It is notarized by Apple, so it opens
+  without a Gatekeeper warning. Each release lists the DMG's SHA-256.
+- **Homebrew:** `brew install --cask k4but0s4n/tap/tunnels` (also
+  installs the `tunnels` command).
+
+Then open Tunnels from Applications: it lives in the menu bar. See
+[Installing](docs/installing.md) for details and uninstalling.
 
 ## How it keeps you from being banned
 

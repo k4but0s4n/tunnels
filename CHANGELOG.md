@@ -9,6 +9,10 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+The first public release. Everything below 0.11.0 was built and tested in
+private test builds; 1.0.0 makes the repository public, turns on signed
+automatic updates and adds the Homebrew cask.
+
 ## [0.11.0] - 2026-12-11
 
 ### Added
