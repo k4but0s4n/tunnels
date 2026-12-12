@@ -151,10 +151,13 @@ public enum AgentList {
         public var description: String {
             switch self {
             case .noSocket(let n, let p):
+                if n == "the ssh agent" { return "There is no ssh agent at \(p). Check the socket path, or start the agent." }
                 return "\(n)'s ssh agent isn't on this Mac (no socket at \(p)). Turn on its ssh agent, or check the path."
             case .notRunning(let n):
+                if n == "the ssh agent" { return "The ssh agent doesn't answer. Start it, then try again." }
                 return "\(n)'s ssh agent doesn't answer. Open \(n == "the ssh agent" ? "it" : n) and make sure its ssh agent is on."
             case .empty(let n):
+                if n == "the ssh agent" { return "The ssh agent has no keys to offer. Add or unlock a key there, then try again." }
                 return "\(n)'s ssh agent has no keys to offer. Add or unlock a key there, then try again."
             }
         }
@@ -230,7 +233,8 @@ public enum AgentList {
         case .failure(let f): return f.description
         case .success(let list):
             if list.contains(where: { $0.blob == k.blob }) { return nil }
-            return "\(k.agentName) doesn't offer the key \(k.label) right now. Unlock it or add it back in \(k.agentName), then press Reconnect."
+            let who = k.agentName == "the ssh agent" ? "The ssh agent" : k.agentName
+            return "\(who) doesn't offer the key \(k.label) right now. Unlock it or add it back in \(k.agentName), then press Reconnect."
         }
     }
 }
