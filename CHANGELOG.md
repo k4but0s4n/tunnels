@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-11
+
 ### Added
 
 - **Paste an ssh command.** Paste the command you already use, such as
@@ -198,7 +200,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.9.4...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/k4but0s4n/tunnels/compare/v0.9.4...v0.10.0
 [0.9.4]: https://github.com/k4but0s4n/tunnels/compare/v0.9.3...v0.9.4
 [0.9.3]: https://github.com/k4but0s4n/tunnels/compare/v0.9.2...v0.9.3
 [0.9.2]: https://github.com/k4but0s4n/tunnels/compare/v0.9.1...v0.9.2
