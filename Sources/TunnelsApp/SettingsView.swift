@@ -23,6 +23,9 @@ struct GeneralSettings: View {
             Section {
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
             }
+            if Updates.shared.isOn {
+                UpdatesSection()
+            }
             Section("Notifications") {
                 Toggle(isOn: $model.notifyStops) {
                     Text("Tell me when a tunnel stops for good")
@@ -256,5 +259,26 @@ enum CommandLineTool {
         let data = out.fileHandleForReading.readDataToEndOfFile()
         p.waitUntilExit()
         return String(decoding: data, as: UTF8.self)
+    }
+}
+
+/// Shown only in builds that can update themselves (see `Updates`).
+struct UpdatesSection: View {
+    @ObservedObject private var updates = Updates.shared
+
+    var body: some View {
+        Section("Updates") {
+            Toggle("Check for updates automatically", isOn: Binding(
+                get: { updates.checksAutomatically },
+                set: { updates.checksAutomatically = $0 }))
+            HStack {
+                Text("Updates are signed, and Tunnels checks the signature before it installs one.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Check Now") { updates.checkNow() }
+                    .disabled(!updates.canCheck)
+            }
+        }
     }
 }

@@ -9,6 +9,13 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Automatic updates, built in but off for now.** Tunnels includes Sparkle 2
+  for signed updates that it checks and installs itself. They switch on in
+  the first release built with an update feed and key, once the repository
+  is public; until then nothing is checked and nothing is shown.
+
 ### Fixed
 
 - A tunnel to a new server said to connect once in Terminal, while its

@@ -94,6 +94,9 @@ if [ -z "${ALLOW_UNTAGGED:-}" ]; then
   tagged="$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}" || true)"
   [ "$tagged" = "$(git rev-parse HEAD)" ] || die "HEAD is not tagged v$VERSION. Run scripts/bump-version.sh, commit, then: git tag -a v$VERSION -m \"Tunnels $VERSION\" (or set ALLOW_UNTAGGED=1 for a test build)."
 fi
+if [ -n "${SPARKLE_FEED_URL:-}" ] && [ -z "${SPARKLE_PUBLIC_KEY:-}" ]; then
+  die "SPARKLE_FEED_URL is set but SPARKLE_PUBLIC_KEY is not. Set both to turn on automatic updates, or neither (see docs/releasing.md)."
+fi
 APP="build/Tunnels.app"
 ZIP="build/Tunnels-$VERSION.zip"
 DMG="build/Tunnels-$VERSION.dmg"
@@ -143,5 +146,36 @@ spctl -a -t open --context context:primary-signature -vv "$DMG"
 xcrun stapler validate "$APP"
 xcrun stapler validate "$DMG"
 rm -f "$ZIP"
+
+# Automatic updates (off until the repository is public; see docs/releasing.md).
+# Signs the DMG with the Sparkle key in the login Keychain and writes an
+# appcast with this one version, to upload with the GitHub release.
+if [ -n "${SPARKLE_FEED_URL:-}" ]; then
+  say "Signing the update for Sparkle"
+  SIGN_UPDATE="$(find .build/artifacts -maxdepth 5 -path '*Sparkle/bin/sign_update' | head -1)"
+  [ -x "$SIGN_UPDATE" ] || die "Sparkle's sign_update tool is missing: run swift package resolve."
+  SIG="$(keychain_retry "$SIGN_UPDATE" "$DMG")" || die "sign_update failed. Is the Sparkle key in the Keychain? See docs/releasing.md."
+  REPO_URL="${REPO_URL:-https://github.com/k4but0s4n/tunnels}"
+  BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
+  cat > build/appcast.xml <<APPCAST
+<?xml version="1.0" encoding="utf-8"?>
+<rss version="2.0" xmlns:sparkle="http://www.andymatuschak.org/xml-namespaces/sparkle">
+  <channel>
+    <title>Tunnels</title>
+    <item>
+      <title>Tunnels $VERSION</title>
+      <pubDate>$(LC_ALL=C date -u '+%a, %d %b %Y %H:%M:%S +0000')</pubDate>
+      <sparkle:version>$BUILD_NUMBER</sparkle:version>
+      <sparkle:shortVersionString>$VERSION</sparkle:shortVersionString>
+      <sparkle:minimumSystemVersion>14.0</sparkle:minimumSystemVersion>
+      <sparkle:releaseNotesLink>$REPO_URL/releases/tag/v$VERSION</sparkle:releaseNotesLink>
+      <enclosure url="$REPO_URL/releases/download/v$VERSION/Tunnels-$VERSION.dmg" $SIG type="application/octet-stream"/>
+    </item>
+  </channel>
+</rss>
+APPCAST
+  xmllint --noout build/appcast.xml
+  echo "Wrote build/appcast.xml: upload it with the release (gh release create … build/appcast.xml)."
+fi
 
 say "Done: $DMG"

@@ -19,14 +19,23 @@ var targets: [Target] = [
     .testTarget(name: "TunnelsCoreTests", dependencies: ["TunnelsCore"]),
 ]
 
+var dependencies: [Package.Dependency] = []
+
 #if os(macOS)
+// Sparkle 2 (MIT): signed automatic updates for the menu bar app only. The
+// core and the `tunnels` command have no dependencies.
+dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"))
 products.append(.executable(name: "Tunnels", targets: ["Tunnels"]))
-targets.append(.executableTarget(name: "Tunnels", dependencies: ["TunnelsCore"], path: "Sources/TunnelsApp"))
+targets.append(.executableTarget(name: "Tunnels",
+                                 dependencies: ["TunnelsCore", .product(name: "Sparkle", package: "Sparkle")],
+                                 path: "Sources/TunnelsApp",
+                                 linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]))
 #endif
 
 let package = Package(
     name: "Tunnels",
     platforms: [.macOS(.v14)],
     products: products,
+    dependencies: dependencies,
     targets: targets
 )

@@ -102,6 +102,9 @@ struct PanelView: View {
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
                 Divider()
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+                if Updates.shared.isOn {
+                    Button("Check for Updates…") { Updates.shared.checkNow() }
+                }
                 Button("Settings…") { openSettingsInFront() }
                     .keyboardShortcut(",")
                 Divider()

@@ -14,8 +14,9 @@ sleep or a network change, and **cannot get your address banned** by the
 server's fail2ban.
 
 macOS 14 or later, Apple silicon and Intel. Distributed as a notarized
-Developer ID app (not the App Store). No third-party dependencies, no
-account, no telemetry. Current version: see [VERSION](VERSION) and the
+Developer ID app (not the App Store). One third-party library,
+[Sparkle](https://sparkle-project.org) for signed updates (off until the
+first public release); no account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
 <img src="docs/images/panel.png" width="400" alt="The Tunnels panel: four tunnel cards, each with its route and status">

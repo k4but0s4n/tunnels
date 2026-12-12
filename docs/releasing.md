@@ -94,3 +94,54 @@ spctl -a -vv /Applications/Tunnels.app
 ```
 
 Both should say `accepted` and `source=Notarized Developer ID`.
+
+## Automatic updates (Sparkle)
+
+Tunnels has [Sparkle 2](https://sparkle-project.org) built in, but **it is off
+until the repository is public**: Sparkle has to download the update feed
+without logging in, and a private repository's releases need a login. A build
+has updates on only when it carries both a feed and a public key; builds
+without them never check, and their Settings show no Updates section.
+
+### Turning it on (once, when the repository is public)
+
+1. Create the signing key. It goes into your login Keychain; only the public
+   half is printed:
+
+   ```sh
+   swift package resolve
+   .build/artifacts/sparkle/Sparkle/bin/generate_keys
+   ```
+
+   Keep a backup of the private key somewhere safe (it is the only way to
+   sign updates that existing copies will accept):
+
+   ```sh
+   .build/artifacts/sparkle/Sparkle/bin/generate_keys -x ~/sparkle-private-key.txt
+   ```
+
+2. Release as usual, with two more variables:
+
+   ```sh
+   SPARKLE_FEED_URL=https://github.com/k4but0s4n/tunnels/releases/latest/download/appcast.xml \
+   SPARKLE_PUBLIC_KEY=<the public key from step 1> \
+   NOTARY_PROFILE=… scripts/release.sh
+   ```
+
+   The script builds the app with the feed and key in its Info.plist, signs
+   the DMG with the private key (`sign_update`, from the Keychain), and writes
+   `build/appcast.xml` describing that one version.
+
+3. Publish a **full release** (not a pre-release) with the DMG, its
+   `.sha256` and `build/appcast.xml`:
+
+   ```sh
+   gh release create vX.Y.Z build/Tunnels-X.Y.Z.dmg build/Tunnels-X.Y.Z.dmg.sha256 build/appcast.xml …
+   ```
+
+   `releases/latest/download/appcast.xml` always points at the newest full
+   release, so copies of Tunnels find it. Pre-releases are skipped, so test
+   builds never reach other people automatically.
+
+Copies built without the key (0.10.x and earlier) can't update themselves:
+people install the first version with updates by hand, once.
