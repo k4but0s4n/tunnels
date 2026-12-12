@@ -161,6 +161,24 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(s.loginAttempts(for: ServerKey(host: "127.0.0.1", port: port)), 2)
     }
 
+    func testAgentKeyOffersOnlyThatKey() throws {
+        // The agent holds the right key and four others (extra1-3, bad).
+        guard let sock = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"] else { return XCTFail("no agent") }
+        try sh("SSH_AUTH_SOCK='\(sock)' ssh-add -q \(dir.path)/good")
+        setenv("TUNNELS_HOME", dir.appendingPathComponent("home").path, 1)
+        defer { unsetenv("TUNNELS_HOME") }
+        let pub = try String(contentsOf: dir.appendingPathComponent("good.pub"), encoding: .utf8)
+        let s = makeSupervisor()
+        var t = tunnel(key: "good", forwards: [.local(18084, port)])
+        t.keyPath = ""
+        t.agent = AgentKey(socket: sock, publicKey: pub)
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(banner(18084), "SSH-2.0")
+        // No other agent key was offered: not one failed publickey.
+        XCTAssertEqual(sshdLog.components(separatedBy: "Failed publickey").count - 1, 0, sshdLog)
+    }
+
     func testTestConnection() throws {
         let s = makeSupervisor()
         let e = expectation(description: "test")

@@ -99,6 +99,7 @@ struct PanelView: View {
             Menu {
                 Button("New tunnel from an ssh command…") { model.show(.editor(EditorTarget(pasteCommand: true))) }
                 Button("Log and history") { model.show(.log(model.expanded)) }
+                Button("Copy diagnostics") { model.copyDiagnostics() }
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
                 Divider()
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))

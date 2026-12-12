@@ -15,6 +15,7 @@ struct SettingsView: View {
 }
 
 struct GeneralSettings: View {
+    @State private var diagnosticsShowNames = false
     @EnvironmentObject private var model: AppModel
     @State private var cli = CommandLineTool.status()
 
@@ -35,6 +36,21 @@ struct GeneralSettings: View {
                     Text("Tell me when it's back after a long drop")
                     Text("Only after more than 5 minutes down, never for short drops")
                 }
+            }
+            Section("Troubleshooting") {
+                HStack {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Diagnostics for a bug report")
+                        Text("Versions, each tunnel's setup and state, recent events and ssh's last lines. Never keys or passphrases.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Button("Copy") { model.copyDiagnostics(showNames: diagnosticsShowNames) }
+                }
+                Toggle("Include tunnel, server and user names", isOn: $diagnosticsShowNames)
+                    .help("Off: names, IP addresses, key paths and fingerprints are replaced, so the report is safe to post publicly.")
             }
             Section("Command line") {
                 LabeledContent {
@@ -147,11 +163,28 @@ struct KeysSettings: View {
     private func load() async {
         var byKey: [String: [String]] = [:]
         for t in model.tunnels {
-            if !t.keyPath.isEmpty { byKey[t.keyPath, default: []].append(t.name) }
+            if t.agent == nil, !t.keyPath.isEmpty { byKey[t.keyPath, default: []].append(t.name) }
             if let j = t.jump, !j.keyPath.isEmpty { byKey[j.keyPath, default: []].append("\(t.name) (jump host)") }
         }
         let list = byKey.sorted { $0.key < $1.key }
-        rows = await Task.detached { () -> [KeyRow] in
+        // Keys held by an agent (1Password, Secretive…), one row per key.
+        var byAgentKey: [String: (AgentKey, [String])] = [:]
+        for t in model.tunnels {
+            if let k = t.agent { byAgentKey[k.blob, default: (k, [])].1.append(t.name) }
+        }
+        let agentList = byAgentKey.values.sorted { $0.0.label < $1.0.label }
+        let agentRows = await Task.detached { () -> [KeyRow] in
+            agentList.map { k, names in
+                let title = "\(k.label) in \(k.agentName)"
+                if let m = AgentList.check(k) {
+                    return KeyRow(path: title, usedBy: names, symbol: "exclamationmark.triangle.fill", color: .orange, status: m)
+                }
+                return KeyRow(path: title, usedBy: names, symbol: "checkmark.circle.fill", color: .green,
+                              status: "Ready · \(k.agentName) offers it (it may ask you to approve each login)")
+            }
+        }.value
+        rows = agentRows
+        rows += await Task.detached { () -> [KeyRow] in
             list.map { path, names in
                 if let p = TunnelValidator.keyProblem(path) {
                     return KeyRow(path: path, usedBy: names, symbol: "xmark.octagon.fill", color: .red, status: p)

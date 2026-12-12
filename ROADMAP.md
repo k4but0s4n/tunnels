@@ -117,7 +117,7 @@ run by the project, and telemetry.
 ## Phase 2: Solid for everyday users
 
 - **Keys people really use:**
-  - Let a tunnel use 1Password, Secretive (Secure Enclave) or YubiKey agents
+  - (done in 0.11.0) Let a tunnel use 1Password, Secretive (Secure Enclave) or YubiKey agents
     by choosing the agent socket. With `-F none`, an `IdentityAgent` line in
     `~/.ssh/config` is ignored today.
   - Detect security keys that need a touch and say so plainly.
@@ -130,7 +130,7 @@ run by the project, and telemetry.
   (lid closed, Wi-Fi off/on, network switch, a wrong key against a fail2ban
   VPS, a reverse tunnel, a crash and restart).
 - **Swift 6 strict concurrency:** fix the 2 Sendable warnings.
-- **Diagnostics:** add `os.Logger`, and a "Copy diagnostics" button that
+- **Diagnostics:** (Copy diagnostics done in 0.11.0) add `os.Logger`, and a "Copy diagnostics" button that
   removes personal details, for bug reports.
 - **Command line:** add `tunnels status --json`, shell completion, and
   "Install command line tool" in Settings.

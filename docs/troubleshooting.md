@@ -78,3 +78,19 @@ Open an issue at <https://github.com/k4but0s4n/tunnels/issues>. Include:
 
 Never paste a private key. Tunnels never needs one to diagnose a problem.
 For a security problem, see [SECURITY.md](../SECURITY.md) instead.
+
+## Keys from an ssh agent
+
+| Message | What it means | What to do |
+| --- | --- | --- |
+| 1Password's ssh agent isn't on this Mac (no socket at …). | The agent's socket doesn't exist. | In 1Password: Settings → Developer → turn on **Use the SSH agent**. For other agents, check the socket path. |
+| 1Password's ssh agent doesn't answer. | The socket is there, but the app isn't running. | Open the app, then press **Reconnect**. |
+| … doesn't offer the key … right now. | The agent is locked, or the key was removed from it. | Unlock the app or add the key back, then press **Reconnect**. No login was spent. |
+| … has no keys to offer. | The agent holds no keys. | Add a key to the agent, then choose it in the editor. |
+
+## Reporting a bug
+
+Settings → General → **Troubleshooting → Copy** (or **Copy diagnostics** in
+the panel's **⋯** menu) copies a report to paste into an issue. Names, IP
+addresses, key paths and fingerprints are hidden unless you turn on **Include
+tunnel, server and user names**.

@@ -92,8 +92,8 @@ struct TestConnectionView: View {
 
     private func copyPublicKey() {
         let pub = tunnel.keyPath + ".pub"
-        if let text = try? String(contentsOfFile: pub, encoding: .utf8) {
-            model.copy(text.trimmingCharacters(in: .whitespacesAndNewlines), toast: "Copied the public key")
+        if let text = tunnel.publicKeyText {
+            model.copy(text, toast: "Copied the public key")
         } else {
             model.notice = "There is no \((pub as NSString).lastPathComponent) beside the key. In Terminal, ssh-keygen -y -f \(shellQuote(tunnel.keyPath)) prints it."
         }
@@ -182,7 +182,7 @@ final class TestRun: ObservableObject {
             TestStep(title: "Find the server", detail: "", state: .running),
             TestStep(title: "Connect", detail: "To \(t.host), port \(t.port)\(via)", state: .waiting),
             TestStep(title: "Check the server's identity", detail: "", state: .waiting),
-            TestStep(title: "Log in with your key", detail: (t.keyPath as NSString).abbreviatingWithTildeInPath, state: .waiting),
+            TestStep(title: "Log in with your key", detail: t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription, state: .waiting),
         ]
         help = nil; offerPublicKey = false; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
 
@@ -266,7 +266,7 @@ final class TestRun: ObservableObject {
                 case .loginRefused:
                     set(I.connect, .ok, steps[I.connect].detail)
                     set(I.identity, .ok, "Its key matches the one in known_hosts")
-                    fail(I.login, "The server refused \((t.keyPath as NSString).abbreviatingWithTildeInPath) for the user “\(t.user)”.",
+                    fail(I.login, "The server refused \(t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription) for the user “\(t.user)”.",
                          help: ["Is “\(t.user)” the right user name on this server?",
                                 "Is this key's public half in the server's ~/.ssh/authorized_keys?"])
                     offerPublicKey = true

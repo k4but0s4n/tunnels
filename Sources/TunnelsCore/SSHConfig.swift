@@ -17,6 +17,8 @@ public struct SSHConfig {
         public var user: String
         public var identityFile: String?
         public var proxyJump: String?
+        /// `IdentityAgent`: an agent socket (1Password, Secretive…), if any.
+        public var identityAgent: String? = nil
         public var forwards: [Forward]
         /// Things the app could not carry over, in plain words.
         public var notes: [String]
@@ -196,8 +198,17 @@ public struct SSHConfig {
         if single["proxycommand"] != nil && jump == nil {
             notes.append("ProxyCommand is not carried over; set a jump host instead if one is needed.")
         }
+        // IdentityAgent: a path (may be quoted, with spaces, or start with ~).
+        // "none" and "SSH_AUTH_SOCK" mean the usual agent: nothing to set.
+        var agent: String?
+        if let a = single["identityagent"], !a.isEmpty {
+            let v = a.joined(separator: " ").trimmingCharacters(in: CharacterSet(charactersIn: "\""))
+            if v.lowercased() != "none" && v != "SSH_AUTH_SOCK" && v != "$SSH_AUTH_SOCK" {
+                agent = Self.expandTilde(v, home: home)
+            }
+        }
         return Resolved(alias: alias, hostName: hostName, port: port, user: user, identityFile: key,
-                        proxyJump: jump, forwards: forwards, notes: notes)
+                        proxyJump: jump, identityAgent: agent, forwards: forwards, notes: notes)
     }
 
     /// Builds a tunnel from a `Host` entry, resolving the jump host's own
@@ -218,9 +229,30 @@ public struct SSHConfig {
                             keyPath: jr.identityFile ?? r.identityFile ?? "")
             if jr.identityFile == nil { notes.append("The jump host has no key of its own in the config; the tunnel's key is used for it. Check it in the editor.") }
         }
-        let t = Tunnel(name: alias, host: r.hostName, port: r.port, user: r.user, keyPath: r.identityFile ?? "",
+        var t = Tunnel(name: alias, host: r.hostName, port: r.port, user: r.user, keyPath: r.identityFile ?? "",
                        forwards: r.forwards, jump: jump, sshConfigHost: alias)
+        if let socket = r.identityAgent {
+            // The key is named by its public half: IdentityFile …pub (the
+            // usual 1Password and Secretive setup), or a .pub beside the file.
+            let file = r.identityFile ?? ""
+            let pubPath = file.hasSuffix(".pub") ? file : file + ".pub"
+            let pub = file.isEmpty ? nil : (try? String(contentsOfFile: pubPath, encoding: .utf8))?
+                .split(separator: "\n").first.map(String.init)
+            t.agent = AgentKey(socket: Self.collapseHome(socket, home: home), publicKey: pub ?? "")
+            t.keyPath = ""
+            if t.agent?.isWellFormed != true {
+                notes.append("This host uses an ssh agent (\(AgentPreset.name(forSocket: socket))) but names no public key file. Choose the key from the agent in the editor.")
+            }
+            if jump != nil {
+                notes.append("The jump host still needs a key file; Tunnels uses an agent key for the main server only.")
+            }
+        }
         return (t, notes)
+    }
+
+    /// "/Users/me/x" → "~/x", so a saved socket path survives a new home folder.
+    static func collapseHome(_ p: String, home: String) -> String {
+        p.hasPrefix(home + "/") ? "~" + p.dropFirst(home.count) : p
     }
 
     func expandTokens(_ s: String, alias: String, host: String, user: String) -> String {

@@ -41,7 +41,7 @@ struct OnboardingView: View {
             step(2, "Make a tunnel", active: false)
             step(3, "Keys and passphrases", active: false)
             Spacer()
-            Text("Tunnels reads ~/.ssh/config and never writes to it. It stores the path to your key, never the key.")
+            Text("Tunnels reads ~/.ssh/config and never writes to it. It stores the path to your key (or which agent key to use), never the key.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
@@ -154,7 +154,10 @@ struct OnboardingView: View {
                 if r.port != 22 { parts.append("port \(r.port)") }
                 if let j = r.proxyJump { parts.append("through \(j)") }
                 let status: HostRow.Status
-                if let k = r.identityFile, TunnelValidator.keyProblem(k) == nil {
+                if let agent = r.identityAgent {
+                    parts.append("key from " + AgentPreset.name(forSocket: agent))
+                    status = .ready
+                } else if let k = r.identityFile, TunnelValidator.keyProblem(k) == nil {
                     parts.append("key " + (k as NSString).abbreviatingWithTildeInPath)
                     status = KeyInspector.isEncrypted(path: k) ? .passphrase : .ready
                 } else {

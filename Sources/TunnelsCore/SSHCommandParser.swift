@@ -55,6 +55,7 @@ public enum SSHCommandParser {
         var jump: JumpHost?
         var notes: [String] = []
         var ignored: [String] = []
+        var agentSocket: String?
         var extraArgs: [String] = []
 
         var i = 0
@@ -111,8 +112,14 @@ public enum SSHCommandParser {
                         chars = ""
                     case "o":
                         guard let v = value(opt, attached: chars) else { return .failure(.missingValue(opt)) }
-                        applyOption(v, host: &host, user: &user, port: &port, key: &key, jump: &jump,
-                                    forwards: &forwards, notes: &notes, ignored: &ignored)
+                        if v.lowercased().hasPrefix("identityagent") {
+                            let raw = v.dropFirst("identityagent".count).drop(while: { $0 == "=" || $0 == " " })
+                            let s = raw.trimmingCharacters(in: CharacterSet(charactersIn: "\" "))
+                            if !s.isEmpty && s.lowercased() != "none" && s != "SSH_AUTH_SOCK" { agentSocket = s }
+                        } else {
+                            applyOption(v, host: &host, user: &user, port: &port, key: &key, jump: &jump,
+                                        forwards: &forwards, notes: &notes, ignored: &ignored)
+                        }
                         chars = ""
                     default:
                         if ignoredWithValue.contains(c) {
@@ -145,7 +152,17 @@ public enum SSHCommandParser {
         if user == nil || user!.isEmpty {
             notes.append("The command names no user. ssh would use this Mac's user name; enter the server's user.")
         }
-        if key == nil {
+        var agent: AgentKey?
+        if let socket = agentSocket {
+            // The key is named by its public half (-i key.pub) in agent setups.
+            let pubPath = key.map { AgentKey.expand($0.hasSuffix(".pub") ? $0 : $0 + ".pub") }
+            let pub = pubPath.flatMap { try? String(contentsOfFile: $0, encoding: .utf8) }?
+                .split(separator: "\n").first.map(String.init) ?? ""
+            agent = AgentKey(socket: socket, publicKey: pub)
+            if agent?.isWellFormed != true {
+                notes.append("The command uses an ssh agent (\(AgentPreset.name(forSocket: socket))). Choose the key from it below.")
+            }
+        } else if key == nil {
             notes.append("The command names no key. Choose the key file: Tunnels offers only that one key.")
         }
         if forwards.isEmpty {
@@ -156,7 +173,7 @@ public enum SSHCommandParser {
         }
 
         let t = Tunnel(name: name ?? defaultName(host: h, forwards: forwards), host: h, port: port ?? 22,
-                       user: user ?? "", keyPath: key ?? "", forwards: forwards, jump: jump)
+                       user: user ?? "", keyPath: agent == nil ? (key ?? "") : "", forwards: forwards, jump: jump, agent: agent)
         return .success(Result(tunnel: t, notes: notes))
     }
 

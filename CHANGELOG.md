@@ -9,6 +9,20 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Keys in 1Password, Secretive or on a YubiKey.** In the editor, **Key →
+  From an ssh agent** lists the agents on this Mac and the keys each offers.
+  Tunnels still offers the server only that one key, and checks before each
+  connection that the agent offers it, so a locked agent never costs a
+  login. `IdentityAgent` in `~/.ssh/config` and in pasted commands is read
+  too. Only the socket path and the public key are stored.
+- **Copy diagnostics** (Settings → General → Troubleshooting, and the
+  panel's **⋯** menu): a report for bug reports with versions, each tunnel's
+  setup and state, recent events and ssh's last lines. Names, IP addresses,
+  key paths and fingerprints are hidden unless you choose to include names.
+  Never keys or passphrases.
+
 ## [0.10.2] - 2026-12-11
 
 ### Added

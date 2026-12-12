@@ -115,6 +115,13 @@ final class EditorState: ObservableObject {
     /// refused.
     @Published var user = ""
     @Published var keyPath = ""
+    // A key held by an ssh agent instead of a file.
+    @Published var useAgent = false
+    @Published var agentSocket = AgentPreset.available().first?.socket ?? ""
+    @Published var agentPublicKey = ""
+    /// What the chosen agent offers, or why it can't be read.
+    @Published var agentKeys: [AgentKey] = []
+    @Published var agentError: String?
     @Published var forwards: [ForwardDraft] = [ForwardDraft()]
     @Published var useJump = false
     @Published var jumpHost = ""
@@ -154,6 +161,13 @@ final class EditorState: ObservableObject {
         port = String(t.port)
         user = t.user
         keyPath = t.keyPath
+        if let k = t.agent {
+            useAgent = true
+            agentSocket = k.socket
+            agentPublicKey = k.publicKey
+        } else {
+            useAgent = false
+        }
         forwards = t.forwards.map(ForwardDraft.init)
         sshConfigHost = t.sshConfigHost
         if let c = t.healthCheck {
@@ -216,7 +230,8 @@ final class EditorState: ObservableObject {
                                         port: Int(jumpPort) ?? 22,
                                         user: jumpUser.trimmingCharacters(in: .whitespaces),
                                         keyPath: jumpKey) : nil,
-               sshConfigHost: sshConfigHost, paused: paused, healthCheck: healthCheck)
+               sshConfigHost: sshConfigHost, paused: paused, healthCheck: healthCheck,
+               agent: useAgent ? AgentKey(socket: agentSocket.trimmingCharacters(in: .whitespaces), publicKey: agentPublicKey) : nil)
     }
 
     /// Changes worth re-checking, for `.task(id:)`.
@@ -255,11 +270,12 @@ final class EditorState: ObservableObject {
 
     /// Every field a person types in, to clear an error once they change something.
     var formKey: String {
-        ([name, host, port, user, jumpUser, jumpPort, jumpKey, checkOn ? "c" : "", checkPort, checkPath] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
+        ([name, host, port, user, jumpUser, jumpPort, jumpKey, checkOn ? "c" : "", checkPort, checkPath,
+          useAgent ? "a" : "", agentSocket, agentPublicKey] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
     }
 
     var checkKey: String {
-        ([host, keyPath, useJump ? jumpHost : ""] + forwards.map { "\($0.kind.rawValue):\($0.listenPort)" }).joined(separator: "|")
+        ([host, useAgent ? "" : keyPath, useJump ? jumpHost : ""] + forwards.map { "\($0.kind.rawValue):\($0.listenPort)" }).joined(separator: "|")
     }
 }
 
@@ -406,11 +422,99 @@ struct EditorView: View {
                     .textFieldStyle(.roundedBorder)
                     .frame(maxWidth: 300)
             }
-            Field("Key file") {
-                KeyPicker(path: $s.keyPath)
-            } check: {
-                if let k = s.keyCheck { CheckLine(ok: k.ok, text: k.text) }
+            Field("Key") {
+                Picker("", selection: $s.useAgent.animation()) {
+                    Text("A key file").tag(false)
+                    Text("From an ssh agent").tag(true)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .frame(maxWidth: 300)
+                .help("An ssh agent holds keys for you: 1Password, Secretive (Secure Enclave), yubikey-agent…")
             }
+            if s.useAgent {
+                agentFields
+            } else {
+                Field("Key file") {
+                    KeyPicker(path: $s.keyPath)
+                } check: {
+                    if let k = s.keyCheck { CheckLine(ok: k.ok, text: k.text) }
+                }
+            }
+        }
+        .task(id: s.useAgent ? s.agentSocket : "") { await loadAgentKeys() }
+    }
+
+    @ViewBuilder
+    private var agentFields: some View {
+        let presets = AgentPreset.available()
+        let isPreset = presets.contains { $0.socket == s.agentSocket }
+        Field("Agent") {
+            HStack(spacing: 6) {
+                Picker("", selection: Binding(
+                    get: { isPreset ? s.agentSocket : "" },
+                    set: { s.agentSocket = $0 })) {
+                    ForEach(presets, id: \.socket) { p in Text(p.name).tag(p.socket) }
+                    if !presets.isEmpty { Divider() }
+                    Text("Another agent (socket path)").tag("")
+                }
+                .labelsHidden()
+                .fixedSize()
+                if !isPreset {
+                    TextField("", text: $s.agentSocket, prompt: Text("~/path/to/agent.sock"))
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(.body, design: .monospaced))
+                }
+            }
+        } check: {
+            if presets.isEmpty && s.agentSocket.isEmpty {
+                CheckLine(ok: false, text: "No 1Password, Secretive or yubikey-agent socket found. Turn on the ssh agent in that app, or enter its socket path.")
+            }
+        }
+        Field("Agent key") {
+            HStack(spacing: 6) {
+                Picker("", selection: $s.agentPublicKey) {
+                    if s.agentPublicKey.isEmpty { Text("Choose a key").tag("") }
+                    ForEach(s.agentKeys, id: \.publicKey) { k in Text(k.label).tag(k.publicKey) }
+                    // A saved key the agent doesn't offer right now stays selectable.
+                    if !s.agentPublicKey.isEmpty, !s.agentKeys.contains(where: { $0.publicKey == s.agentPublicKey }) {
+                        Text(AgentKey(socket: s.agentSocket, publicKey: s.agentPublicKey).label + " (not offered now)")
+                            .tag(s.agentPublicKey)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: 300)
+                Button {
+                    Task { await loadAgentKeys() }
+                } label: { Image(systemName: "arrow.clockwise") }
+                .buttonStyle(.borderless)
+                .help("Ask the agent again")
+            }
+        } check: {
+            if let e = s.agentError {
+                CheckLine(ok: false, text: e)
+            } else if !s.agentPublicKey.isEmpty {
+                CheckLine(ok: true, text: "Only this key is offered · the agent may ask you to approve each login")
+            }
+        }
+    }
+
+    private func loadAgentKeys() async {
+        let socket = s.agentSocket.trimmingCharacters(in: .whitespaces)
+        guard s.useAgent, !socket.isEmpty else { s.agentKeys = []; s.agentError = nil; return }
+        let result = await Task.detached { AgentList.keys(socket: socket) }.value
+        guard socket == s.agentSocket.trimmingCharacters(in: .whitespaces) else { return }
+        switch result {
+        case .success(let keys):
+            s.agentKeys = keys.map { AgentKey(socket: socket, publicKey: $0.publicKey) }
+            s.agentError = nil
+            // One key: pick it. A saved key that is offered under a new comment: follow it.
+            if s.agentPublicKey.isEmpty, keys.count == 1 { s.agentPublicKey = keys[0].publicKey }
+            let saved = AgentKey(socket: socket, publicKey: s.agentPublicKey)
+            if let same = keys.first(where: { $0.blob == saved.blob }) { s.agentPublicKey = same.publicKey }
+        case .failure(let f):
+            s.agentKeys = []
+            s.agentError = f.description
         }
     }
 

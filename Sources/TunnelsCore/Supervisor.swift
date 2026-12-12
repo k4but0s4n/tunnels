@@ -263,7 +263,7 @@ public final class Supervisor {
                     onExit: { [weak self] code in q.async {
                         guard let self else { return }
                         if code == 0 {
-                            finish(true, "Logged in to \(t.host) as \(t.user) with \((t.keyPath as NSString).lastPathComponent).", nil, .done)
+                            finish(true, "Logged in to \(t.host) as \(t.user) with \(t.keyDescription).", nil, .done)
                         } else {
                             let reason = FailureClassifier.classify(lines: run.lines, authenticated: run.authenticated, exitCode: code)
                             if !reason.reachedLogin && t.jump == nil { self.limiter.refund(servers, at: at) }

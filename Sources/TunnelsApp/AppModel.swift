@@ -275,6 +275,32 @@ final class AppModel: ObservableObject {
         copy(text, toast: "Copied \(text)")
     }
 
+    /// Copies the diagnostics report (see `Diagnostics`).
+    func copyDiagnostics(showNames: Bool = false) {
+        let version = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? TunnelsVersion.string
+        let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String
+        let snaps = tunnels.map { t -> Diagnostics.TunnelSnapshot in
+            let budget = supervisor.loginBudget(for: ServerKey(host: t.host, port: t.port))
+            var service: String?
+            switch health[t.id] {
+            case .ok?: service = "answers"
+            case .down(let m, _)?: service = "not answering: " + m
+            case .checking?: service = "checking"
+            case nil: service = nil
+            }
+            return Diagnostics.TunnelSnapshot(tunnel: t, info: info[t.id], service: service,
+                                              loginsUsed: budget.used, loginLimit: budget.limit)
+        }
+        let now = self.now
+        Task.detached {
+            let env = Diagnostics.Environment.current(appVersion: version + (build.map { " (\($0))" } ?? ""))
+            let text = Diagnostics.report(snaps, environment: env, showNames: showNames, now: now)
+            await MainActor.run {
+                self.copy(text, toast: showNames ? "Copied diagnostics" : "Copied diagnostics (names hidden)")
+            }
+        }
+    }
+
     func checkServiceNow(_ id: UUID) {
         if let t = tunnels.first(where: { $0.id == id }) { healthMonitor.checkNow(t) }
     }

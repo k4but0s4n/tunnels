@@ -60,8 +60,15 @@ public struct SSHCommandBuilder: Sendable {
         // the app when the tunnel is created instead.
         a += ["-F", "none"]
         for o in Self.requiredOptions { a += ["-o", o] }
-        if appleKeychain { a += ["-o", "UseKeychain=yes", "-o", "AddKeysToAgent=yes"] }
-        a += ["-i", t.keyPath]
+        if let k = t.agent {
+            // The agent's key, and only it: IdentitiesOnly with the public
+            // key file makes ssh offer just the matching key from the agent.
+            a += ["-o", "IdentityAgent=" + Self.quoteOption(k.socketPath)]
+            a += ["-i", k.identityFile.path]
+        } else {
+            if appleKeychain { a += ["-o", "UseKeychain=yes", "-o", "AddKeysToAgent=yes"] }
+            a += ["-i", t.keyPath]
+        }
         a += ["-p", String(t.port)]
         if !t.user.isEmpty { a += ["-l", t.user] }
         if mode == .tunnel {
@@ -106,6 +113,12 @@ public struct SSHCommandBuilder: Sendable {
         // `%` is a token character in ProxyCommand; escape literal ones.
         let quoted = parts.map { shellQuote($0).replacingOccurrences(of: "%", with: "%%") }
         return "exec " + quoted.joined(separator: " ") + " -W '[%h]:%p' -- " + shellQuote(j.host).replacingOccurrences(of: "%", with: "%%")
+    }
+
+    /// ssh splits an -o value at spaces unless it is in double quotes
+    /// (1Password's socket path has a space in "Group Containers").
+    static func quoteOption(_ v: String) -> String {
+        v.contains(" ") ? "\"" + v + "\"" : v
     }
 
     static func bracket(_ host: String) -> String {

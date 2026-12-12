@@ -193,10 +193,13 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     public var paused: Bool
     /// Optional: check the service behind the tunnel answers.
     public var healthCheck: HealthCheck?
+    /// A key held by an ssh agent (1Password, Secretive…). When set, it is
+    /// used instead of `keyPath`.
+    public var agent: AgentKey?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
-                healthCheck: HealthCheck? = nil) {
+                healthCheck: HealthCheck? = nil, agent: AgentKey? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -208,9 +211,10 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.sshConfigHost = sshConfigHost
         self.paused = paused
         self.healthCheck = healthCheck
+        self.agent = agent
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck }
+    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -225,6 +229,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         sshConfigHost = try c.decodeIfPresent(String.self, forKey: .sshConfigHost)
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         healthCheck = try c.decodeIfPresent(HealthCheck.self, forKey: .healthCheck)
+        agent = try c.decodeIfPresent(AgentKey.self, forKey: .agent)
     }
 
     /// The same tunnel with the run state ignored: used to tell whether an

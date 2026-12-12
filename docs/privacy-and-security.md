@@ -47,6 +47,12 @@ checks run with `SSH_ASKPASS` removed.
   only Apple's frameworks.
 - **Open source** under the [MIT License](../LICENSE), so anyone can read
   exactly what it does.
+- **Agent keys stay in the agent.** For a key in 1Password, Secretive or
+  on a YubiKey, Tunnels stores the agent's socket path and the public key,
+  and asks the agent only which keys it holds. Signing happens in the agent.
+- **Diagnostics are yours to share.** **Copy diagnostics** puts a text
+  report on the clipboard and sends nothing anywhere. By default it hides
+  names, IP addresses, key paths and key fingerprints.
 - **Host-key checking is always on**, and a changed key is never accepted for
   you. A new server's key is added to `known_hosts` only after you compare
   its fingerprint and confirm it.

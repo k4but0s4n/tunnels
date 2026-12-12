@@ -60,8 +60,15 @@ public enum TunnelValidator {
             }
         }
 
+        if let k = t.agent, !k.isWellFormed {
+            p.append(Problem("Choose the key to use from \(k.agentName)."))
+        }
         if checkSystem {
-            if let m = keyProblem(t.keyPath) { p.append(Problem(m)) }
+            if let k = t.agent {
+                if !AgentList.isSocket(k.socketPath) {
+                    p.append(Problem(AgentList.Failure.noSocket(name: k.agentName, path: k.socket).description))
+                }
+            } else if let m = keyProblem(t.keyPath) { p.append(Problem(m)) }
             if let j = t.jump {
                 if j.host.isEmpty { p.append(Problem("Enter the jump host's address, or remove the jump host.")) }
                 if let m = keyProblem(j.keyPath) { p.append(Problem("Jump host: " + m)) }
@@ -161,7 +168,11 @@ public protocol Preflight: Sendable {
 public struct StandardPreflight: Preflight {
     public init() {}
     public func check(_ t: Tunnel) -> String? {
-        if let m = keyCheck(t.keyPath) { return m }
+        if let k = t.agent {
+            if !k.isWellFormed { return "Choose the key to use from \(k.agentName) in the editor." }
+            if let m = k.writeIdentityFile() { return m }
+            if let m = AgentList.check(k) { return m }
+        } else if let m = keyCheck(t.keyPath) { return m }
         if let j = t.jump, let m = keyCheck(j.keyPath) { return "Jump host: " + m }
         return nil
     }

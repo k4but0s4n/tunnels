@@ -240,6 +240,32 @@ Before connecting, Tunnels checks that the key is unlocked. If it isn't, the
 tunnel stops and tells you to run that command, and no login attempt is used.
 **Settings → Keys** lists every key your tunnels use, with its state.
 
+### Keys in 1Password, Secretive or on a YubiKey
+
+If your key lives in an app that acts as an **ssh agent** (the private key
+never leaves it), choose **Key → From an ssh agent** in the editor:
+
+1. **Agent:** Tunnels lists the agents it finds on this Mac: **1Password**,
+   **Secretive** (keys in the Secure Enclave) and **yubikey-agent**. For
+   another agent, choose **Another agent** and enter its socket path (the
+   `IdentityAgent` or `SSH_AUTH_SOCK` value it tells you to use).
+2. **Agent key:** pick the key from the list the agent offers. The list shows
+   each key's name (its comment) and type.
+
+The anti-ban rule still holds: Tunnels writes that key's *public* half to a
+file and tells ssh to offer **only** it, so the server never sees the other
+keys in the agent. Before each connection Tunnels asks the agent whether it
+offers that key right now. If the app is closed, locked, or the key was
+removed, the tunnel stops with a message and no login is spent. The agent may
+ask you to approve a login (1Password and Secretive can ask each time;
+a YubiKey may want a touch).
+
+Tunnels stores the agent's socket path and the public key, never anything
+secret. A `Host` in `~/.ssh/config` with `IdentityAgent` and an
+`IdentityFile` that points at a `.pub` file (the usual 1Password and
+Secretive setup) is imported this way, and so is a pasted command with
+`-o IdentityAgent=…`. A jump host still uses a key file.
+
 ## Test connection
 
 ![Test connection](images/test.png)
@@ -343,9 +369,11 @@ notification off in **Settings → General**.
 | **Command line** | **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Uninstall** removes it. |
 | **Import… / Export…** | Loads or saves the tunnel list as a file, with key paths but never the keys. See [Files](files.md#import-and-export). |
 | **Show in Finder** | Shows `tunnels.json` in Finder. |
+| **Troubleshooting → Copy** | Copies a diagnostics report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so the report is safe to post. It never contains keys or passphrases. Also in the panel's **⋯** menu (names hidden). |
 
 **Keys:** every key your tunnels use, and whether each is ready, has a
-passphrase that is unlocked, or still needs unlocking.
+passphrase that is unlocked, or still needs unlocking. Agent keys show
+whether the agent offers them right now.
 
 **About:** the version, and links to releases, the documentation and the
 issue tracker.
