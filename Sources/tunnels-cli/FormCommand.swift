@@ -11,6 +11,10 @@ import TunnelsCore
 //   tunnels form save '{…}'
 //   tunnels form scan ID              the server's fingerprint, to show
 //   tunnels form trust ID FINGERPRINT [--start]
+//   tunnels form details ID           log, what happened and the last 24 hours
+//   tunnels form settings             the settings page
+//   tunnels form set KEY on|off       notifyStops, notifyBack, openAtLogin
+//   tunnels form keys                 the keys your tunnels use, and their state
 
 extension TunnelForm {
     static let fieldNames: [Field: String] = [.name: "name", .server: "server", .key: "key", .jump: "jump",
@@ -152,7 +156,138 @@ func runFormCommand(_ args: [String]) -> Never {
         }
         emit(["ok": r.ok, "more": more, "message": r.message ?? ""])
 
+    case "details":
+        guard let id = rest.first else { emit(["ok": false, "message": "Which tunnel?"]) }
+        guard let r = send(ControlRequest(command: "get", name: id)) else {
+            emit(["ok": false, "message": "\(serviceName) is not running."])
+        }
+        guard r.ok, let d = r.details else { emit(["ok": false, "message": r.message ?? "No such tunnel."]) }
+        emit(detailsJSON(d, now: Date()))
+
+    case "settings":
+        let prefs = Preferences.load()
+        emit(["ok": true, "notifyStops": prefs.notifyStops, "notifyBack": prefs.notifyBack,
+              "openAtLogin": openAtLogin(), "version": TunnelsVersion.string,
+              "folder": AppPaths.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")])
+
+    case "set":
+        guard rest.count == 2 else { emit(["ok": false, "message": "tunnels form set KEY on|off"]) }
+        let on = ["on", "true", "1", "yes"].contains(rest[1].lowercased())
+        switch rest[0] {
+        case "notifyStops", "notifyBack":
+            var prefs = Preferences.load()
+            if rest[0] == "notifyStops" { prefs.notifyStops = on } else { prefs.notifyBack = on }
+            do { try prefs.save() } catch { emit(["ok": false, "message": "Could not save the setting: \(error)"]) }
+            emit(["ok": true, "message": ""])
+        case "openAtLogin":
+            // On: the service starts with your session. Off: it stops at log
+            // out and doesn't come back by itself (it keeps running now).
+            guard let sc = Spawn.which("systemctl") else { emit(["ok": false, "message": "systemctl is missing."]) }
+            let res = Spawn.run(sc, ["--user", on ? "enable" : "disable", "tunnels"])
+            if res?.status == 0 { emit(["ok": true, "message": ""]) }
+            emit(["ok": false, "message": "systemctl could not \(on ? "enable" : "disable") the service."])
+        default:
+            emit(["ok": false, "message": "Unknown setting \(rest[0])."])
+        }
+
+    case "keys":
+        emit(["ok": true, "keys": keyRows(TunnelStore().load().tunnels)])
+
     default:
         emit(["ok": false, "message": "Unknown form command \(sub)."])
     }
+}
+
+// MARK: - Details, settings and keys
+
+private func eventLabel(_ k: EventKind) -> String {
+    switch k {
+    case .started: return "Started"
+    case .connected: return "Connected"
+    case .reconnected: return "Back up"
+    case .dropped: return "Dropped"
+    case .refused: return "The server refused the key"
+    case .failed: return "Stopped"
+    case .paused: return "Paused"
+    case .resumed: return "Resumed"
+    case .waiting: return "Waiting"
+    }
+}
+
+/// good, warn, bad or plain: the colour the panel gives the event.
+private func eventTone(_ k: EventKind) -> String {
+    switch k {
+    case .connected, .reconnected: return "good"
+    case .dropped, .waiting: return "warn"
+    case .refused, .failed: return "bad"
+    default: return "plain"
+    }
+}
+
+func detailsJSON(_ d: TunnelDetails, now: Date, history: UptimeLog = UptimeLog.load()) -> [String: Any] {
+    let t = d.tunnel
+    let cal = Calendar.current
+    let hm = DateFormatter(); hm.dateFormat = "HH:mm"
+    let day = DateFormatter(); day.dateFormat = "MMM d HH:mm"
+    let events: [[String: Any]] = d.events.reversed().prefix(60).map { e in
+        ["time": cal.isDate(e.date, inSameDayAs: now) ? hm.string(from: e.date) : day.string(from: e.date),
+         "label": eventLabel(e.kind), "detail": e.detail ?? "", "tone": eventTone(e.kind)]
+    }
+    let axis = [-24, -18, -12, -6].map { hm.string(from: now.addingTimeInterval(Double($0) * 3600)) } + ["Now"]
+    var out: [String: Any] = [
+        "ok": true, "id": t.id.uuidString, "name": t.name, "route": routeText(t),
+        "status": Wording.statusLine(d.state, now: now), "state": UptimeLog.kind(d.state),
+        "problem": d.state.isUp ? "" : (d.lastProblem ?? ""),
+        "events": events, "log": Array(d.log.suffix(200)), "command": d.command,
+        "history": ["segments": history.segments(t.id, now: now, count: 48),
+                    "summary": history.summary(t.id, now: now).text, "axis": axis],
+    ]
+    if let s = d.service { out["service"] = s }
+    return out
+}
+
+private func openAtLogin() -> Bool {
+    guard let sc = Spawn.which("systemctl") else { return false }
+    return Spawn.run(sc, ["--user", "is-enabled", "--quiet", "tunnels"])?.status == 0
+}
+
+/// Each key the tunnels use: ready, locked (passphrase not in the agent) or
+/// a problem, with the tunnels that use it.
+func keyRows(_ tunnels: [Tunnel]) -> [[String: Any]] {
+    var byKey: [String: [String]] = [:]
+    var byAgent: [String: (AgentKey, [String])] = [:]
+    for t in tunnels {
+        if let k = t.agent { byAgent[k.blob, default: (k, [])].1.append(t.name) }
+        else if !t.keyPath.isEmpty { byKey[t.keyPath, default: []].append(t.name) }
+        if let j = t.jump, !j.keyPath.isEmpty { byKey[j.keyPath, default: []].append("\(t.name) (jump host)") }
+    }
+    var rows: [[String: Any]] = []
+    for (k, names) in byAgent.values.sorted(by: { $0.0.label < $1.0.label }) {
+        let title = "\(k.label) in \(k.agentName)"
+        if let m = AgentList.check(k) {
+            rows.append(["path": title, "tone": "warn", "status": m, "usedBy": names])
+        } else {
+            rows.append(["path": title, "tone": "good", "status": "Ready · \(k.agentName) offers it", "usedBy": names])
+        }
+    }
+    let home = ProcessInfo.processInfo.environment["HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? NSHomeDirectory()
+    for (path, names) in byKey.sorted(by: { $0.key < $1.key }) {
+        let shown = path.hasPrefix(home + "/") ? "~" + path.dropFirst(home.count) : path
+        if let p = TunnelValidator.keyProblem(path) {
+            rows.append(["path": shown, "tone": "bad", "status": p, "usedBy": names])
+            continue
+        }
+        let dummy = Tunnel(name: "", host: "", user: "", keyPath: path, forwards: [])
+        if KeyInspector.isEncrypted(path: path) {
+            if StandardPreflight().check(dummy) == nil {
+                rows.append(["path": shown, "tone": "good", "status": "Has a passphrase · unlocked in your ssh agent", "usedBy": names])
+            } else {
+                rows.append(["path": shown, "tone": "warn",
+                             "status": "Has a passphrase · not unlocked. Run: ssh-add \(shellQuote(String(shown)))", "usedBy": names])
+            }
+        } else {
+            rows.append(["path": shown, "tone": "good", "status": "Ready · no passphrase", "usedBy": names])
+        }
+    }
+    return rows
 }

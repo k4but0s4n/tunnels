@@ -178,6 +178,9 @@ final class Notifier: @unchecked Sendable {
     func send(_ n: Notice, tunnelName: String? = nil) {
         let title = n.title, body = n.body
         let failed = title.hasSuffix(" stopped")
+        // Settings → Notifications in the panel.
+        let prefs = Preferences.load()
+        if title.hasSuffix(" is back up") ? !prefs.notifyBack : !prefs.notifyStops { return }
         DispatchQueue.global().async { [cli] in
             if let omarchy = Spawn.which("omarchy-notification-send") {
                 var args = ["--app-name", "Tunnels", "-u", failed ? "critical" : "normal", "-i", "network-transmit-receive", title, body]

@@ -95,11 +95,19 @@ log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), sock
 let tickQueue = DispatchQueue(label: "tunnelsd.tick")
 let ticker = DispatchSource.makeTimerSource(queue: tickQueue)
 var ticks = 0
+// The "Last 24 hours" bar: a mark each time a tunnel goes up, down or
+// paused, saved every 30 s (and on stop) to history.json.
+var history = UptimeLog.load()
+history.markGap()
 ticker.schedule(deadline: .now() + 1, repeating: 1)
 ticker.setEventHandler {
     let info = supervisor.allInfo()
     health.tick(manager.tunnels) { info[$0]?.state ?? .paused }
+    let list = manager.tunnels
+    for t in list { history.record(t.id, info[t.id]?.state ?? (t.paused ? .paused : .connecting)) }
+    history.forget(except: Set(list.map(\.id)))
     ticks += 1
+    if ticks % 30 == 0 && history.dirty { history.save() }
     if ticks % 15 == 0 { updates.poke() }
 }
 ticker.resume()
@@ -111,6 +119,7 @@ func handleStop(_ sig: Int32) -> DispatchSourceSignal {
     s.setEventHandler {
         log("Stopping: closing every tunnel.")
         server.stop()
+        tickQueue.sync { history.save() }
         supervisor.shutdown()
         exit(0)
     }

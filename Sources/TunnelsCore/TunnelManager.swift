@@ -286,6 +286,16 @@ public final class TunnelManager {
                              command: supervisor.builder.commandLine(for: t))
     }
 
+    /// The bug-report text (see `Diagnostics`).
+    public func diagnostics(showNames: Bool, now: Date = Date()) -> String {
+        let snaps = tunnels.map { t -> Diagnostics.TunnelSnapshot in
+            let budget = supervisor.loginBudget(for: ServerKey(host: t.host, port: t.port))
+            return Diagnostics.TunnelSnapshot(tunnel: t, info: supervisor.info(t.id), service: serviceStatus?(t.id),
+                                              loginsUsed: budget.used, loginLimit: budget.limit)
+        }
+        return Diagnostics.report(snaps, environment: .current(appVersion: TunnelsVersion.string), showNames: showNames, now: now)
+    }
+
     /// Answers a control-socket request.
     public func handle(_ req: ControlRequest) -> ControlResponse {
         switch req.command {
@@ -321,6 +331,9 @@ public final class TunnelManager {
             }
         case "ping":
             return ControlResponse(ok: true)
+        case "diagnostics":
+            // name "names" keeps tunnel, server and user names in.
+            return ControlResponse(ok: true, message: diagnostics(showNames: req.name == "names"))
         case "get":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             do { return ControlResponse(ok: true, details: details(try find(name))) } catch {

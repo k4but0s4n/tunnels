@@ -35,9 +35,11 @@ Panel {
   readonly property Item panelFlick: panel.loadedContent ? panel.loadedContent.panelFlick : null
   readonly property Item rowColumn: panel.loadedContent ? panel.loadedContent.rowColumn : null
 
-  // "list", or "form" while adding or editing a tunnel.
+  // "list"; "form" while adding or editing a tunnel; "details" for one
+  // tunnel's log and history; "settings".
   property string view: "list"
   property string formEditingId: ""
+  property string detailsId: ""
 
   property int rowIndex: 0
   property string focusSection: "rows"   // "header" or "rows"
@@ -113,9 +115,19 @@ Panel {
 
   function closeForm(message) {
     root.view = "list"
-    if (message && root.svc) { root.svc.message = message; root.svc.messageIsError = false }
+    if (message && root.svc) root.svc.say(message, false)
     Qt.callLater(function() { if (panel.loadedContent) panel.loadedContent.forceActiveFocus() })
   }
+
+  // One tunnel's log and history, inside the panel.
+  function showDetails(t) {
+    if (!t) return
+    if (!root.serviceRunning) { root.openUi(["--select", t.name]); return }
+    root.detailsId = t.id
+    root.view = "details"
+  }
+
+  function showSettings() { root.view = "settings" }
 
   function openUi(extra) {
     if (svc) svc.openUi(extra)
@@ -180,13 +192,14 @@ Panel {
     open: root.opened
     focusTarget: panel.loadedContent
     contentWidth: panel.fittedContentWidth(Style.space(400))
-    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(root.view === "form" ? 760 : 620))
+    contentHeight: panel.fittedContentHeight(panel.loadedContentHeight, Style.space(root.view === "list" ? 620 : 760))
 
     content: PanelKeyCatcher {
       id: keyCatcher
       property alias panelFlick: panelFlick
       property alias rowColumn: rowColumn
-      implicitHeight: root.view === "form" && formLoader.item ? formLoader.item.implicitHeight : column.implicitHeight
+      implicitHeight: root.view === "form" && formLoader.item ? formLoader.item.implicitHeight
+                    : (root.view !== "list" && pageLoader.item ? pageLoader.item.implicitHeight : column.implicitHeight)
       anchors.fill: parent
       // The form's text fields get every key while it is open.
       blocked: root.view !== "list"
@@ -202,7 +215,8 @@ Panel {
         var s = root.selected
         if (t === "r" && s) root.svc.reconnect(s)
         else if (t === "o" && s && s.url) root.svc.openUrl(s.url)
-        else if (t === "l" && s) root.openUi(["--select", s.name])
+        else if (t === "l" && s) root.showDetails(s)
+        else if (t === ",") root.showSettings()
         else if (t === "e" && s) root.showForm(s)
         else if (t === "n") root.showForm(null)
         else if (t === "p") root.svc.setAllPaused(Model.anyActive(root.tunnels))
@@ -236,6 +250,58 @@ Panel {
             onFinished: function(message) { root.closeForm(message) }
           }
           onLoaded: item.forceActiveFocus()
+        }
+      }
+
+      // Log and history, or settings.
+      Flickable {
+        id: pageFlick
+        anchors.fill: parent
+        visible: root.view === "details" || root.view === "settings"
+        contentWidth: width
+        contentHeight: pageLoader.item ? pageLoader.item.implicitHeight : 0
+        clip: true
+        boundsBehavior: Flickable.StopAtBounds
+        interactive: contentHeight > height
+        ScrollBar.vertical: ScrollBar { policy: ScrollBar.AsNeeded }
+
+        Loader {
+          id: pageLoader
+          width: pageFlick.width
+          active: root.view === "details" || root.view === "settings"
+          sourceComponent: root.view === "settings" ? settingsPage : detailsPage
+          onLoaded: { pageFlick.contentY = 0; item.forceActiveFocus() }
+        }
+
+        Component {
+          id: detailsPage
+          TunnelDetails {
+            objectName: "tunnelDetails"
+            width: pageLoader.width
+            svc: root.svc
+            tunnelId: root.detailsId
+            foreground: root.foreground
+            urgent: root.urgent
+            warning: root.warning
+            fontFamily: root.fontFamily
+            onFinished: function(message) { root.closeForm(message) }
+            onEditRequested: function(t) { root.showForm(t) }
+          }
+        }
+
+        Component {
+          id: settingsPage
+          TunnelSettings {
+            objectName: "tunnelSettings"
+            width: pageLoader.width
+            svc: root.svc
+            foreground: root.foreground
+            urgent: root.urgent
+            warning: root.warning
+            fontFamily: root.fontFamily
+            onFinished: function(message) { root.closeForm(message) }
+            onImportRequested: root.openUi(["--import"])
+          }
         }
       }
 
@@ -281,9 +347,18 @@ Panel {
               trailingControl: Component {
                 Row {
                   spacing: Style.space(8)
-                  visible: root.serviceRunning
 
                   PanelActionButton {
+                    iconText: "󰒓"
+                    tooltipText: "Settings (,)"
+                    foreground: hero.foreground
+                    fontFamily: hero.fontFamily
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: root.showSettings()
+                  }
+
+                  PanelActionButton {
+                    visible: root.serviceRunning
                     iconText: "󰐕"
                     tooltipText: "New tunnel (n)"
                     foreground: hero.foreground
@@ -294,7 +369,7 @@ Panel {
 
                   ToggleSwitch {
                     id: allSwitch
-                    visible: root.tunnels.length > 0
+                    visible: root.serviceRunning && root.tunnels.length > 0
                     anchors.verticalCenter: parent.verticalCenter
                     checked: Model.anyActive(root.tunnels)
                     hasCursor: header.ringVisible
@@ -412,6 +487,7 @@ Panel {
             KeyHint { key: "o"; label: "open" }
             KeyHint { key: "l"; label: "log" }
             KeyHint { key: "n"; label: "new" }
+            KeyHint { key: ","; label: "settings" }
           }
         }
       }
@@ -487,7 +563,7 @@ Panel {
       onEntered: { root.cursorActive = true; root.focusSection = "rows"; root.rowIndex = row.rowIndex }
       onClicked: function(mouse) {
         if (!root.svc) return
-        if (mouse.button === Qt.RightButton) root.openUi(["--select", row.tunnel.name])
+        if (mouse.button === Qt.RightButton) root.showDetails(row.tunnel)
         else if (mouse.button === Qt.MiddleButton) root.svc.reconnect(row.tunnel)
         else root.rowIndex = row.rowIndex
       }
@@ -613,7 +689,7 @@ Panel {
           PanelActionButton { iconText: "󰑐"; tooltipText: "Reconnect (r)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: if (root.svc) root.svc.reconnect(row.tunnel) }
           PanelActionButton { iconText: "󰏌"; tooltipText: "Open " + (row.tunnel && row.tunnel.url ? row.tunnel.url : "") + " (o)"; visible: row.tunnel && !!row.tunnel.url; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: if (root.svc) root.svc.openUrl(row.tunnel.url) }
           PanelActionButton { iconText: "󰏫"; tooltipText: "Edit (e)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: root.showForm(row.tunnel) }
-          PanelActionButton { iconText: "󰉹"; tooltipText: "Log and details (l)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: root.openUi(["--select", row.tunnel.name]) }
+          PanelActionButton { iconText: "󰉹"; tooltipText: "Log and details (l)"; foreground: root.foreground; fontFamily: root.fontFamily; onClicked: root.showDetails(row.tunnel) }
           Item { Layout.fillWidth: true }
         }
       }

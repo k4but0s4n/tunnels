@@ -88,12 +88,20 @@ The icon shows all your tunnels at a glance, by shape as well as colour:
   server, key and ports. Checks run as you type. A server this computer
   doesn't know yet shows its fingerprint before the tunnel starts. **Edit**
   (or `e`) opens a tunnel in the same form.
-- **Right click:** `tunnels ui`.
+- **Log** (or `l`) opens the tunnel's log and history in the panel: the last
+  24 hours as a bar ("96% up · 2 drops · longest 18 min"), what happened in
+  plain words, and ssh's own output, with **Copy**. The service keeps the
+  24-hour history in `~/.config/tunnels/history.json`.
+- **The gear** (or `,`) opens Settings: start with your session,
+  notifications, diagnostics for a bug report (names hidden unless you ask),
+  the keys your tunnels use and whether each is ready, and About. Settings
+  live in `~/.config/tunnels/settings.json`.
+- **Right click** on the bar icon: `tunnels ui`.
 - **Middle click:** pause or resume everything.
 
 The panel works with the keyboard: `j`/`k` or the arrows move, `Enter`
-pauses or resumes, `r` reconnects, `o` opens, `l` shows the log, `n` adds a
-tunnel, `Esc` closes.
+pauses or resumes, `r` reconnects, `o` opens, `l` shows the log and history,
+`n` adds a tunnel, `,` opens Settings, `Esc` goes back or closes.
 
 ### In a terminal
 

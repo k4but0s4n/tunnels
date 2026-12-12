@@ -67,6 +67,13 @@ Item {
   }
   property var _queue: []
 
+  // A short note under the list that goes away by itself.
+  function say(text, isError) {
+    root.message = text || ""
+    root.messageIsError = !!isError
+    clearMessage.restart()
+  }
+
   function toggle(t) { if (t) run([t.paused ? "resume" : "pause", t.id]) }
   function reconnect(t) { if (t) run(["reconnect", t.id]) }
   function pauseAll() { run(["pause-all"]) }

@@ -18,9 +18,13 @@ Tunnels and how a release is made.
   (**Super + Ctrl + U**): pause, resume, reconnect, open, and see why one
   stopped. Download the Linux `.tar.gz` from the release and run
   `./install.sh`. See [Tunnels on Linux](docs/linux.md).
+- The Omarchy panel has the new-tunnel form, each tunnel's log and 24-hour
+  history, and Settings (notifications, start with your session,
+  diagnostics, keys, about), all in the panel itself.
 - **`tunnels ui`**, a full-screen terminal interface (Linux and macOS).
 - New commands: `tunnels add`, `import`, `edit`, `remove`, `test`, `trust`,
-  `log`, `watch`, `pause-all` and `resume-all`, and `--json` for `list`.
+  `log`, `diagnostics`, `watch`, `pause-all` and `resume-all`, and `--json`
+  for `list`.
 
 ## [1.0.1] - 2026-12-12
 

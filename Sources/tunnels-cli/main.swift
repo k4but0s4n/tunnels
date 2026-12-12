@@ -34,6 +34,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels test NAME             One test login (counts toward the limit)
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
+      tunnels diagnostics [--names] A report for a bug report (names hidden)
       tunnels watch                 One JSON line per change, for scripts
       tunnels ui [--new|--import]   The full-screen interface
       tunnels --version             Show the version
@@ -365,6 +366,13 @@ case "trust":
     }
     guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
     finish(t)
+
+case "diagnostics":
+    // A report for a bug report. Names hidden unless --names.
+    guard let r = ask(ControlRequest(command: "diagnostics", name: args.contains("--names") ? "names" : nil)) else {
+        requireRunning("diagnostics")
+    }
+    print(r.message ?? "")
 
 case "form":
     runFormCommand(args)
