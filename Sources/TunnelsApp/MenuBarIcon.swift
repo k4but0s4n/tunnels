@@ -7,13 +7,20 @@ import AppKit
 /// reconnecting, a pause sign (and a dimmed hill) when all is paused, and
 /// "!" when a tunnel needs you.
 ///
-/// Drawn in code as a template image (18 × 18 pt, stroke 1.5, round caps and
+/// Drawn in code as a template image (22 × 18 pt, stroke 1.75, round caps and
 /// joins, no fill), so macOS tints it for light and dark menu bars. The
 /// coordinates are those of the design's SVG (viewBox 0 0 18 18, y down).
 enum MenuBarIcon {
     enum Mark { case none, reconnecting, paused, needsYou }
 
-    static let size = NSSize(width: 18, height: 18)
+    /// Wider than tall, so the hill can fill the bar's height like the
+    /// icons beside it (SF Symbols, Slack, ChatGPT…).
+    static let size = NSSize(width: 22, height: 18)
+    /// The design's 18-unit drawing, scaled up and placed on the canvas: the
+    /// hill spans about 15 pt of the 18 pt height, the ground near the bottom.
+    static let scale: CGFloat = 1.35
+    static let origin = NSPoint(x: 0.875 - 1.5 * 1.35, y: 3.0 - 5.5 * 1.35)
+    static let lineWidth: CGFloat = 1.75
 
     static func image(_ mark: Mark) -> NSImage {
         let img = NSImage(size: size, flipped: true) { rect in
@@ -43,15 +50,18 @@ enum MenuBarIcon {
         // Ground line.
         p.move(to: NSPoint(x: 1.5, y: 15.5))
         p.line(to: NSPoint(x: 16.5, y: 15.5))
-        p.lineWidth = 1.5
+        var t = AffineTransform(translationByX: origin.x, byY: origin.y)
+        t.scale(scale)
+        p.transform(using: t)
+        p.lineWidth = lineWidth
         p.lineCapStyle = .round
         p.lineJoinStyle = .round
         return p
     }
 
     /// Where the state mark sits: the top right corner, clear of the hill.
-    static let markCenter = NSPoint(x: 14.75, y: 3.25)
-    static let markRadius: CGFloat = 3.25
+    static let markCenter = NSPoint(x: 19.0, y: 3.2)
+    static let markRadius: CGFloat = 2.95
     /// The gap cut around the mark, so it never touches the hill's stroke.
     static let markGap: CGFloat = 1
 
@@ -81,16 +91,16 @@ enum MenuBarIcon {
                 // A filled dot with "!" cut out of it.
                 NSBezierPath(ovalIn: box).fill()
                 ctx.setBlendMode(.clear)
-                NSBezierPath(roundedRect: NSRect(x: c.x - 0.6, y: c.y - 2.2, width: 1.2, height: 2.6),
+                NSBezierPath(roundedRect: NSRect(x: c.x - 0.6, y: c.y - 2.0, width: 1.2, height: 2.35),
                              xRadius: 0.6, yRadius: 0.6).fill()
-                NSBezierPath(ovalIn: NSRect(x: c.x - 0.65, y: c.y + 1.0, width: 1.3, height: 1.3)).fill()
+                NSBezierPath(ovalIn: NSRect(x: c.x - 0.65, y: c.y + 0.85, width: 1.3, height: 1.3)).fill()
                 ctx.setBlendMode(.normal)
             case .paused:
-                for dx in [-1.35, 1.35] as [CGFloat] {
+                for dx in [-1.25, 1.25] as [CGFloat] {
                     let bar = NSBezierPath()
-                    bar.move(to: NSPoint(x: c.x + dx, y: c.y - 2.1))
-                    bar.line(to: NSPoint(x: c.x + dx, y: c.y + 2.1))
-                    bar.lineWidth = 1.5
+                    bar.move(to: NSPoint(x: c.x + dx, y: c.y - 1.9))
+                    bar.line(to: NSPoint(x: c.x + dx, y: c.y + 1.9))
+                    bar.lineWidth = 1.6
                     bar.lineCapStyle = .round
                     bar.stroke()
                 }

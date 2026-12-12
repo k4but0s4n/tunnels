@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **A bigger, bolder menu bar icon.** The hill now fills the menu bar's
+  height like the icons beside it, with lines as heavy as SF Symbols. The
+  state marks (reconnecting, paused, needs you) stay clear of it.
+
 ### Added
 
 - **Tunnels for Linux, made for Omarchy.** A background service
