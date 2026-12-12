@@ -83,9 +83,11 @@ func runUpdate(_ args: [String]) -> Never {
 
     #if !os(Linux)
     print("""
-    On a Mac, update the app the way you installed it:
-      brew upgrade --cask tunnels      (Homebrew)
-      or download the new .dmg from \(UpdateCheck.latestURL.absoluteString)
+    On a Mac, the Tunnels app updates itself: in its panel, open ⋯ and choose
+    Check for Updates… (or Install update X… when one is waiting).
+    Installed with Homebrew? This works too:
+      brew upgrade --cask --greedy k4but0s4n/tap/tunnels
+    Or download the new .dmg from \(UpdateCheck.latestURL.absoluteString)
     """)
     exit(0)
     #else
