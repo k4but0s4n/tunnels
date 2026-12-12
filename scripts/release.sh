@@ -154,7 +154,7 @@ if [ -n "${SPARKLE_FEED_URL:-}" ]; then
   say "Signing the update for Sparkle"
   SIGN_UPDATE="$(find .build/artifacts -maxdepth 5 -path '*Sparkle/bin/sign_update' | head -1)"
   [ -x "$SIGN_UPDATE" ] || die "Sparkle's sign_update tool is missing: run swift package resolve."
-  SIG="$(keychain_retry "$SIGN_UPDATE" "$DMG")" || die "sign_update failed. Is the Sparkle key in the Keychain? See docs/releasing.md."
+  SIG="$(keychain_retry "$SIGN_UPDATE" --account "${SPARKLE_ACCOUNT:-tunnels}" "$DMG")" || die "sign_update failed. Is the Sparkle key in the Keychain? See docs/releasing.md."
   REPO_URL="${REPO_URL:-https://github.com/k4but0s4n/tunnels}"
   BUILD_NUMBER="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleVersion' "$APP/Contents/Info.plist")"
   cat > build/appcast.xml <<APPCAST

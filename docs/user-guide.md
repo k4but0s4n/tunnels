@@ -364,6 +364,7 @@ notification off in **Settings → General**.
 | Setting | What it does |
 | --- | --- |
 | **Open at login** | Starts Tunnels when you log in. |
+| **Updates** | **Check for updates automatically** and **Check Now**. Tunnels asks the first time whether to check by itself. Updates are signed; Tunnels verifies the signature before installing. **Check for Updates…** is also in the panel's **⋯** menu. |
 | **Tell me when a tunnel stops for good** | Turns that notification on or off. |
 | **Tell me when it's back after a long drop** | Turns that notification on or off. |
 | **Command line** | **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Uninstall** removes it. |

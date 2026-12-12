@@ -97,34 +97,34 @@ Both should say `accepted` and `source=Notarized Developer ID`.
 
 ## Automatic updates (Sparkle)
 
-Tunnels has [Sparkle 2](https://sparkle-project.org) built in, but **it is off
-until the repository is public**: Sparkle has to download the update feed
-without logging in, and a private repository's releases need a login. A build
-has updates on only when it carries both a feed and a public key; builds
-without them never check, and their Settings show no Updates section.
+Tunnels updates itself with [Sparkle 2](https://sparkle-project.org), from
+1.0.0 on. A build has updates on only when it carries both a feed and a
+public key; builds without them never check, and their Settings show no
+Updates section.
 
-### Turning it on (once, when the repository is public)
+The signing key is in the login Keychain of the Mac that makes releases,
+under the account name `tunnels`. Its public half, built into every release:
 
-1. Create the signing key. It goes into your login Keychain; only the public
-   half is printed:
+```
+fFov0z1mxGFgVG6z2zdB6tG96MykStq2KajD5e59Igo=
+```
 
-   ```sh
-   swift package resolve
-   .build/artifacts/sparkle/Sparkle/bin/generate_keys
-   ```
+Losing the private key means existing copies can no longer accept updates.
+Keep its backup somewhere safe, such as a password manager. To make a backup,
+or to move the key to another Mac:
 
-   Keep a backup of the private key somewhere safe (it is the only way to
-   sign updates that existing copies will accept):
+```sh
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account tunnels -x key-backup.txt   # export
+.build/artifacts/sparkle/Sparkle/bin/generate_keys --account tunnels -f key-backup.txt   # import
+```
 
-   ```sh
-   .build/artifacts/sparkle/Sparkle/bin/generate_keys -x ~/sparkle-private-key.txt
-   ```
+### Releasing with updates
 
-2. Release as usual, with two more variables:
+1. Release as usual, with two more variables:
 
    ```sh
    SPARKLE_FEED_URL=https://github.com/k4but0s4n/tunnels/releases/latest/download/appcast.xml \
-   SPARKLE_PUBLIC_KEY=<the public key from step 1> \
+   SPARKLE_PUBLIC_KEY=fFov0z1mxGFgVG6z2zdB6tG96MykStq2KajD5e59Igo= \
    NOTARY_PROFILE=… scripts/release.sh
    ```
 
@@ -132,7 +132,7 @@ without them never check, and their Settings show no Updates section.
    the DMG with the private key (`sign_update`, from the Keychain), and writes
    `build/appcast.xml` describing that one version.
 
-3. Publish a **full release** (not a pre-release) with the DMG, its
+2. Publish a **full release** (not a pre-release) with the DMG, its
    `.sha256` and `build/appcast.xml`:
 
    ```sh
@@ -143,8 +143,8 @@ without them never check, and their Settings show no Updates section.
    release, so copies of Tunnels find it. Pre-releases are skipped, so test
    builds never reach other people automatically.
 
-Copies built without the key (0.10.x and earlier) can't update themselves:
-people install the first version with updates by hand, once.
+Copies built without the key (0.11.0 and earlier test builds) can't update
+themselves: install 1.0.0 by hand, once.
 
 ## Homebrew
 

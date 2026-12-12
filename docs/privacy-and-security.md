@@ -39,9 +39,8 @@ checks run with `SSH_ASKPASS` removed.
 - **Not sandboxed.** The App Sandbox cannot run `/usr/bin/ssh` with your keys
   and `known_hosts`, so Tunnels runs without it, like Terminal.
 - **One third-party library:** [Sparkle 2](https://sparkle-project.org)
-  (MIT), the standard for updating Mac apps outside the App Store. It is
-  off until updates are published (see [Releasing](releasing.md#automatic-updates-sparkle)).
-  When on, it downloads only the update feed from GitHub, and installs an
+  (MIT), the standard for updating Mac apps outside the App Store. See
+  [Releasing](releasing.md#automatic-updates-sparkle). It downloads only the update feed from GitHub, and installs an
   update only if its EdDSA signature matches the key built into the app and
   Apple's notarization checks pass. The core and the `tunnels` command use
   only Apple's frameworks.

@@ -9,9 +9,17 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
-The first public release. Everything below 0.11.0 was built and tested in
+The first public release. Everything up to 0.11.0 was built and tested in
 private test builds; 1.0.0 makes the repository public, turns on signed
-automatic updates and adds the Homebrew cask.
+automatic updates and adds Homebrew.
+
+### Added
+
+- **Automatic updates.** Tunnels checks for new versions (it asks you first),
+  shows what's new and installs them itself. Every update is signed, and
+  Tunnels checks the signature before installing. Settings → General →
+  Updates, and **Check for Updates…** in the panel's **⋯** menu.
+- **Install with Homebrew:** `brew install --cask k4but0s4n/tap/tunnels`.
 
 ## [0.11.0] - 2026-12-11
 
