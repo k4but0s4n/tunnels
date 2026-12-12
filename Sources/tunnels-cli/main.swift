@@ -136,12 +136,7 @@ func runAttached(_ path: String, _ arguments: [String]) -> Int32 {
     var cargs = argv.map { strdup($0) } + [nil]
     defer { cargs.forEach { free($0) } }
     var pid: pid_t = 0
-    #if canImport(Darwin)
-    let envp = _NSGetEnviron().pointee
-    #else
-    let envp = environ
-    #endif
-    guard posix_spawn(&pid, path, nil, nil, &cargs, envp) == 0 else { return -1 }
+    guard posix_spawn(&pid, path, nil, nil, &cargs, environ) == 0 else { return -1 }
     var status: Int32 = 0
     while waitpid(pid, &status, 0) == -1 { if errno != EINTR { return -1 } }
     return (status >> 8) & 0xff
