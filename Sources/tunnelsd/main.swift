@@ -1,0 +1,137 @@
+import Foundation
+import TunnelsCore
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
+
+// tunnelsd: the Linux background service. It owns every ssh child (through
+// TunnelsCore's supervisor, with the same anti-ban rules as the Mac app),
+// answers the control socket for `tunnels`, the TUI and the Omarchy bar
+// plugin, watches the network and wake from sleep, runs the optional service
+// checks, and sends desktop notifications. Run it as a systemd user service:
+// `systemctl --user enable --now tunnels`.
+
+func log(_ s: String) {
+    FileHandle.standardError.write(Data((s + "\n").utf8))
+}
+
+let args = Array(CommandLine.arguments.dropFirst())
+if args.contains("--version") || args.contains("-v") {
+    print("tunnelsd \(TunnelsVersion.string)")
+    exit(0)
+}
+if args.contains("--help") || args.contains("-h") {
+    print("""
+    Usage: tunnelsd
+    Runs your tunnels in the background. Start it with
+      systemctl --user enable --now tunnels
+    and control it with `tunnels` or `tunnels ui`.
+    Files: \(AppPaths.tunnelsFile.path)
+    Socket: \(AppPaths.socket.path)
+    """)
+    exit(0)
+}
+
+signal(SIGPIPE, SIG_IGN)
+setvbuf(stdout, nil, _IOLBF, 0)
+
+// A crash in an earlier run may have left ssh children behind.
+Supervisor.killLeftovers(pidFile: AppPaths.pidFile)
+let supervisor = Supervisor(pidFile: AppPaths.pidFile)
+let manager = TunnelManager(supervisor: supervisor)
+if let w = manager.loadWarning { log(w) }
+
+let server = ControlServer(handler: { manager.handle($0) })
+server.snapshot = { manager.statusResponse() }
+
+// Many small changes (each ssh log line is one) become one update for the
+// watchers, at most every 150 ms.
+let updates = Coalescer(delay: 0.15) { server.broadcast() }
+
+let health = HealthChecker()
+health.onChange = { updates.poke() }
+manager.serviceStatus = { health.status($0) }
+
+let notifier = Notifier()
+
+supervisor.onChange = { _ in updates.poke() }
+supervisor.onNotice = { notifier.send($0, tunnelName: manager.tunnel($0.tunnelID)?.name) }
+manager.onListChange = { updates.poke() }
+
+do {
+    try server.start()
+} catch ControlServer.StartError.alreadyRunning {
+    log("tunnelsd is already running (\(AppPaths.socket.path) answers).")
+    exit(0)
+} catch {
+    log("Could not open the control socket: \(error)")
+    exit(1)
+}
+
+let network = NetworkWatcher { online in
+    log(online ? "Network is back." : "Network is gone; waiting.")
+    supervisor.setNetwork(online: online)
+    updates.poke()
+}
+supervisor.setNetwork(online: network.isOnline)
+network.start()
+
+let wake = WakeWatcher {
+    log("Woke from sleep.")
+    supervisor.didWake()
+    // ssh children may sit on dead connections now; ServerAlive notices
+    // within 90 s. The network watcher catches a changed network at once.
+    updates.poke()
+}
+wake.start()
+
+manager.start()
+log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), socket \(AppPaths.socket.path)")
+
+// Every second: service checks. Every 15 s: refresh watchers, so "Up for…"
+// texts stay current for clients that show them as sent.
+let tickQueue = DispatchQueue(label: "tunnelsd.tick")
+let ticker = DispatchSource.makeTimerSource(queue: tickQueue)
+var ticks = 0
+// The "Last 24 hours" bar: a mark each time a tunnel goes up, down or
+// paused, saved every 30 s (and on stop) to history.json.
+var history = UptimeLog.load()
+history.markGap()
+ticker.schedule(deadline: .now() + 1, repeating: 1)
+ticker.setEventHandler {
+    let info = supervisor.allInfo()
+    health.tick(manager.tunnels) { info[$0]?.state ?? .paused }
+    let list = manager.tunnels
+    for t in list { history.record(t.id, info[t.id]?.state ?? (t.paused ? .paused : .connecting)) }
+    history.forget(except: Set(list.map(\.id)))
+    ticks += 1
+    if ticks % 30 == 0 && history.dirty { history.save() }
+    if ticks % 15 == 0 { updates.poke() }
+}
+ticker.resume()
+
+// systemd stops the service with SIGTERM: stop every ssh child cleanly.
+func handleStop(_ sig: Int32) -> DispatchSourceSignal {
+    signal(sig, SIG_IGN)
+    let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+    s.setEventHandler {
+        log("Stopping: closing every tunnel.")
+        server.stop()
+        tickQueue.sync { history.save() }
+        supervisor.shutdown()
+        exit(0)
+    }
+    s.resume()
+    return s
+}
+let stopSources = [handleStop(SIGTERM), handleStop(SIGINT)]
+
+// SIGHUP (systemctl --user reload tunnels): read tunnels.json again.
+signal(SIGHUP, SIG_IGN)
+let reloadSource = DispatchSource.makeSignalSource(signal: SIGHUP, queue: .main)
+reloadSource.setEventHandler { log(manager.reload() ?? "Reloaded \(manager.tunnels.count) tunnel(s).") }
+reloadSource.resume()
+
+dispatchMain()

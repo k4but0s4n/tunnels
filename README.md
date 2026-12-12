@@ -40,6 +40,17 @@ account, no telemetry. Current version: see [VERSION](VERSION) and the
 Then open Tunnels from Applications: it lives in the menu bar. See
 [Installing](docs/installing.md) for details and uninstalling.
 
+### Linux and Omarchy
+
+Tunnels also runs on Linux, as a background service (`tunnelsd`), the
+`tunnels` command and a full-screen terminal interface (`tunnels ui`). On
+[Omarchy](https://omarchy.org) 4.6 and later it adds an icon and a panel to
+the top bar, in Omarchy's own style and theme, with **Super + Ctrl + U** to
+open it. The same rules keep you unbanned. Download
+`tunnels-X.Y.Z-linux-x86_64.tar.gz` (or `-aarch64`) from
+[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), unpack it
+and run `./install.sh`. See [Tunnels on Linux](docs/linux.md).
+
 ## How it keeps you from being banned
 
 Every connection runs Apple's `/usr/bin/ssh` as a child process:

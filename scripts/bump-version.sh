@@ -3,7 +3,8 @@
 #
 #   scripts/bump-version.sh 0.9.0
 #
-# Updates VERSION, Sources/TunnelsCore/Version.swift and CHANGELOG.md (the
+# Updates VERSION, Sources/TunnelsCore/Version.swift, the Omarchy plugin's
+# manifest.json and CHANGELOG.md (the
 # "Unreleased" notes become "[0.9.0] - today", with a fresh empty
 # "Unreleased" section above). Then review, commit and tag:
 #
@@ -22,6 +23,7 @@ grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md has no '## [Un
 
 echo "$new" > VERSION
 sed -i '' -E "s/(public static let string = \")[^\"]*(\")/\1$new\2/" Sources/TunnelsCore/Version.swift
+sed -i '' -E "s/(\"version\": \")[^\"]*(\")/\1$new\2/" linux/omarchy-plugin/manifest.json
 
 today="$(date +%Y-%m-%d)"
 repo="https://github.com/k4but0s4n/tunnels"

@@ -47,7 +47,7 @@ final class WordingTests: XCTestCase {
     func testDescriptions() {
         XCTAssertEqual(Wording.describe(.local(9443, 9443)), "Forward local port 9443 to the server's port 9443")
         XCTAssertEqual(Wording.describe(.local(5432, to: "db.internal", 5432)), "Forward local port 5432 to db.internal port 5432, through the server")
-        XCTAssertEqual(Wording.describe(.remote(2222, 22)), "Send the server's port 2222 back to this Mac's port 22")
+        XCTAssertEqual(Wording.describe(.remote(2222, 22)), "Send the server's port 2222 back to \(Wording.here)'s port 22")
         XCTAssertEqual(Wording.describe(.socks(1080)), "SOCKS proxy on local port 1080, through the server")
     }
 

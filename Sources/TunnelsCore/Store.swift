@@ -1,18 +1,34 @@
 import Foundation
 
-/// Where the app keeps its files: `~/Library/Application Support/Tunnels`,
-/// or `$TUNNELS_HOME` when set (tests, and running two copies side by side).
+/// Where Tunnels keeps its files. macOS: `~/Library/Application Support/Tunnels`.
+/// Linux: `$XDG_CONFIG_HOME/tunnels` (usually `~/.config/tunnels`), with the
+/// control socket in `$XDG_RUNTIME_DIR`. `$TUNNELS_HOME` overrides both (tests,
+/// and running two copies side by side).
 public enum AppPaths {
+    static var env: [String: String] { ProcessInfo.processInfo.environment }
+
     public static var directory: URL {
-        if let env = ProcessInfo.processInfo.environment["TUNNELS_HOME"], !env.isEmpty {
-            return URL(fileURLWithPath: env, isDirectory: true)
+        if let home = env["TUNNELS_HOME"], !home.isEmpty {
+            return URL(fileURLWithPath: home, isDirectory: true)
         }
+        #if os(Linux)
+        let config = env["XDG_CONFIG_HOME"].flatMap { $0.hasPrefix("/") ? $0 : nil } ?? NSHomeDirectory() + "/.config"
+        return URL(fileURLWithPath: config, isDirectory: true).appendingPathComponent("tunnels", isDirectory: true)
+        #else
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? URL(fileURLWithPath: NSHomeDirectory()).appendingPathComponent("Library/Application Support")
         return base.appendingPathComponent("Tunnels", isDirectory: true)
+        #endif
     }
     public static var tunnelsFile: URL { directory.appendingPathComponent("tunnels.json") }
-    public static var socket: URL { directory.appendingPathComponent("control.sock") }
+    public static var socket: URL {
+        #if os(Linux)
+        if env["TUNNELS_HOME"] == nil, let run = env["XDG_RUNTIME_DIR"], run.hasPrefix("/") {
+            return URL(fileURLWithPath: run).appendingPathComponent("tunnels.sock")
+        }
+        #endif
+        return directory.appendingPathComponent("control.sock")
+    }
     public static var pidFile: URL { directory.appendingPathComponent("children.pids") }
 }
 

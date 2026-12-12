@@ -1,0 +1,9 @@
+post_install() {
+  echo "Start the service for your user:  systemctl --user enable --now tunnels"
+  echo "On Omarchy, add the bar panel:    /usr/share/tunnels/install.sh --omarchy-only"
+}
+
+post_upgrade() {
+  echo "Restart the service to use the new version:  systemctl --user restart tunnels"
+  echo "On Omarchy, update the bar panel:  /usr/share/tunnels/install.sh --omarchy-only"
+}

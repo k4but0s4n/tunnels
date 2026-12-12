@@ -48,6 +48,12 @@ public enum Diagnostics {
         }
 
         static func sshVersion() -> String {
+            #if os(Linux)
+            // Foundation's Process can hang inside tunnelsd (see Spawn).
+            let out = Spawn.run("/bin/sh", ["-c", "\"$0\" -V 2>&1", SSHCommandBuilder.systemSSH])?.stdout ?? ""
+            let v = out.trimmingCharacters(in: .whitespacesAndNewlines)
+            return v.isEmpty ? "unknown" : v
+            #else
             let p = Process()
             p.executableURL = URL(fileURLWithPath: SSHCommandBuilder.systemSSH)
             p.arguments = ["-V"]
@@ -59,10 +65,15 @@ public enum Diagnostics {
             let d = pipe.fileHandleForReading.readDataToEndOfFile()
             p.waitUntilExit()
             return String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+            #endif
         }
 
         static func machine() -> String {
-            #if arch(arm64)
+            #if os(Linux) && arch(arm64)
+            return "aarch64"
+            #elseif os(Linux) && arch(x86_64)
+            return "x86_64"
+            #elseif arch(arm64)
             return "Apple silicon (arm64)"
             #elseif arch(x86_64)
             return "Intel (x86_64)"

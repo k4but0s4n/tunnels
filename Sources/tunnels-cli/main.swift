@@ -1,25 +1,58 @@
 import Foundation
 import TunnelsCore
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
-// `tunnels list | pause NAME | resume NAME | reconnect NAME | --version`
-// Talks to the running app; when the app is not running, edits the saved
-// list so the change applies at its next start.
+// The `tunnels` command. Talks to the running app (macOS) or tunnelsd
+// (Linux) over the control socket; when neither is running, works on the
+// saved list so the change applies at the next start.
 
-func usage() -> Never {
+#if os(Linux)
+let serviceName = "tunnelsd"
+let startHint = "Start it with: systemctl --user enable --now tunnels"
+#else
+let serviceName = "Tunnels"
+let startHint = "Open the Tunnels app."
+#endif
+
+func usage(_ code: Int32 = 2) -> Never {
     print("""
     Usage:
-      tunnels list             Show each tunnel and its state
-      tunnels pause NAME       Pause a tunnel
-      tunnels resume NAME      Resume a tunnel
-      tunnels reconnect NAME   Reconnect now (app must be running)
-      tunnels --version        Show the version
+      tunnels list                  Show each tunnel and its state
+      tunnels status --json         The same, as JSON
+      tunnels pause NAME            Pause a tunnel
+      tunnels resume NAME           Resume a tunnel
+      tunnels reconnect NAME        Reconnect now (within the login limit)
+      tunnels pause-all | resume-all
+      tunnels add NAME -- ssh ...   New tunnel from an ssh command
+      tunnels import [HOST...]      New tunnels from ~/.ssh/config (paused)
+      tunnels edit NAME             Edit a tunnel in $EDITOR
+      tunnels remove NAME           Delete a tunnel
+      tunnels test NAME             One test login (counts toward the limit)
+      tunnels trust NAME            Check and trust a new server's identity
+      tunnels log NAME [-f]         History and ssh output
+      tunnels diagnostics [--names] A report for a bug report (names hidden)
+      tunnels watch                 One JSON line per change, for scripts
+      tunnels ui [--new|--import]   The full-screen interface
+      tunnels --version             Show the version
     NAME is the tunnel's name (any case) or a unique start of it.
     """)
-    exit(2)
+    exit(code)
+}
+
+func fail(_ m: String, code: Int32 = 1) -> Never {
+    FileHandle.standardError.write(Data((m + "\n").utf8))
+    exit(code)
 }
 
 func printList(_ list: [TunnelSummary]) {
-    if list.isEmpty { print("No tunnels yet. Add one from the Tunnels menu."); return }
+    if list.isEmpty {
+        print("No tunnels yet. Add one with `tunnels add NAME -- ssh -L …` or `tunnels import`.")
+        return
+    }
     let width = min(max(list.map(\.name.count).max() ?? 0, 4), 30)
     for s in list {
         let name = s.name.padding(toLength: width, withPad: " ", startingAt: 0)
@@ -28,59 +61,332 @@ func printList(_ list: [TunnelSummary]) {
     }
 }
 
+func printJSON<T: Encodable>(_ v: T) {
+    let e = JSONEncoder()
+    e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    if let d = try? e.encode(v) { print(String(decoding: d, as: UTF8.self)) }
+}
+
+let client = ControlClient()
+
+/// Sends a request to the service, or nil when it is not running.
+func ask(_ req: ControlRequest) -> ControlResponse? {
+    do { return try client.send(req) } catch { return nil }
+}
+
+/// Prints the answer and exits with its status.
+func finish(_ r: ControlResponse) -> Never {
+    if let m = r.message {
+        if r.ok { print(m) } else { fail(m) }
+    }
+    exit(r.ok ? 0 : 1)
+}
+
+func requireRunning(_ what: String) -> Never {
+    fail("\(serviceName) is not running, so \(what) can't happen now. \(startHint)")
+}
+
+// MARK: Offline: the saved file
+
+let store = TunnelStore()
+
+func loadSaved() -> [Tunnel] {
+    let (list, warning) = store.load()
+    if let w = warning { FileHandle.standardError.write(Data((w + "\n").utf8)) }
+    return list
+}
+
+func saveOffline(_ list: [Tunnel]) {
+    do { try store.save(list) } catch { fail("Could not save \(AppPaths.tunnelsFile.path): \(error)") }
+}
+
+/// Adds or replaces a tunnel: through the service when it runs, else in the
+/// file, with the same checks.
+func upsert(_ t: Tunnel, adding: Bool) {
+    if let r = ask(ControlRequest(command: adding ? "add" : "update", tunnel: t)) { finish(r) }
+    var list = loadSaved()
+    let others = list.filter { $0.id != t.id }
+    if adding, others.contains(where: { $0.name.lowercased() == t.name.lowercased() }) {
+        fail("A tunnel called \"\(t.name)\" already exists. Pick another name.")
+    }
+    let problems = TunnelValidator.validate(t, others: others, checkSystem: false).filter { !$0.isWarning }
+    if !problems.isEmpty { fail(problems.map(\.message).joined(separator: "\n")) }
+    if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t } else { list.append(t) }
+    saveOffline(list)
+    print(adding ? "Added \(t.name). It starts when \(serviceName) starts." : "Saved \(t.name).")
+    exit(0)
+}
+
+func findOffline(_ name: String) -> (Tunnel, [Tunnel]) {
+    let list = loadSaved()
+    do { return (try TunnelManager.find(name, in: list), list) } catch { fail("\(error)") }
+}
+
+/// The tunnel itself, from the service or the file.
+func lookup(_ name: String) -> Tunnel {
+    if let r = ask(ControlRequest(command: "get", name: name)) {
+        guard r.ok, let d = r.details else { fail(r.message ?? "No tunnel is called \"\(name)\".") }
+        return d.tunnel
+    }
+    return findOffline(name).0
+}
+
+/// Runs a program on this terminal and waits for it. Returns its exit code.
+func runAttached(_ path: String, _ arguments: [String]) -> Int32 {
+    let argv = [path] + arguments
+    var cargs = argv.map { strdup($0) } + [nil]
+    defer { cargs.forEach { free($0) } }
+    var pid: pid_t = 0
+    guard posix_spawn(&pid, path, nil, nil, &cargs, environ) == 0 else { return -1 }
+    var status: Int32 = 0
+    while waitpid(pid, &status, 0) == -1 { if errno != EINTR { return -1 } }
+    return (status >> 8) & 0xff
+}
+
+// MARK: Commands
+
 var args = Array(CommandLine.arguments.dropFirst())
-guard let cmd = args.first else { usage() }
+guard let cmd = args.first else {
+    if isatty(1) == 1 && isatty(0) == 1 { runUI(select: nil) }
+    usage()
+}
 args.removeFirst()
-let name = args.isEmpty ? nil : args.joined(separator: " ")
+
+/// The words after the command, as one name ("tunnels pause Cloud web").
+func nameArg(_ words: [String] = args) -> String {
+    let n = words.joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    if n.isEmpty { usage() }
+    return n
+}
 
 switch cmd {
-case "list", "pause", "resume", "reconnect":
-    break
 case "-h", "--help", "help":
-    usage()
+    usage(0)
+
 case "-v", "--version", "version":
     print("tunnels \(TunnelsVersion.string)")
     exit(0)
-default:
-    FileHandle.standardError.write("Unknown command \(cmd).\n".data(using: .utf8)!)
-    usage()
-}
-if cmd != "list" && name == nil { usage() }
 
-let client = ControlClient()
-do {
-    let resp = try client.send(ControlRequest(command: cmd, name: name))
-    if let list = resp.tunnels { printList(list) }
-    if let m = resp.message { (resp.ok ? print(m) : FileHandle.standardError.write((m + "\n").data(using: .utf8)!)) }
-    exit(resp.ok ? 0 : 1)
-} catch {
-    // The app is not running: work on the saved file.
-    let store = TunnelStore()
-    let (list, warning) = store.load()
-    if let w = warning { FileHandle.standardError.write((w + "\n").data(using: .utf8)!) }
-    switch cmd {
-    case "list":
-        print("(Tunnels is not running; showing the saved list.)")
-        printList(list.map {
-            TunnelSummary(id: $0.id, name: $0.name, paused: $0.paused,
-                          status: $0.paused ? "Paused" : "Will start with the app", description: Wording.describe($0))
-        })
+case "list", "ls", "status":
+    let json = args.contains("--json")
+    if let r = ask(ControlRequest(command: "status")), let list = r.tunnels {
+        if json { printJSON(list) } else { printList(list) }
         exit(0)
-    case "reconnect":
-        FileHandle.standardError.write("Tunnels is not running. Open the app to connect.\n".data(using: .utf8)!)
-        exit(1)
-    default:
-        do {
-            let t = try TunnelManager.find(name!, in: list)
-            var updated = list
-            let i = updated.firstIndex { $0.id == t.id }!
-            updated[i].paused = (cmd == "pause")
-            try store.save(updated)
-            print(cmd == "pause" ? "\(t.name) will stay paused when Tunnels starts." : "\(t.name) will start when Tunnels starts.")
-            exit(0)
-        } catch {
-            FileHandle.standardError.write("\(error)\n".data(using: .utf8)!)
-            exit(1)
-        }
     }
+    let list = loadSaved().map {
+        TunnelSummary(id: $0.id, name: $0.name, paused: $0.paused,
+                      status: $0.paused ? "Paused" : "Will start with \(serviceName)", description: Wording.describe($0),
+                      state: $0.paused ? "paused" : "stopped", route: Wording.route($0), kind: Wording.kind($0))
+    }
+    if json { printJSON(list); exit(0) }
+    print("(\(serviceName) is not running; showing the saved list.)")
+    printList(list)
+    exit(0)
+
+case "watch":
+    do {
+        try client.watch { r in
+            if let d = try? JSONEncoder().encode(r) { print(String(decoding: d, as: UTF8.self)); fflush(stdout) }
+            return true
+        }
+        fail("\(serviceName) stopped.")
+    } catch {
+        fail("\(serviceName) is not running. \(startHint)")
+    }
+
+case "pause", "resume":
+    let name = nameArg()
+    if let r = ask(ControlRequest(command: cmd, name: name)) { finish(r) }
+    var (t, list) = findOffline(name)
+    t.paused = (cmd == "pause")
+    if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t }
+    saveOffline(list)
+    print(cmd == "pause" ? "\(t.name) will stay paused when \(serviceName) starts." : "\(t.name) will start when \(serviceName) starts.")
+    exit(0)
+
+case "pause-all", "resume-all":
+    if let r = ask(ControlRequest(command: cmd)) { finish(r) }
+    var list = loadSaved()
+    for i in list.indices { list[i].paused = (cmd == "pause-all") }
+    saveOffline(list)
+    print(cmd == "pause-all" ? "Every tunnel will stay paused." : "Every tunnel will start when \(serviceName) starts.")
+    exit(0)
+
+case "reconnect", "test":
+    let name = nameArg()
+    if cmd == "test" { print("Testing one login (it counts toward the limit of 3 in 10 minutes)…") }
+    guard let r = ask(ControlRequest(command: cmd, name: name)) else { requireRunning(cmd == "test" ? "a test" : "a reconnect") }
+    finish(r)
+
+case "remove", "rm", "delete":
+    let name = nameArg()
+    if let r = ask(ControlRequest(command: "remove", name: name)) { finish(r) }
+    let (t, list) = findOffline(name)
+    saveOffline(list.filter { $0.id != t.id })
+    print("Removed \(t.name).")
+    exit(0)
+
+case "add", "new":
+    // tunnels add NAME -- ssh -L 9443:localhost:9443 user@server
+    // tunnels add NAME "ssh -L …"
+    var words = args
+    if !words.contains("--"), words.count >= 2, words.last!.hasPrefix("ssh ") {
+        words = Array(words.dropLast()) + ["--", words.last!]
+    }
+    guard let dash = words.firstIndex(of: "--"), dash + 1 < words.count else {
+        fail("Give a name and the ssh command you'd use, after --:\n  tunnels add \"Cloud web\" -- ssh -L 9443:localhost:9443 deploy@server.example.com", code: 2)
+    }
+    let name = words[..<dash].joined(separator: " ").trimmingCharacters(in: .whitespaces)
+    let rest = Array(words[(dash + 1)...])
+    let text = rest.count == 1 ? rest[0] : rest.map(shellQuote).joined(separator: " ")
+    switch SSHCommandParser.parse(text, name: name.isEmpty ? nil : name) {
+    case .failure(let e): fail(e.description)
+    case .success(let r):
+        for n in r.notes { print("Note: \(n)") }
+        upsert(r.tunnel, adding: true)
+    }
+
+case "import":
+    let config = SSHConfig.load()
+    let hosts = config.hostAliases
+    if args.isEmpty {
+        if hosts.isEmpty { fail("No Host entries found in \(SSHConfig.defaultPath).") }
+        print("Hosts in \(SSHConfig.defaultPath):")
+        for h in hosts {
+            let (t, _) = config.tunnel(from: h)
+            let what = t.forwards.isEmpty ? "no forwards" : t.forwards.map(Wording.describe).joined(separator: "; ")
+            print("  \(h.padding(toLength: max(14, h.count), withPad: " ", startingAt: 0))  \(t.user)@\(t.host): \(what)")
+        }
+        print("Import some with: tunnels import HOST [HOST…]. They start paused.")
+        exit(0)
+    }
+    var existing = (ask(ControlRequest(command: "status"))?.tunnels?.map(\.name)) ?? loadSaved().map(\.name)
+    var added = 0
+    for alias in args {
+        guard hosts.contains(where: { $0.lowercased() == alias.lowercased() }) else {
+            print("\(alias): not a Host in \(SSHConfig.defaultPath); skipped.")
+            continue
+        }
+        var (t, notes) = config.tunnel(from: alias)
+        if t.forwards.isEmpty {
+            print("\(alias): no LocalForward, RemoteForward or DynamicForward; skipped. Add it with `tunnels add`.")
+            continue
+        }
+        var name = t.name
+        var n = 2
+        while existing.contains(where: { $0.lowercased() == name.lowercased() }) { name = "\(t.name) \(n)"; n += 1 }
+        t.name = name
+        // Imported tunnels start paused, so nothing logs in by surprise.
+        t.paused = true
+        for note in notes { print("\(alias): \(note)") }
+        if let r = ask(ControlRequest(command: "add", tunnel: t)) {
+            if !r.ok { print("\(alias): \(r.message ?? "not added")"); continue }
+        } else {
+            var list = loadSaved()
+            list.append(t)
+            saveOffline(list)
+        }
+        existing.append(name)
+        added += 1
+        print("Imported \(name), paused. Resume it with: tunnels resume \(shellQuote(name))")
+    }
+    exit(added > 0 ? 0 : 1)
+
+case "edit":
+    let t = lookup(nameArg())
+    let e = JSONEncoder()
+    e.outputFormatting = [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]
+    let file = FileManager.default.temporaryDirectory.appendingPathComponent("tunnel-\(t.id.uuidString.prefix(8)).json")
+    guard let data = try? e.encode(t), FileManager.default.createFile(atPath: file.path, contents: data,
+                                                                     attributes: [.posixPermissions: 0o600]) else {
+        fail("Could not write a temporary file.")
+    }
+    defer { try? FileManager.default.removeItem(at: file) }
+    let editor = ProcessInfo.processInfo.environment["VISUAL"] ?? ProcessInfo.processInfo.environment["EDITOR"] ?? "nano"
+    // $EDITOR may carry its own arguments ("code -w"), so a shell reads it.
+    let status = runAttached("/bin/sh", ["-c", editor + " \"$1\"", "sh", file.path])
+    guard status == 0 else { fail("The editor exited with an error; nothing was saved.") }
+    guard let edited = try? Data(contentsOf: file) else { fail("Could not read the edited file.") }
+    guard var new = try? JSONDecoder().decode(Tunnel.self, from: edited) else {
+        fail("That isn't a valid tunnel any more (check the JSON). Nothing was saved.")
+    }
+    new.id = t.id
+    if new == t { print("No changes."); exit(0) }
+    upsert(new, adding: false)
+
+case "log", "logs":
+    let follow = args.contains("-f") || args.contains("--follow")
+    let name = nameArg(args.filter { $0 != "-f" && $0 != "--follow" })
+    guard let r = ask(ControlRequest(command: "get", name: name)) else { requireRunning("a log") }
+    guard r.ok, let d = r.details else { finish(r) }
+    let f = DateFormatter()
+    f.dateFormat = "MMM d HH:mm:ss"
+    print("\(d.tunnel.name): \(Wording.statusLine(d.state))")
+    if let p = d.lastProblem { print(p) }
+    print("\nHistory")
+    for ev in d.events.suffix(30) {
+        print("  \(f.string(from: ev.date))  \(ev.kind.rawValue)\(ev.detail.map { ": " + $0 } ?? "")")
+    }
+    print("\nssh output")
+    for l in d.log.suffix(follow ? 40 : 200) { print("  " + l) }
+    print("\nCommand\n  \(d.command)")
+    guard follow else { exit(0) }
+    var seen = d.log.last
+    while true {
+        sleep(1)
+        guard let r = ask(ControlRequest(command: "get", name: d.tunnel.id.uuidString)), let n = r.details else { exit(0) }
+        var start = n.log.startIndex
+        if let s = seen, let i = n.log.lastIndex(of: s) { start = n.log.index(after: i) }
+        for l in n.log[start...] { print("  " + l) }
+        fflush(stdout)
+        seen = n.log.last ?? seen
+    }
+
+case "trust":
+    let name = nameArg()
+    print("Asking the server for its identity. This connects without logging in, and counts toward the limit of 3 in 10 minutes.")
+    guard let r = ask(ControlRequest(command: "scan", name: name)) else { requireRunning("a check") }
+    guard r.ok, let keys = r.hostKeys, let key = keys.first else { finish(r) }
+    let server = r.message ?? name
+    print("""
+
+    \(server) says its identity is:
+
+      \(key.type)  \(HostKeys.grouped(key.fingerprint))
+
+    Compare it with what the server's owner sees. On the server they can run:
+      ssh-keygen -lf /etc/ssh/ssh_host_\(key.type.lowercased())_key.pub
+
+    """)
+    print("Does it match? Type yes to trust it: ", terminator: "")
+    fflush(stdout)
+    guard let answer = readLine(), answer.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else {
+        print("Not trusted. Nothing was changed.")
+        exit(1)
+    }
+    guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
+    finish(t)
+
+case "diagnostics":
+    // A report for a bug report. Names hidden unless --names.
+    guard let r = ask(ControlRequest(command: "diagnostics", name: args.contains("--names") ? "names" : nil)) else {
+        requireRunning("diagnostics")
+    }
+    print(r.message ?? "")
+
+case "form":
+    runFormCommand(args)
+
+case "ui":
+    var select: String?
+    if let i = args.firstIndex(of: "--select"), i + 1 < args.count { select = args[i + 1] }
+    runUI(select: select, start: args.contains("--new") ? "new" : args.contains("--import") ? "import" : nil)
+
+case "reload":
+    guard let r = ask(ControlRequest(command: "reload")) else { requireRunning("a reload") }
+    finish(r)
+
+default:
+    FileHandle.standardError.write(Data("Unknown command \(cmd).\n".utf8))
+    usage()
 }

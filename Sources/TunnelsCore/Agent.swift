@@ -152,7 +152,7 @@ public enum AgentList {
             switch self {
             case .noSocket(let n, let p):
                 if n == "the ssh agent" { return "There is no ssh agent at \(p). Check the socket path, or start the agent." }
-                return "\(n)'s ssh agent isn't on this Mac (no socket at \(p)). Turn on its ssh agent, or check the path."
+                return "\(n)'s ssh agent isn't on \(Wording.here) (no socket at \(p)). Turn on its ssh agent, or check the path."
             case .notRunning(let n):
                 if n == "the ssh agent" { return "The ssh agent doesn't answer. Start it, then try again." }
                 return "\(n)'s ssh agent doesn't answer. Open \(n == "the ssh agent" ? "it" : n) and make sure its ssh agent is on."
