@@ -1,0 +1,36 @@
+# The core tests (ssh arguments, reconnect rules, the login limiter,
+# ~/.ssh/config parsing, storage, the supervisor, the ssh command parser),
+# on Linux, for every push and pull request. Free on GitHub's Linux runners.
+# Includes the end-to-end tests against a real sshd: they edit known_hosts,
+# which is fine in this throwaway container (as in scripts/test-linux.sh).
+name: Linux tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: linux-tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    container: swift:6.0-noble
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenSSH
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server openssh-client procps >/dev/null
+          mkdir -p /run/sshd
+      - name: Build
+        run: swift build --build-tests -Xswiftc -suppress-warnings
+      - name: Test
+        env:
+          TUNNELS_REAL_SSHD: "1"
+        run: .build/debug/TunnelsPackageTests.xctest

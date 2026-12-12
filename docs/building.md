@@ -56,6 +56,21 @@ is set. They start a real `sshd` on port 22022 and edit
 `~/.ssh/known_hosts`, so run them only in Docker, through
 `scripts/test-linux.sh`, never on your own Mac.
 
+## On GitHub
+
+Two workflows in `.github/workflows`:
+
+- **Linux tests** (`linux-tests.yml`) runs every test, the real-sshd ones
+  included, in the same `swift:6.0-noble` container as
+  `scripts/test-linux.sh`, on every push and pull request. Linux runners are
+  free.
+- **Mac build** (`mac-build.yml`) runs `swift test` and
+  `scripts/build-app.sh` on a Mac and keeps the ad-hoc signed app for 7 days.
+  It runs only when started by hand (**Actions → Mac build → Run
+  workflow**), because Mac minutes cost 10× on a private repository. It uses
+  no secrets: signed, notarized releases are still made on a Mac with
+  `scripts/release.sh`.
+
 The end-to-end tests check that:
 
 - local and reverse forwards carry traffic;
