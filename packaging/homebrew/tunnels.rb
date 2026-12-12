@@ -18,7 +18,7 @@ cask "tunnels" do
 
   # Tunnels updates itself with Sparkle once updates are on.
   auto_updates true
-  depends_on macos: ">= :sonoma"
+  depends_on macos: :sonoma
 
   app "Tunnels.app"
   binary "#{appdir}/Tunnels.app/Contents/Helpers/tunnels"
