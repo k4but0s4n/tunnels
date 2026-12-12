@@ -14,7 +14,8 @@ final class SSHCommandParserTests: XCTestCase {
         XCTAssertEqual(r.tunnel.host, "192.0.2.10")
         XCTAssertEqual(r.tunnel.user, "deploy")
         XCTAssertEqual(r.tunnel.port, 22)
-        XCTAssertEqual(r.tunnel.keyPath, "~/.ssh/id_ed25519_app")
+        // ~ is expanded, as ssh would, so the key file check finds it.
+        XCTAssertEqual(r.tunnel.keyPath, NSHomeDirectory() + "/.ssh/id_ed25519_app")
         XCTAssertEqual(r.tunnel.forwards.count, 1)
         let f = r.tunnel.forwards[0]
         XCTAssertEqual(f.kind, .local)
@@ -54,7 +55,7 @@ final class SSHCommandParserTests: XCTestCase {
         XCTAssertEqual(r.tunnel.host, "app.internal")
         XCTAssertEqual(r.tunnel.user, "deploy")
         XCTAssertEqual(r.tunnel.port, 2022)
-        XCTAssertEqual(r.tunnel.keyPath, "~/.ssh/k")
+        XCTAssertEqual(r.tunnel.keyPath, NSHomeDirectory() + "/.ssh/k")
         XCTAssertEqual(r.tunnel.jump?.host, "bastion.example.net")
         XCTAssertEqual(r.tunnel.jump?.port, 2200)
         XCTAssertEqual(r.tunnel.jump?.user, "admin")
@@ -100,6 +101,7 @@ final class SSHCommandParserTests: XCTestCase {
         XCTAssertEqual(Forward.local(8443, to: "x", 443).webScheme, .https)
         XCTAssertEqual(Forward.local(8080, 8080).webScheme, .http)
         XCTAssertEqual(Forward.local(5433, 5432).webScheme, .none)
+        XCTAssertEqual(Forward.local(15432, 5433).webScheme, .none, "a second Postgres port")
         XCTAssertEqual(Forward.socks(1080).webScheme, .none)
         XCTAssertEqual(Forward.remote(8080, 3000).webScheme, .none)
         var f = Forward.local(5433, 5432); f.web = .http

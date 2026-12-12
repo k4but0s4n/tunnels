@@ -24,7 +24,7 @@ Developer ID app (not the App Store). One third-party library,
 account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
-<img src="docs/images/panel.png" width="400" alt="The Tunnels panel: four tunnel cards, each with its route and status">
+<img src="docs/media/demo.gif" width="640" alt="Demo: an ssh command is pasted into New tunnel and every field fills in; then the panel shows three tunnels up, the server drops, all three show Reconnecting with a countdown, and they come back up by themselves with Service answers">
 
 ## Install
 

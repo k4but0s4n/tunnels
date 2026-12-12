@@ -45,7 +45,7 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
     }
 
     /// Ports that are almost never a web page.
-    static let notWebPorts: Set<Int> = [21, 22, 25, 53, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 1521,
+    static let notWebPorts: Set<Int> = [21, 22, 25, 53, 110, 143, 389, 445, 465, 587, 993, 995, 1433, 1521, 5433,
                                         2049, 3306, 3389, 5432, 5672, 5900, 6379, 9042, 9092, 11211, 27017]
 
     /// A guess from the port numbers: 443, 8443, 9443… are https; database

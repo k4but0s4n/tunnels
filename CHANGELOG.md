@@ -9,6 +9,15 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- A pasted command with a key like `-i ~/.ssh/id_ed25519` showed the key as
+  missing. The `~` is now expanded, as ssh does.
+- The menu bar panel slid sideways when a card grew or shrank while it was
+  open (for example when tunnels reconnected). It now stays under its icon.
+- Port 5433, a common second Postgres port, no longer gets an **Open**
+  button.
+
 ## [1.0.0] - 2026-12-11
 
 The first public release. Everything up to 0.11.0 was built and tested in

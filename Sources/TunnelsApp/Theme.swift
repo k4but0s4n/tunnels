@@ -302,15 +302,33 @@ private struct PanelWindowFitter: NSViewRepresentable {
 
     final class FitterView: NSView {
         var height: CGFloat = 0
-        private var observer: NSObjectProtocol?
+        private var observers: [NSObjectProtocol] = []
+        /// Where the panel opened, under its menu bar icon. When SwiftUI
+        /// resizes the window while it is open (a card grows or shrinks), it
+        /// can also slide it sideways; the panel is put back here.
+        private var anchorX: CGFloat?
 
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
-            if let observer { NotificationCenter.default.removeObserver(observer) }
+            observers.forEach(NotificationCenter.default.removeObserver)
+            observers = []
             guard let window else { return }
-            // SwiftUI may set its own size again each time the panel opens.
-            observer = NotificationCenter.default.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
-                DispatchQueue.main.async { self?.fit() }
+            let nc = NotificationCenter.default
+            // SwiftUI may set its own size and place again each time the panel opens.
+            observers.append(nc.addObserver(forName: NSWindow.didBecomeKeyNotification, object: window, queue: .main) { [weak self] _ in
+                DispatchQueue.main.async {
+                    guard let self, let w = self.window else { return }
+                    self.anchorX = w.frame.minX
+                    self.fit()
+                }
+            })
+            observers.append(nc.addObserver(forName: NSWindow.didResignKeyNotification, object: window, queue: .main) { [weak self] _ in
+                self?.anchorX = nil
+            })
+            for name in [NSWindow.didResizeNotification, NSWindow.didMoveNotification] {
+                observers.append(nc.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
+                    DispatchQueue.main.async { self?.fit() }
+                })
             }
             DispatchQueue.main.async { self.fit() }
         }
@@ -318,15 +336,17 @@ private struct PanelWindowFitter: NSViewRepresentable {
         func fit() {
             guard let window, height > 1 else { return }
             let content = window.contentRect(forFrameRect: window.frame)
-            guard abs(content.height - height) > 0.5 else { return }
+            let x = anchorX ?? window.frame.minX
+            guard abs(content.height - height) > 0.5 || abs(window.frame.minX - x) > 0.5 else { return }
             let target = window.frameRect(forContentRect: NSRect(x: content.minX, y: content.minY, width: content.width, height: height))
             var f = window.frame
             f.origin.y = f.maxY - target.height   // keep the top edge in place
             f.size.height = target.height
+            f.origin.x = x                        // and the left edge under the icon
             window.setFrame(f, display: true, animate: false)
         }
 
-        deinit { if let observer { NotificationCenter.default.removeObserver(observer) } }
+        deinit { observers.forEach(NotificationCenter.default.removeObserver) }
     }
 }
 

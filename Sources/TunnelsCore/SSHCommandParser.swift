@@ -173,7 +173,7 @@ public enum SSHCommandParser {
         }
 
         let t = Tunnel(name: name ?? defaultName(host: h, forwards: forwards), host: h, port: port ?? 22,
-                       user: user ?? "", keyPath: agent == nil ? (key ?? "") : "", forwards: forwards, jump: jump, agent: agent)
+                       user: user ?? "", keyPath: agent == nil ? (key.map(AgentKey.expand) ?? "") : "", forwards: forwards, jump: jump, agent: agent)
         return .success(Result(tunnel: t, notes: notes))
     }
 
