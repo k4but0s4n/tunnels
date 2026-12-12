@@ -56,6 +56,37 @@ manager.serviceStatus = { health.status($0) }
 
 let notifier = Notifier()
 
+// "A new version is available": GitHub is asked at most once a day (a few
+// seconds after start, then whenever a day has passed), only while
+// Settings → Check for updates is on. Each new version is announced once.
+let updateQueue = DispatchQueue(label: "tunnelsd.update")
+var updateState = UpdateState.load()
+manager.updateAvailable = {
+    guard Preferences.load().checkUpdates else { return nil }
+    return updateQueue.sync { updateState.available() }
+}
+func checkForUpdate() {
+    updateQueue.async {
+        updateState = UpdateState.load()   // `tunnels update --check` may have written it
+        guard Preferences.load().checkUpdates, updateState.due() else { return }
+        let found = UpdateCheck.fetchLatest()
+        if found == nil { log("Update check: GitHub could not be reached; trying again in an hour.") }
+        let announce = updateState.record(latest: found)
+        updateState.save()
+        if let v = announce, Preferences.load().checkUpdates {
+            log("Tunnels \(v) is available.")
+            notifier.sendUpdate(v)
+        }
+        updates.poke()
+    }
+}
+// `tunnels update --check` saved a fresh result: show it.
+manager.extraCommands["update-reload"] = { _ in
+    updateQueue.async { updateState = UpdateState.load(); updates.poke() }
+    checkForUpdate()   // if it's on and due (just turned on, say)
+    return ControlResponse(ok: true)
+}
+
 supervisor.onChange = { _ in updates.poke() }
 supervisor.onNotice = { notifier.send($0, tunnelName: manager.tunnel($0.tunnelID)?.name) }
 manager.onListChange = { updates.poke() }
@@ -109,6 +140,7 @@ ticker.setEventHandler {
     ticks += 1
     if ticks % 30 == 0 && history.dirty { history.save() }
     if ticks % 15 == 0 { updates.poke() }
+    if ticks == 20 || ticks % 3600 == 0 { checkForUpdate() }
 }
 ticker.resume()
 

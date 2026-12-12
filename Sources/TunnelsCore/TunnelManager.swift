@@ -202,9 +202,14 @@ public final class TunnelManager {
         return OverallState.from(tunnels.map { info[$0.id]?.state ?? ($0.paused ? .paused : .connecting) })
     }
 
+    /// A newer version to offer in the status (the Linux service's daily check).
+    public var updateAvailable: (() -> String?)?
+    /// Commands the service adds on top of these (tunnelsd: "update-reload").
+    public var extraCommands: [String: (ControlRequest) -> ControlResponse] = [:]
+
     /// What "list", "status" and "watch" send.
     public func statusResponse() -> ControlResponse {
-        ControlResponse(ok: true, tunnels: summaries(), overall: overall().rawValue)
+        ControlResponse(ok: true, tunnels: summaries(), overall: overall().rawValue, update: updateAvailable?())
     }
 
     /// Reads tunnels.json again (after `tunnels edit` changed it on disk).
@@ -331,6 +336,8 @@ public final class TunnelManager {
             }
         case "ping":
             return ControlResponse(ok: true)
+        case let c where extraCommands[c] != nil:
+            return extraCommands[c]!(req)
         case "diagnostics":
             // name "names" keeps tunnel, server and user names in.
             return ControlResponse(ok: true, message: diagnostics(showNames: req.name == "names"))

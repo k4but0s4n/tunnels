@@ -54,15 +54,19 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var overall: String?
     /// For "scan": the server's host keys, for the person to compare.
     public var hostKeys: [HostKeyInfo]?
+    /// For "list", "status" and "watch": a newer version of Tunnels, when the
+    /// daily check found one (Linux service only).
+    public var update: String?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
-                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil) {
+                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil) {
         self.ok = ok
         self.message = message
         self.tunnels = tunnels
         self.details = details
         self.overall = overall
         self.hostKeys = hostKeys
+        self.update = update
     }
 }
 

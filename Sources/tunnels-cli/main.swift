@@ -37,6 +37,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels diagnostics [--names] A report for a bug report (names hidden)
       tunnels watch                 One JSON line per change, for scripts
       tunnels ui [--new|--import]   The full-screen interface
+      tunnels update [--check]      Install the latest version (--check: only look)
       tunnels --version             Show the version
     NAME is the tunnel's name (any case) or a unique start of it.
     """)
@@ -170,7 +171,9 @@ case "-v", "--version", "version":
 case "list", "ls", "status":
     let json = args.contains("--json")
     if let r = ask(ControlRequest(command: "status")), let list = r.tunnels {
-        if json { printJSON(list) } else { printList(list) }
+        if json { printJSON(list); exit(0) }
+        printList(list)
+        if let v = r.update { print("\nTunnels \(v) is available (you have \(TunnelsVersion.string)). Run: tunnels update") }
         exit(0)
     }
     let list = loadSaved().map {
@@ -381,6 +384,9 @@ case "ui":
     var select: String?
     if let i = args.firstIndex(of: "--select"), i + 1 < args.count { select = args[i + 1] }
     runUI(select: select, start: args.contains("--new") ? "new" : args.contains("--import") ? "import" : nil)
+
+case "update", "upgrade":
+    runUpdate(args)
 
 case "reload":
     guard let r = ask(ControlRequest(command: "reload")) else { requireRunning("a reload") }

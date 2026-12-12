@@ -465,6 +465,16 @@ Panel {
             }
           }
 
+          // A new version (tunnelsd checks once a day; Settings turns it off).
+          ActionRow {
+            visible: root.serviceRunning && !!root.svc && !!root.svc.newVersion
+            width: parent.width
+            glyph: "󰚰"
+            label: root.svc ? "Tunnels " + root.svc.newVersion + " is available" : ""
+            detail: "Update now: opens a terminal, your tunnels reconnect once"
+            onActivated: if (root.svc) root.svc.installUpdate()
+          }
+
           Text {
             visible: root.svc && root.svc.message !== ""
             width: parent.width

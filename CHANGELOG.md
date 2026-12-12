@@ -18,6 +18,17 @@ Tunnels and how a release is made.
   the usual signed update. Settings → General → Updates → **Tell me when an
   update is available** (on by default); turned off, Sparkle shows its own
   window as before.
+- **`tunnels update` on Linux, for every distribution.** It installs the
+  latest release the way you installed Tunnels: in place in your home
+  folder for `get.sh` and the `.tar.gz`, through apt for the `.deb`, and
+  through dnf or zypper for the `.rpm` (each download checked against its
+  SHA-256). On the AUR it points you to your AUR helper. `tunnels update
+  --check` only looks. The panel has an **Update** button and `tunnels ui`
+  has **U**.
+- **"A new version is available" on Linux.** tunnelsd checks GitHub once a
+  day and tells you once per new version, with a notification, a line in the
+  panel, in `tunnels ui` and under `tunnels list`. Settings has a switch to
+  turn it off and a **Check now** button.
 
 ## [1.1.0] - 2026-12-12
 

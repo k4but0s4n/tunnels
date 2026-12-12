@@ -196,5 +196,22 @@ final class Notifier: @unchecked Sendable {
             }
         }
     }
+
+    /// "Tunnels 1.2.0 is available", once per version (UpdateState decides).
+    func sendUpdate(_ version: String) {
+        let title = "Tunnels \(version) is available"
+        let body = "You have \(TunnelsVersion.string). Run tunnels update, or press Update."
+        DispatchQueue.global().async { [cli] in
+            if let omarchy = Spawn.which("omarchy-notification-send"),
+               Spawn.run(omarchy, ["--app-name", "Tunnels", "-i", "system-software-update", title, body,
+                                   "--action", "Update", cli, "update",
+                                   "--action", "What's new", "xdg-open", UpdateCheck.releasePage(version)])?.status == 0 {
+                return
+            }
+            if let ns = Spawn.which("notify-send") {
+                _ = Spawn.run(ns, ["-a", "Tunnels", "-i", "system-software-update", title, body])
+            }
+        }
+    }
 }
 

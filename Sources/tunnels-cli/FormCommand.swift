@@ -166,7 +166,20 @@ func runFormCommand(_ args: [String]) -> Never {
 
     case "settings":
         let prefs = Preferences.load()
+        let update = UpdateState.load()
+        var method = "release"
+        #if os(Linux)
+        switch InstallMethod.detect() {
+        case .deb: method = "deb"
+        case .rpm: method = "rpm"
+        case .aur: method = "aur"
+        case .unknown: method = "unknown"
+        case .release: method = "release"
+        }
+        #endif
         emit(["ok": true, "notifyStops": prefs.notifyStops, "notifyBack": prefs.notifyBack,
+              "checkUpdates": prefs.checkUpdates, "latest": update.available() ?? "",
+              "checkedAt": update.checkedAt.map(checkedAgo) ?? "", "installMethod": method,
               "openAtLogin": openAtLogin(), "version": TunnelsVersion.string,
               "folder": AppPaths.directory.path.replacingOccurrences(of: NSHomeDirectory(), with: "~")])
 
@@ -174,10 +187,16 @@ func runFormCommand(_ args: [String]) -> Never {
         guard rest.count == 2 else { emit(["ok": false, "message": "tunnels form set KEY on|off"]) }
         let on = ["on", "true", "1", "yes"].contains(rest[1].lowercased())
         switch rest[0] {
-        case "notifyStops", "notifyBack":
+        case "notifyStops", "notifyBack", "checkUpdates":
             var prefs = Preferences.load()
-            if rest[0] == "notifyStops" { prefs.notifyStops = on } else { prefs.notifyBack = on }
+            switch rest[0] {
+            case "notifyStops": prefs.notifyStops = on
+            case "notifyBack": prefs.notifyBack = on
+            default: prefs.checkUpdates = on
+            }
             do { try prefs.save() } catch { emit(["ok": false, "message": "Could not save the setting: \(error)"]) }
+            // tunnelsd shows or hides the "new version" notice (and checks, if due).
+            if rest[0] == "checkUpdates" { _ = ask(ControlRequest(command: "update-reload")) }
             emit(["ok": true, "message": ""])
         case "openAtLogin":
             // On: the service starts with your session. Off: it stops at log
@@ -199,6 +218,15 @@ func runFormCommand(_ args: [String]) -> Never {
 }
 
 // MARK: - Details, settings and keys
+
+/// "Checked 3 h ago" for the Updates row.
+func checkedAgo(_ d: Date) -> String {
+    let s = max(0, Int(Date().timeIntervalSince(d)))
+    if s < 90 { return "just now" }
+    if s < 3600 { return "\(s / 60) min ago" }
+    if s < 48 * 3600 { return "\(s / 3600) h ago" }
+    return "\(s / 86400) days ago"
+}
 
 private func eventLabel(_ k: EventKind) -> String {
     switch k {

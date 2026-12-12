@@ -15,7 +15,8 @@ The folder can be read only by you (mode 700).
 | `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. On Linux it is `$XDG_RUNTIME_DIR/tunnels.sock` instead. |
 | `children.pids` | The ssh processes that are running, so that Tunnels can clean them up after a crash. |
 | `history.json` | When each tunnel was up, down or paused in the last 24 hours, for the history bar. |
-| `settings.json` | Linux only: the two notification switches (`notifyStops`, `notifyBack`). The Mac keeps its settings in its own preferences. |
+| `settings.json` | Linux only: the two notification switches (`notifyStops`, `notifyBack`) and the daily update check (`checkUpdates`). The Mac keeps its settings in its own preferences. |
+| `update.json` | Linux only: when the update check last ran, the latest version it found, and the last version you were told about (so each is announced once). |
 | `tunnels.unreadable-<time>.json` | A list that could not be read, set aside (see below). |
 
 To use another folder, for example to run two copies side by side, set

@@ -173,12 +173,12 @@ run by the project, and telemetry.
 Both systems are maintained together from one core (`TunnelsCore`), so the
 anti-ban rules are the same code on each. Done: `tunnelsd`, `tunnels ui`,
 the Omarchy bar panel (new tunnel, log and history, settings), and the
-`.deb`, `.rpm` and one-line installer for x86_64 and arm64.
+`.deb`, `.rpm` and one-line installer for x86_64 and arm64, and
+`tunnels update` with a daily "new version available" check.
 
 Next:
 
-- **First release with Linux** (the release workflow attaches every Linux
-  file), then publish `tunnels-bin` on the AUR.
+- Publish `tunnels-bin` on the AUR.
 - **Package repositories**, so updates come with the system's own: an APT
   repository (or a PPA) and a Fedora COPR.
 - **A tray icon outside Omarchy** (GNOME through the AppIndicator
