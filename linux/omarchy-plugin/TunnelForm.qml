@@ -103,6 +103,20 @@ FocusScope {
 
   function cancel() { form.finished("") }
 
+  // Paste reads the clipboard with wl-paste: Qt's own clipboard can come up
+  // empty in a layer-shell panel, so Ctrl+V, Shift+Insert and the paste
+  // button all go through here.
+  property Item pasteTarget: null
+  function pasteInto(field) {
+    if (pasteProc.running) return
+    form.pasteTarget = field
+    pasteProc.running = true
+  }
+  function isPasteKey(event) {
+    return ((event.modifiers & Qt.ControlModifier) && event.key === Qt.Key_V)
+        || ((event.modifiers & Qt.ShiftModifier) && event.key === Qt.Key_Insert)
+  }
+
   function labelFor(which) {
     if (which === "port") return form.kind === "remote" ? "Server port" : "Local port"
     return form.kind === "remote" ? "Send to" : "To"
@@ -130,6 +144,22 @@ FocusScope {
   }
 
   Timer { id: checkTimer; interval: 350; onTriggered: if (checkProc.running) restart(); else form.call(checkProc, ["form", "check", JSON.stringify(form.fields())]) }
+
+  Process {
+    id: pasteProc
+    command: ["sh", "-c", "wl-paste --no-newline --type text/plain 2>/dev/null || wl-paste --no-newline 2>/dev/null"]
+    stdout: StdioCollector { id: pasteOut; waitForEnd: true }
+    onExited: function(exitCode) {
+      var t = String(pasteOut.text || "").replace(/\r?\n/g, " ").trim()
+      var f = form.pasteTarget
+      if (!f) return
+      if (t.length === 0) { form.say("The clipboard is empty, or wl-paste is missing (sudo pacman -S wl-clipboard).", true); return }
+      if (f.selectedText && f.selectedText.length > 0) f.remove(f.selectionStart, f.selectionEnd)
+      f.insert(f.cursorPosition, t)
+      f.forceActiveFocus()
+      if (f === pasteField && /^\s*(\$\s*)?(\S*\/)?ssh\s/.test(t)) form.pasteCommand()
+    }
+  }
 
   Process {
     id: getProc
@@ -262,6 +292,7 @@ FocusScope {
       accent: form.accent
       placeholderText: row.placeholder
       onTextChanged: form.recheck()
+      Keys.onPressed: function(event) { if (form.isPasteKey(event)) { form.pasteInto(input); event.accepted = true } }
       onAccepted: {
         var next = input.nextItemInFocusChain(true)
         if (next) next.forceActiveFocus()
@@ -290,15 +321,33 @@ FocusScope {
     }
 
     Caption { text: "Paste an ssh command"; visible: !form.editing }
-    TextField {
-      id: pasteField
-      objectName: "pasteField"
+    Item {
       visible: !form.editing
       width: parent.width
-      foreground: form.foreground
-      accent: form.accent
-      placeholderText: "ssh -N -L 5432:localhost:5432 user@server   ↵"
-      onAccepted: form.pasteCommand()
+      implicitHeight: pasteField.implicitHeight
+      TextField {
+        id: pasteField
+        objectName: "pasteField"
+        width: parent.width - pasteButton.width - Style.space(6)
+        foreground: form.foreground
+        accent: form.accent
+        placeholderText: "ssh -N -L 5432:localhost:5432 user@server   ↵"
+        onAccepted: form.pasteCommand()
+        Keys.onPressed: function(event) { if (form.isPasteKey(event)) { form.pasteInto(pasteField); event.accepted = true } }
+      }
+      Button {
+        id: pasteButton
+        anchors.right: parent.right
+        anchors.rightMargin: 1
+        height: pasteField.height
+        text: "Paste"
+        iconText: "󰆒"
+        tooltipText: "Paste the ssh command from the clipboard"
+        bordered: true
+        foreground: form.foreground
+        accent: form.accent
+        onClicked: { pasteField.text = ""; form.pasteInto(pasteField) }
+      }
     }
     Caption { text: form.editing ? "Kind" : "Or fill it in"; topPadding: form.editing ? 0 : form.gap }
 
