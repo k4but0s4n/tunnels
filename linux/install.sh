@@ -158,10 +158,18 @@ if [[ $omarchy == yes ]]; then
     mkdir -p "$(dirname "$plugindir")"
     rm -rf "$plugindir.new"
     cp -R "$here/omarchy-plugin" "$plugindir.new"
+    updating=no
+    [[ -d $plugindir ]] && updating=yes
     rm -rf "$plugindir"
     mv "$plugindir.new" "$plugindir"
     if have omarchy-shell; then
-      omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+      # A rescan finds a new plugin but keeps an already-loaded one's old
+      # code; an update needs the plugins reloaded.
+      if [[ $updating == yes ]]; then
+        omarchy-shell shell reloadPlugins >/dev/null 2>&1 || true
+      else
+        omarchy-shell shell rescanPlugins >/dev/null 2>&1 || true
+      fi
     fi
     if have omarchy; then
       omarchy plugin enable "$plugin_id" --section right >/dev/null 2>&1 ||
