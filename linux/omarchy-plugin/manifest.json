@@ -1,0 +1,34 @@
+{
+  "schemaVersion": 1,
+  "id": "k4but0s4n.tunnels",
+  "name": "Tunnels",
+  "version": "1.0.0",
+  "author": "Tunnels",
+  "license": "MIT",
+  "description": "Your SSH tunnels in the Omarchy bar: state at a glance, and a panel to pause, resume, reconnect and open them. Needs tunnelsd (https://github.com/k4but0s4n/tunnels).",
+  "kinds": [
+    "service",
+    "bar-widget"
+  ],
+  "entryPoints": {
+    "service": "Service.qml",
+    "barWidget": "Panel.qml"
+  },
+  "barWidget": {
+    "displayName": "Tunnels",
+    "description": "SSH tunnels: pause, resume, reconnect, open, and see why one stopped.",
+    "category": "Network",
+    "allowMultiple": false,
+    "defaultSection": "right",
+    "defaults": {
+      "command": "tunnels"
+    },
+    "schema": [
+      {
+        "key": "command",
+        "type": "string",
+        "label": "The tunnels command (a full path if it isn't in PATH)"
+      }
+    ]
+  }
+}

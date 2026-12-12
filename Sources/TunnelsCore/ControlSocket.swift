@@ -12,10 +12,13 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var name: String?
     /// For "add" and "update": the whole tunnel.
     public var tunnel: Tunnel?
-    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil) {
+    /// For "trust": the fingerprint the person checked.
+    public var fingerprint: String?
+    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil) {
         self.command = command
         self.name = name
         self.tunnel = tunnel
+        self.fingerprint = fingerprint
     }
 }
 
@@ -46,12 +49,30 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var message: String?
     public var tunnels: [TunnelSummary]?
     public var details: TunnelDetails?
+    /// For "list", "status" and "watch": the look of the bar icon
+    /// (empty, allUp, reconnecting, failed, allPaused).
+    public var overall: String?
+    /// For "scan": the server's host keys, for the person to compare.
+    public var hostKeys: [HostKeyInfo]?
 
-    public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil) {
+    public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
+                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil) {
         self.ok = ok
         self.message = message
         self.tunnels = tunnels
         self.details = details
+        self.overall = overall
+        self.hostKeys = hostKeys
+    }
+}
+
+/// One host key a server offered, as "scan" reports it.
+public struct HostKeyInfo: Codable, Equatable, Sendable {
+    public var type: String
+    public var fingerprint: String
+    public init(type: String, fingerprint: String) {
+        self.type = type
+        self.fingerprint = fingerprint
     }
 }
 
@@ -106,6 +127,25 @@ enum Sock {
         }
     }
 
+    /// Like writeAll, but a closed peer is an error, never SIGPIPE.
+    @discardableResult
+    static func sendAll(_ fd: Int32, _ data: Data) -> Bool {
+        #if os(Linux)
+        let flags = Int32(MSG_NOSIGNAL)
+        #else
+        let flags: Int32 = 0
+        #endif
+        return data.withUnsafeBytes { raw -> Bool in
+            var off = 0
+            while off < raw.count {
+                let n = send(fd, raw.baseAddress! + off, raw.count - off, flags)
+                if n <= 0 { return false }
+                off += n
+            }
+            return true
+        }
+    }
+
     static func setTimeout(_ fd: Int32, seconds: Int) {
         var tv = timeval(tv_sec: seconds, tv_usec: 0)
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
@@ -118,6 +158,12 @@ public final class ControlServer {
     private var fd: Int32 = -1
     private var running = false
     private let handler: (ControlRequest) -> ControlResponse
+    /// What a "watch" client gets first and after each `broadcast()`. When
+    /// nil, "watch" is refused.
+    public var snapshot: (() -> ControlResponse)?
+    private let watchLock = NSLock()
+    /// Each watcher's socket and the last line it was sent.
+    private var watchers: [Int32: Data] = [:]
 
     public init(path: String = AppPaths.socket.path, handler: @escaping (ControlRequest) -> ControlResponse) {
         self.path = path
@@ -136,7 +182,7 @@ public final class ControlServer {
         let oldMask = umask(0o077)
         let r = Sock.withAddr(&addr) { bind(fd, $0, $1) }
         umask(oldMask)
-        guard r == 0, listen(fd, 8) == 0 else { close(fd); throw StartError.failed("bind \(path): errno \(errno)") }
+        guard r == 0, listen(fd, 16) == 0 else { close(fd); throw StartError.failed("bind \(path): errno \(errno)") }
         chmod(path, 0o600)
         running = true
         let t = Thread { [weak self] in self?.acceptLoop() }
@@ -153,17 +199,91 @@ public final class ControlServer {
                 if errno == EINTR { continue }
                 break
             }
-            Sock.setTimeout(c, seconds: 5)
-            var response = ControlResponse(ok: false, message: "Bad request.", tunnels: nil)
-            if let line = Sock.readLine(c), let req = try? JSONDecoder().decode(ControlRequest.self, from: line) {
-                response = handler(req)
+            // One thread per client, so a slow request (a test login) or a
+            // long-lived "watch" never holds up the others.
+            let t = Thread { [weak self] in
+                guard let self else { close(c); return }
+                self.serve(c)
             }
-            if var data = try? JSONEncoder().encode(response) {
-                data.append(0x0A)
-                Sock.writeAll(c, data)
-            }
-            close(c)
+            t.name = "tunnels.control.client"
+            t.start()
         }
+    }
+
+    private func serve(_ c: Int32) {
+        Sock.setTimeout(c, seconds: 5)
+        guard let line = Sock.readLine(c), let req = try? JSONDecoder().decode(ControlRequest.self, from: line) else {
+            reply(c, ControlResponse(ok: false, message: "Bad request."))
+            close(c)
+            return
+        }
+        if req.command == "watch", let snapshot {
+            watch(c, first: snapshot())
+            return
+        }
+        reply(c, handler(req))
+        close(c)
+    }
+
+    private func reply(_ c: Int32, _ r: ControlResponse) {
+        if var data = try? JSONEncoder().encode(r) {
+            data.append(0x0A)
+            Sock.sendAll(c, data)
+        }
+    }
+
+    /// Keeps the connection: one JSON line now and one per change, until the
+    /// client hangs up.
+    private func watch(_ c: Int32, first: ControlResponse) {
+        guard var data = try? Self.stable(first) else { close(c); return }
+        data.append(0x0A)
+        // No read timeout from here on: a watcher just sits there.
+        var none = timeval(tv_sec: 0, tv_usec: 0)
+        setsockopt(c, SOL_SOCKET, SO_RCVTIMEO, &none, socklen_t(MemoryLayout<timeval>.size))
+        watchLock.lock()
+        let ok = Sock.sendAll(c, data)
+        if ok { watchers[c] = data }
+        watchLock.unlock()
+        guard ok else { close(c); return }
+        var buf = [UInt8](repeating: 0, count: 256)
+        while running {
+            let n = read(c, &buf, buf.count)
+            if n > 0 { continue }
+            if n < 0 && errno == EINTR { continue }
+            break
+        }
+        watchLock.lock()
+        let mine = watchers.removeValue(forKey: c) != nil
+        watchLock.unlock()
+        if mine { close(c) }
+    }
+
+    /// Sorted keys, so the same snapshot is always the same bytes and an
+    /// unchanged one can be skipped.
+    private static func stable(_ r: ControlResponse) throws -> Data {
+        let e = JSONEncoder()
+        e.outputFormatting = .sortedKeys
+        return try e.encode(r)
+    }
+
+    /// Sends the current snapshot to every watcher, when it changed since the
+    /// last one. Safe from any thread.
+    public func broadcast() {
+        guard let snapshot, var data = try? Self.stable(snapshot()) else { return }
+        data.append(0x0A)
+        watchLock.lock()
+        defer { watchLock.unlock() }
+        var dead: [Int32] = []
+        for (w, last) in watchers where last != data {
+            if Sock.sendAll(w, data) { watchers[w] = data } else { dead.append(w) }
+        }
+        for w in dead { shutdown(w, Int32(SHUT_RDWR)) }
+        for w in dead { watchers[w] = nil; close(w) }
+    }
+
+    public var watcherCount: Int {
+        watchLock.lock(); defer { watchLock.unlock() }
+        return watchers.count
     }
 
     public func stop() {
@@ -172,6 +292,9 @@ public final class ControlServer {
         shutdown(fd, Int32(SHUT_RDWR))
         close(fd)
         unlink(path)
+        watchLock.lock()
+        for w in watchers.keys { shutdown(w, Int32(SHUT_RDWR)) }
+        watchLock.unlock()
     }
 }
 
@@ -183,6 +306,35 @@ public struct ControlClient {
     public var isServing: Bool { (try? send(ControlRequest(command: "ping"))) != nil }
 
     public enum ClientError: Error { case notRunning, badReply }
+
+    /// Calls `onUpdate` with the first snapshot and each change after it,
+    /// until the service goes away (then returns) or `onUpdate` returns false.
+    public func watch(_ onUpdate: (ControlResponse) -> Bool) throws {
+        let fd = socket(AF_UNIX, Sock.stream, 0)
+        guard fd >= 0, var addr = Sock.address(path) else { throw ClientError.notRunning }
+        defer { close(fd) }
+        Sock.setTimeout(fd, seconds: 5)
+        guard Sock.withAddr(&addr, { connect(fd, $0, $1) }) == 0 else { throw ClientError.notRunning }
+        var data = try JSONEncoder().encode(ControlRequest(command: "watch"))
+        data.append(0x0A)
+        Sock.writeAll(fd, data)
+        var none = timeval(tv_sec: 0, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &none, socklen_t(MemoryLayout<timeval>.size))
+        var pending = Data()
+        var buf = [UInt8](repeating: 0, count: 16384)
+        while true {
+            let n = read(fd, &buf, buf.count)
+            if n < 0 && errno == EINTR { continue }
+            if n <= 0 { return }
+            pending.append(contentsOf: buf[0..<n])
+            while let nl = pending.firstIndex(of: 0x0A) {
+                let line = pending[pending.startIndex..<nl]
+                pending = Data(pending[(nl + 1)...])
+                guard let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else { throw ClientError.badReply }
+                if !onUpdate(resp) { return }
+            }
+        }
+    }
 
     public func send(_ req: ControlRequest) throws -> ControlResponse {
         let fd = socket(AF_UNIX, Sock.stream, 0)

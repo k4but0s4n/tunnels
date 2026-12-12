@@ -86,7 +86,7 @@ public enum SSHCommandParser {
                             return .failure(.badForward(v))
                         }
                         if c == "L", let b = bindPrefix(v), !isLoopback(b) {
-                            notes.append("Tunnels opens port \(f.listenPort) on this Mac only, not on \(b).")
+                            notes.append("Tunnels opens port \(f.listenPort) on \(Wording.here) only, not on \(b).")
                         }
                         forwards.append(f)
                         chars = ""
@@ -150,7 +150,7 @@ public enum SSHCommandParser {
             notes.append("Left out \(ignored.joined(separator: ", ")). Tunnels sets its own safe options.")
         }
         if user == nil || user!.isEmpty {
-            notes.append("The command names no user. ssh would use this Mac's user name; enter the server's user.")
+            notes.append("The command names no user. ssh would use \(Wording.here)'s user name; enter the server's user.")
         }
         var agent: AgentKey?
         if let socket = agentSocket {

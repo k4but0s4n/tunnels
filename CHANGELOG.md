@@ -9,6 +9,19 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Tunnels for Linux, made for Omarchy.** A background service
+  (`tunnelsd`, a systemd user unit) runs your tunnels with exactly the same
+  anti-ban rules as the Mac app. On Omarchy 4.6 and later, an icon in the top
+  bar shows them at a glance and opens a panel in Omarchy's style and theme
+  (**Super + Ctrl + U**): pause, resume, reconnect, open, and see why one
+  stopped. Download the Linux `.tar.gz` from the release and run
+  `./install.sh`. See [Tunnels on Linux](docs/linux.md).
+- **`tunnels ui`**, a full-screen terminal interface (Linux and macOS).
+- New commands: `tunnels add`, `import`, `edit`, `remove`, `test`, `trust`,
+  `log`, `watch`, `pause-all` and `resume-all`, and `--json` for `list`.
+
 ### Fixed
 
 - A pasted command with a key like `-i ~/.ssh/id_ed25519` showed the key as

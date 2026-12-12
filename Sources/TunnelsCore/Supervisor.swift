@@ -275,7 +275,7 @@ public final class Supervisor {
                 }
             } catch {
                 limiter.refund(servers, at: at)
-                finish(false, "Could not start \(builder.sshPath): \(error.localizedDescription)", nil, .ssh)
+                finish(false, Wording.cannotStartSSH(builder.sshPath, error), nil, .ssh)
             }
         }
     }
@@ -346,7 +346,7 @@ public final class Supervisor {
                 onExit: { [weak self, q = queue] code in q.async { self?.exited(r, gen, code) } })
         } catch {
             limiter.refund(servers, at: t0)
-            fail(r, "Could not start \(builder.sshPath): \(error.localizedDescription)")
+            fail(r, Wording.cannotStartSSH(builder.sshPath, error))
             return
         }
         writePIDs()

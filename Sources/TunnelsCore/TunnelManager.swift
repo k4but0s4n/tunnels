@@ -17,6 +17,16 @@ public struct TunnelSummary: Codable, Equatable, Sendable {
     public var service: String?
     /// The first web page on this Mac, for "open".
     public var url: String?
+    /// Unix time the tunnel came up (state "up"), for a live "Up for…".
+    public var upSince: Double?
+    /// Unix time of the next try (state "waiting"), for a live countdown.
+    public var retryAt: Double?
+    /// "retry" or "loginLimit" while waiting.
+    public var waitReason: String?
+    /// What went wrong last, in plain words (failed, waiting).
+    public var problem: String?
+    /// user@host:port, for the detail line.
+    public var server: String?
 
     public init(id: UUID, name: String, paused: Bool, status: String, description: String,
                 state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil) {
@@ -166,12 +176,106 @@ public final class TunnelManager {
         let info = supervisor.allInfo()
         return tunnels.map { t in
             let state = info[t.id]?.state ?? (t.paused ? .paused : .connecting)
-            return TunnelSummary(id: t.id, name: t.name, paused: t.paused,
-                                 status: Wording.statusLine(state, now: now), description: Wording.describe(t),
-                                 state: state.key, route: Wording.route(t), kind: Wording.kind(t),
-                                 service: state.isUp ? serviceStatus?(t.id) : nil,
-                                 url: t.forwards.lazy.compactMap(\.localURL).first?.absoluteString)
+            var s = TunnelSummary(id: t.id, name: t.name, paused: t.paused,
+                                  status: Wording.statusLine(state, now: now), description: Wording.describe(t),
+                                  state: state.key, route: Wording.route(t), kind: Wording.kind(t),
+                                  service: state.isUp ? serviceStatus?(t.id) : nil,
+                                  url: t.forwards.lazy.compactMap(\.localURL).first?.absoluteString)
+            switch state {
+            case .up(let since): s.upSince = since.timeIntervalSince1970
+            case .waiting(let until, let reason):
+                s.retryAt = until.timeIntervalSince1970
+                s.waitReason = reason.rawValue
+                s.problem = info[t.id]?.lastProblem
+            case .failed(let m): s.problem = m
+            case .offline: s.problem = info[t.id]?.lastProblem
+            default: break
+            }
+            s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
+            return s
         }
+    }
+
+    /// The look of the bar icon for the whole list.
+    public func overall() -> OverallState {
+        let info = supervisor.allInfo()
+        return OverallState.from(tunnels.map { info[$0.id]?.state ?? ($0.paused ? .paused : .connecting) })
+    }
+
+    /// What "list", "status" and "watch" send.
+    public func statusResponse() -> ControlResponse {
+        ControlResponse(ok: true, tunnels: summaries(), overall: overall().rawValue)
+    }
+
+    /// Reads tunnels.json again (after `tunnels edit` changed it on disk).
+    public func reload() -> String? {
+        let loaded = store.load()
+        if let w = loaded.warning { return w }
+        mutate { $0 = loaded.tunnels }
+        return nil
+    }
+
+    // MARK: Server identity ("scan", then "trust")
+
+    private var scanned: [String: [ScannedHostKey]] = [:]
+    private let scanLock = NSLock()
+
+    /// The server whose identity a tunnel needs: its jump host when that is
+    /// unknown, else the server itself. Nil when both are known.
+    public static func unknownServer(of t: Tunnel, known: (String, Int) -> Bool = {
+        !HostKeys.knownFingerprints(host: $0, port: $1).isEmpty }) -> ServerKey? {
+        if let j = t.jump, !known(j.host, j.port) { return ServerKey(host: j.host, port: j.port) }
+        if !known(t.host, t.port) { return ServerKey(host: t.host, port: t.port) }
+        return nil
+    }
+
+    func scan(_ t: Tunnel) -> ControlResponse {
+        guard let server = Self.unknownServer(of: t) else {
+            return ControlResponse(ok: false, message: "\(Wording.thisComputer) already knows the servers \(t.name) uses. If it still stops, press Reconnect; a changed key is never replaced here.")
+        }
+        if t.jump != nil && server.host == t.host {
+            return ControlResponse(ok: false, message: Wording.hostKeyUnknown(t))
+        }
+        if let wait = supervisor.reserveConnection(to: [server]) {
+            return ControlResponse(ok: false, message: "Not asking now: " + Wording.loginLimitWait(wait, now: Date(), servers: [server]))
+        }
+        let keys = HostKeys.scan(host: server.host, port: server.port)
+        if keys.isEmpty {
+            return ControlResponse(ok: false, message: "\(server.description) did not answer with a key. Check that it is on and reachable, then try again.")
+        }
+        scanLock.lock(); scanned[server.description] = keys; scanLock.unlock()
+        return ControlResponse(ok: true, message: server.description,
+                               hostKeys: keys.map { HostKeyInfo(type: $0.shortType, fingerprint: $0.fingerprint) })
+    }
+
+    func trust(_ t: Tunnel, fingerprint: String) -> ControlResponse {
+        guard let server = Self.unknownServer(of: t) else {
+            return ControlResponse(ok: false, message: "\(Wording.thisComputer) already knows the servers \(t.name) uses.")
+        }
+        scanLock.lock(); let keys = scanned[server.description] ?? []; scanLock.unlock()
+        guard let key = keys.first(where: { $0.fingerprint == fingerprint }) else {
+            return ControlResponse(ok: false, message: "That fingerprint is not the one \(server.description) showed. Run the check again.")
+        }
+        do { try HostKeys.trust(key, host: server.host, port: server.port) } catch {
+            return ControlResponse(ok: false, message: "\(error)")
+        }
+        scanLock.lock(); scanned[server.description] = nil; scanLock.unlock()
+        let info = supervisor.allInfo()
+        for other in tunnels where other.servers.contains(server) && info[other.id]?.state.isFailed == true {
+            reconnect(other.id)
+        }
+        return ControlResponse(ok: true, message: "Trusted \(server.description).")
+    }
+
+    /// One login that runs `true`, within the login limit. Blocks.
+    func test(_ t: Tunnel) -> ControlResponse {
+        let done = DispatchSemaphore(value: 0)
+        final class Box: @unchecked Sendable { var outcome: TestOutcome? }
+        let box = Box()
+        supervisor.test(t) { box.outcome = $0; done.signal() }
+        _ = done.wait(timeout: .now() + 45)
+        guard let o = box.outcome else { return ControlResponse(ok: false, message: "The test did not finish.") }
+        return ControlResponse(ok: o.ok, message: o.message)
     }
 
     public func details(_ t: Tunnel) -> TunnelDetails {
@@ -185,8 +289,22 @@ public final class TunnelManager {
     /// Answers a control-socket request.
     public func handle(_ req: ControlRequest) -> ControlResponse {
         switch req.command {
-        case "list":
-            return ControlResponse(ok: true, message: nil, tunnels: summaries())
+        case "list", "status":
+            return statusResponse()
+        case "reload":
+            if let w = reload() { return ControlResponse(ok: false, message: w) }
+            return ControlResponse(ok: true, message: "Reloaded \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s").")
+        case "scan", "trust", "test":
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
+            let t: Tunnel
+            do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            switch req.command {
+            case "scan": return scan(t)
+            case "test": return test(t)
+            default:
+                guard let fp = req.fingerprint else { return ControlResponse(ok: false, message: "Say which fingerprint you checked.") }
+                return trust(t, fingerprint: fp)
+            }
         case "pause", "resume", "reconnect":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel: tunnels \(req.command) NAME", tunnels: nil) }
             do {
@@ -223,9 +341,11 @@ public final class TunnelManager {
             if !problems.isEmpty {
                 return ControlResponse(ok: false, message: problems.map(\.message).joined(separator: "\n"))
             }
-            if req.command == "add" { t.paused = false }
+            // "add" keeps the paused flag it was sent: imported tunnels
+            // arrive paused, so nothing logs in by surprise.
             upsert(t)
-            return ControlResponse(ok: true, message: req.command == "add" ? "Added \(t.name). Starting…" : "Saved \(t.name).")
+            let added = t.paused ? "Added \(t.name), paused." : "Added \(t.name). Starting…"
+            return ControlResponse(ok: true, message: req.command == "add" ? added : "Saved \(t.name).")
         case "remove":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             do {

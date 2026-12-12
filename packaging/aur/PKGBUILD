@@ -1,0 +1,39 @@
+# Maintainer: kabutosan <271223604+k4but0s4n@users.noreply.github.com>
+#
+# Not published yet: it goes to the AUR as tunnels-bin once a release has the
+# Linux downloads (see docs/releasing.md).
+#
+# tunnels-bin: the release download, repackaged. The binaries are static, so
+# no Swift runtime is needed. Update pkgver and the sha256sums with
+# scripts/update-aur.sh after each release.
+pkgname=tunnels-bin
+pkgver=1.0.0
+pkgrel=1
+pkgdesc="Keeps SSH tunnels up without getting you banned; with an Omarchy bar panel"
+arch=('x86_64' 'aarch64')
+url="https://github.com/k4but0s4n/tunnels"
+license=('MIT')
+depends=('openssh' 'gcc-libs' 'glibc')
+optdepends=('libnotify: desktop notifications outside Omarchy'
+            'curl: checks that a forwarded web service answers')
+provides=('tunnels')
+conflicts=('tunnels')
+source_x86_64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-aarch64.tar.gz")
+sha256sums_x86_64=('SKIP')
+sha256sums_aarch64=('SKIP')
+install=tunnels-bin.install
+
+package() {
+  cd "tunnels-$pkgver-linux-$CARCH"
+  install -Dm755 bin/tunnels "$pkgdir/usr/bin/tunnels"
+  install -Dm755 bin/tunnelsd "$pkgdir/usr/bin/tunnelsd"
+  sed 's|@BINDIR@|/usr/bin|g' systemd/tunnels.service |
+    install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/tunnels.service"
+  install -Dm755 install.sh "$pkgdir/usr/share/tunnels/install.sh"
+  install -Dm644 systemd/tunnels.service "$pkgdir/usr/share/tunnels/systemd/tunnels.service"
+  cp -R omarchy-plugin "$pkgdir/usr/share/tunnels/omarchy-plugin"
+  chmod -R u=rwX,go=rX "$pkgdir/usr/share/tunnels/omarchy-plugin"
+  install -Dm644 README.md "$pkgdir/usr/share/doc/tunnels/README.md"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -34,3 +34,22 @@ jobs:
         env:
           TUNNELS_REAL_SSHD: "1"
         run: .build/debug/TunnelsPackageTests.xctest
+
+  # The Omarchy bar plugin: its manifest against Omarchy's own rules, and the
+  # plain-JavaScript model behind the panel.
+  omarchy-plugin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - name: Model tests
+        run: node linux/tests/model.test.js
+      - name: Manifest
+        run: |
+          jq -e '.schemaVersion == 1 and .id == "k4but0s4n.tunnels"
+                 and (.entryPoints.service | test("^[A-Za-z]+\\.qml$"))
+                 and (.entryPoints.barWidget | test("^[A-Za-z]+\\.qml$"))' linux/omarchy-plugin/manifest.json
+          for f in $(jq -r '.entryPoints[]' linux/omarchy-plugin/manifest.json); do test -f "linux/omarchy-plugin/$f"; done
+          test -z "$(find linux/omarchy-plugin -type l)"
+      - name: Install script
+        run: bash -n linux/install.sh && shellcheck -S warning linux/install.sh scripts/build-linux.sh scripts/update-aur.sh

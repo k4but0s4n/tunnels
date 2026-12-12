@@ -21,6 +21,13 @@ var targets: [Target] = [
 
 var dependencies: [Package.Dependency] = []
 
+#if os(Linux)
+// tunnelsd: the Linux background service (systemd user unit) that runs the
+// tunnels for `tunnels`, `tunnels ui` and the Omarchy bar plugin.
+products.append(.executable(name: "tunnelsd", targets: ["tunnelsd"]))
+targets.append(.executableTarget(name: "tunnelsd", dependencies: ["TunnelsCore"]))
+#endif
+
 #if os(macOS)
 // Sparkle 2 (MIT): signed automatic updates for the menu bar app only. The
 // core and the `tunnels` command have no dependencies.

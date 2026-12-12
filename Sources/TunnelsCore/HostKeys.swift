@@ -79,7 +79,7 @@ public enum HostKeys {
         public var description: String {
             switch self {
             case .alreadyKnown:
-                return "This server already has a key in known_hosts. Tunnels never replaces a known key; if it changed, use ssh-keygen -R in Terminal first."
+                return "This server already has a key in known_hosts. Tunnels never replaces a known key; if it changed, use ssh-keygen -R in \(Wording.terminal) first."
             case .writeFailed(let m): return "Could not add the key to known_hosts: \(m)"
             }
         }
@@ -113,22 +113,21 @@ public enum HostKeys {
         }
     }
 
+    /// stdout when the command exits 0. `input` is handed over in a private
+    /// temporary file named "-"'s place (ssh-keygen reads files as well as
+    /// stdin), so no pipe is needed (see `Spawn`).
     static func run(_ path: String, _ args: [String], input: String? = nil) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        let inPipe = Pipe()
-        p.standardInput = input == nil ? FileHandle.nullDevice : inPipe
-        do { try p.run() } catch { return nil }
+        var args = args
+        var tmp: URL?
         if let input {
-            inPipe.fileHandleForWriting.write(Data(input.utf8))
-            try? inPipe.fileHandleForWriting.close()
+            let u = FileManager.default.temporaryDirectory.appendingPathComponent("tunnels-hostkey-\(UUID().uuidString)")
+            guard FileManager.default.createFile(atPath: u.path, contents: Data(input.utf8),
+                                                 attributes: [.posixPermissions: 0o600]) else { return nil }
+            tmp = u
+            args = args.map { $0 == "-" ? u.path : $0 }
         }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+        defer { if let tmp { try? FileManager.default.removeItem(at: tmp) } }
+        guard let r = Spawn.run(path, args) else { return nil }
+        return r.status == 0 ? r.stdout : nil
     }
 }

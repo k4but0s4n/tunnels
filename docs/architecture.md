@@ -1,11 +1,13 @@
 # Architecture
 
-Tunnels is one Swift package with no dependencies. It has three products:
+Tunnels is one Swift package with no dependencies. It has four products:
 
 ```
 Sources/TunnelsCore/   all the logic. Foundation only, so it also builds on Linux.
 Sources/TunnelsApp/    the SwiftUI menu bar app (macOS only)
-Sources/tunnels-cli/   the `tunnels` command
+Sources/tunnels-cli/   the `tunnels` command, and `tunnels ui` (the terminal interface)
+Sources/tunnelsd/      the Linux background service (Linux only)
+linux/                 the Omarchy bar plugin (QML), the systemd unit and install.sh
 Tests/TunnelsCoreTests/
 ```
 
@@ -93,6 +95,26 @@ The bundle is put together by `scripts/build-app.sh`. It holds
 `Contents/MacOS/Tunnels`, the command as `Contents/Helpers/tunnels`, and
 `Info.plist` with `LSUIElement`, so there is no Dock icon.
 
+## Linux
+
+On Linux, **tunnelsd** plays the app's part. It is a systemd user service
+that owns the same `TunnelManager` and `Supervisor`, so every rule in
+TunnelsCore applies unchanged.
+
+| File | What it does |
+| --- | --- |
+| `tunnelsd/main.swift` | Starts the manager and the control socket, sends desktop notifications, and stops every ssh child on SIGTERM. SIGHUP reloads `tunnels.json`. |
+| `tunnelsd/Watchers.swift` | Network changes from netlink (a default route appears or goes), wake from sleep (`CLOCK_BOOTTIME` running ahead of `CLOCK_MONOTONIC`), and notifications through `omarchy-notification-send` or `notify-send`. |
+| `tunnelsd/HealthChecker.swift` | The optional service checks ("Service answers"). |
+| `TunnelsCore/Spawn.swift` | Short helper commands (`ssh-add`, `ssh-keygen`, `curl`) through `posix_spawn`: Foundation's `Process` can hang on Linux while ssh children run. |
+| `tunnels-cli/TUI.swift` | `tunnels ui`, drawn with the terminal's 16 colours so it follows the theme. |
+| `linux/omarchy-plugin/` | The Omarchy bar plugin: `Service.qml` runs `tunnels watch` and keeps the latest state, `Panel.qml` is the icon and panel (built from Omarchy's own `qs.Ui` parts), `Model.js` the wording. |
+
+The control socket gains a `watch` request on both systems: the connection
+stays open and gets one JSON line per change (each watcher is sent a line
+only when its contents changed). That is what the bar plugin and
+`tunnels ui` read, so neither polls.
+
 ## Tests
 
 | File | What it covers |
@@ -104,3 +126,6 @@ The bundle is put together by `scripts/build-app.sh`. It holds
 | `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
 | `VersionTests.swift` | The `VERSION` file and the code agree, and the version is semantic. |
 | `HostKeyBudgetTests.swift` | Reading a host key counts against the same login limit, and a known key is never replaced. |
+| `ServiceTests.swift` | What the Linux service and the bar read: the live status fields, `watch` sending each change once, an imported tunnel staying paused, and trusting only the fingerprint that was shown. |
+
+`linux/tests/model.test.js` (run with Node) covers the bar plugin's wording.

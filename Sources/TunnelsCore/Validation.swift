@@ -33,9 +33,9 @@ public enum TunnelValidator {
         if let c = t.healthCheck {
             let localPorts = t.forwards.filter { $0.kind == .local }.map(\.listenPort)
             if localPorts.isEmpty {
-                p.append(Problem("The service check needs a forward from this Mac to the server. Add one, or turn the check off."))
+                p.append(Problem("The service check needs a forward from \(Wording.here) to the server. Add one, or turn the check off."))
             } else if !localPorts.contains(c.port) {
-                p.append(Problem("The service check must use one of this tunnel's ports on this Mac (\(localPorts.map(String.init).joined(separator: ", ")))."))
+                p.append(Problem("The service check must use one of this tunnel's ports on \(Wording.here) (\(localPorts.map(String.init).joined(separator: ", ")))."))
             }
         }
 
@@ -179,26 +179,30 @@ public struct StandardPreflight: Preflight {
 
     func keyCheck(_ path: String) -> String? {
         if TunnelValidator.keyProblem(path) != nil { return Wording.keyMissing(path) }
-        #if os(macOS)
+        // A key with a passphrase that no agent holds would make ssh offer it
+        // and fail: that costs a login at the server. Caught here, for free.
         if KeyInspector.isEncrypted(path: path) && !AgentCheck.keyIsUnlocked(path) {
             return Wording.keyNeedsAgent(path)
         }
-        #endif
         return nil
     }
 }
 
-#if os(macOS)
-/// Is a passphrase key usable without a prompt (in the agent, or loadable
-/// from the macOS Keychain)? Runs only local commands; nothing goes to the
+/// Is a passphrase key usable without a prompt? macOS: in the agent, or
+/// loadable from the Keychain. Linux: in the agent at $SSH_AUTH_SOCK (on
+/// Omarchy, gcr-ssh-agent). Runs only local commands; nothing goes to the
 /// server.
 enum AgentCheck {
     static func keyIsUnlocked(_ path: String) -> Bool {
         guard let fp = fingerprint(path) else { return true } // can't tell: let ssh try
         if agentFingerprints().contains(fp) { return true }
+        #if os(macOS)
         // Load keys whose passphrase is saved in the Keychain. Never prompts.
         _ = run("/usr/bin/ssh-add", ["--apple-load-keychain", "-q"])
         return agentFingerprints().contains(fp)
+        #else
+        return false
+        #endif
     }
 
     static func fingerprint(_ path: String) -> String? {
@@ -208,27 +212,21 @@ enum AgentCheck {
     }
 
     static func agentFingerprints() -> Set<String> {
+        #if os(Linux)
+        // No agent at all: nothing is unlocked.
+        guard let sock = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], !sock.isEmpty,
+              AgentList.isSocket(sock) else { return [] }
+        #endif
         guard let out = run("/usr/bin/ssh-add", ["-l", "-E", "sha256"]) else { return [] }
         return Set(out.split(separator: "\n").compactMap { $0.split(separator: " ").dropFirst().first.map(String.init) })
     }
 
+    /// stdout when the command exits 0. Never prompts: no askpass, no display.
     static func run(_ path: String, _ args: [String]) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        p.standardInput = FileHandle.nullDevice
-        var env = ProcessInfo.processInfo.environment
-        env.removeValue(forKey: "SSH_ASKPASS")
-        env["SSH_ASKPASS_REQUIRE"] = "never"
-        env.removeValue(forKey: "DISPLAY")
-        p.environment = env
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return p.terminationStatus == 0 ? String(decoding: data, as: UTF8.self) : nil
+        guard let r = Spawn.run(path, args, environment: [
+            "SSH_ASKPASS": nil, "SSH_ASKPASS_REQUIRE": "never", "DISPLAY": nil, "WAYLAND_DISPLAY": nil,
+        ]) else { return nil }
+        return r.status == 0 ? r.stdout : nil
     }
 }
-#endif
+

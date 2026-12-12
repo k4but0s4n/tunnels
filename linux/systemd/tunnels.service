@@ -1,0 +1,24 @@
+# Runs your tunnels in the background while you're logged in.
+# Installed by linux/install.sh (to ~/.config/systemd/user) or by a package
+# (to /usr/lib/systemd/user). Start it with:
+#   systemctl --user enable --now tunnels
+[Unit]
+Description=Tunnels: keeps your SSH tunnels up
+Documentation=https://github.com/k4but0s4n/tunnels/blob/main/docs/linux.md
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStart=@BINDIR@/tunnelsd
+ExecReload=/bin/kill -HUP $MAINPID
+# Omarchy's notification command lives in ~/.local/share/omarchy/bin, which
+# the user manager's PATH may not have yet when this starts.
+Environment=PATH=%h/.local/bin:%h/.local/share/omarchy/bin:/usr/local/bin:/usr/bin:/bin
+Restart=on-failure
+RestartSec=5
+# tunnelsd stops its ssh children itself on SIGTERM; give it time to.
+KillMode=mixed
+TimeoutStopSec=10
+
+[Install]
+WantedBy=default.target

@@ -146,6 +146,27 @@ or to move the key to another Mac:
 Copies built without the key (0.11.0 and earlier test builds) can't update
 themselves: install 1.0.0 by hand, once.
 
+## Linux
+
+Publishing the GitHub release starts the **Linux release** workflow. It builds
+`tunnels-X.Y.Z-linux-x86_64.tar.gz` and `-aarch64.tar.gz` (static binaries,
+the systemd unit, the Omarchy plugin and `install.sh`), each with a
+`.sha256`, and attaches them to the release. To build one locally:
+`scripts/build-linux.sh` on Linux, or `scripts/build-linux.sh --docker`.
+
+Then update the AUR package:
+
+```sh
+scripts/update-aur.sh X.Y.Z    # pkgver and sha256sums from the release
+```
+
+and, on Arch, copy `packaging/aur/*` into a clone of
+`ssh://aur@aur.archlinux.org/tunnels-bin.git`, run
+`makepkg --printsrcinfo > .SRCINFO`, commit and push.
+
+The Omarchy plugin's version in `linux/omarchy-plugin/manifest.json` follows
+`VERSION` (`scripts/bump-version.sh` sets it).
+
 ## Homebrew
 
 The cask is in `packaging/homebrew/tunnels.rb`. It is published in a tap,

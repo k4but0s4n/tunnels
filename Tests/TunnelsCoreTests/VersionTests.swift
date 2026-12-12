@@ -12,6 +12,15 @@ final class VersionTests: XCTestCase {
         XCTAssertEqual(file, TunnelsVersion.string)
     }
 
+    /// The Omarchy plugin's manifest carries the same version.
+    func testOmarchyPluginVersionMatches() throws {
+        let root = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("linux/omarchy-plugin/manifest.json"))
+        let manifest = try XCTUnwrap(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        XCTAssertEqual(manifest["version"] as? String, TunnelsVersion.string)
+    }
+
     /// Semantic versioning: MAJOR.MINOR.PATCH, with an optional -pre-release.
     func testVersionIsSemantic() {
         let re = try! NSRegularExpression(pattern: #"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$"#)

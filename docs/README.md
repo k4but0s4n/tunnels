@@ -8,6 +8,7 @@ ever getting your address banned by a server.
 | Page | What it covers |
 | --- | --- |
 | [Installing](installing.md) | System requirements, installing, the `tunnels` command, updating and removing |
+| [Tunnels on Linux](linux.md) | Installing on Linux, the Omarchy bar panel, `tunnels ui`, the service and the ssh agent |
 | [User guide](user-guide.md) | The menu, creating and editing tunnels, the three kinds of forward, jump hosts, keys, the log, notifications and settings |
 | [How Tunnels keeps you from being banned](staying-unbanned.md) | The exact ssh command, the login limits, reconnect timing and host keys |
 | [Command line](command-line.md) | `tunnels list`, `pause`, `resume`, `reconnect` and `--version` |
