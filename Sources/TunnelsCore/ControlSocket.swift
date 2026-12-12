@@ -10,9 +10,34 @@ import Glibc
 public struct ControlRequest: Codable, Equatable, Sendable {
     public var command: String
     public var name: String?
-    public init(command: String, name: String? = nil) {
+    /// For "add" and "update": the whole tunnel.
+    public var tunnel: Tunnel?
+    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil) {
         self.command = command
         self.name = name
+        self.tunnel = tunnel
+    }
+}
+
+/// Everything about one tunnel, for "get" (the TUI's detail view).
+public struct TunnelDetails: Codable, Equatable, Sendable {
+    public var tunnel: Tunnel
+    public var state: TunnelState
+    public var lastProblem: String?
+    public var log: [String]
+    public var events: [TunnelEvent]
+    public var service: String?
+    public var command: String
+
+    public init(tunnel: Tunnel, state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent],
+                service: String?, command: String) {
+        self.tunnel = tunnel
+        self.state = state
+        self.lastProblem = lastProblem
+        self.log = log
+        self.events = events
+        self.service = service
+        self.command = command
     }
 }
 
@@ -20,6 +45,14 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var ok: Bool
     public var message: String?
     public var tunnels: [TunnelSummary]?
+    public var details: TunnelDetails?
+
+    public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil) {
+        self.ok = ok
+        self.message = message
+        self.tunnels = tunnels
+        self.details = details
+    }
 }
 
 enum Sock {

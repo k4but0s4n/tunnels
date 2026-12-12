@@ -129,3 +129,53 @@ public enum Wording {
         return d == 1 ? "1 day" : "\(d) days"
     }
 }
+
+// MARK: - Short route words (the Mac panel's card, and the Linux TUI)
+
+extension Wording {
+    #if os(macOS)
+    static let thisComputer = "This Mac"
+    #else
+    static let thisComputer = "This computer"
+    #endif
+
+    /// "cloud-01" from "cloud-01.example.net"; addresses stay whole.
+    public static func shortHost(_ host: String) -> String {
+        if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return host }
+        return String(host.split(separator: ".").first ?? Substring(host))
+    }
+
+    static func isLoopbackHost(_ h: String) -> Bool {
+        ["localhost", "127.0.0.1", "::1", "[::1]"].contains(h.lowercased())
+    }
+
+    /// "This Mac :9443 → cloud-01 :9443", "+ 1 more", "via bastion".
+    public static func route(_ t: Tunnel) -> String {
+        guard let f = t.forwards.first else { return t.host }
+        let server = shortHost(t.host)
+        var s: String
+        switch f.kind {
+        case .local:
+            s = "\(thisComputer) :\(f.listenPort) → \(isLoopbackHost(f.targetHost) ? server : shortHost(f.targetHost)) :\(f.targetPort)"
+        case .remote:
+            s = "\(server) :\(f.listenPort) → \(isLoopbackHost(f.targetHost) ? thisComputer.lowercased() : shortHost(f.targetHost)) :\(f.targetPort)"
+        case .dynamic:
+            s = "Web proxy on \(thisComputer.lowercased()) :\(f.listenPort)"
+        }
+        if t.forwards.count > 1 { s += "  + \(t.forwards.count - 1) more" }
+        if let j = t.jump { s += " via \(shortHost(j.host))" }
+        return s
+    }
+
+    /// Forward, Reverse, SOCKS, Mixed.
+    public static func kind(_ t: Tunnel) -> String {
+        let kinds = Set(t.forwards.map(\.kind))
+        if kinds.count > 1 { return "Mixed" }
+        switch kinds.first {
+        case .local: return "Forward"
+        case .remote: return "Reverse"
+        case .dynamic: return "SOCKS"
+        case nil: return "Empty"
+        }
+    }
+}
