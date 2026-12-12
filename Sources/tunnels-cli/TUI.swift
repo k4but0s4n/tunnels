@@ -18,7 +18,7 @@ func runUI(select: String?, start: String? = nil) -> Never {
     if isatty(0) == 1 && isatty(1) == 1 {
         TUI(select: select, start: start).run()
     }
-    let me = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
+    let me = Spawn.selfPath
     var tail = [me, "ui"]
     if let s = select { tail += ["--select", s] }
     if let start { tail.append("--" + start) }
@@ -278,7 +278,7 @@ final class TUI {
 
     private var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return running }
 
-    private let selfPath = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath().path
+    private let selfPath = Spawn.selfPath
 
     private func pause() {
         print("\nPress Enter to go back.", terminator: "")

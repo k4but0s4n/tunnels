@@ -170,7 +170,7 @@ final class WakeWatcher: @unchecked Sendable {
 final class Notifier: @unchecked Sendable {
     /// The `tunnels` command next to this program, for the buttons.
     let cli: String = {
-        let me = URL(fileURLWithPath: CommandLine.arguments[0]).resolvingSymlinksInPath()
+        let me = URL(fileURLWithPath: Spawn.selfPath)
         let sibling = me.deletingLastPathComponent().appendingPathComponent("tunnels").path
         return access(sibling, X_OK) == 0 ? sibling : (Spawn.which("tunnels") ?? "tunnels")
     }()

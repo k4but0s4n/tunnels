@@ -54,6 +54,18 @@ public enum Spawn {
         return Output(status: code, stdout: String(decoding: data, as: UTF8.self))
     }
 
+    /// The full path of the running program. argv[0] is only "tunnels" when
+    /// it was found through $PATH, which is no use for starting it again.
+    public static var selfPath: String {
+        #if os(Linux)
+        if let p = try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe") { return p }
+        #endif
+        if let p = Bundle.main.executablePath { return URL(fileURLWithPath: p).resolvingSymlinksInPath().path }
+        let a = CommandLine.arguments[0]
+        if !a.contains("/"), let found = which(a) { return URL(fileURLWithPath: found).resolvingSymlinksInPath().path }
+        return URL(fileURLWithPath: a).resolvingSymlinksInPath().path
+    }
+
     /// The first executable called `name` in $PATH (or the usual system
     /// folders when $PATH is unset, as under some service managers).
     public static func which(_ name: String) -> String? {
