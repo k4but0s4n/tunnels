@@ -11,6 +11,13 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **"Update available" on the Mac, without a window popping up.** When a
+  scheduled check finds a new version, the panel shows a quiet row at the top
+  (**Install…** and **What's new**), the **⋯** menu offers **Install update
+  X…**, and one notification tells you once per version. **Install…** opens
+  the usual signed update. Settings → General → Updates → **Tell me when an
+  update is available** (on by default); turned off, Sparkle shows its own
+  window as before.
 - **`tunnels update` on Linux, for every distribution.** It installs the
   latest release the way you installed Tunnels: in place in your home
   folder for `get.sh` and the `.tar.gz`, through apt for the `.deb`, and
