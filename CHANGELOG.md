@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-11
+
 The first public release. Everything up to 0.11.0 was built and tested in
 private test builds; 1.0.0 makes the repository public, turns on signed
 automatic updates and adds Homebrew.
@@ -259,7 +261,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/k4but0s4n/tunnels/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/k4but0s4n/tunnels/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/k4but0s4n/tunnels/compare/v0.10.1...v0.10.2
 [0.10.1]: https://github.com/k4but0s4n/tunnels/compare/v0.10.0...v0.10.1
