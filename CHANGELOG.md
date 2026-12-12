@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [1.0.1] - 2026-12-12
+
 ### Fixed
 
 - A pasted command with a key like `-i ~/.ssh/id_ed25519` showed the key as
@@ -271,7 +273,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v1.0.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v1.0.1...HEAD
+[1.0.1]: https://github.com/k4but0s4n/tunnels/compare/v1.0.0...v1.0.1
 [1.0.0]: https://github.com/k4but0s4n/tunnels/compare/v0.11.0...v1.0.0
 [0.11.0]: https://github.com/k4but0s4n/tunnels/compare/v0.10.2...v0.11.0
 [0.10.2]: https://github.com/k4but0s4n/tunnels/compare/v0.10.1...v0.10.2
