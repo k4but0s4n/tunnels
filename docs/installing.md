@@ -12,10 +12,11 @@
 With Homebrew:
 
 ```sh
+brew trust k4but0s4n/tap                    # once: Homebrew asks you to trust taps that aren't its own
 brew install --cask k4but0s4n/tap/tunnels
 ```
 
-This installs the app and the `tunnels` command. Or by hand:
+This installs the app and the `tunnels` command. Tunnels then updates itself. Or by hand:
 
 1. Download `Tunnels-VERSION.dmg` from the
    [Releases page](https://github.com/k4but0s4n/tunnels/releases).

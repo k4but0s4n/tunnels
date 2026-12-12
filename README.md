@@ -32,8 +32,10 @@ account, no telemetry. Current version: see [VERSION](VERSION) and the
   [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), open it
   and drag Tunnels onto Applications. It is notarized by Apple, so it opens
   without a Gatekeeper warning. Each release lists the DMG's SHA-256.
-- **Homebrew:** `brew install --cask k4but0s4n/tap/tunnels` (also
-  installs the `tunnels` command).
+- **Homebrew:** `brew trust k4but0s4n/tap` once (Homebrew asks you to
+  trust a tap that isn't its own), then
+  `brew install --cask k4but0s4n/tap/tunnels`. This also installs the
+  `tunnels` command.
 
 Then open Tunnels from Applications: it lives in the menu bar. See
 [Installing](docs/installing.md) for details and uninstalling.

@@ -21,7 +21,8 @@ automatic updates and adds Homebrew.
   shows what's new and installs them itself. Every update is signed, and
   Tunnels checks the signature before installing. Settings → General →
   Updates, and **Check for Updates…** in the panel's **⋯** menu.
-- **Install with Homebrew:** `brew install --cask k4but0s4n/tap/tunnels`.
+- **Install with Homebrew:** `brew trust k4but0s4n/tap` once, then
+  `brew install --cask k4but0s4n/tap/tunnels`.
 
 ## [0.11.0] - 2026-12-11
 
