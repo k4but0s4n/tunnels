@@ -93,7 +93,11 @@ tunnel, `Esc` closes.
 ### In a terminal
 
 `tunnels ui` (or plain `tunnels` in a terminal) is the full-screen
-interface. It draws with your terminal's 16 colours, so it follows the
+interface. **n** opens the new-tunnel form (the panel's **+** opens it too):
+pick the kind, fill in the server, key and ports, or paste the ssh command
+you'd type and the fields fill in. Checks run as you type, and saving a
+tunnel to a server this computer doesn't know yet shows its fingerprint
+first. **e** edits a tunnel in the same form. It draws with your terminal's 16 colours, so it follows the
 Omarchy theme too. Press `?` there for every key.
 
 ```

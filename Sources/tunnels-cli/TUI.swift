@@ -51,6 +51,7 @@ final class TUI {
     private var messageIsError = false
     private var confirmDelete: UUID?
     private var showHelp = false
+    private var form: TunnelForm?
     private var original = termios()
 
     private var startAction: String?
@@ -61,7 +62,7 @@ final class TUI {
         enterScreen()
         startWatching()
         switch startAction {
-        case "new": suspended { newTunnel() }
+        case "new": openForm(nil)
         case "import": suspended { importHosts() }
         default: break
         }
@@ -133,12 +134,15 @@ final class TUI {
         return ok && ws.ws_col > 0 ? (Int(ws.ws_col), Int(ws.ws_row)) : (100, 30)
     }
 
-    enum Key: Equatable { case char(Character), up, down, enter, esc, other }
+    enum Key: Equatable {
+        case char(Character), text(String), ctrl(Character)
+        case up, down, left, right, enter, esc, tab, backtab, backspace, other
+    }
 
     private func readKey(timeoutMs: Int32) -> Key? {
         var p = pollfd(fd: 0, events: Int16(POLLIN), revents: 0)
         guard poll(&p, 1, timeoutMs) > 0 else { return nil }
-        var buf = [UInt8](repeating: 0, count: 16)
+        var buf = [UInt8](repeating: 0, count: 4096)
         let n = read(0, &buf, buf.count)
         guard n > 0 else { return nil }
         let bytes = Array(buf[0..<n])
@@ -147,13 +151,24 @@ final class TUI {
             switch bytes[2] {
             case 65: return .up
             case 66: return .down
+            case 67: return .right
+            case 68: return .left
+            case 90: return .backtab
             default: return .other
             }
         }
-        if bytes[0] == 13 || bytes[0] == 10 { return .enter }
-        if bytes[0] == 3 { return .char("q") } // Ctrl-C
-        if let s = String(bytes: bytes, encoding: .utf8), let c = s.first { return .char(c) }
-        return .other
+        if bytes.count == 1 {
+            switch bytes[0] {
+            case 13, 10: return .enter
+            case 9: return .tab
+            case 127, 8: return .backspace
+            case 1...26: return .ctrl(Character(UnicodeScalar(bytes[0] + 96)))
+            default: break
+            }
+        }
+        guard let s = String(bytes: bytes, encoding: .utf8), let c = s.first else { return .other }
+        // Several characters at once is a paste (or fast typing).
+        return s.count == 1 ? .char(c) : .text(s)
     }
 
     // MARK: Data
@@ -213,6 +228,14 @@ final class TUI {
 
     /// False to quit.
     private func handle(_ key: Key) -> Bool {
+        if let f = form {
+            switch f.handle(key) {
+            case .stay: break
+            case .cancel: form = nil
+            case .save(let t): form = nil; save(t, editing: f.editing != nil)
+            }
+            return true
+        }
         if showHelp { showHelp = false; return true }
         let t = current
         if let pending = confirmDelete {
@@ -221,7 +244,7 @@ final class TUI {
             return true
         }
         switch key {
-        case .char("q"), .esc: return false
+        case .char("q"), .esc, .ctrl("c"): return false
         case .down, .char("j"):
             lock.lock(); selected = min(selected + 1, max(0, tunnels.count - 1)); lock.unlock()
         case .up, .char("k"):
@@ -249,11 +272,18 @@ final class TUI {
         case .char("d"), .char("x"):
             if let t { confirmDelete = t.id; say("Delete \(t.name)? y to delete, any other key to keep it.", error: true) }
         case .char("n"):
-            suspended { newTunnel() }
+            openForm(nil)
         case .char("I"):
             suspended { importHosts() }
         case .char("e"):
-            if let t { suspended { _ = runAttached(selfPath, ["edit", t.id.uuidString]); pause() } }
+            if let t {
+                if let full = fullTunnel(t.id), TunnelForm.canEdit(full) {
+                    openForm(full)
+                } else {
+                    // Several forwards, or a key from an agent: the JSON editor.
+                    suspended { _ = runAttached(selfPath, ["edit", t.id.uuidString]); pause() }
+                }
+            }
         case .char("i"):
             if let t { suspended { _ = runAttached(selfPath, ["trust", t.id.uuidString]); pause() } }
         case .char("l"):
@@ -286,53 +316,60 @@ final class TUI {
         _ = readLine()
     }
 
-    /// The new-tunnel form, as plain prompts in the terminal.
-    private func newTunnel() {
-        func ask(_ q: String, _ def: String = "") -> String {
-            print(def.isEmpty ? "\(q): " : "\(q) [\(def)]: ", terminator: "")
-            fflush(stdout)
-            let a = (readLine() ?? "").trimmingCharacters(in: .whitespaces)
-            return a.isEmpty ? def : a
+    // MARK: The form
+
+    private func fullTunnel(_ id: UUID) -> Tunnel? {
+        if let r = try? ControlClient().send(ControlRequest(command: "get", name: id.uuidString)), let t = r.details?.tunnel { return t }
+        return TunnelStore().load().tunnels.first { $0.id == id }
+    }
+
+    private func openForm(_ t: Tunnel?) {
+        let f = TunnelForm(editing: t)
+        f.onChecksChanged = { [weak self] in
+            guard let self else { return }
+            self.lock.lock(); self.dirty = true; self.lock.unlock()
         }
-        print("\u{1B}[1;34mNew tunnel\u{1B}[0m\n")
-        print("Paste the ssh command you'd use, or press Enter to fill in the fields.")
-        let pasted = ask("ssh command")
-        var command = pasted
-        let name = ask("Name")
-        if command.isEmpty {
-            let kind = ask("Kind: (f)orward, (r)everse or (s)ocks", "f").lowercased()
-            let server = ask("Server, as user@host or user@host:port")
-            let defaultKey = ["id_ed25519", "id_ecdsa", "id_rsa"].map { NSHomeDirectory() + "/.ssh/" + $0 }
-                .first { FileManager.default.fileExists(atPath: $0) }.map { $0.replacingOccurrences(of: NSHomeDirectory(), with: "~") } ?? ""
-            let key = ask("Key", defaultKey)
-            let jump = ask("Jump host (optional)")
-            var forward = ""
-            switch kind.first {
-            case "r":
-                let remote = ask("Port to open on the server", "8080")
-                let local = ask("Send it to, on this computer", "localhost:3000")
-                forward = "-R \(remote):\(local.contains(":") ? local : "localhost:" + local)"
-            case "s":
-                forward = "-D " + ask("Local SOCKS port", "1080")
-            default:
-                let local = ask("Port on this computer", "9443")
-                let remote = ask("To, as seen from the server", "localhost:\(local)")
-                forward = "-L \(local):\(remote.contains(":") ? remote : "localhost:" + remote)"
+        form = f
+    }
+
+    /// Saves what the form made. A server this computer doesn't know yet is
+    /// met first (its fingerprint, then yes), with the tunnel paused, so the
+    /// first connection never fails on an unknown host key.
+    private func save(_ t: Tunnel, editing: Bool) {
+        let unknown = TunnelManager.unknownServer(of: t) != nil
+        var toSend = t
+        if unknown && !editing { toSend.paused = true }
+        guard let r = try? ControlClient().send(ControlRequest(command: editing ? "update" : "add", tunnel: toSend)) else {
+            // The service is not running: save the file; it starts with the service.
+            let store = TunnelStore()
+            var list = store.load().tunnels
+            if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t } else { list.append(t) }
+            do { try store.save(list); say("Saved \(t.name). It starts when \(serviceName) starts.") } catch {
+                say("Could not save: \(error)", error: true)
             }
-            var hostPart = server
-            var portPart = ""
-            if let colon = server.lastIndex(of: ":"), !server.contains("]"), Int(server[server.index(after: colon)...]) != nil {
-                hostPart = String(server[..<colon]); portPart = " -p " + server[server.index(after: colon)...]
-            }
-            command = "ssh \(forward)" + (key.isEmpty ? "" : " -i \(shellQuote(key))") + portPart
-                + (jump.isEmpty ? "" : " -J \(shellQuote(jump))") + " \(shellQuote(hostPart))"
+            return
         }
-        print("")
-        var argv = ["add"]
-        if !name.isEmpty { argv.append(name) }
-        argv += ["--", command]
-        _ = runAttached(selfPath, argv)
-        pause()
+        guard r.ok else { say(r.message ?? "Not saved.", error: true); return }
+        lock.lock(); selectName = t.name; lock.unlock()
+        if unknown {
+            suspended {
+                print("\u{1B}[1;34mMeet the server\u{1B}[0m\n")
+                var trusted = false
+                for _ in 0..<2 where TunnelManager.unknownServer(of: t) != nil {
+                    trusted = runAttached(selfPath, ["trust", t.id.uuidString]) == 0
+                    if !trusted { break }
+                }
+                if trusted && TunnelManager.unknownServer(of: t) == nil {
+                    if !editing && !t.paused { _ = try? ControlClient().send(ControlRequest(command: "resume", name: t.id.uuidString)) }
+                    print("\nTrusted. \(t.name) is starting.")
+                } else {
+                    print("\n\(t.name) is saved, paused. Press i on it to check the server again, then ↵ to start it.")
+                }
+                pause()
+            }
+        } else {
+            say(r.message ?? "Saved \(t.name).")
+        }
     }
 
     /// Lists the ssh config's hosts and imports the ones picked. They
@@ -352,10 +389,10 @@ final class TUI {
     // MARK: Drawing
 
     private static let esc = "\u{1B}["
-    private func c(_ code: String, _ s: String) -> String { "\(Self.esc)\(code)m\(s)\(Self.esc)0m" }
+    func c(_ code: String, _ s: String) -> String { "\(Self.esc)\(code)m\(s)\(Self.esc)0m" }
 
     /// Cuts or pads `s` (which may hold colour codes) to `w` visible columns.
-    private func fit(_ s: String, _ w: Int) -> String {
+    func fit(_ s: String, _ w: Int) -> String {
         var outS = ""
         var visible = 0
         var inEsc = false
@@ -515,6 +552,7 @@ final class TUI {
         screen.append(" " + keys.map { c("1", $0.0) + " " + c("90", $0.1) }.joined(separator: "  "))
 
         if help { screen = helpScreen(w, rows) }
+        if let f = form { screen = formScreen(f, w, rows) }
 
         var frame = "\(Self.esc)H"
         for (i, l) in screen.prefix(rows).enumerated() {
@@ -543,12 +581,20 @@ final class TUI {
         return outL
     }
 
+    private func formScreen(_ f: TunnelForm, _ w: Int, _ h: Int) -> [String] {
+        var screen = box(f.title, width: w, lines: f.render(self, width: w, height: h - 3), height: h - 2)
+        screen.append(f.message.isEmpty ? "" : " " + c(f.messageIsError ? "31" : "33", f.message))
+        let keys: [(String, String)] = [("⇥", "next field"), ("⇧⇥", "back"), ("← →", "kind"), ("^u", "clear"), ("^s", "save"), ("esc", "cancel")]
+        screen.append(" " + keys.map { c("1", $0.0) + " " + c("90", $0.1) }.joined(separator: "  "))
+        return screen
+    }
+
     private func helpScreen(_ w: Int, _ h: Int) -> [String] {
         let lines = [
             "j k ↑ ↓   move               ↵ space   pause or resume",
             "r         reconnect now      p P       pause all, resume all",
             "o         open its web page  t         one test login",
-            "n         new tunnel         e         edit in $EDITOR",
+            "n         new tunnel         e         edit",
             "i         trust a new server l         history and ssh output",
             "I         import ~/.ssh/config  d     delete",
             "q esc     quit",
