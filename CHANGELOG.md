@@ -11,6 +11,12 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **What's on this server?** One login lists the ports listening on a
+  tunnel's server, with the program and Docker container names, and
+  **Forward** adds one to the tunnel (**⋯ › What's on this server…** on the
+  Mac, `f` in `tunnels ui`, `tunnels ports NAME` and `tunnels forward NAME
+  PORT`). It counts as one login within the limit.
+
 - **A coloured badge on the menu bar icon.** Green with a check while a
   tunnel is up, yellow with a pause sign when everything is paused (or with
   circling arrows while reconnecting), red with "!" when a tunnel needs

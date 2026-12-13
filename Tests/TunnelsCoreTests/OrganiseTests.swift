@@ -117,6 +117,19 @@ final class OrganiseTests: XCTestCase {
         XCTAssertFalse(manager.handle(ControlRequest(command: "restore", name: "web")).ok)
     }
 
+    func testForwardCommandAddsOneForward() throws {
+        try start([tunnel("Web")])
+        let r = manager.handle(ControlRequest(command: "forward", name: "web", port: 5432, localPort: 25432))
+        XCTAssertTrue(r.ok, r.message ?? "")
+        XCTAssertEqual(manager.tunnels[0].forwards.count, 2)
+        XCTAssertEqual(manager.tunnels[0].forwards.last?.listenPort, 25432)
+        XCTAssertEqual(manager.tunnels[0].forwards.last?.targetPort, 5432)
+        let again = manager.handle(ControlRequest(command: "forward", name: "web", port: 5432))
+        XCTAssertEqual(again.message, "Web already reaches port 5432 on localhost:25432.")
+        XCTAssertEqual(manager.tunnels[0].forwards.count, 2)
+        XCTAssertFalse(manager.handle(ControlRequest(command: "forward", name: "web", port: 70000)).ok)
+    }
+
     func testUndoPutsItBackAsItWas() throws {
         var web = tunnel("Web")
         web.paused = false

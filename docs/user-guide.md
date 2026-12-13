@@ -209,6 +209,21 @@ The card shows **Service answers** in green, or **Service not answering ·
 5 min** in orange. Hover over it, or open the card, to read why. Editing the
 check, the name or **In the browser** does not restart the tunnel.
 
+## What's on this server
+
+Choose **What's on this server…** in a tunnel's **⋯** menu. Tunnels logs
+in once with that tunnel's key and lists the ports listening on the server:
+the port, the program when the server says (it only tells about your own
+user's programs), Docker containers by name, and whether the port is open
+on the server's network or only reachable on the server itself (so a tunnel
+is the only way in). **Forward** adds a forward from this Mac to that port,
+on the same number when it is free here (ports below 1024 move up by 8000,
+so 80 becomes 8080), and the tunnel reconnects to use it.
+
+The listing is one ordinary login, so it counts as one of the 3 logins
+allowed per server in 10 minutes. The command it runs only reads: `ss`
+(or `netstat`, or `lsof`) and `docker ps`.
+
 ## When it connects
 
 Two settings in the editor, under **When it connects**, decide when a tunnel

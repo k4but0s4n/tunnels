@@ -379,6 +379,41 @@ public final class TunnelManager {
         return ControlResponse(ok: o.ok, message: o.message)
     }
 
+    /// "What's on this server?" Blocks for at most 45 s.
+    func ports(_ t: Tunnel) -> ControlResponse {
+        let done = DispatchSemaphore(value: 0)
+        final class Box: @unchecked Sendable { var outcome: TestOutcome?; var listing: ServerPorts.Listing? }
+        let box = Box()
+        supervisor.serverPorts(t) { box.outcome = $0; box.listing = $1; done.signal() }
+        _ = done.wait(timeout: .now() + 45)
+        guard let o = box.outcome else { return ControlResponse(ok: false, message: "The server did not answer in time.") }
+        guard o.ok, let l = box.listing else { return ControlResponse(ok: false, message: o.message) }
+        return ControlResponse(ok: true, message: Wording.serverPortsSummary(l, host: t.host), serverPorts: l)
+    }
+
+    /// Local ports used by every tunnel's forwards here.
+    public var localPortsInUse: Set<Int> {
+        Set(tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
+    }
+
+    /// Adds a forward to `remote` on the tunnel's server, on `local` or a
+    /// suggested free port. Saves, which restarts the tunnel if it runs.
+    public func addForward(_ t: Tunnel, remote: Int, local: Int?) -> ControlResponse {
+        guard (1...65535).contains(remote) else { return ControlResponse(ok: false, message: "A port is a number from 1 to 65535.") }
+        if let f = ServerPorts.existingForward(in: t, to: remote) {
+            return ControlResponse(ok: true, message: "\(t.name) already reaches port \(remote) on localhost:\(f.listenPort).")
+        }
+        let port = local ?? ServerPorts.suggestedLocalPort(for: remote, taken: localPortsInUse)
+        let updated = ServerPorts.adding(remote, local: port, to: t)
+        let others = tunnels.filter { $0.id != t.id }
+        let held = Set(t.forwards.filter { $0.kind != .remote }.map(\.listenPort))
+        if let p = TunnelValidator.validate(updated, others: others, portsHeldByThisTunnel: held).first(where: { !$0.isWarning }) {
+            return ControlResponse(ok: false, message: p.message)
+        }
+        upsert(updated)
+        return ControlResponse(ok: true, message: Wording.forwardAdded(remote: remote, local: port, tunnel: t))
+    }
+
     public func details(_ t: Tunnel) -> TunnelDetails {
         let info = supervisor.info(t.id)
         let state = info?.state ?? (t.paused ? .paused : .connecting)
@@ -405,6 +440,13 @@ public final class TunnelManager {
         case "reload":
             if let w = reload() { return ControlResponse(ok: false, message: w) }
             return ControlResponse(ok: true, message: "Reloaded \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s").")
+        case "ports", "forward":
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
+            let t: Tunnel
+            do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            if req.command == "ports" { return ports(t) }
+            guard let remote = req.port else { return ControlResponse(ok: false, message: "Say which port on the server.") }
+            return addForward(t, remote: remote, local: req.localPort)
         case "scan", "trust", "test":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             let t: Tunnel
