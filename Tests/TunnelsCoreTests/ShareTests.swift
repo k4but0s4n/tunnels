@@ -112,7 +112,7 @@ final class ShareTests: XCTestCase {
         wait(for: [done], timeout: 20)
         XCTAssertEqual(check?.directPossible, true)
         XCTAssertEqual(check?.forwardingAllowed, true)
-        XCTAssertEqual(check?.webServers, ["caddy"])
+        XCTAssertEqual(check?.webServers.first, "caddy", "first; the runner may have its own httpd too")
         XCTAssertEqual(check?.usedPorts, [8000])
         XCTAssertEqual(check?.complete, true)
     }
