@@ -271,7 +271,7 @@ public final class TunnelManager {
                                   status: Wording.statusLine(state, now: now), description: Wording.describe(t),
                                   state: state.key, route: Wording.route(t), kind: Wording.kind(t),
                                   service: state.isUp ? serviceStatus?(t.id) : nil,
-                                  url: t.forwards.lazy.compactMap(\.localURL).first?.absoluteString)
+                                  url: t.publicURL ?? t.forwards.lazy.compactMap(\.localURL).first?.absoluteString)
             switch state {
             case .up(let since): s.upSince = since.timeIntervalSince1970
             case .waiting(let until, let reason):
@@ -286,7 +286,7 @@ public final class TunnelManager {
             }
             s.group = t.group
             s.connections = info[t.id]?.connections
-            s.mode = Wording.modeLine(t)
+            s.mode = Wording.modeLine(t, now: now)
             s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
             return s
         }
@@ -391,6 +391,33 @@ public final class TunnelManager {
         return ControlResponse(ok: true, message: Wording.serverPortsSummary(l, host: t.host), serverPorts: l)
     }
 
+    /// The server check for sharing. Blocks for at most 45 s.
+    func shareCheck(_ t: Tunnel) -> ControlResponse {
+        let done = DispatchSemaphore(value: 0)
+        final class Box: @unchecked Sendable { var outcome: TestOutcome?; var check: Share.Check? }
+        let box = Box()
+        supervisor.shareCheck(t) { box.outcome = $0; box.check = $1; done.signal() }
+        _ = done.wait(timeout: .now() + 45)
+        guard let o = box.outcome else { return ControlResponse(ok: false, message: "The server did not answer in time.") }
+        guard o.ok, let c = box.check else { return ControlResponse(ok: false, message: o.message) }
+        return ControlResponse(ok: true, message: Wording.shareCheckSummary(c, host: t.host), shareCheck: c)
+    }
+
+    /// Pauses every tunnel whose `stopsAt` has passed (a share that should
+    /// end). Returns them, for a notification.
+    @discardableResult
+    public func expireShares(now: Date = Date()) -> [Tunnel] {
+        var ended: [Tunnel] = []
+        for t in tunnels {
+            guard let at = t.stopsAt, at <= now else { continue }
+            var u = t
+            u.stopsAt = nil
+            if !u.paused { u.paused = true; ended.append(t) }
+            upsert(u)
+        }
+        return ended
+    }
+
     /// Local ports used by every tunnel's forwards here.
     public var localPortsInUse: Set<Int> {
         Set(tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
@@ -440,6 +467,9 @@ public final class TunnelManager {
         case "reload":
             if let w = reload() { return ControlResponse(ok: false, message: w) }
             return ControlResponse(ok: true, message: "Reloaded \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s").")
+        case "share-check":
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
+            do { return shareCheck(try find(name)) } catch { return ControlResponse(ok: false, message: "\(error)") }
         case "ports", "forward":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             let t: Tunnel

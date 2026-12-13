@@ -16,6 +16,9 @@ public enum Wording {
             }
             return "Forward local port \(f.listenPort) to \(f.targetHost) port \(f.targetPort), through the server"
         case .remote:
+            if let u = f.publicURL {
+                return "Share \(here)'s port \(f.targetPort) at \(u)"
+            }
             let on = f.needsGatewayPorts ? "the server's port \(f.listenPort) (on \(f.bindAddress!))" : "the server's port \(f.listenPort)"
             if isLoopback(f.targetHost) {
                 return "Send \(on) back to \(here)'s port \(f.targetPort)"
@@ -96,8 +99,9 @@ public enum Wording {
     }
 
     /// How a tunnel connects, when it isn't simply "all the time".
-    public static func modeLine(_ t: Tunnel) -> String? {
+    public static func modeLine(_ t: Tunnel, now: Date = Date()) -> String? {
         var parts: [String] = []
+        if let at = t.stopsAt { parts.append(stopsLine(at, now: now)) }
         if let d = t.onDemand { parts.append("On demand, stops after \(d.idleMinutes) min unused") }
         if let r = t.networkRule {
             let list = r.networks.joined(separator: ", ")
@@ -271,5 +275,49 @@ extension Wording {
     /// "Added: localhost:5432 on this Mac → port 5432 on the server. Web restarts to use it."
     public static func forwardAdded(remote: Int, local: Int, tunnel t: Tunnel) -> String {
         "Added: localhost:\(local) on \(here) → port \(remote) on \(t.host)." + (t.paused ? "" : " \(t.name) reconnects to use it.")
+    }
+
+    // MARK: Sharing
+
+    /// "30m", "2h", "1d", "90" (minutes) → seconds.
+    public static func parseDuration(_ s: String) -> TimeInterval? {
+        let t = s.trimmingCharacters(in: .whitespaces).lowercased()
+        guard let unit = t.last else { return nil }
+        if let n = Double(t), n > 0 { return n * 60 }
+        guard let n = Double(t.dropLast()), n > 0 else { return nil }
+        switch unit {
+        case "m": return n * 60
+        case "h": return n * 3600
+        case "d": return n * 86400
+        default: return nil
+        }
+    }
+
+    /// "Sharing stopped: Share :3000 reached its end time and is paused."
+    public static func shareEnded(_ name: String) -> String {
+        "\(name) reached its end time and is paused, so the link no longer works. Resume it to share again."
+    }
+
+    /// "Stops in 2 h" / "Stopped".
+    public static func stopsLine(_ at: Date, now: Date = Date()) -> String {
+        let left = at.timeIntervalSince(now)
+        return left > 0 ? "Stops sharing in \(duration(left))" : "Sharing time is up"
+    }
+
+    /// A short summary of a server check.
+    public static func shareCheckSummary(_ c: Share.Check, host: String) -> String {
+        var parts: [String] = []
+        switch c.forwardingAllowed {
+        case .some(false): parts.append("reverse forwards are turned off")
+        case .some(true): parts.append("reverse forwards allowed")
+        case .none: parts.append("reverse forwards probably allowed (the setting couldn't be read)")
+        }
+        switch c.directPossible {
+        case .some(true): parts.append("direct sharing possible (GatewayPorts \(c.gatewayPorts ?? ""))")
+        case .some(false): parts.append("direct sharing off (GatewayPorts \(c.gatewayPorts ?? "no"))")
+        case .none: break
+        }
+        parts.append(c.webServers.isEmpty ? "no web server found" : "web server: " + c.webServers.joined(separator: ", "))
+        return "\(host): " + parts.joined(separator: "; ") + "."
     }
 }

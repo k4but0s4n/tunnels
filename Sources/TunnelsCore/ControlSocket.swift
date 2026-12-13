@@ -70,10 +70,12 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var removed: [RemovedSummary]?
     /// For "ports": what listens on the server.
     public var serverPorts: ServerPorts.Listing?
+    /// For "share-check": what the server allows for sharing.
+    public var shareCheck: Share.Check?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
                 overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,
-                serverPorts: ServerPorts.Listing? = nil) {
+                serverPorts: ServerPorts.Listing? = nil, shareCheck: Share.Check? = nil) {
         self.ok = ok
         self.message = message
         self.tunnels = tunnels
@@ -83,6 +85,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.update = update
         self.removed = removed
         self.serverPorts = serverPorts
+        self.shareCheck = shareCheck
     }
 }
 

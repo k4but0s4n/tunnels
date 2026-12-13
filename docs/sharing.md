@@ -1,0 +1,76 @@
+# Sharing a port through your own server
+
+Tunnels can give a port on your computer a public address, such as
+`https://share.example.net`, through **your own server**: a reverse forward
+from the server back to your computer, and a web server on the server that
+answers on the address. Nothing goes through anyone else's relay, there is
+no account, and nothing is capped.
+
+Use it to show a dev server to someone, receive webhooks, or try a site on a
+phone.
+
+## What you need
+
+- A tunnel to your server that already works (its key, user and jump host
+  are reused).
+- For HTTPS (recommended): a domain or subdomain pointing at the server, and
+  [Caddy](https://caddyserver.com) on the server (nginx works too). Caddy
+  gets the HTTPS certificate by itself.
+- On the server, `AllowTcpForwarding` must allow reverse forwards (it does
+  unless someone turned it off).
+
+## On the Mac
+
+1. In a tunnel's **⋯** menu, choose **Share a port from this Mac…**
+2. Enter the port on this Mac (say 3000), the address people will open, and
+   how long to share it.
+3. **Check the server** logs in once and tells you whether the server allows
+   it, which web server it has, and a free port there.
+4. Copy the Caddy settings shown, add them to `/etc/caddy/Caddyfile` on the
+   server, and reload Caddy (`sudo systemctl reload caddy`).
+5. **Share**. The share appears as its own tunnel, with the address, a Copy
+   button and a QR code. Pause it to stop sharing; it pauses by itself at the
+   end time you chose.
+
+## From the command line
+
+```
+tunnels share-check Cloud                       # one login: what the server allows
+tunnels share Cloud 3000 --url share.example.net --for 8h
+tunnels share Cloud 5173 --direct --for 1h      # plain HTTP, see below
+tunnels pause "Share :3000"                     # stop sharing
+tunnels remove "Share :3000"
+```
+
+`tunnels share` prints the Caddy settings to add, and a QR code when
+`qrencode` is installed.
+
+## The Caddy settings
+
+```
+share.example.net {
+    reverse_proxy 127.0.0.1:8000
+}
+```
+
+`8000` is the port on the server that the share listens on. It listens on
+the server's loopback only, so the only way in from the internet is through
+Caddy, over HTTPS.
+
+## Directly, without a web server
+
+**Directly (HTTP)** makes the share listen on all the server's addresses:
+`http://server:8000`. It needs `GatewayPorts clientspecified` in the
+server's `/etc/ssh/sshd_config` (then reload sshd), the port open in the
+server's firewall, and it is plain HTTP that anyone who finds the address
+can open. Use it for a quick test only.
+
+## Safety
+
+- Anyone with the address can open the shared port while the share is up.
+  Share a dev server, not your computer's admin pages.
+- Pick an end time; a share pauses itself when it's reached.
+- To require a password, add `basic_auth` to the Caddy settings (see
+  Caddy's documentation).
+- The share counts toward the same login limit as every tunnel: one login
+  when it starts.

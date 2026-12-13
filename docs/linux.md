@@ -281,6 +281,12 @@ in your ssh agent" without contacting the server.
 login, and `tunnels forward NAME PORT` adds a forward to one of them. In
 `tunnels ui`, press `f` on a tunnel, pick a port and press ↵.
 
+### Sharing a port
+
+`tunnels share NAME 3000 --url share.example.net --for 8h` shares port 3000
+on this computer at that address, through NAME's server. See
+[Sharing](sharing.md).
+
 ### On demand and Wi-Fi rules
 
 `tunnels on-demand NAME 10` and `tunnels networks NAME only Home` work the

@@ -106,6 +106,9 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.now = Date()
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
+                if self.tunnels.contains(where: { $0.stopsAt != nil }) {
+                    for t in self.manager.expireShares(now: self.now) { Notifier.shared.post(.shareEnded(t)) }
+                }
             }
         }
         refresh()
@@ -138,6 +141,7 @@ final class AppModel: ObservableObject {
         case onboarding
         case test(UUID?)
         case ports(UUID)
+        case share(UUID)
         case trust(TrustTarget)
     }
 
@@ -152,6 +156,7 @@ final class AppModel: ObservableObject {
         case .onboarding: openWindow(id: "onboarding")
         case .test(let id): if let id { openWindow(id: "test", value: id) }
         case .ports(let id): openWindow(id: "ports", value: id)
+        case .share(let id): openWindow(id: "share", value: id)
         case .trust(let t): openWindow(id: "trust", value: t)
         }
     }
@@ -250,6 +255,15 @@ final class AppModel: ObservableObject {
         let r = manager.addForward(t, remote: remote, local: nil)
         refresh()
         return r
+    }
+
+    /// Adds a share tunnel (Share a port from this Mac).
+    func addShare(_ t: Tunnel) -> String? {
+        let problems = TunnelValidator.validate(t, others: tunnels).filter { !$0.isWarning }
+        if let p = problems.first { return p.message }
+        manager.upsert(t)
+        refresh()
+        return nil
     }
 
     func save(_ t: Tunnel) {
