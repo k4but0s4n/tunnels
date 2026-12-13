@@ -76,7 +76,7 @@ struct StatusLook {
             return StatusLook(symbol: "pause.circle.fill", color: .secondary, words: "Paused")
         case .standby(let reason):
             return StatusLook(symbol: reason == .onDemand ? "bolt.horizontal.circle" : "wifi.circle",
-                              color: .secondary, words: Wording.statusLine(state, now: now))
+                              color: .secondary, words: Wording.statusLine(s, now: now))
         case .failed:
             return StatusLook(symbol: "exclamationmark.triangle.fill", color: .red, words: "Stopped")
         }
