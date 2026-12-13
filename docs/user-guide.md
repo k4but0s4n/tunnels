@@ -36,15 +36,17 @@ Tunnels reads `~/.ssh/config`, but never writes to it.
 ## The panel
 
 Click the Tunnels icon in the menu bar: a line drawing of a hill with a
-tunnel at its foot. A small mark at its top right tells you the overall
-state, so you can read it without relying on colour:
+tunnel at its foot. A small round badge at its top right tells you the
+overall state. Each badge has its own symbol as well as its colour, so you
+can read it without relying on colour:
 
-| Mark | Meaning |
+| Badge | Meaning |
 | --- | --- |
-| No mark | All tunnels are up, or there are none yet. |
-| Circling arrows | At least one tunnel is connecting or reconnecting. |
-| "!" in a dot | A tunnel needs you. |
-| Pause sign, with the hill dimmed | All tunnels are paused. |
+| Green, with a check | At least one tunnel is up, or ready on demand. |
+| Yellow, with circling arrows | Nothing is up yet: a tunnel is connecting or reconnecting. |
+| Yellow, with a pause sign | Every tunnel is paused, or held by its Wi-Fi rule. |
+| Red, with "!" | A tunnel needs you. Red shows even when others are up. |
+| No badge | There are no tunnels yet. |
 
 At the top of the panel is a summary, such as "2 up · 1 reconnecting · 1
 needs you", and **Pause all** or **Resume all**.
@@ -207,6 +209,39 @@ The card shows **Service answers** in green, or **Service not answering ·
 5 min** in orange. Hover over it, or open the card, to read why. Editing the
 check, the name or **In the browser** does not restart the tunnel.
 
+## When it connects
+
+Two settings in the editor, under **When it connects**, decide when a tunnel
+logs in at all.
+
+**Only while something uses it** (on demand). Tunnels holds the tunnel's
+ports on this Mac itself and starts ssh when an app first connects to one.
+The first connection waits the second or two the login takes; after that
+everything goes straight through. With no connection open for the minutes
+you chose (10 by default), ssh stops and the tunnel shows **Ready · connects
+when used** again. While it is up, the card says how many connections are
+open. Each start is one login, so the limit of 3 logins per server in 10
+minutes still holds. It needs a forward or a SOCKS proxy on this Mac (a
+reverse forward has nothing to wait for here), and it can't be used with
+**Check that the service answers**, which would keep it connected all the
+time.
+
+**Depends on the Wi-Fi network.** Choose **Only on these networks** (say,
+home and the studio) or **Not on these networks** (say, a café, or the office
+where you don't need it). **Add "…"** adds the network this Mac is on now,
+**Saved networks** lists the ones this Mac has joined before, and you can
+also type a name.
+On any other network the tunnel shows **Held on this network** and nothing
+logs in; it starts by itself when you join an allowed one. With no Wi-Fi, or
+when the name can't be read, this Mac counts as on none of the networks
+listed.
+
+macOS treats the Wi-Fi name as location, so the first time a tunnel has a
+network rule, macOS asks to allow Location Services for Tunnels. Tunnels
+reads only the network's name, never where you are. If you say no, allow it
+later with **Open Settings** in the editor (System Settings › Privacy &
+Security › Location Services).
+
 ## The three kinds of forward
 
 One tunnel is one SSH connection, and it can carry several forwards.
@@ -339,6 +374,8 @@ gives, then check the new identity.
 | **Reconnecting in 40 s** | emptying ring | The connection dropped. Tunnels tries again after the [wait](staying-unbanned.md#reconnecting). |
 | **Waiting 6 min · login limit** | hourglass | This server has had 3 logins in the last 10 minutes. Tunnels holds back until the oldest of them is more than 10 minutes old. |
 | **Waiting for the network** | crossed-out Wi-Fi | The Mac is offline or asleep. Tunnels tries again as soon as the network is back. |
+| **Ready · connects when used** | bolt circle | An on-demand tunnel, waiting for an app to connect. Nothing is wrong. |
+| **Held on this network** | Wi-Fi circle | Its network rule doesn't allow this network. It starts when you join one that is. |
 | **Paused** | pause circle | You paused it. |
 | **Stopped** | warning triangle | Stopped for good until you act. The card says why. See [Troubleshooting](troubleshooting.md). |
 

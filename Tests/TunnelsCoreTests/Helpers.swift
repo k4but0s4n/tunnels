@@ -68,6 +68,15 @@ final class FakeSSH {
           hostkey) echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2; echo "Host key verification failed." >&2; exit 255 ;;
           unreachable) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
           test) exit 0 ;;
+          echo)
+            # Logs in, then answers on the -L port: each line comes back
+            # with "echo: " in front, like a service behind the tunnel.
+            port=$(echo "$*" | sed -n 's/.*-L \\([0-9]*\\):.*/\\1/p')
+            echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2
+            exec perl -MIO::Socket::INET -e '
+              my $s = IO::Socket::INET->new(LocalAddr => "127.0.0.1", LocalPort => $ARGV[0], Listen => 5, ReuseAddr => 1) or die;
+              while (my $c = $s->accept) { if (fork() == 0) { while (my $l = <$c>) { print $c "echo: $l" } exit 0 } close $c }
+            ' "$port" ;;
         esac
         """
         try script.write(toFile: path, atomically: true, encoding: .utf8)

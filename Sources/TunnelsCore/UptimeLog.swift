@@ -52,7 +52,7 @@ public struct UptimeLog: Sendable {
     public static func kind(_ s: TunnelState) -> String {
         switch s {
         case .up: return "up"
-        case .paused: return "paused"
+        case .paused, .standby: return "paused"
         default: return "down"
         }
     }

@@ -24,6 +24,10 @@ public struct Policy: Sendable {
     public var maxEvents = 200
     /// SIGTERM, then SIGKILL after this long.
     public var killGrace: TimeInterval = 2
+    /// On demand: seconds in one "idle minute" (tests shrink it).
+    public var idleMinute: TimeInterval = 60
+    /// On demand: how often to look for an idle tunnel.
+    public var idleCheckEvery: TimeInterval = 15
 
     public init() {}
     public static let standard = Policy()
@@ -50,6 +54,11 @@ public final class Supervisor {
         var downSince: Date?
         var everUp = false
         var lastProblem: String?
+        /// On demand: the listening relay, and whether something asked for
+        /// the connection since it last went idle.
+        var relay: DemandRelay?
+        var demanded = false
+        var idleGen = 0
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -72,6 +81,8 @@ public final class Supervisor {
     private var online = true
     private var sleeping = false
     private var shutDown = false
+    /// The Wi-Fi name this computer is on (nil: wired, none, or unknown).
+    private var networkName: String?
     private let pidFile: URL?
 
     /// Something changed (state, log). Called on the supervisor's queue.
@@ -109,7 +120,7 @@ public final class Supervisor {
             guard !shutDown else { return }
             let ids = Set(tunnels.map(\.id))
             for id in order where !ids.contains(id) {
-                if let r = runners[id] { cancelTimer(r); stopChild(r) }
+                if let r = runners[id] { cancelTimer(r); stopChild(r); stopRelay(r) }
                 runners[id] = nil
             }
             order = tunnels.map(\.id)
@@ -124,9 +135,13 @@ public final class Supervisor {
                     } else if !t.paused && old.configurationOnly != t.configurationOnly {
                         // Edited while running: start over with the new settings.
                         stopChild(r)
+                        stopRelay(r)
                         r.failures.reset()
                         r.retries = 0
                         start(r)
+                    } else if !t.paused && old.networkRule != t.networkRule {
+                        let allowed = t.networkRule?.allows(networkName) ?? true
+                        if r.state == .standby(.network) ? allowed : !allowed { start(r) }
                     }
                 } else {
                     let r = Runner(t, policy: policy)
@@ -145,9 +160,31 @@ public final class Supervisor {
             stopChild(r)
             r.failures.reset()
             r.retries = 0
+            // On demand: "reconnect" means connect now, as if it was used.
+            if r.tunnel.onDemand != nil && !r.demanded { r.demanded = true; scheduleIdleCheck(r) }
             start(r)
         }
     }
+
+    /// The Wi-Fi name this computer is on now (nil: wired, none or unknown).
+    /// Tunnels with a network rule start or stand by to match.
+    public func setNetworkName(_ name: String?) {
+        sync {
+            let n = name.flatMap { $0.isEmpty ? nil : $0 }
+            guard n != networkName else { return }
+            networkName = n
+            for id in order {
+                guard let r = runners[id], !r.tunnel.paused, let rule = r.tunnel.networkRule else { continue }
+                let allowed = rule.allows(n)
+                if r.state == .standby(.network) ? allowed : !allowed {
+                    r.retries = 0
+                    start(r)
+                }
+            }
+        }
+    }
+
+    public var currentNetworkName: String? { sync { networkName } }
 
     public func setNetwork(online isOnline: Bool) {
         sync {
@@ -175,7 +212,7 @@ public final class Supervisor {
         sync {
             guard let r = runners[id] else { return nil }
             return RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
-                               events: r.events.items, pid: r.child?.pid)
+                               events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections)
         }
     }
 
@@ -184,7 +221,7 @@ public final class Supervisor {
             var out: [UUID: RuntimeInfo] = [:]
             for (id, r) in runners {
                 out[id] = RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
-                                      events: r.events.items, pid: r.child?.pid)
+                                      events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections)
             }
             return out
         }
@@ -203,6 +240,7 @@ public final class Supervisor {
             var list: [ChildProcess] = []
             for r in runners.values {
                 cancelTimer(r)
+                stopRelay(r)
                 r.gen += 1
                 if let c = r.child { list.append(c) }
                 r.child = nil
@@ -315,7 +353,39 @@ public final class Supervisor {
     private func start(_ r: Runner) {
         cancelTimer(r)
         guard !shutDown else { return }
-        if r.tunnel.paused { set(r, .paused); return }
+        if r.tunnel.paused { stopRelay(r); set(r, .paused); return }
+        if let rule = r.tunnel.networkRule, !rule.allows(networkName) {
+            // Held on this network: nothing listens, nothing logs in.
+            stopChild(r)
+            stopRelay(r)
+            r.lastProblem = nil
+            if r.state != .standby(.network) { event(r, .paused, Wording.heldByNetwork(rule, current: networkName)) }
+            set(r, .standby(.network))
+            return
+        }
+        if r.tunnel.onDemand != nil {
+            if r.relay == nil {
+                let relay = DemandRelay(now: now)
+                relay.onConnection = { [weak self, weak r, q = queue] in
+                    q.async { if let r { self?.demand(r) } }
+                }
+                do {
+                    try relay.listen(on: r.tunnel.demandForwards.map(\.listenPort))
+                } catch {
+                    let p = (error as? DemandRelayError).map { if case .portTaken(let p) = $0 { return p }; return 0 } ?? 0
+                    retry(r, problem: Wording.localPortBusy(p, owner: PortOwner.lookup(p), suggestion: nil))
+                    return
+                }
+                r.relay = relay
+            }
+            if !r.demanded {
+                r.lastProblem = nil
+                set(r, .standby(.onDemand))
+                return
+            }
+        } else {
+            stopRelay(r)
+        }
         guard online && !sleeping else { set(r, .offline); return }
         if let m = preflight.check(r.tunnel) {
             // Nothing was sent to the server.
@@ -339,9 +409,20 @@ public final class Supervisor {
         r.launchLines = []
         r.authenticated = false
         event(r, .started, nil)
+        var launched = r.tunnel
+        if let relay = r.relay {
+            // ssh forwards from inner ports; the relay holds the real ones.
+            var maps: [DemandRelay.Mapping] = []
+            for i in launched.forwards.indices where launched.forwards[i].kind != .remote {
+                guard let inner = DemandRelay.freeInnerPort() else { continue }
+                maps.append(.init(listenPort: launched.forwards[i].listenPort, innerPort: inner))
+                launched.forwards[i].listenPort = inner
+            }
+            relay.setInner(maps)
+        }
         do {
             r.child = try launcher.launch(
-                path: builder.sshPath, arguments: builder.arguments(for: r.tunnel),
+                path: builder.sshPath, arguments: builder.arguments(for: launched),
                 onLine: { [weak self, q = queue] line in q.async { self?.gotLine(r, gen, line) } },
                 onExit: { [weak self, q = queue] code in q.async { self?.exited(r, gen, code) } })
         } catch {
@@ -389,6 +470,7 @@ public final class Supervisor {
     private func exited(_ r: Runner, _ gen: Int, _ code: Int32) {
         guard gen == r.gen else { return }
         r.child = nil
+        r.relay?.dropConnections()
         writePIDs()
         let t = now()
         let wasUpSince = r.upSince
@@ -445,6 +527,7 @@ public final class Supervisor {
     private func pauseRunner(_ r: Runner) {
         cancelTimer(r)
         stopChild(r)
+        stopRelay(r)
         r.upSince = nil
         r.downSince = nil
         r.lastProblem = nil
@@ -475,6 +558,54 @@ public final class Supervisor {
                 break
             }
         }
+    }
+
+    // MARK: On demand
+
+    /// A connection arrived at an on-demand tunnel's port.
+    private func demand(_ r: Runner) {
+        guard !shutDown, runners[r.tunnel.id] === r, r.tunnel.onDemand != nil, !r.tunnel.paused, !r.demanded else { return }
+        r.demanded = true
+        r.retries = 0
+        r.failures.reset()
+        scheduleIdleCheck(r)
+        start(r)
+    }
+
+    private func scheduleIdleCheck(_ r: Runner) {
+        r.idleGen += 1
+        let g = r.idleGen
+        queue.asyncAfter(deadline: .now() + policy.idleCheckEvery) { [weak self] in
+            guard let self, r.idleGen == g, r.demanded, self.runners[r.tunnel.id] === r else { return }
+            self.checkIdle(r)
+        }
+    }
+
+    private func checkIdle(_ r: Runner) {
+        guard let d = r.tunnel.onDemand, let relay = r.relay else { return }
+        let limit = Double(d.idleMinutes) * policy.idleMinute
+        if relay.openConnections == 0 && now().timeIntervalSince(relay.lastUsed) >= limit {
+            // Unused: let ssh go, keep listening.
+            r.demanded = false
+            r.idleGen += 1
+            cancelTimer(r)
+            stopChild(r)
+            r.upSince = nil
+            r.downSince = nil
+            r.lastProblem = nil
+            event(r, .paused, "Not used for \(d.idleMinutes) min. It connects again when something uses it.")
+            set(r, .standby(.onDemand))
+        } else {
+            scheduleIdleCheck(r)
+        }
+    }
+
+    private func stopRelay(_ r: Runner) {
+        r.demanded = false
+        r.idleGen += 1
+        guard let relay = r.relay else { return }
+        r.relay = nil
+        relay.stop()
     }
 
     // MARK: Helpers

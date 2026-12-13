@@ -4,9 +4,13 @@
 <!--
   Not sandboxed on purpose: the App Sandbox cannot run /usr/bin/ssh with the
   user's keys and ~/.ssh/known_hosts. The hardened runtime is on (set by
-  codesign with the runtime option) and needs no exceptions: the app only starts
-  Apple's own /usr/bin/ssh, ssh-add and ssh-keygen.
+  codesign with the runtime option). Its one exception: Location, which macOS
+  requires to read the Wi-Fi network's name for network rules. Without it a
+  signed build is refused Location silently, with no prompt. Tunnels reads
+  only the network's name, never where the Mac is.
 -->
 <dict>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
 </dict>
 </plist>

@@ -87,12 +87,16 @@ struct TunnelsApp: App {
 /// window opener to the model.
 struct MenuBarLabel: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var look = MenuBarLook.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(nsImage: MenuBarIcon.image(model.overall.iconMark))
-            .accessibilityLabel(model.overall.accessibilityText)
-            .onAppear { model.labelAppeared(openWindow) }
+        Image(nsImage: MenuBarIcon.image(model.iconStatus, dark: look.dark))
+            .accessibilityLabel(model.iconStatus.accessibilityText)
+            .onAppear {
+                model.labelAppeared(openWindow)
+                look.start()
+            }
     }
 }
 
@@ -121,24 +125,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 
-extension OverallState {
-    /// One mark per state on the same hill, so the icon reads without colour.
-    var iconMark: MenuBarIcon.Mark {
-        switch self {
-        case .empty, .allUp: return .none
-        case .reconnecting: return .reconnecting
-        case .failed: return .needsYou
-        case .allPaused: return .paused
-        }
-    }
-
+extension IconStatus {
     var accessibilityText: String {
         switch self {
-        case .empty: return "Tunnels: none yet"
-        case .allUp: return "Tunnels: all up"
-        case .reconnecting: return "Tunnels: some reconnecting"
-        case .failed: return "Tunnels: a tunnel needs you"
-        case .allPaused: return "Tunnels: all paused"
+        case .none: return "Tunnels: none yet"
+        case .up: return "Tunnels: up"
+        case .reconnecting: return "Tunnels: reconnecting"
+        case .needsYou: return "Tunnels: a tunnel needs you"
+        case .paused: return "Tunnels: paused"
         }
     }
 }

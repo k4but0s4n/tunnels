@@ -184,9 +184,12 @@ public struct TunnelStore {
 public struct RemovedTunnel: Codable, Equatable, Sendable {
     public var tunnel: Tunnel
     public var removedAt: Date
-    public init(tunnel: Tunnel, removedAt: Date) {
+    /// Whether it was paused when removed (the kept copy always is), for Undo.
+    public var wasPaused: Bool?
+    public init(tunnel: Tunnel, removedAt: Date, wasPaused: Bool? = nil) {
         self.tunnel = tunnel
         self.removedAt = removedAt
+        self.wasPaused = wasPaused
     }
 }
 
@@ -227,15 +230,18 @@ public struct RemovedStore {
     public func add(_ t: Tunnel, now: Date = Date()) {
         var kept = t
         kept.paused = true
-        save(Self.trimmed([RemovedTunnel(tunnel: kept, removedAt: now)] + load(now: now).filter { $0.tunnel.id != t.id }, now: now))
+        save(Self.trimmed([RemovedTunnel(tunnel: kept, removedAt: now, wasPaused: t.paused)] + load(now: now).filter { $0.tunnel.id != t.id }, now: now))
     }
 
     /// Takes a tunnel out of the removed list and returns it.
-    public func take(_ id: UUID, now: Date = Date()) -> Tunnel? {
+    public func take(_ id: UUID, now: Date = Date()) -> Tunnel? { takeEntry(id, now: now)?.tunnel }
+
+    /// Like `take`, with when it was removed and whether it was paused.
+    public func takeEntry(_ id: UUID, now: Date = Date()) -> RemovedTunnel? {
         var list = load(now: now)
         guard let i = list.firstIndex(where: { $0.tunnel.id == id }) else { return nil }
-        let t = list.remove(at: i).tunnel
+        let e = list.remove(at: i)
         save(list)
-        return t
+        return e
     }
 }

@@ -68,7 +68,7 @@ Panel {
     if (!t) return root.foreground
     if (t.state === "failed") return root.urgent
     if (t.state === "waiting" || t.state === "connecting" || t.state === "offline") return root.warning
-    if (t.state === "paused") return root.dim
+    if (t.state === "paused" || t.state === "standby") return root.dim
     return root.foreground
   }
 
@@ -668,6 +668,15 @@ Panel {
             width: parent.width * 0.8; height: width; radius: width / 2
             color: "transparent"
             border.width: Math.max(1.5, width * 0.16)
+            border.color: row.tone
+          }
+          // Standby (on demand, or held by a network rule): a hollow square.
+          Rectangle {
+            visible: row.tunnel && row.tunnel.state === "standby"
+            anchors.centerIn: parent
+            width: parent.width * 0.62; height: width; radius: width * 0.18
+            color: "transparent"
+            border.width: Math.max(1.5, width * 0.18)
             border.color: row.tone
           }
           Row {

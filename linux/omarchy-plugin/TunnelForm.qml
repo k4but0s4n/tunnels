@@ -58,7 +58,7 @@ FocusScope {
     return {
       kind: form.kind, editing: form.editingId,
       name: nameField.text, group: groupField.text, server: serverField.text, key: keyField.text,
-      jump: jumpField.text, portA: portField.text, targetB: targetField.text
+      jump: jumpField.text, idle: idleField.text, networks: networksField.text, portA: portField.text, targetB: targetField.text
     }
   }
 
@@ -70,6 +70,8 @@ FocusScope {
     serverField.text = f.server || ""
     keyField.text = f.key || ""
     jumpField.text = f.jump || ""
+    idleField.text = f.idle || ""
+    networksField.text = f.networks || ""
     portField.text = f.portA || ""
     targetField.text = f.targetB || ""
     form.loading = false
@@ -389,6 +391,8 @@ FocusScope {
     FieldRow { id: serverRow; label: "Server"; placeholder: "user@host or user@host:port" }
     FieldRow { id: keyRow; label: "Key"; placeholder: "~/.ssh/id_ed25519" }
     FieldRow { id: jumpRow; label: "Jump via"; placeholder: "optional: user@bastion" }
+    FieldRow { id: idleRow; label: "On demand"; placeholder: "optional: minutes unused before it stops" }
+    FieldRow { id: networksRow; label: "Wi-Fi"; placeholder: "optional: only Home, Studio · not Cafe" }
     FieldRow {
       id: portRow
       label: form.labelFor("port")
@@ -471,6 +475,8 @@ FocusScope {
   readonly property Item serverField: serverRow.field
   readonly property Item keyField: keyRow.field
   readonly property Item jumpField: jumpRow.field
+  readonly property Item idleField: idleRow.field
+  readonly property Item networksField: networksRow.field
   readonly property Item portField: portRow.field
   readonly property Item targetField: targetRow.field
 

@@ -29,6 +29,11 @@ public struct TunnelSummary: Codable, Equatable, Sendable {
     public var server: String?
     /// The tunnel's group, if it has one.
     public var group: String?
+    /// On demand: connections open through it right now.
+    public var connections: Int?
+    /// How it connects, in words, when that's not "all the time": "Connects
+    /// when used, stops after 10 min unused", "Only on Home, Studio".
+    public var mode: String?
 
     public init(id: UUID, name: String, paused: Bool, status: String, description: String,
                 state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil,
@@ -57,6 +62,7 @@ extension TunnelState {
         case .waiting: return "waiting"
         case .offline: return "offline"
         case .failed: return "failed"
+        case .standby: return "standby"
         }
     }
 }
@@ -137,9 +143,12 @@ public final class TunnelManager {
     /// Puts a removed tunnel back, paused so nothing logs in by surprise. A
     /// name that is taken by now gets " (restored)"; local ports now used
     /// by another tunnel are left for the person to change before resuming.
+    /// With `asItWas` (the panel's Undo, seconds after the remove) it comes
+    /// back running if it was running.
     @discardableResult
-    public func restore(_ id: UUID) -> Tunnel? {
-        guard var t = removedStore.take(id) else { return nil }
+    public func restore(_ id: UUID, asItWas: Bool = false) -> Tunnel? {
+        guard let entry = removedStore.takeEntry(id) else { return nil }
+        var t = entry.tunnel
         let names = Set(tunnels.map { $0.name.lowercased() })
         if names.contains(t.name.lowercased()) {
             var n = "\(t.name) (restored)"
@@ -148,7 +157,7 @@ public final class TunnelManager {
             t.name = n
         }
         if tunnel(t.id) != nil { t.id = UUID() }
-        t.paused = true
+        t.paused = asItWas ? (entry.wasPaused ?? true) : true
         upsert(t)
         return t
     }
@@ -271,9 +280,13 @@ public final class TunnelManager {
                 s.problem = info[t.id]?.lastProblem
             case .failed(let m): s.problem = m
             case .offline: s.problem = info[t.id]?.lastProblem
+            case .standby(.network):
+                if let rule = t.networkRule { s.problem = Wording.heldByNetwork(rule, current: supervisor.currentNetworkName) }
             default: break
             }
             s.group = t.group
+            s.connections = info[t.id]?.connections
+            s.mode = Wording.modeLine(t)
             s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
             return s
         }

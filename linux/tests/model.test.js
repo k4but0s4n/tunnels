@@ -12,6 +12,10 @@ eq(M.statusText({state:'waiting', retryAt: now/1000 + 360, waitReason:'loginLimi
 eq(M.summary([{state:'up'},{state:'up'},{state:'paused'},{state:'failed'}], true), '2 up · 1 stopped · 1 paused')
 eq(M.summary([], true), 'No tunnels yet'); eq(M.summary([], false), 'Not running')
 eq(M.summary([{state:'paused'}], true), '1 paused')
+eq(M.summary([{state:'up'},{state:'standby'},{state:'standby'}], true), '1 up · 2 ready')
+eq(M.summary([{state:'standby'}], true), '1 ready')
+eq(M.statusText({state:'standby', status:'Ready · connects when used'}, 0), 'Ready · connects when used')
+eq(M.statusText({state:'up', connections:2}, 0), 'Up · 2 open')
 eq(M.tooltip([{name:'NAS', state:'failed'}], true, now), 'Tunnels: 1 stopped\nNAS stopped')
 eq(M.anyActive([{paused:true},{paused:false}]), true); eq(M.anyActive([{paused:true}]), false)
 const bg = {r:0.102,g:0.106,b:0.149}, fg = {r:0.663,g:0.694,b:0.839}, yellow = {r:0.878,g:0.686,b:0.408}, accent = {r:0.478,g:0.635,b:0.969}

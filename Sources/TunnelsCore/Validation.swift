@@ -62,6 +62,20 @@ public enum TunnelValidator {
             }
         }
 
+        if t.onDemand != nil {
+            if t.demandForwards.isEmpty {
+                p.append(Problem("On demand needs a forward from \(Wording.here) or a SOCKS proxy. A reverse forward alone has nothing to wait for."))
+            } else if t.forwards.contains(where: { $0.kind == .remote }) {
+                p.append(Problem("On demand: the reverse forward is open only while something uses the tunnel's other ports.", warning: true))
+            }
+            if t.healthCheck != nil {
+                p.append(Problem("The service check would keep an on-demand tunnel connected all the time. Turn one of them off."))
+            }
+        }
+        if let rule = t.networkRule, rule.networks.isEmpty {
+            p.append(Problem("Add at least one Wi-Fi name to the network rule, or turn the rule off."))
+        }
+
         if let k = t.agent, !k.isWellFormed {
             p.append(Problem("Choose the key to use from \(k.agentName)."))
         }

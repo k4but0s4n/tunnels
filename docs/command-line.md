@@ -20,6 +20,9 @@ tunnels pause NAME       Pause a tunnel (@GROUP: every tunnel in a group)
 tunnels resume NAME      Resume a tunnel (@GROUP: a whole group)
 tunnels reconnect NAME   Reconnect now (app must be running)
 tunnels group NAME GROUP Put a tunnel in a group (--none: no group)
+tunnels on-demand NAME MIN  Connect only when used; stop after MIN unused (off: always on)
+tunnels networks NAME only|not WIFI[, WIFI…]  Run only on, or never on, these Wi-Fi networks (any: everywhere)
+tunnels wifi             Show the Wi-Fi network's name as Tunnels reads it
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days
 tunnels removed          Tunnels removed in the last 30 days
 tunnels restore NAME     Put a removed tunnel back, paused

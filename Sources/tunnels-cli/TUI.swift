@@ -452,6 +452,7 @@ final class TUI {
         case "up": return "32"
         case "waiting", "connecting", "offline": return "33"
         case "failed": return "31"
+        case "standby": return "36"
         default: return "90"
         }
     }
@@ -462,6 +463,7 @@ final class TUI {
         case "waiting", "connecting", "offline": return "◌"
         case "failed": return "!"
         case "paused": return "‖"
+        case "standby": return "○"
         default: return "·"
         }
     }
@@ -476,6 +478,7 @@ final class TUI {
         }
         if s.state == "failed" { return "Stopped" }
         if s.state == "offline" { return "No network" }
+        if s.state == "up", let n = s.connections, n > 0 { return "\(s.status) · \(n) open" }
         return s.status
     }
 
@@ -549,6 +552,7 @@ final class TUI {
             left.append(kv("Key", t.agent.map { "\($0.agentName): \($0.label)" } ?? t.keyPath))
             for f in t.forwards { left.append(kv("Forward", Wording.describe(f))) }
             if let s = list[sel].service { left.append(kv("Service", s)) }
+            if let m = Wording.modeLine(t) { left.append(kv("Mode", m)) }
             if let p = d.lastProblem ?? list[sel].problem {
                 left.append("")
                 left.append(c(list[sel].state == "failed" ? "31" : "33", p))

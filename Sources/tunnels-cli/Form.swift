@@ -11,7 +11,7 @@ import TunnelsCore
 struct FormError: Error, CustomStringConvertible { var description: String }
 
 final class TunnelForm {
-    enum Field: Int, CaseIterable { case kind, name, group, server, key, jump, portA, targetB, paste }
+    enum Field: Int, CaseIterable { case kind, name, group, server, key, jump, idle, networks, portA, targetB, paste }
     enum Outcome { case stay, cancel, save(Tunnel) }
 
     struct Check { var ok: Bool; var warning: Bool; var text: String }
@@ -66,6 +66,8 @@ final class TunnelForm {
         if let j = t.jump {
             values[.jump] = (j.user.isEmpty ? "" : j.user + "@") + j.host + (j.port == 22 ? "" : ":\(j.port)")
         } else { values[.jump] = "" }
+        values[.idle] = t.onDemand.map { String($0.idleMinutes) } ?? ""
+        values[.networks] = t.networkRule?.text ?? ""
         if let f = t.forwards.first {
             kind = f.kind
             values[.portA] = String(f.listenPort)
@@ -87,6 +89,8 @@ final class TunnelForm {
         case .server: return "Server"
         case .key: return "Key"
         case .jump: return "Jump via"
+        case .idle: return "On demand"
+        case .networks: return "Wi-Fi"
         case .portA: return kind == .remote ? "Server port" : "Local port"
         case .targetB: return kind == .remote ? "Send to" : "To"
         case .paste: return "ssh command"
@@ -101,6 +105,8 @@ final class TunnelForm {
         case .server: return "user@host or user@host:port"
         case .key: return "the one key it logs in with"
         case .jump: return "optional: user@host it goes through"
+        case .idle: return "optional: minutes unused before it stops; connects when used"
+        case .networks: return "optional: only Home, Studio · not Cafe"
         case .portA: return kind == .remote ? "the port opened on the server" : "the port on \(Wording.here)"
         case .targetB: return kind == .remote ? "host:port on \(Wording.here) (localhost:3000)" : "host:port as the server sees it (localhost:5432)"
         case .paste: return "paste it and press ↵: the fields fill in"
@@ -284,6 +290,14 @@ final class TunnelForm {
         t.user = server.user
         t.keyPath = key
         t.jump = jump
+        let idleText = (values[.idle] ?? "").trimmingCharacters(in: .whitespaces)
+        if idleText.isEmpty || idleText.lowercased() == "off" {
+            t.onDemand = nil
+        } else {
+            guard let m = Int(idleText), m > 0 else { return .failure(FormError(description: "Write on demand as minutes, such as 10, or leave it empty.")) }
+            t.onDemand = OnDemand(idleMinutes: m)
+        }
+        t.networkRule = NetworkRule.parse(values[.networks] ?? "")
         // Keep the old forward's id and web setting when only its numbers changed.
         var f = forward
         if let old = editing?.forwards.first, old.kind == f.kind { f.id = old.id; f.web = old.web; f.bindAddress = old.bindAddress }

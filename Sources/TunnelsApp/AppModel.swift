@@ -47,6 +47,7 @@ final class AppModel: ObservableObject {
     private var server: ControlServer?
     private var pathMonitor: NWPathMonitor?
     private var timer: Timer?
+    private var wifiTimer: Timer?
     private var refreshPending = false
     private var started = false
     private var toastTask: Task<Void, Never>?
@@ -98,6 +99,7 @@ final class AppModel: ObservableObject {
 
         Notifier.shared.setUp()
         watchNetworkAndSleep()
+        watchWiFi()
         manager.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
@@ -161,6 +163,7 @@ final class AppModel: ObservableObject {
     func statusLine(_ id: UUID) -> String { Wording.statusLine(state(id), now: now) }
 
     var overall: OverallState { OverallState.from(tunnels.map { state($0.id) }) }
+    var iconStatus: IconStatus { IconStatus.from(tunnels.map { state($0.id) }) }
 
     var anyRunning: Bool { tunnels.contains { !$0.paused } }
     var anyPaused: Bool { tunnels.contains { $0.paused } }
@@ -171,12 +174,14 @@ final class AppModel: ObservableObject {
         let up = states.filter(\.isUp).count
         let failed = states.filter(\.isFailed).count
         let paused = states.filter { $0 == .paused }.count
-        let other = states.count - up - failed - paused
+        let ready = states.filter { if case .standby = $0 { return true }; return false }.count
+        let other = states.count - up - failed - paused - ready
         if states.isEmpty { return "No tunnels yet" }
         if up == states.count { return states.count == 1 ? "Up" : "All \(up) up" }
         if paused == states.count { return "All paused" }
         var parts: [String] = []
         if up > 0 { parts.append("\(up) up") }
+        if ready > 0 { parts.append("\(ready) ready") }
         if other > 0 { parts.append("\(other) reconnecting") }
         if paused > 0 { parts.append("\(paused) paused") }
         if failed > 0 { parts.append("\(failed) need\(failed == 1 ? "s" : "") you") }
@@ -238,7 +243,10 @@ final class AppModel: ObservableObject {
     func reconnect(_ id: UUID) { manager.reconnect(id) }
     func pauseAll() { manager.setAllPaused(true) }
     func resumeAll() { manager.setAllPaused(false) }
-    func save(_ t: Tunnel) { manager.upsert(t) }
+    func save(_ t: Tunnel) {
+        manager.upsert(t)
+        if t.networkRule != nil { readWiFi() }
+    }
 
     /// Removes a tunnel at once. The panel offers Undo for a few seconds,
     /// and the ⋯ menu keeps it under Recently removed for 30 days.
@@ -255,11 +263,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Puts a removed tunnel back, paused.
-    func restore(_ id: UUID) {
+    /// Puts a removed tunnel back: paused from Recently removed, as it was
+    /// from Undo.
+    func restore(_ id: UUID, asItWas: Bool = false) {
         undoTask?.cancel()
         justRemoved = nil
-        if let t = manager.restore(id) { showToast(Wording.restored(t.name)) }
+        if let t = manager.restore(id, asItWas: asItWas) { showToast(Wording.restored(t.name, paused: t.paused)) }
         recentlyRemoved = manager.recentlyRemoved()
     }
 
@@ -399,10 +408,33 @@ final class AppModel: ObservableObject {
 
     // MARK: Network and sleep
 
+    /// Reads the Wi-Fi name for tunnels with a network rule: now, when
+    /// permission changes, and every 20 s (macOS sends no reliable notice
+    /// when only the network's name changes).
+    private func watchWiFi() {
+        let wifi = MacWiFi.shared
+        wifi.onPermissionChange = { [weak self] in self?.readWiFi() }
+        if tunnels.contains(where: { $0.networkRule != nil }) {
+            wifi.askIfNeeded()
+            supervisor.setNetworkName(wifi.current())
+        }
+        wifiTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.readWiFi() }
+        }
+    }
+
+    func readWiFi() {
+        guard tunnels.contains(where: { $0.networkRule != nil }) || manager.tunnels.contains(where: { $0.networkRule != nil }) else { return }
+        MacWiFi.shared.askIfNeeded()
+        let supervisor = supervisor
+        DispatchQueue.global().async { supervisor.setNetworkName(MacWiFi.shared.current()) }
+    }
+
     private func watchNetworkAndSleep() {
         let monitor = NWPathMonitor()
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
+            supervisor.setNetworkName(MacWiFi.shared.current())
         }
         monitor.start(queue: DispatchQueue(label: "tunnels.network"))
         pathMonitor = monitor

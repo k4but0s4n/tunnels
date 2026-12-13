@@ -7,6 +7,14 @@ public enum WaitReason: String, Codable, Sendable {
     case loginLimit
 }
 
+/// Why a tunnel is ready but not connected.
+public enum StandbyReason: String, Codable, Sendable {
+    /// On demand: listening, and connects when something uses it.
+    case onDemand
+    /// Its network rule holds it on the current network.
+    case network
+}
+
 public enum TunnelState: Equatable, Codable, Sendable {
     case paused
     case connecting
@@ -16,6 +24,9 @@ public enum TunnelState: Equatable, Codable, Sendable {
     case offline
     /// Stopped for good until the person presses Reconnect.
     case failed(message: String)
+    /// Not connected, and nothing is wrong: waiting to be used (on demand)
+    /// or for an allowed network (network rule).
+    case standby(StandbyReason)
 
     public var isUp: Bool { if case .up = self { return true }; return false }
     public var isFailed: Bool { if case .failed = self { return true }; return false }
@@ -45,6 +56,18 @@ public struct RuntimeInfo: Sendable {
     public var log: [String]
     public var events: [TunnelEvent]
     public var pid: Int32?
+    /// On demand: connections open through it right now.
+    public var connections: Int?
+
+    public init(state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent], pid: Int32?,
+                connections: Int? = nil) {
+        self.state = state
+        self.lastProblem = lastProblem
+        self.log = log
+        self.events = events
+        self.pid = pid
+        self.connections = connections
+    }
 }
 
 /// The look of the menu bar icon.
@@ -62,6 +85,31 @@ public enum OverallState: String, Sendable {
             }
         }) { return .reconnecting }
         return .allUp
+    }
+}
+
+/// The menu bar icon's badge: green with a check while at least one tunnel
+/// is up (or ready on demand), yellow with a pause sign when everything is
+/// paused or held, red with "!" when any tunnel needs you. Red always wins.
+public enum IconStatus: String, Sendable {
+    case none, up, reconnecting, paused, needsYou
+
+    public static func from(_ states: [TunnelState]) -> IconStatus {
+        if states.isEmpty { return .none }
+        if states.contains(where: { $0.isFailed }) { return .needsYou }
+        if states.contains(where: {
+            switch $0 {
+            case .up, .standby(.onDemand): return true
+            default: return false
+            }
+        }) { return .up }
+        if states.contains(where: {
+            switch $0 {
+            case .connecting, .waiting, .offline: return true
+            default: return false
+            }
+        }) { return .reconnecting }
+        return .paused
     }
 }
 

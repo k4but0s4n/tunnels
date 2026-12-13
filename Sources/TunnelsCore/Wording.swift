@@ -83,12 +83,40 @@ public enum Wording {
         return "Local port \(port) is already used by \(who). \(quit), or \(other)."
     }
 
+    /// Why a network rule holds a tunnel, for the detail line.
+    public static func heldByNetwork(_ rule: NetworkRule, current: String?) -> String {
+        let list = rule.networks.joined(separator: ", ")
+        switch rule.mode {
+        case .onlyOn:
+            let here = current.map { "on \($0)" } ?? "not on Wi-Fi, or its name is unknown"
+            return "Runs only on \(list). This computer is \(here)."
+        case .notOn:
+            return "Paused on \(current ?? list), as its network rule says. It starts again on any other network."
+        }
+    }
+
+    /// How a tunnel connects, when it isn't simply "all the time".
+    public static func modeLine(_ t: Tunnel) -> String? {
+        var parts: [String] = []
+        if let d = t.onDemand { parts.append("On demand, stops after \(d.idleMinutes) min unused") }
+        if let r = t.networkRule {
+            let list = r.networks.joined(separator: ", ")
+            parts.append(r.mode == .onlyOn ? "Only on \(list)" : "Not on \(list)")
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: " · ")
+    }
+
+    /// "Stops after 10 min unused."
+    public static func onDemandLine(_ d: OnDemand) -> String {
+        "Connects when something uses it, and stops after \(d.idleMinutes) min unused."
+    }
+
     public static func removed(_ name: String) -> String {
         "Removed \(name). It can be put back for 30 days: tunnels restore \(name)"
     }
 
-    public static func restored(_ name: String) -> String {
-        "Put back \(name), paused. Resume it when you're ready."
+    public static func restored(_ name: String, paused: Bool = true) -> String {
+        paused ? "Put back \(name), paused. Resume it when you're ready." : "Put back \(name)."
     }
 
     public static func groupPaused(_ group: String, paused: Bool, count: Int) -> String {
@@ -138,6 +166,8 @@ public enum Wording {
             }
         case .offline: return "Waiting for the network"
         case .failed(let m): return "Failed: " + shortFailure(m)
+        case .standby(.onDemand): return "Ready · connects when used"
+        case .standby(.network): return "Held on this network"
         }
     }
 

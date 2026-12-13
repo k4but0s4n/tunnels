@@ -117,6 +117,16 @@ final class OrganiseTests: XCTestCase {
         XCTAssertFalse(manager.handle(ControlRequest(command: "restore", name: "web")).ok)
     }
 
+    func testUndoPutsItBackAsItWas() throws {
+        var web = tunnel("Web")
+        web.paused = false
+        try start([web])
+        _ = manager.handle(ControlRequest(command: "remove", name: "web"))
+        let back = manager.restore(web.id, asItWas: true)
+        XCTAssertEqual(back?.paused, false)
+        XCTAssertFalse(manager.tunnels[0].paused)
+    }
+
     func testRestoreRenamesWhenTheNameIsTaken() throws {
         try start([tunnel("Web")])
         let first = manager.tunnels[0]
