@@ -1,4 +1,5 @@
 import AppKit
+import TunnelsCore
 
 /// The menu bar icon, "Through the hill": a line drawing of a hill with a
 /// tunnel arch at its foot, standing on a ground line, with a small round
