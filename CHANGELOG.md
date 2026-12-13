@@ -34,7 +34,8 @@ Tunnels and how a release is made.
   `tunnels pause @Work` / `tunnels resume @Work`. On the Mac a group folds
   shut with its chevron.
 - **Undo Remove, and Recently removed.** Removing a tunnel no longer asks
-  first: the panel shows **Undo** for a few seconds, and the **⋯** menu keeps
+  first: the panel shows **Undo** for a few seconds, which puts it back as it
+  was, and the **⋯** menu keeps
   it under **Recently removed** for 30 days. `tunnels removed` lists them and
   `tunnels restore NAME` puts one back, paused. `u` in `tunnels ui` undoes
   the last delete.

@@ -60,7 +60,7 @@ struct PanelView: View {
             }
 
             if let t = model.justRemoved {
-                UndoBanner(name: t.name, undo: { model.restore(t.id) }, dismiss: { model.dismissUndo() })
+                UndoBanner(name: t.name, undo: { model.restore(t.id, asItWas: true) }, dismiss: { model.dismissUndo() })
                     .padding(.horizontal, 12)
                     .padding(.top, 8)
                     .transition(.opacity)

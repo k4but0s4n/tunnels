@@ -143,9 +143,12 @@ public final class TunnelManager {
     /// Puts a removed tunnel back, paused so nothing logs in by surprise. A
     /// name that is taken by now gets " (restored)"; local ports now used
     /// by another tunnel are left for the person to change before resuming.
+    /// With `asItWas` (the panel's Undo, seconds after the remove) it comes
+    /// back running if it was running.
     @discardableResult
-    public func restore(_ id: UUID) -> Tunnel? {
-        guard var t = removedStore.take(id) else { return nil }
+    public func restore(_ id: UUID, asItWas: Bool = false) -> Tunnel? {
+        guard let entry = removedStore.takeEntry(id) else { return nil }
+        var t = entry.tunnel
         let names = Set(tunnels.map { $0.name.lowercased() })
         if names.contains(t.name.lowercased()) {
             var n = "\(t.name) (restored)"
@@ -154,7 +157,7 @@ public final class TunnelManager {
             t.name = n
         }
         if tunnel(t.id) != nil { t.id = UUID() }
-        t.paused = true
+        t.paused = asItWas ? (entry.wasPaused ?? true) : true
         upsert(t)
         return t
     }

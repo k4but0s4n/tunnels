@@ -262,11 +262,12 @@ final class AppModel: ObservableObject {
         }
     }
 
-    /// Puts a removed tunnel back, paused.
-    func restore(_ id: UUID) {
+    /// Puts a removed tunnel back: paused from Recently removed, as it was
+    /// from Undo.
+    func restore(_ id: UUID, asItWas: Bool = false) {
         undoTask?.cancel()
         justRemoved = nil
-        if let t = manager.restore(id) { showToast(Wording.restored(t.name)) }
+        if let t = manager.restore(id, asItWas: asItWas) { showToast(Wording.restored(t.name, paused: t.paused)) }
         recentlyRemoved = manager.recentlyRemoved()
     }
 

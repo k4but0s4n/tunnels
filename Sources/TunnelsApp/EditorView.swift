@@ -651,6 +651,7 @@ struct EditorView: View {
 
     @State private var wifiNow: String?
     @State private var wifiDenied = false
+    @State private var savedWiFi: [String] = []
 
     private var whenSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -708,34 +709,60 @@ struct EditorView: View {
                         }
                     }
                     HStack(spacing: 6) {
-                        TextField("", text: $s.newNetwork, prompt: Text("Wi-Fi name"))
+                        if let w = wifiNow, !s.networks.contains(w) {
+                            Button {
+                                s.addNetwork(w)
+                            } label: {
+                                Label("Add “\(w)”", systemImage: "wifi")
+                            }
+                            .help("The network this Mac is on now")
+                        }
+                        let others = savedWiFi.filter { !s.networks.contains($0) && $0 != wifiNow }
+                        if !others.isEmpty {
+                            Menu("Saved networks") {
+                                ForEach(others, id: \.self) { n in Button(n) { s.addNetwork(n) } }
+                            }
+                            .menuStyle(.borderlessButton)
+                            .fixedSize()
+                            .help("Networks this Mac has joined before")
+                        }
+                        Spacer(minLength: 0)
+                    }
+                    HStack(spacing: 6) {
+                        TextField("", text: $s.newNetwork, prompt: Text("Or type a Wi-Fi name"))
                             .textFieldStyle(.roundedBorder)
                             .onSubmit { s.addNetwork(s.newNetwork); s.newNetwork = "" }
                         Button("Add") { s.addNetwork(s.newNetwork); s.newNetwork = "" }
                             .disabled(s.newNetwork.trimmingCharacters(in: .whitespaces).isEmpty)
-                        if let w = wifiNow, !s.networks.contains(w) {
-                            Button("Add “\(w)”") { s.addNetwork(w) }
-                                .help("The network this Mac is on now")
-                        }
                     }
                     if wifiDenied {
-                        Text("Tunnels can't read the Wi-Fi name: allow Tunnels in System Settings › Privacy & Security › Location Services. Until then this Mac counts as on no listed network.")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                            .fixedSize(horizontal: false, vertical: true)
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Text("Tunnels can't read the Wi-Fi name until you allow it in Location Services. Until then this Mac counts as on no listed network.")
+                                .font(.caption)
+                                .foregroundStyle(.orange)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Button("Open Settings") { MacWiFi.shared.openSettings() }
+                                .controlSize(.small)
+                        }
                     }
                 }
                 .padding(12)
                 .card()
                 .onAppear { readWiFiNow() }
+                .onReceive(NotificationCenter.default.publisher(for: MacWiFi.permissionChanged)) { _ in readWiFiNow() }
             }
         }
     }
 
     private func readWiFiNow() {
-        MacWiFi.shared.askIfNeeded()
-        wifiNow = MacWiFi.shared.current()
-        wifiDenied = MacWiFi.shared.denied
+        let wifi = MacWiFi.shared
+        wifi.askIfNeeded()
+        wifiNow = wifi.current()
+        wifiDenied = wifi.denied
+        DispatchQueue.global().async {
+            let saved = wifi.savedNetworks()
+            DispatchQueue.main.async { savedWiFi = saved }
+        }
     }
 
     private var jumpSection: some View {

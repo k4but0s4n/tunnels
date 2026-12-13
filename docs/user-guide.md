@@ -226,7 +226,9 @@ time.
 
 **Depends on the Wi-Fi network.** Choose **Only on these networks** (say,
 home and the studio) or **Not on these networks** (say, a café, or the office
-where you don't need it). **Add "…"** adds the network this Mac is on now.
+where you don't need it). **Add "…"** adds the network this Mac is on now,
+**Saved networks** lists the ones this Mac has joined before, and you can
+also type a name.
 On any other network the tunnel shows **Held on this network** and nothing
 logs in; it starts by itself when you join an allowed one. With no Wi-Fi, or
 when the name can't be read, this Mac counts as on none of the networks
@@ -235,7 +237,8 @@ listed.
 macOS treats the Wi-Fi name as location, so the first time a tunnel has a
 network rule, macOS asks to allow Location Services for Tunnels. Tunnels
 reads only the network's name, never where you are. If you say no, allow it
-later in System Settings › Privacy & Security › Location Services.
+later with **Open Settings** in the editor (System Settings › Privacy &
+Security › Location Services).
 
 ## The three kinds of forward
 

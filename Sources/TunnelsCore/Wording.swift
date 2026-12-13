@@ -115,8 +115,8 @@ public enum Wording {
         "Removed \(name). It can be put back for 30 days: tunnels restore \(name)"
     }
 
-    public static func restored(_ name: String) -> String {
-        "Put back \(name), paused. Resume it when you're ready."
+    public static func restored(_ name: String, paused: Bool = true) -> String {
+        paused ? "Put back \(name), paused. Resume it when you're ready." : "Put back \(name)."
     }
 
     public static func groupPaused(_ group: String, paused: Bool, count: Int) -> String {
