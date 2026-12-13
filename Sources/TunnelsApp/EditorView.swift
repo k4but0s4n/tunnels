@@ -139,6 +139,14 @@ final class EditorState: ObservableObject {
     @Published var checkPath = "/"
     @Published var checkHTTPS = true
 
+    // When it connects
+    @Published var onDemandOn = false
+    @Published var idleMinutes = String(OnDemand.defaultIdleMinutes)
+    @Published var ruleOn = false
+    @Published var ruleMode: NetworkRule.Mode = .onlyOn
+    @Published var networks: [String] = []
+    @Published var newNetwork = ""
+
     @Published var problems: [Problem] = []
     @Published var notes: [String] = []
     @Published var busy = false
@@ -173,6 +181,11 @@ final class EditorState: ObservableObject {
         }
         forwards = t.forwards.map(ForwardDraft.init)
         sshConfigHost = t.sshConfigHost
+        onDemandOn = t.onDemand != nil
+        idleMinutes = String(t.onDemand?.idleMinutes ?? OnDemand.defaultIdleMinutes)
+        ruleOn = t.networkRule != nil
+        ruleMode = t.networkRule?.mode ?? .onlyOn
+        networks = t.networkRule?.networks ?? []
         if let c = t.healthCheck {
             checkOn = true
             checkKind = c.kind
@@ -237,7 +250,16 @@ final class EditorState: ObservableObject {
                                         keyPath: jumpKey) : nil,
                sshConfigHost: sshConfigHost, paused: paused, healthCheck: healthCheck,
                agent: useAgent ? AgentKey(socket: agentSocket.trimmingCharacters(in: .whitespaces), publicKey: agentPublicKey) : nil,
-               group: group)
+               group: group,
+               networkRule: ruleOn ? NetworkRule(mode: ruleMode, networks: networks) : nil,
+               onDemand: onDemandOn ? OnDemand(idleMinutes: Int(idleMinutes.trimmingCharacters(in: .whitespaces)) ?? OnDemand.defaultIdleMinutes) : nil)
+    }
+
+    /// Adds a typed network name once.
+    func addNetwork(_ name: String) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        guard !n.isEmpty, !networks.contains(n) else { return }
+        networks.append(n)
     }
 
     /// Changes worth re-checking, for `.task(id:)`.
@@ -278,7 +300,8 @@ final class EditorState: ObservableObject {
     /// Every field a person types in, to clear an error once they change something.
     var formKey: String {
         ([name, host, port, user, jumpUser, jumpPort, jumpKey, checkOn ? "c" : "", checkPort, checkPath,
-          useAgent ? "a" : "", agentSocket, agentPublicKey] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
+          useAgent ? "a" : "", agentSocket, agentPublicKey, onDemandOn ? "d" : "", idleMinutes,
+          ruleOn ? ruleMode.rawValue : "", networks.joined(separator: ",")] + forwards.map { "\($0.targetHost):\($0.targetPort):\($0.bindAddress)" }).joined(separator: "|") + checkKey
     }
 
     var checkKey: String {
@@ -306,6 +329,7 @@ struct EditorView: View {
                         connectionSection
                         forwardsSection
                         checkSection
+                        whenSection
                         jumpSection
                         messages
                     }
@@ -623,6 +647,95 @@ struct EditorView: View {
                 .card()
             }
         }
+    }
+
+    @State private var wifiNow: String?
+    @State private var wifiDenied = false
+
+    private var whenSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("When it connects")
+            Toggle(isOn: $s.onDemandOn.animation()) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Only while something uses it")
+                    Text("Tunnels holds the ports on this Mac and logs in when an app first connects. It stops after the minutes below with nothing connected.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .disabled(!s.forwards.contains { $0.kind != .remote })
+            if s.onDemandOn {
+                HStack(spacing: 6) {
+                    Text("Stop after").foregroundStyle(.secondary)
+                    TextField("", text: $s.idleMinutes).textFieldStyle(.roundedBorder).frame(width: 50).monospacedDigit()
+                    Text("min unused").foregroundStyle(.secondary)
+                }
+                .font(.callout)
+                .padding(.leading, 20)
+            }
+
+            Toggle(isOn: Binding(get: { s.ruleOn }, set: { on in
+                withAnimation { s.ruleOn = on }
+                if on { readWiFiNow() }
+            })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Depends on the Wi-Fi network")
+                    Text("Run only on some networks, such as at home, or never on some, such as a café.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if s.ruleOn {
+                VStack(alignment: .leading, spacing: 10) {
+                    Picker("", selection: $s.ruleMode) {
+                        Text("Only on these networks").tag(NetworkRule.Mode.onlyOn)
+                        Text("Not on these networks").tag(NetworkRule.Mode.notOn)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 360)
+                    ForEach(s.networks, id: \.self) { n in
+                        HStack(spacing: 6) {
+                            Image(systemName: "wifi").foregroundStyle(.secondary)
+                            Text(n)
+                            if n == wifiNow { Text("this Mac is on it").font(.caption).foregroundStyle(.secondary) }
+                            Spacer()
+                            Button { s.networks.removeAll { $0 == n } } label: { Image(systemName: "minus.circle") }
+                                .buttonStyle(.borderless)
+                                .help("Remove \(n)")
+                        }
+                    }
+                    HStack(spacing: 6) {
+                        TextField("", text: $s.newNetwork, prompt: Text("Wi-Fi name"))
+                            .textFieldStyle(.roundedBorder)
+                            .onSubmit { s.addNetwork(s.newNetwork); s.newNetwork = "" }
+                        Button("Add") { s.addNetwork(s.newNetwork); s.newNetwork = "" }
+                            .disabled(s.newNetwork.trimmingCharacters(in: .whitespaces).isEmpty)
+                        if let w = wifiNow, !s.networks.contains(w) {
+                            Button("Add “\(w)”") { s.addNetwork(w) }
+                                .help("The network this Mac is on now")
+                        }
+                    }
+                    if wifiDenied {
+                        Text("Tunnels can't read the Wi-Fi name: allow Tunnels in System Settings › Privacy & Security › Location Services. Until then this Mac counts as on no listed network.")
+                            .font(.caption)
+                            .foregroundStyle(.orange)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(12)
+                .card()
+                .onAppear { readWiFiNow() }
+            }
+        }
+    }
+
+    private func readWiFiNow() {
+        MacWiFi.shared.askIfNeeded()
+        wifiNow = MacWiFi.shared.current()
+        wifiDenied = MacWiFi.shared.denied
     }
 
     private var jumpSection: some View {

@@ -24,6 +24,10 @@
 	<string>__VERSION__</string>
 	<key>CFBundleVersion</key>
 	<string>__BUILD__</string>
+	<key>NSLocationUsageDescription</key>
+	<string>Tunnels reads the Wi-Fi network's name to start or hold tunnels that have a network rule. macOS treats that name as location. Tunnels does not read or keep where you are.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Tunnels reads the Wi-Fi network's name to start or hold tunnels that have a network rule. macOS treats that name as location. Tunnels does not read or keep where you are.</string>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
