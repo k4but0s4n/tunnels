@@ -83,7 +83,7 @@ enum PanelOpener {
         button.performClick(nil)
     }
 
-    private static func statusButton() -> NSStatusBarButton? {
+    static func statusButton() -> NSStatusBarButton? {
         for window in NSApp.windows where String(describing: type(of: window)).contains("NSStatusBarWindow") {
             if let b = find(in: window.contentView) { return b }
         }

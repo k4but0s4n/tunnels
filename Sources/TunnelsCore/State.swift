@@ -88,6 +88,31 @@ public enum OverallState: String, Sendable {
     }
 }
 
+/// The menu bar icon's badge: green with a check while at least one tunnel
+/// is up (or ready on demand), yellow with a pause sign when everything is
+/// paused or held, red with "!" when any tunnel needs you. Red always wins.
+public enum IconStatus: String, Sendable {
+    case none, up, reconnecting, paused, needsYou
+
+    public static func from(_ states: [TunnelState]) -> IconStatus {
+        if states.isEmpty { return .none }
+        if states.contains(where: { $0.isFailed }) { return .needsYou }
+        if states.contains(where: {
+            switch $0 {
+            case .up, .standby(.onDemand): return true
+            default: return false
+            }
+        }) { return .up }
+        if states.contains(where: {
+            switch $0 {
+            case .connecting, .waiting, .offline: return true
+            default: return false
+            }
+        }) { return .reconnecting }
+        return .paused
+    }
+}
+
 /// A notification worth showing: a tunnel failed for good, or came back
 /// after more than 5 minutes down.
 public struct Notice: Sendable, Equatable {

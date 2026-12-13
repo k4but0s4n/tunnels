@@ -36,15 +36,17 @@ Tunnels reads `~/.ssh/config`, but never writes to it.
 ## The panel
 
 Click the Tunnels icon in the menu bar: a line drawing of a hill with a
-tunnel at its foot. A small mark at its top right tells you the overall
-state, so you can read it without relying on colour:
+tunnel at its foot. A small round badge at its top right tells you the
+overall state. Each badge has its own symbol as well as its colour, so you
+can read it without relying on colour:
 
-| Mark | Meaning |
+| Badge | Meaning |
 | --- | --- |
-| No mark | All tunnels are up, or there are none yet. |
-| Circling arrows | At least one tunnel is connecting or reconnecting. |
-| "!" in a dot | A tunnel needs you. |
-| Pause sign, with the hill dimmed | All tunnels are paused. |
+| Green, with a check | At least one tunnel is up, or ready on demand. |
+| Yellow, with circling arrows | Nothing is up yet: a tunnel is connecting or reconnecting. |
+| Yellow, with a pause sign | Every tunnel is paused, or held by its Wi-Fi rule. |
+| Red, with "!" | A tunnel needs you. Red shows even when others are up. |
+| No badge | There are no tunnels yet. |
 
 At the top of the panel is a summary, such as "2 up · 1 reconnecting · 1
 needs you", and **Pause all** or **Resume all**.

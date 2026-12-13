@@ -11,6 +11,11 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **A coloured badge on the menu bar icon.** Green with a check while a
+  tunnel is up, yellow with a pause sign when everything is paused (or with
+  circling arrows while reconnecting), red with "!" when a tunnel needs
+  you. Each badge keeps its own symbol, so it reads without colour.
+
 - **On-demand tunnels.** Turn on **Only while something uses it** in the
   editor (or `tunnels on-demand NAME 10`): Tunnels holds the tunnel's ports
   on this computer and logs in only when an app first connects, then stops

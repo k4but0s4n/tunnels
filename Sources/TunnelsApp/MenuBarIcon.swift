@@ -1,17 +1,19 @@
 import AppKit
 
 /// The menu bar icon, "Through the hill": a line drawing of a hill with a
-/// tunnel arch at its foot, standing on a ground line. It keeps the same
-/// shape in every state and adds a small mark at the top right, so it reads
-/// without colour: nothing when all is up, circling arrows while
-/// reconnecting, a pause sign (and a dimmed hill) when all is paused, and
-/// "!" when a tunnel needs you.
+/// tunnel arch at its foot, standing on a ground line, with a small round
+/// badge at the top right. The badge has a colour and a symbol, so it reads
+/// without colour too: green with a check while a tunnel is up, yellow with
+/// a pause sign when everything is paused, yellow with circling arrows while
+/// reconnecting, and red with "!" when a tunnel needs you. No tunnels: no
+/// badge.
 ///
-/// Drawn in code as a template image (22 × 18 pt, stroke 1.75, round caps and
-/// joins, no fill), so macOS tints it for light and dark menu bars. The
-/// coordinates are those of the design's SVG (viewBox 0 0 18 18, y down).
+/// Drawn in code (22 × 18 pt, stroke 1.75, round caps and joins). The badge
+/// has colour, so the image can't be a template: the hill is drawn in the
+/// menu bar's own text colour, light or dark, which `MenuBarLook` follows.
+/// The coordinates are those of the design's SVG (viewBox 0 0 18 18, y down).
 enum MenuBarIcon {
-    enum Mark { case none, reconnecting, paused, needsYou }
+    typealias Mark = IconStatus
 
     /// Wider than tall, so the hill can fill the bar's height like the
     /// icons beside it (SF Symbols, Slack, ChatGPT…).
@@ -22,12 +24,17 @@ enum MenuBarIcon {
     static let origin = NSPoint(x: 0.875 - 1.5 * 1.35, y: 3.0 - 5.5 * 1.35)
     static let lineWidth: CGFloat = 1.75
 
-    static func image(_ mark: Mark) -> NSImage {
+    static let green = NSColor(srgbRed: 0.19, green: 0.70, blue: 0.31, alpha: 1)
+    static let yellow = NSColor(srgbRed: 0.95, green: 0.66, blue: 0.0, alpha: 1)
+    static let red = NSColor(srgbRed: 0.90, green: 0.20, blue: 0.16, alpha: 1)
+
+    static func image(_ mark: Mark, dark: Bool) -> NSImage {
+        let ink = dark ? NSColor.white.withAlphaComponent(0.92) : NSColor.black.withAlphaComponent(0.85)
         let img = NSImage(size: size, flipped: true) { rect in
-            draw(mark, in: rect)
+            draw(mark, in: rect, ink: ink)
             return true
         }
-        img.isTemplate = true
+        img.isTemplate = false
         return img
     }
 
@@ -59,67 +66,80 @@ enum MenuBarIcon {
         return p
     }
 
-    /// Where the state mark sits: the top right corner, clear of the hill.
-    static let markCenter = NSPoint(x: 19.0, y: 3.2)
-    static let markRadius: CGFloat = 2.95
-    /// The gap cut around the mark, so it never touches the hill's stroke.
+    /// Where the badge sits: the top right corner, clear of the hill.
+    static let markCenter = NSPoint(x: 18.2, y: 3.8)
+    static let markRadius: CGFloat = 3.6
+    /// The gap cut around the badge, so it never touches the hill's stroke.
     static let markGap: CGFloat = 1
 
-    /// Draws in black on a y-down rect; the template flag lets macOS pick
-    /// the colour.
-    static func draw(_ mark: Mark, in r: NSRect, color: NSColor = .black) {
+    /// Draws on a y-down rect: the hill in `ink`, the badge in its colour.
+    static func draw(_ mark: Mark, in r: NSRect, ink: NSColor = .black) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
 
-        color.withAlphaComponent(mark == .paused ? 0.45 : 1).setStroke()
+        ink.setStroke()
         hillPath().stroke()
 
         if mark != .none {
             let c = markCenter, rad = markRadius
             let box = NSRect(x: c.x - rad, y: c.y - rad, width: rad * 2, height: rad * 2)
 
-            // Cut a clean ring around the mark.
+            // Cut a clean ring around the badge.
             ctx.setBlendMode(.clear)
             NSBezierPath(ovalIn: box.insetBy(dx: -markGap, dy: -markGap)).fill()
             ctx.setBlendMode(.normal)
 
-            color.setFill()
-            color.setStroke()
+            let fill: NSColor
             switch mark {
+            case .up: fill = green
+            case .needsYou: fill = red
+            default: fill = yellow
+            }
+            fill.setFill()
+            NSBezierPath(ovalIn: box).fill()
+
+            // The symbol: white on green and red, near-black on yellow.
+            let glyph: NSColor = (mark == .paused || mark == .reconnecting) ? NSColor(white: 0.1, alpha: 1) : .white
+            glyph.setStroke()
+            glyph.setFill()
+            switch mark {
+            case .up:
+                let check = NSBezierPath()
+                check.move(to: NSPoint(x: c.x - 1.7, y: c.y + 0.1))
+                check.line(to: NSPoint(x: c.x - 0.5, y: c.y + 1.3))
+                check.line(to: NSPoint(x: c.x + 1.8, y: c.y - 1.3))
+                check.lineWidth = 1.3
+                check.lineCapStyle = .round
+                check.lineJoinStyle = .round
+                check.stroke()
             case .needsYou:
-                // A filled dot with "!" cut out of it.
-                NSBezierPath(ovalIn: box).fill()
-                ctx.setBlendMode(.clear)
-                NSBezierPath(roundedRect: NSRect(x: c.x - 0.6, y: c.y - 2.0, width: 1.2, height: 2.35),
-                             xRadius: 0.6, yRadius: 0.6).fill()
-                NSBezierPath(ovalIn: NSRect(x: c.x - 0.65, y: c.y + 0.85, width: 1.3, height: 1.3)).fill()
-                ctx.setBlendMode(.normal)
+                NSBezierPath(roundedRect: NSRect(x: c.x - 0.65, y: c.y - 2.3, width: 1.3, height: 2.7),
+                             xRadius: 0.65, yRadius: 0.65).fill()
+                NSBezierPath(ovalIn: NSRect(x: c.x - 0.7, y: c.y + 1.0, width: 1.4, height: 1.4)).fill()
             case .paused:
-                for dx in [-1.25, 1.25] as [CGFloat] {
+                for dx in [-0.95, 0.95] as [CGFloat] {
                     let bar = NSBezierPath()
-                    bar.move(to: NSPoint(x: c.x + dx, y: c.y - 1.9))
-                    bar.line(to: NSPoint(x: c.x + dx, y: c.y + 1.9))
-                    bar.lineWidth = 1.6
+                    bar.move(to: NSPoint(x: c.x + dx, y: c.y - 1.6))
+                    bar.line(to: NSPoint(x: c.x + dx, y: c.y + 1.6))
+                    bar.lineWidth = 1.2
                     bar.lineCapStyle = .round
                     bar.stroke()
                 }
             case .reconnecting:
-                // A circle with a gap at the top right and an arrow head.
+                // A circle with a gap and an arrow head.
                 let ring = NSBezierPath()
-                let rr = rad - 0.75
-                ring.appendArc(withCenter: c, radius: rr, startAngle: -20, endAngle: 280, clockwise: false)
-                ring.lineWidth = 1.3
+                let rr: CGFloat = 1.75
+                ring.appendArc(withCenter: c, radius: rr, startAngle: -20, endAngle: 250, clockwise: false)
+                ring.lineWidth = 1.1
                 ring.lineCapStyle = .round
                 ring.stroke()
-                // Arrow head at the ring's end (angle 280°, y down = just
-                // right of the top), pointing along the turn.
-                let a = CGFloat.pi * 280 / 180
+                let a = CGFloat.pi * 250 / 180
                 let tip = NSPoint(x: c.x + rr * cos(a), y: c.y + rr * sin(a))
                 let head = NSBezierPath()
-                head.move(to: NSPoint(x: tip.x + 1.9, y: tip.y))
-                head.line(to: NSPoint(x: tip.x - 0.6, y: tip.y - 1.6))
-                head.line(to: NSPoint(x: tip.x - 0.6, y: tip.y + 1.6))
+                head.move(to: NSPoint(x: tip.x + 1.5, y: tip.y + 0.2))
+                head.line(to: NSPoint(x: tip.x - 0.4, y: tip.y - 1.2))
+                head.line(to: NSPoint(x: tip.x - 0.4, y: tip.y + 1.3))
                 head.close()
                 head.fill()
             case .none:
@@ -129,5 +149,43 @@ enum MenuBarIcon {
 
         ctx.endTransparencyLayer()
         ctx.restoreGState()
+    }
+}
+
+/// Whether the menu bar is dark right now. The menu bar follows the
+/// wallpaper, not the app's appearance, so this watches the status item's
+/// own button.
+@MainActor
+final class MenuBarLook: ObservableObject {
+    static let shared = MenuBarLook()
+    @Published private(set) var dark: Bool
+    private var observation: NSKeyValueObservation?
+
+    private init() {
+        dark = NSApp?.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    /// Starts watching once the status item exists; tries again shortly if
+    /// it is not there yet.
+    func start(attempt: Int = 0) {
+        guard observation == nil else { return }
+        guard let button = PanelOpener.statusButton() else {
+            if attempt < 20 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+                    MainActor.assumeIsolated { self?.start(attempt: attempt + 1) }
+                }
+            }
+            return
+        }
+        update(button.effectiveAppearance)
+        observation = button.observe(\.effectiveAppearance, options: [.new]) { [weak self] b, _ in
+            let appearance = b.effectiveAppearance
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.update(appearance) } }
+        }
+    }
+
+    private func update(_ a: NSAppearance) {
+        let d = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        if d != dark { dark = d }
     }
 }

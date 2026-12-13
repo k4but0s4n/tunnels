@@ -163,6 +163,7 @@ final class AppModel: ObservableObject {
     func statusLine(_ id: UUID) -> String { Wording.statusLine(state(id), now: now) }
 
     var overall: OverallState { OverallState.from(tunnels.map { state($0.id) }) }
+    var iconStatus: IconStatus { IconStatus.from(tunnels.map { state($0.id) }) }
 
     var anyRunning: Bool { tunnels.contains { !$0.paused } }
     var anyPaused: Bool { tunnels.contains { $0.paused } }
