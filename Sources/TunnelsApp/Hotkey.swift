@@ -110,7 +110,8 @@ enum PanelOpener {
 /// the login limit and every other rule still apply.
 @MainActor
 enum TunnelsURL {
-    static func handle(_ url: URL, model: AppModel = .shared) {
+    static func handle(_ url: URL) {
+        let model = AppModel.shared
         guard url.scheme?.lowercased() == "tunnels", let action = url.host?.lowercased() else { return }
         let name = url.pathComponents.dropFirst().joined(separator: "/").removingPercentEncoding
             ?? url.pathComponents.dropFirst().joined(separator: "/")
