@@ -22,8 +22,10 @@ git rev-parse -q --verify "refs/tags/v$new" >/dev/null && { echo "Tag v$new alre
 grep -q '^## \[Unreleased\]' CHANGELOG.md || { echo "CHANGELOG.md has no '## [Unreleased]' section." >&2; exit 1; }
 
 echo "$new" > VERSION
-sed -i '' -E "s/(public static let string = \")[^\"]*(\")/\1$new\2/" Sources/TunnelsCore/Version.swift
-sed -i '' -E "s/(\"version\": \")[^\"]*(\")/\1$new\2/" linux/omarchy-plugin/manifest.json
+# -i.bak works with both BSD (macOS) and GNU sed.
+sed -i.bak -E "s/(public static let string = \")[^\"]*(\")/\1$new\2/" Sources/TunnelsCore/Version.swift
+sed -i.bak -E "s/(\"version\": \")[^\"]*(\")/\1$new\2/" linux/omarchy-plugin/manifest.json
+rm -f Sources/TunnelsCore/Version.swift.bak linux/omarchy-plugin/manifest.json.bak
 
 today="$(date +%Y-%m-%d)"
 repo="https://github.com/k4but0s4n/tunnels"
