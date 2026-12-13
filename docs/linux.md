@@ -275,6 +275,12 @@ ssh-add ~/.ssh/id_ed25519
 A tunnel whose key is locked stops with "…has a passphrase and is not unlocked
 in your ssh agent" without contacting the server.
 
+### What's on the server
+
+`tunnels ports NAME` lists what listens on the tunnel's server, in one
+login, and `tunnels forward NAME PORT` adds a forward to one of them. In
+`tunnels ui`, press `f` on a tunnel, pick a port and press ↵.
+
 ### On demand and Wi-Fi rules
 
 `tunnels on-demand NAME 10` and `tunnels networks NAME only Home` work the

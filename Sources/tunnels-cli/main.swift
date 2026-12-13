@@ -39,6 +39,8 @@ func usage(_ code: Int32 = 2) -> Never {
                                     Run only on, or never on, some Wi-Fi networks
       tunnels wifi                  The Wi-Fi name this computer is on
       tunnels test NAME             One test login (counts toward the limit)
+      tunnels ports NAME            What listens on the server (one login; --json)
+      tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -245,6 +247,47 @@ case "pause-all", "resume-all":
     saveOffline(list)
     print(cmd == "pause-all" ? "Every tunnel will stay paused." : "Every tunnel will start when \(serviceName) starts.")
     exit(0)
+
+case "ports":
+    // tunnels ports NAME [--json]
+    let json = args.contains("--json")
+    let name = nameArg(args.filter { $0 != "--json" })
+    if !json { print("Asking the server what listens on it (one login; it counts toward the limit of 3 in 10 minutes)…") }
+    guard let r = ask(ControlRequest(command: "ports", name: name)) else { requireRunning("a listing") }
+    guard r.ok, let listing = r.serverPorts else { fail(r.message ?? "The server didn't answer.") }
+    if json { printJSON(listing); exit(0) }
+    let t = lookup(name)
+    print(r.message ?? "")
+    if listing.ports.isEmpty { exit(0) }
+    print("")
+    let rows = listing.ports.map { p -> [String] in
+        let reach = ServerPorts.existingForward(in: t, to: p.port).map { "localhost:\($0.listenPort)" } ?? ""
+        return [String(p.port), p.localOnly ? "server only" : "open", p.label ?? "", reach]
+    }
+    let head = ["PORT", "LISTENS", "WHAT", "FORWARDED HERE"]
+    let widths = (0..<head.count).map { i in ([head[i]] + rows.map { $0[i] }).map(\.count).max() ?? 0 }
+    for row in [head] + rows {
+        print(row.enumerated().map { i, x in i == row.count - 1 ? x : x.padding(toLength: widths[i], withPad: " ", startingAt: 0) }.joined(separator: "  "))
+    }
+    if let first = listing.ports.first(where: { ServerPorts.existingForward(in: t, to: $0.port) == nil }) {
+        print("\nForward one: tunnels forward \(t.name) \(first.port)")
+    }
+    exit(0)
+
+case "forward":
+    // tunnels forward NAME PORT [LOCAL]
+    var words = args
+    var numbers: [Int] = []
+    while let last = words.last, let n = Int(last), numbers.count < 2 { numbers.insert(n, at: 0); words.removeLast() }
+    guard let remote = numbers.first, !words.isEmpty else { fail("tunnels forward NAME PORT [LOCAL-PORT]", code: 2) }
+    let local = numbers.count > 1 ? numbers[1] : nil
+    let name = nameArg(words)
+    if let r = ask(ControlRequest(command: "forward", name: name, port: remote, localPort: local)) { finish(r) }
+    let (t, list) = findOffline(name)
+    if let f = ServerPorts.existingForward(in: t, to: remote) { print("\(t.name) already reaches port \(remote) on localhost:\(f.listenPort)."); exit(0) }
+    let taken = Set(list.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
+    let port = local ?? ServerPorts.suggestedLocalPort(for: remote, taken: taken)
+    upsert(ServerPorts.adding(remote, local: port, to: t), adding: false)
 
 case "reconnect", "test":
     let name = nameArg()

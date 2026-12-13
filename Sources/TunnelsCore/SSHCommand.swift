@@ -1,10 +1,13 @@
 import Foundation
 
-public enum SSHMode: Sendable {
+public enum SSHMode: Equatable, Sendable {
     /// `ssh -N …` holding the forwards open.
     case tunnel
     /// One login that runs `true` and exits ("Test connection").
     case test
+    /// One login that runs a fixed command of Tunnels' own and exits
+    /// ("What's on this server?"). Never a command a person typed.
+    case run(String)
 }
 
 /// Builds the exact `ssh` argument list. This is where the anti-ban rules
@@ -78,6 +81,7 @@ public struct SSHCommandBuilder: Sendable {
         a.append("--")
         a.append(t.host)
         if mode == .test { a.append("true") }
+        if case .run(let command) = mode { a.append(command) }
         return a
     }
 

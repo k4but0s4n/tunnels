@@ -574,6 +574,7 @@ struct TunnelCard: View {
         }
         Button("Reconnect now") { model.reconnect(tunnel.id) }
         Button("Test connection…") { model.show(.test(tunnel.id)) }
+        Button("What's on this server…") { model.show(.ports(tunnel.id)) }
         if let f = model.webForward(tunnel), let url = f.localURL {
             Divider()
             Button("Open \(url.absoluteString)") { model.open(f) }
