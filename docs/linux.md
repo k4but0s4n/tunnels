@@ -275,6 +275,16 @@ ssh-add ~/.ssh/id_ed25519
 A tunnel whose key is locked stops with "…has a passphrase and is not unlocked
 in your ssh agent" without contacting the server.
 
+### On demand and Wi-Fi rules
+
+`tunnels on-demand NAME 10` and `tunnels networks NAME only Home` work the
+same as on the Mac (see [When it connects](user-guide.md#when-it-connects));
+the forms in `tunnels ui` and the Omarchy panel have **On demand** and
+**Wi-Fi** fields. The service reads the Wi-Fi name with `nmcli`, or
+`iwgetid` or `iw` when NetworkManager isn't there; `tunnels wifi` shows what
+it reads. A tunnel waiting on demand or held by a rule shows a hollow
+square in the Omarchy panel and `○` in `tunnels ui`.
+
 ## Staying unbanned
 
 The Linux service uses the same core as the Mac app, so every rule in

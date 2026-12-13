@@ -34,6 +34,10 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels removed               Tunnels removed in the last 30 days
       tunnels restore NAME          Put a removed tunnel back, paused
       tunnels group NAME GROUP...   Put a tunnel in a group (--none: no group)
+      tunnels on-demand NAME MIN|off Connect only when used; stop after MIN unused
+      tunnels networks NAME only|not WIFI[,WIFI…] | any
+                                    Run only on, or never on, some Wi-Fi networks
+      tunnels wifi                  The Wi-Fi name this computer is on
       tunnels test NAME             One test login (counts toward the limit)
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
@@ -70,8 +74,10 @@ func printList(_ list: [TunnelSummary]) {
         let indent = grouped ? "  " : ""
         for s in section.items {
             let name = s.name.padding(toLength: width, withPad: " ", startingAt: 0)
+            let pad = String(repeating: " ", count: width)
             print("\(indent)\(name)  \(s.status)")
-            print("\(indent)\(String(repeating: " ", count: width))  \(s.description)")
+            print("\(indent)\(pad)  \(s.description)")
+            if let m = s.mode { print("\(indent)\(pad)  \(m)") }
         }
     }
 }
@@ -190,11 +196,13 @@ case "list", "ls", "status":
         if let v = r.update { print("\nTunnels \(v) is available (you have \(TunnelsVersion.string)). Run: tunnels update") }
         exit(0)
     }
-    let list = loadSaved().map {
+    let saved = loadSaved()
+    var list = saved.map {
         TunnelSummary(id: $0.id, name: $0.name, paused: $0.paused,
                       status: $0.paused ? "Paused" : "Will start with \(serviceName)", description: Wording.describe($0),
                       state: $0.paused ? "paused" : "stopped", route: Wording.route($0), kind: Wording.kind($0), group: $0.group)
     }
+    for i in list.indices { list[i].mode = saved.first { $0.id == list[i].id }.flatMap(Wording.modeLine) }
     if json { printJSON(list); exit(0) }
     print("(\(serviceName) is not running; showing the saved list.)")
     printList(list)
@@ -297,6 +305,42 @@ case "group":
     if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t }
     saveOffline(list)
     print(group.map { "Moved \(t.name) to \($0)." } ?? "\(t.name) is in no group now.")
+    exit(0)
+
+case "on-demand", "ondemand":
+    // tunnels on-demand NAME 10   |   tunnels on-demand NAME off
+    guard args.count >= 2 else { fail("Say the tunnel and the minutes, or off: tunnels on-demand NAME 10", code: 2) }
+    let last = args.last!.lowercased()
+    let name = args.dropLast().joined(separator: " ")
+    var t = lookup(name)
+    if last == "off" || last == "no" {
+        t.onDemand = nil
+    } else if let m = Int(last.replacingOccurrences(of: "min", with: "")), m > 0 {
+        t.onDemand = OnDemand(idleMinutes: m)
+    } else {
+        fail("Give the minutes unused before it stops (such as 10), or off.", code: 2)
+    }
+    upsert(t, adding: false)
+
+case "networks", "network":
+    // tunnels networks NAME only Home,Studio | not Office | any
+    guard let mi = args.firstIndex(where: { ["only", "not", "any", "off"].contains($0.lowercased()) }), mi > 0 else {
+        fail("tunnels networks NAME only WIFI[,WIFI…]   (or: not WIFI…, any)", code: 2)
+    }
+    var t = lookup(args[..<mi].joined(separator: " "))
+    let mode = args[mi].lowercased()
+    if mode == "any" || mode == "off" {
+        t.networkRule = nil
+    } else {
+        guard let rule = NetworkRule.parse(args[mi...].joined(separator: " ")) else {
+            fail("Name at least one Wi-Fi network. This computer is on: \(WiFiName.current() ?? "no Wi-Fi")", code: 2)
+        }
+        t.networkRule = rule
+    }
+    upsert(t, adding: false)
+
+case "wifi":
+    print(WiFiName.current() ?? "Not on Wi-Fi (or its name can't be read).")
     exit(0)
 
 case "completion":

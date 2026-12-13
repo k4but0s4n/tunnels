@@ -20,7 +20,9 @@ function statusText(t, nowMs) {
   if (!t) return ""
   var now = nowMs / 1000
   switch (t.state) {
-  case "up": return t.upSince ? "Up · " + duration(now - t.upSince) : "Up"
+  case "up":
+    var up = t.upSince ? "Up · " + duration(now - t.upSince) : "Up"
+    return t.connections > 0 ? up + " · " + t.connections + " open" : up
   case "waiting":
     if (!t.retryAt) return "Waiting"
     var left = duration(t.retryAt - now)
@@ -29,6 +31,8 @@ function statusText(t, nowMs) {
   case "offline": return "No network"
   case "failed": return "Stopped"
   case "paused": return "Paused"
+  // On demand ("Ready · connects when used") or held by a Wi-Fi rule.
+  case "standby": return t.status || "Ready"
   default: return t.status || ""
   }
 }
@@ -37,16 +41,18 @@ function statusText(t, nowMs) {
 function summary(tunnels, running) {
   if (!running) return "Not running"
   if (!tunnels || tunnels.length === 0) return "No tunnels yet"
-  var up = 0, paused = 0, failed = 0, waiting = 0
+  var up = 0, paused = 0, failed = 0, waiting = 0, ready = 0
   for (var i = 0; i < tunnels.length; i++) {
     var s = tunnels[i].state
     if (s === "up") up++
     else if (s === "paused") paused++
+    else if (s === "standby") ready++
     else if (s === "failed") failed++
     else waiting++
   }
   var parts = []
-  if (up > 0 || (paused === 0 && failed === 0 && waiting === 0)) parts.push(up + " up")
+  if (up > 0 || (paused === 0 && failed === 0 && waiting === 0 && ready === 0)) parts.push(up + " up")
+  if (ready > 0) parts.push(ready + " ready")
   if (waiting > 0) parts.push(waiting + " retrying")
   // Stopped before paused: when the panel's header cuts the line short, the
   // count that needs attention is the one still showing.

@@ -17,7 +17,7 @@ import TunnelsCore
 //   tunnels form keys                 the keys your tunnels use, and their state
 
 extension TunnelForm {
-    static let fieldNames: [Field: String] = [.name: "name", .group: "group", .server: "server", .key: "key", .jump: "jump",
+    static let fieldNames: [Field: String] = [.name: "name", .group: "group", .server: "server", .key: "key", .jump: "jump", .idle: "idle", .networks: "networks",
                                               .portA: "portA", .targetB: "targetB"]
 
     convenience init(json: [String: Any]) {

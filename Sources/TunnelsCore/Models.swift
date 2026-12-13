@@ -152,6 +152,75 @@ public struct HealthCheck: Codable, Hashable, Sendable {
     }
 }
 
+/// Run a tunnel only on some networks, or never on some: "only at home",
+/// "not at the office". Networks are Wi-Fi names (SSIDs), compared exactly.
+/// A wired or unknown network has no name: it matches no entry, so "only on"
+/// holds the tunnel there and "not on" runs it.
+public struct NetworkRule: Codable, Hashable, Sendable {
+    public enum Mode: String, Codable, CaseIterable, Sendable {
+        /// Run only while on one of `networks`.
+        case onlyOn
+        /// Run everywhere except on `networks`.
+        case notOn
+    }
+    public var mode: Mode
+    public var networks: [String]
+
+    public init(mode: Mode, networks: [String]) {
+        self.mode = mode
+        self.networks = networks.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+    }
+
+    /// True when the tunnel may run on `current` (nil: no Wi-Fi name known).
+    public func allows(_ current: String?) -> Bool {
+        let onListed = current.map { c in networks.contains(c) } ?? false
+        return mode == .onlyOn ? onListed : !onListed
+    }
+
+    /// The rule as one line a person can type: "only Home, Studio" or "not Cafe".
+    public var text: String { (mode == .onlyOn ? "only " : "not ") + networks.joined(separator: ", ") }
+
+    /// Reads `text`. A bare list means "only". Empty, "any" or "off" mean no rule.
+    public static func parse(_ text: String) -> NetworkRule? {
+        var s = text.trimmingCharacters(in: .whitespaces)
+        let lower = s.lowercased()
+        if s.isEmpty || lower == "any" || lower == "off" { return nil }
+        var mode = Mode.onlyOn
+        for (word, m) in [("only ", Mode.onlyOn), ("not ", Mode.notOn)] where lower.hasPrefix(word) {
+            mode = m
+            s = String(s.dropFirst(word.count))
+        }
+        let rule = NetworkRule(mode: mode, networks: s.split(separator: ",").map(String.init))
+        return rule.networks.isEmpty ? nil : rule
+    }
+
+    enum CodingKeys: String, CodingKey { case mode, networks }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(mode: try c.decodeIfPresent(Mode.self, forKey: .mode) ?? .onlyOn,
+                  networks: try c.decodeIfPresent([String].self, forKey: .networks) ?? [])
+    }
+}
+
+/// Connect only while something uses the tunnel: Tunnels listens on the
+/// tunnel's ports itself, starts ssh on the first connection, and stops it
+/// after `idleMinutes` with no connection open. Fewer idle connections means
+/// fewer logins and nothing held open for nothing.
+public struct OnDemand: Codable, Hashable, Sendable {
+    public static let defaultIdleMinutes = 10
+    public var idleMinutes: Int
+
+    public init(idleMinutes: Int = OnDemand.defaultIdleMinutes) {
+        self.idleMinutes = max(1, idleMinutes)
+    }
+
+    enum CodingKeys: String, CodingKey { case idleMinutes }
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(idleMinutes: try c.decodeIfPresent(Int.self, forKey: .idleMinutes) ?? Self.defaultIdleMinutes)
+    }
+}
+
 /// An optional intermediate server (`ProxyJump`), with its own single key.
 public struct JumpHost: Codable, Hashable, Sendable {
     public var host: String
@@ -199,10 +268,15 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// Optional group, such as "Work" or "Home lab": the panel shows tunnels
     /// under it, and the whole group pauses and resumes together.
     public var group: String?
+    /// Optional: run only on some networks, or not on some.
+    public var networkRule: NetworkRule?
+    /// Optional: connect only while something uses the tunnel.
+    public var onDemand: OnDemand?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
-                healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil) {
+                healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil,
+                networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -216,9 +290,14 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.healthCheck = healthCheck
         self.agent = agent
         self.group = Self.cleanGroup(group)
+        self.networkRule = networkRule
+        self.onDemand = onDemand
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group }
+    enum CodingKeys: String, CodingKey {
+        case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
+        case networkRule, onDemand
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -235,7 +314,13 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         healthCheck = try c.decodeIfPresent(HealthCheck.self, forKey: .healthCheck)
         agent = try c.decodeIfPresent(AgentKey.self, forKey: .agent)
         group = Self.cleanGroup(try c.decodeIfPresent(String.self, forKey: .group))
+        networkRule = try c.decodeIfPresent(NetworkRule.self, forKey: .networkRule)
+        onDemand = try c.decodeIfPresent(OnDemand.self, forKey: .onDemand)
     }
+
+    /// The forwards an on-demand tunnel listens for itself: from this
+    /// computer (local and SOCKS).
+    public var demandForwards: [Forward] { forwards.filter { $0.kind != .remote } }
 
     /// A group name trimmed, with an empty one meaning no group.
     public static func cleanGroup(_ g: String?) -> String? {
@@ -258,6 +343,8 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.healthCheck = nil
         t.name = ""
         t.group = nil
+        // Where it may run is the supervisor's call, not ssh's: no restart.
+        t.networkRule = nil
         for i in t.forwards.indices { t.forwards[i].web = nil }
         return t
     }

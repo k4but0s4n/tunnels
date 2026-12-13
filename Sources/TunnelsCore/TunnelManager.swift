@@ -29,6 +29,11 @@ public struct TunnelSummary: Codable, Equatable, Sendable {
     public var server: String?
     /// The tunnel's group, if it has one.
     public var group: String?
+    /// On demand: connections open through it right now.
+    public var connections: Int?
+    /// How it connects, in words, when that's not "all the time": "Connects
+    /// when used, stops after 10 min unused", "Only on Home, Studio".
+    public var mode: String?
 
     public init(id: UUID, name: String, paused: Bool, status: String, description: String,
                 state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil,
@@ -57,6 +62,7 @@ extension TunnelState {
         case .waiting: return "waiting"
         case .offline: return "offline"
         case .failed: return "failed"
+        case .standby: return "standby"
         }
     }
 }
@@ -271,9 +277,13 @@ public final class TunnelManager {
                 s.problem = info[t.id]?.lastProblem
             case .failed(let m): s.problem = m
             case .offline: s.problem = info[t.id]?.lastProblem
+            case .standby(.network):
+                if let rule = t.networkRule { s.problem = Wording.heldByNetwork(rule, current: supervisor.currentNetworkName) }
             default: break
             }
             s.group = t.group
+            s.connections = info[t.id]?.connections
+            s.mode = Wording.modeLine(t)
             s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
             return s
         }

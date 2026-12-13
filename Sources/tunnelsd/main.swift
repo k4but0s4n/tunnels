@@ -101,12 +101,31 @@ do {
     exit(1)
 }
 
+// The Wi-Fi name, for network rules ("only at home"). Read when the network
+// changes, and every 20 s (a new Wi-Fi with the same route sends nothing).
+let wifiQueue = DispatchQueue(label: "tunnelsd.wifi")
+var lastWiFi: String??
+func readWiFiName() {
+    wifiQueue.async {
+        let name = WiFiName.current()
+        if lastWiFi != .some(name) {
+            if lastWiFi != nil { log("Wi-Fi: \(name ?? "none")") }
+            lastWiFi = .some(name)
+            supervisor.setNetworkName(name)
+            updates.poke()
+        }
+    }
+}
+
 let network = NetworkWatcher { online in
     log(online ? "Network is back." : "Network is gone; waiting.")
     supervisor.setNetwork(online: online)
+    readWiFiName()
     updates.poke()
 }
 supervisor.setNetwork(online: network.isOnline)
+// Before the tunnels start, so a rule holds them from the first second.
+supervisor.setNetworkName(WiFiName.current())
 network.start()
 
 let wake = WakeWatcher {
@@ -140,6 +159,7 @@ ticker.setEventHandler {
     ticks += 1
     if ticks % 30 == 0 && history.dirty { history.save() }
     if ticks % 15 == 0 { updates.poke() }
+    if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
     if ticks == 20 || ticks % 3600 == 0 { checkForUpdate() }
 }
 ticker.resume()

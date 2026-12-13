@@ -11,6 +11,21 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **On-demand tunnels.** Turn on **Only while something uses it** in the
+  editor (or `tunnels on-demand NAME 10`): Tunnels holds the tunnel's ports
+  on this computer and logs in only when an app first connects, then stops
+  after the minutes you chose with nothing connected. The tunnel shows
+  **Ready · connects when used** meanwhile, and how many connections are
+  open while it is up. It is still one login per start, so the limit of 3
+  logins in 10 minutes holds.
+- **Network rules.** Run a tunnel **only on** some Wi-Fi networks, such as
+  at home, or **not on** some, such as a café (editor, or `tunnels networks
+  NAME only Home, Studio`). Elsewhere it shows **Held on this network** and
+  does not log in. `tunnels wifi` prints the network's name as Tunnels reads
+  it. On the Mac, macOS asks once to allow Location Services, because it
+  treats the Wi-Fi name as location; Tunnels asks only when a tunnel has a
+  rule, and never reads where you are.
+
 - **Groups.** Give tunnels a group, such as Work or Home lab, in the
   editor (or with `tunnels group NAME GROUP`). The Mac panel, the Omarchy
   panel, `tunnels ui` and `tunnels list` show tunnels under their group with
