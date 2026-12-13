@@ -17,12 +17,37 @@ struct SettingsView: View {
 struct GeneralSettings: View {
     @State private var diagnosticsShowNames = false
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var hotkey = PanelHotkey.shared
     @State private var cli = CommandLineTool.status()
 
     var body: some View {
         Form {
             Section {
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+            }
+            Section("Keyboard") {
+                Toggle(isOn: $hotkey.isOn) {
+                    Text("Open the panel from any app")
+                    if hotkey.isOn && !hotkey.registered {
+                        Text("Another app already uses \(hotkey.choice.label). Pick other keys.")
+                            .foregroundStyle(.orange)
+                    } else {
+                        Text("Press the keys again to close it")
+                    }
+                }
+                if hotkey.isOn {
+                    Picker("Keys", selection: $hotkey.choiceRaw) {
+                        ForEach(PanelHotkey.Choice.allCases) { Text($0.label).tag($0.rawValue) }
+                    }
+                }
+                LabeledContent {
+                    Button("Copy example") {
+                        model.copy("tunnels://toggle/@Work", toast: "Copied tunnels://toggle/@Work")
+                    }
+                } label: {
+                    Text("Shortcuts and links")
+                    Text("In Shortcuts, Open URLs with tunnels://pause/NAME, resume, toggle or reconnect. @GROUP works for a whole group.")
+                }
             }
             if Updates.shared.isOn {
                 UpdatesSection()

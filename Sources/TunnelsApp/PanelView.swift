@@ -37,8 +37,18 @@ struct PanelView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
-                        ForEach(model.tunnels) { t in
-                            TunnelCard(tunnel: t)
+                        let sections = model.sections
+                        let grouped = sections.contains { $0.name != nil }
+                        ForEach(sections, id: \.key) { section in
+                            if grouped {
+                                GroupHeader(name: section.name, tunnels: section.items)
+                                    .padding(.top, section.key == sections.first?.key ? 0 : 6)
+                            }
+                            if !(section.name.map(model.isCollapsed) ?? false) {
+                                ForEach(section.items) { t in
+                                    TunnelCard(tunnel: t)
+                                }
+                            }
                         }
                     }
                     .padding(.horizontal, 12)
@@ -47,6 +57,13 @@ struct PanelView: View {
                 .scrollIndicators(.never)
                 .frame(maxHeight: 560)
                 .fixedSize(horizontal: false, vertical: true)
+            }
+
+            if let t = model.justRemoved {
+                UndoBanner(name: t.name, undo: { model.restore(t.id) }, dismiss: { model.dismissUndo() })
+                    .padding(.horizontal, 12)
+                    .padding(.top, 8)
+                    .transition(.opacity)
             }
 
             footer
@@ -105,6 +122,15 @@ struct PanelView: View {
                 Button("Log and history") { model.show(.log(model.expanded)) }
                 Button("Copy diagnostics") { model.copyDiagnostics() }
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
+                if !model.recentlyRemoved.isEmpty {
+                    Menu("Recently removed") {
+                        ForEach(model.recentlyRemoved, id: \.tunnel.id) { r in
+                            Button("Put back \(r.tunnel.name) · removed \(RemovedWords.ago(r.removedAt, now: model.now))") {
+                                model.restore(r.tunnel.id)
+                            }
+                        }
+                    }
+                }
                 Divider()
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
                 if Updates.shared.isOn {
@@ -159,6 +185,90 @@ struct UpdateBanner: View {
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Update available: Tunnels \(a.version)")
         }
+    }
+}
+
+/// "Removed Cloud web · Undo", for a few seconds after Remove.
+struct UndoBanner: View {
+    let name: String
+    let undo: () -> Void
+    let dismiss: () -> Void
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "trash").foregroundStyle(.secondary).accessibilityHidden(true)
+            Text("Removed \(name)").font(.callout).lineLimit(1)
+            Spacer(minLength: 6)
+            Button("Undo", action: undo)
+                .prominentButton()
+                .controlSize(.small)
+                .keyboardShortcut("z")
+            Button(action: dismiss) { Image(systemName: "xmark") }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
+                .accessibilityLabel("Dismiss")
+        }
+        .padding(10)
+        .card()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Removed \(name). It stays in Recently removed for 30 days.")
+    }
+}
+
+enum RemovedWords {
+    /// "just now", "5 min ago", "3 d ago".
+    static func ago(_ date: Date, now: Date) -> String {
+        let s = now.timeIntervalSince(date)
+        if s < 60 { return "just now" }
+        if s < 86_400 { return Wording.duration(s) + " ago" }
+        return "\(Int(s / 86_400)) d ago"
+    }
+}
+
+/// A group's name, how many of it are up, a Pause/Resume for the whole
+/// group, and a chevron that folds it.
+struct GroupHeader: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Nil for the tunnels in no group.
+    let name: String?
+    let tunnels: [Tunnel]
+
+    var body: some View {
+        let up = tunnels.filter { model.state($0.id).isUp }.count
+        HStack(spacing: 6) {
+            if let name {
+                Button {
+                    withAnimation(reduceMotion ? nil : .spring(duration: 0.3)) { model.toggleCollapsed(name) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "chevron.right")
+                            .font(.caption2.weight(.bold))
+                            .rotationEffect(.degrees(model.isCollapsed(name) ? 0 : 90))
+                            .foregroundStyle(.secondary)
+                        SectionTitle(name)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(name), \(up) of \(tunnels.count) up")
+                .accessibilityHint(model.isCollapsed(name) ? "Shows the group's tunnels" : "Hides the group's tunnels")
+            } else {
+                SectionTitle("No group")
+            }
+            Text("\(up) of \(tunnels.count) up")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            if let name {
+                let running = model.groupIsRunning(name)
+                Button(running ? "Pause group" : "Resume group") { model.setGroupPaused(name, running) }
+                    .buttonStyle(.link)
+                    .font(.caption)
+                    .help(running ? "Pauses every tunnel in \(name)" : "Resumes every tunnel in \(name)")
+            }
+        }
+        .padding(.horizontal, 4)
     }
 }
 
@@ -480,8 +590,22 @@ struct TunnelCard: View {
         Button("Edit…") { model.show(.editor(EditorTarget(id: tunnel.id))) }
         Button("Copy the command") { model.copyCommand(tunnel.id) }
         Button("Show log") { model.show(.log(tunnel.id)) }
+        Menu("Group") {
+            ForEach(model.groups, id: \.self) { g in
+                Button {
+                    model.manager.setGroup(tunnel.id, g)
+                } label: {
+                    if tunnel.isIn(group: g) { Label(g, systemImage: "checkmark") } else { Text(g) }
+                }
+            }
+            if !model.groups.isEmpty { Divider() }
+            Button("New group…") { model.show(.editor(EditorTarget(id: tunnel.id))) }
+            if tunnel.group != nil {
+                Button("No group") { model.manager.setGroup(tunnel.id, nil) }
+            }
+        }
         Divider()
-        Button("Remove…", role: .destructive) { model.remove(tunnel.id) }
+        Button("Remove", role: .destructive) { model.remove(tunnel.id) }
     }
 }
 

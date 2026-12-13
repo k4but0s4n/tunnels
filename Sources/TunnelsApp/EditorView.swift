@@ -99,6 +99,8 @@ enum TunnelTemplate: String, Codable, CaseIterable, Hashable {
 @MainActor
 final class EditorState: ObservableObject {
     @Published var name = ""
+    /// Optional group ("Work", "Home lab").
+    @Published var group = ""
     /// Accepts "user@server" as typed in an ssh command: the part before
     /// "@" goes to User.
     @Published var host = "" {
@@ -157,6 +159,7 @@ final class EditorState: ObservableObject {
         paused = t.paused
         isNew = false
         name = t.name
+        group = t.group ?? ""
         host = t.host
         port = String(t.port)
         user = t.user
@@ -193,6 +196,7 @@ final class EditorState: ObservableObject {
         let (t, notes) = SSHConfig.load().tunnel(from: alias)
         let keepForwards = forwards.filter { !$0.listenPort.isEmpty }
         let keepName = name
+        let keepGroup = group
         var copy = t
         copy.id = id
         copy.paused = paused
@@ -200,6 +204,7 @@ final class EditorState: ObservableObject {
         load(copy)
         isNew = wasNew
         if !keepName.isEmpty { name = keepName }
+        group = keepGroup
         if t.forwards.isEmpty { forwards = keepForwards.isEmpty ? [ForwardDraft()] : keepForwards }
         if t.jump == nil { useJump = false }
         self.notes = notes
@@ -231,7 +236,8 @@ final class EditorState: ObservableObject {
                                         user: jumpUser.trimmingCharacters(in: .whitespaces),
                                         keyPath: jumpKey) : nil,
                sshConfigHost: sshConfigHost, paused: paused, healthCheck: healthCheck,
-               agent: useAgent ? AgentKey(socket: agentSocket.trimmingCharacters(in: .whitespaces), publicKey: agentPublicKey) : nil)
+               agent: useAgent ? AgentKey(socket: agentSocket.trimmingCharacters(in: .whitespaces), publicKey: agentPublicKey) : nil,
+               group: group)
     }
 
     /// Changes worth re-checking, for `.task(id:)`.
@@ -258,6 +264,7 @@ final class EditorState: ObservableObject {
         var copy = t
         copy.id = id
         copy.paused = paused
+        copy.group = Tunnel.cleanGroup(group)
         let wasNew = isNew
         load(copy)
         isNew = wasNew
@@ -399,6 +406,27 @@ struct EditorView: View {
             Field("Name") {
                 TextField("", text: $s.name, prompt: Text("Cloud web"))
                     .textFieldStyle(.roundedBorder)
+            }
+            Field("Group") {
+                HStack(spacing: 6) {
+                    TextField("", text: $s.group, prompt: Text("Optional: Work, Home lab"))
+                        .textFieldStyle(.roundedBorder)
+                        .help("Tunnels in a group show together in the panel and pause and resume together.")
+                    let groups = model.groups
+                    if !groups.isEmpty {
+                        Menu {
+                            ForEach(groups, id: \.self) { g in Button(g) { s.group = g } }
+                            Divider()
+                            Button("No group") { s.group = "" }
+                        } label: {
+                            Image(systemName: "chevron.down")
+                        }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
+                        .accessibilityLabel("Pick a group")
+                    }
+                }
             }
             Field("Server") {
                 HStack(spacing: 6) {
@@ -981,31 +1009,12 @@ struct KeyPicker: View {
     }
 }
 
-/// Who holds a local port, and a free one nearby. Local only.
+/// Who holds a local port, and a free one nearby (see `PortOwner` in the core).
 enum PortCheck {
-    static func owner(of port: Int) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/usr/sbin/lsof")
-        p.arguments = ["-nP", "-iTCP:\(port)", "-sTCP:LISTEN", "-Fc"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return nil }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
-            .split(separator: "\n")
-            .first { $0.hasPrefix("c") }
-            .map { String($0.dropFirst()) }
-    }
+    static func owner(of port: Int) -> String? { PortOwner.lookup(port)?.name }
 
     static func nextFree(after port: Int, avoiding: Set<Int>) -> Int? {
-        var p = port + 1
-        while p <= min(port + 50, 65535) {
-            if !avoiding.contains(p) && TunnelValidator.isLocalPortFree(p) { return p }
-            p += 1
-        }
-        return nil
+        PortOwner.nextFreePort(after: port, taken: avoiding, range: 50)
     }
 }
 

@@ -1,0 +1,144 @@
+import AppKit
+import Carbon.HIToolbox
+import SwiftUI
+import TunnelsCore
+
+/// A global keyboard shortcut that opens the panel from any app, like
+/// Super + Ctrl + U on Omarchy. Carbon's RegisterEventHotKey needs no
+/// Accessibility permission, and fails quietly when another app holds the
+/// same keys, which Settings then says.
+@MainActor
+final class PanelHotkey: ObservableObject {
+    static let shared = PanelHotkey()
+
+    /// The choices offered in Settings, with the default first.
+    enum Choice: String, CaseIterable, Identifiable {
+        case controlOptionT, controlOptionSpace, commandShiftT
+        var id: String { rawValue }
+
+        var label: String {
+            switch self {
+            case .controlOptionT: return "⌃⌥T"
+            case .controlOptionSpace: return "⌃⌥Space"
+            case .commandShiftT: return "⇧⌘T"
+            }
+        }
+
+        var keyCode: UInt32 {
+            switch self {
+            case .controlOptionT, .commandShiftT: return UInt32(kVK_ANSI_T)
+            case .controlOptionSpace: return UInt32(kVK_Space)
+            }
+        }
+
+        var modifiers: UInt32 {
+            switch self {
+            case .controlOptionT, .controlOptionSpace: return UInt32(controlKey | optionKey)
+            case .commandShiftT: return UInt32(cmdKey | shiftKey)
+            }
+        }
+    }
+
+    @AppStorage("hotkeyOn") var isOn = true { didSet { apply() } }
+    @AppStorage("hotkeyChoice") var choiceRaw = Choice.controlOptionT.rawValue { didSet { apply() } }
+    /// False when another app already holds the chosen keys.
+    @Published private(set) var registered = false
+
+    var choice: Choice { Choice(rawValue: choiceRaw) ?? .controlOptionT }
+
+    private var ref: EventHotKeyRef?
+    private var handler: EventHandlerRef?
+
+    func start() {
+        guard handler == nil else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { PanelOpener.toggle() } }
+            return noErr
+        }, 1, &spec, nil, &handler)
+        apply()
+    }
+
+    private func apply() {
+        if let ref { UnregisterEventHotKey(ref); self.ref = nil }
+        registered = false
+        guard isOn else { return }
+        let id = EventHotKeyID(signature: OSType(0x544E_4C53), id: 1) // "TNLS"
+        var newRef: EventHotKeyRef?
+        let status = RegisterEventHotKey(choice.keyCode, choice.modifiers, id, GetApplicationEventTarget(), 0, &newRef)
+        if status == noErr, let newRef {
+            ref = newRef
+            registered = true
+        }
+    }
+}
+
+/// Opens or closes the menu bar panel as if its icon were clicked.
+/// `MenuBarExtra` has no API for this, so it presses the status item's button.
+@MainActor
+enum PanelOpener {
+    static func toggle() {
+        guard let button = statusButton() else { return }
+        NSApp.activate()
+        button.performClick(nil)
+    }
+
+    private static func statusButton() -> NSStatusBarButton? {
+        for window in NSApp.windows where String(describing: type(of: window)).contains("NSStatusBarWindow") {
+            if let b = find(in: window.contentView) { return b }
+        }
+        return nil
+    }
+
+    private static func find(in view: NSView?) -> NSStatusBarButton? {
+        guard let view else { return nil }
+        if let b = view as? NSStatusBarButton { return b }
+        for sub in view.subviews { if let b = find(in: sub) { return b } }
+        return nil
+    }
+}
+
+/// `tunnels://` links, for Shortcuts ("Open URLs"), Raycast, Alfred or a
+/// browser bookmark:
+///
+///     tunnels://pause/Cloud%20web     tunnels://resume/@Work
+///     tunnels://toggle/NAME           tunnels://reconnect/NAME
+///     tunnels://pause-all             tunnels://resume-all
+///     tunnels://open                  (the panel)
+///
+/// Each goes through the same control requests as the `tunnels` command, so
+/// the login limit and every other rule still apply.
+@MainActor
+enum TunnelsURL {
+    static func handle(_ url: URL, model: AppModel = .shared) {
+        guard url.scheme?.lowercased() == "tunnels", let action = url.host?.lowercased() else { return }
+        let name = url.pathComponents.dropFirst().joined(separator: "/").removingPercentEncoding
+            ?? url.pathComponents.dropFirst().joined(separator: "/")
+        switch action {
+        case "open", "panel":
+            PanelOpener.toggle()
+            return
+        case "pause-all", "resume-all":
+            report(model.manager.handle(ControlRequest(command: action)), model: model)
+            return
+        case "pause", "resume", "reconnect", "toggle":
+            guard !name.isEmpty else { model.showToast("Say which tunnel: tunnels://\(action)/NAME"); return }
+            var command = action
+            if action == "toggle" {
+                if name.hasPrefix("@"), let g = try? TunnelManager.findGroup(name, in: model.tunnels) {
+                    command = model.groupIsRunning(g) ? "pause" : "resume"
+                } else if let t = try? model.manager.find(name) {
+                    command = t.paused ? "resume" : "pause"
+                }
+            }
+            report(model.manager.handle(ControlRequest(command: command, name: name)), model: model)
+        default:
+            model.showToast("Tunnels doesn't know the link tunnels://\(action)")
+        }
+    }
+
+    private static func report(_ r: ControlResponse, model: AppModel) {
+        guard let m = r.message else { return }
+        if r.ok { model.showToast(m) } else { model.notice = m }
+    }
+}
