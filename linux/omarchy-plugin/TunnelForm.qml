@@ -57,7 +57,7 @@ FocusScope {
   function fields() {
     return {
       kind: form.kind, editing: form.editingId,
-      name: nameField.text, server: serverField.text, key: keyField.text,
+      name: nameField.text, group: groupField.text, server: serverField.text, key: keyField.text,
       jump: jumpField.text, portA: portField.text, targetB: targetField.text
     }
   }
@@ -66,6 +66,7 @@ FocusScope {
     form.loading = true
     if (k) form.kind = k
     nameField.text = f.name || ""
+    groupField.text = f.group || ""
     serverField.text = f.server || ""
     keyField.text = f.key || ""
     jumpField.text = f.jump || ""
@@ -193,8 +194,10 @@ FocusScope {
       var r = form.json(parseOut.text)
       if (r && r.ok) {
         var keepName = nameField.text
+        var keepGroup = groupField.text
         form.fill(r.fields || {}, r.kind)
         if (keepName.length > 0) nameField.text = keepName
+        if (keepGroup.length > 0) groupField.text = keepGroup
         pasteField.text = ""
         form.say(r.message || "Filled in from the command. Check the fields, then save.", false)
         nameField.forceActiveFocus()
@@ -382,6 +385,7 @@ FocusScope {
     }
 
     FieldRow { id: nameRow; label: "Name"; placeholder: "Cloud web" }
+    FieldRow { id: groupRow; label: "Group"; placeholder: "optional: Work, Home lab" }
     FieldRow { id: serverRow; label: "Server"; placeholder: "user@host or user@host:port" }
     FieldRow { id: keyRow; label: "Key"; placeholder: "~/.ssh/id_ed25519" }
     FieldRow { id: jumpRow; label: "Jump via"; placeholder: "optional: user@bastion" }
@@ -463,6 +467,7 @@ FocusScope {
 
   // The fields' aliases, for fill() and fields().
   readonly property Item nameField: nameRow.field
+  readonly property Item groupField: groupRow.field
   readonly property Item serverField: serverRow.field
   readonly property Item keyField: keyRow.field
   readonly property Item jumpField: jumpRow.field

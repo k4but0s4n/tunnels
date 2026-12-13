@@ -288,7 +288,9 @@ final class ValidationTests: XCTestCase {
 
         let t = Tunnel(name: "t", host: "localhost", user: "u", keyPath: key.path, forwards: [.local(server.port, 80)])
         let p = TunnelValidator.validate(t)
-        XCTAssertEqual(p.map(\.message), ["Local port \(server.port) is already used by another program. Pick another port, or close that program."])
+        XCTAssertEqual(p.count, 1)
+        XCTAssertTrue(p[0].message.hasPrefix("Local port \(server.port) is already used by "), p[0].message)
+        XCTAssertTrue(p[0].message.contains("pick another port, such as "), p[0].message)
         XCTAssertTrue(TunnelValidator.validate(t, portsHeldByThisTunnel: [server.port]).isEmpty)
 
         var bad = t

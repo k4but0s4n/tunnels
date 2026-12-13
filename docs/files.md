@@ -13,6 +13,8 @@ The folder can be read only by you (mode 700).
 | --- | --- |
 | `tunnels.json` | The tunnel list, including which tunnels are paused. Mode 600. |
 | `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. On Linux it is `$XDG_RUNTIME_DIR/tunnels.sock` instead. |
+| `removed.json` | Tunnels removed in the last 30 days (at most 50), for Undo, **Recently removed** and `tunnels restore`. Mode 600. |
+| `tunnels.v1-backup.json` | A copy of a `tunnels.json` in another format version (older, or from a newer Tunnels), kept once before Tunnels rewrites it. |
 | `children.pids` | The ssh processes that are running, so that Tunnels can clean them up after a crash. |
 | `history.json` | When each tunnel was up, down or paused in the last 24 hours, for the history bar. |
 | `settings.json` | Linux only: the two notification switches (`notifyStops`, `notifyBack`) and the daily update check (`checkUpdates`). The Mac keeps its settings in its own preferences. |

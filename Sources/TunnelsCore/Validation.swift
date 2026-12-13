@@ -56,7 +56,9 @@ public enum TunnelValidator {
             } else if otherLocal.contains(f.listenPort) {
                 p.append(Problem("Local port \(f.listenPort) is already used by another tunnel."))
             } else if checkSystem && !portsHeldByThisTunnel.contains(f.listenPort) && !isLocalPortFree(f.listenPort) {
-                p.append(Problem("Local port \(f.listenPort) is already used by another program. Pick another port, or close that program."))
+                let taken = otherLocal.union(t.forwards.filter { $0.kind != .remote }.map(\.listenPort))
+                p.append(Problem(Wording.localPortBusy(f.listenPort, owner: PortOwner.lookup(f.listenPort),
+                                                       suggestion: PortOwner.nextFreePort(after: f.listenPort, taken: taken))))
             }
         }
 

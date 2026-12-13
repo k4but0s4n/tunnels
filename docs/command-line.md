@@ -15,10 +15,15 @@ sudo ln -sf /Applications/Tunnels.app/Contents/Helpers/tunnels /usr/local/bin/tu
 ## Commands
 
 ```
-tunnels list             Show each tunnel and its state
-tunnels pause NAME       Pause a tunnel
-tunnels resume NAME      Resume a tunnel
+tunnels list             Show each tunnel and its state, under its group
+tunnels pause NAME       Pause a tunnel (@GROUP: every tunnel in a group)
+tunnels resume NAME      Resume a tunnel (@GROUP: a whole group)
 tunnels reconnect NAME   Reconnect now (app must be running)
+tunnels group NAME GROUP Put a tunnel in a group (--none: no group)
+tunnels remove NAME      Remove a tunnel; it is kept for 30 days
+tunnels removed          Tunnels removed in the last 30 days
+tunnels restore NAME     Put a removed tunnel back, paused
+tunnels completion SHELL Shell completion for bash, zsh or fish
 tunnels update           Install the latest version (Linux; --check only looks)
 tunnels --version        Show the version
 tunnels --help           Show this list
@@ -26,6 +31,28 @@ tunnels --help           Show this list
 
 `NAME` is the tunnel's name, in any case, or a unique start of it. A name
 with spaces can be typed as is or in quotes: `tunnels pause Cloud web`.
+`@GROUP` works the same way for a group: `tunnels pause @work`.
+
+### Shell completion
+
+```bash
+eval "$(tunnels completion zsh)"     # in ~/.zshrc  (bash: ~/.bashrc)
+tunnels completion fish > ~/.config/fish/completions/tunnels.fish
+```
+
+### Links, for Shortcuts
+
+The Mac app opens `tunnels://` links, so Shortcuts (**Open URLs**), Raycast,
+Alfred or a bookmark can drive it without a terminal:
+
+```
+tunnels://pause/Cloud%20web      tunnels://resume/@Work
+tunnels://toggle/NAME            tunnels://reconnect/NAME
+tunnels://pause-all              tunnels://resume-all
+tunnels://open                   opens the panel
+```
+
+They go through the same rules as the command, login limit included.
 
 ### `tunnels list`
 

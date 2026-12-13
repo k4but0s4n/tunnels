@@ -27,9 +27,13 @@ public struct TunnelSummary: Codable, Equatable, Sendable {
     public var problem: String?
     /// user@host:port, for the detail line.
     public var server: String?
+    /// The tunnel's group, if it has one.
+    public var group: String?
 
     public init(id: UUID, name: String, paused: Bool, status: String, description: String,
-                state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil) {
+                state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil,
+                group: String? = nil) {
+        self.group = group
         self.id = id
         self.name = name
         self.paused = paused
@@ -60,10 +64,12 @@ extension TunnelState {
 public enum ManagerError: Error, CustomStringConvertible, Equatable {
     case notFound(String)
     case ambiguous(String, [String])
+    case noGroup(String)
     public var description: String {
         switch self {
         case .notFound(let n): return "No tunnel is called \"\(n)\". See `tunnels list`."
-        case .ambiguous(let n, let all): return "\"\(n)\" matches several tunnels: \(all.joined(separator: ", ")). Use the full name."
+        case .ambiguous(let n, let all): return "\"\(n)\" matches several: \(all.joined(separator: ", ")). Use the full name."
+        case .noGroup(let n): return "No group is called \"\(n)\". See `tunnels list`."
         }
     }
 }
@@ -73,6 +79,8 @@ public enum ManagerError: Error, CustomStringConvertible, Equatable {
 public final class TunnelManager {
     public let store: TunnelStore
     public let supervisor: Supervisor
+    /// Tunnels removed in the last 30 days, next to the tunnel list.
+    public let removedStore: RemovedStore
     private let lock = NSLock()
     private var list: [Tunnel]
     public private(set) var loadWarning: String?
@@ -82,6 +90,7 @@ public final class TunnelManager {
     public init(store: TunnelStore = TunnelStore(), supervisor: Supervisor) {
         self.store = store
         self.supervisor = supervisor
+        self.removedStore = RemovedStore(url: store.url.deletingLastPathComponent().appendingPathComponent("removed.json"))
         let loaded = store.load()
         list = loaded.tunnels
         loadWarning = loaded.warning
@@ -108,12 +117,85 @@ public final class TunnelManager {
     }
 
     public func upsert(_ t: Tunnel) {
+        var t = t
+        t.group = Tunnel.cleanGroup(t.group)
         mutate { list in
             if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t } else { list.append(t) }
         }
     }
 
-    public func remove(_ id: UUID) { mutate { $0.removeAll { $0.id == id } } }
+    /// Removes a tunnel. It is kept for 30 days, so it can be put back with
+    /// `restore`.
+    public func remove(_ id: UUID) {
+        if let t = tunnel(id) { removedStore.add(t) }
+        mutate { $0.removeAll { $0.id == id } }
+    }
+
+    /// The tunnels removed in the last 30 days, newest first.
+    public func recentlyRemoved(now: Date = Date()) -> [RemovedTunnel] { removedStore.load(now: now) }
+
+    /// Puts a removed tunnel back, paused so nothing logs in by surprise. A
+    /// name that is taken by now gets " (restored)"; local ports now used
+    /// by another tunnel are left for the person to change before resuming.
+    @discardableResult
+    public func restore(_ id: UUID) -> Tunnel? {
+        guard var t = removedStore.take(id) else { return nil }
+        let names = Set(tunnels.map { $0.name.lowercased() })
+        if names.contains(t.name.lowercased()) {
+            var n = "\(t.name) (restored)"
+            var i = 2
+            while names.contains(n.lowercased()) { n = "\(t.name) (restored \(i))"; i += 1 }
+            t.name = n
+        }
+        if tunnel(t.id) != nil { t.id = UUID() }
+        t.paused = true
+        upsert(t)
+        return t
+    }
+
+    /// Finds a removed tunnel by name, like `find`.
+    public func findRemoved(_ query: String) throws -> RemovedTunnel {
+        let removed = recentlyRemoved()
+        let t = try Self.find(query, in: removed.map(\.tunnel))
+        return removed.first { $0.tunnel.id == t.id }!
+    }
+
+    /// The group names in use, in list order.
+    public var groups: [String] { Self.groups(in: tunnels) }
+
+    public static func groups(in list: [Tunnel]) -> [String] {
+        var seen = Set<String>()
+        var out: [String] = []
+        for t in list {
+            if let g = t.group, seen.insert(g.lowercased()).inserted { out.append(g) }
+        }
+        return out
+    }
+
+    /// Finds a group by exact name (any case) or a unique start of it, with
+    /// or without a leading "@".
+    public static func findGroup(_ query: String, in list: [Tunnel]) throws -> String {
+        var q = query.trimmingCharacters(in: .whitespaces)
+        if q.hasPrefix("@") { q.removeFirst() }
+        let all = groups(in: list)
+        if let g = all.first(where: { $0.lowercased() == q.lowercased() }) { return g }
+        let pre = all.filter { $0.lowercased().hasPrefix(q.lowercased()) }
+        if pre.count == 1 { return pre[0] }
+        if pre.count > 1 { throw ManagerError.ambiguous(query, pre) }
+        throw ManagerError.noGroup(q)
+    }
+
+    /// Pauses or resumes every tunnel in a group.
+    public func setGroupPaused(_ group: String, _ paused: Bool) {
+        mutate { list in for i in list.indices where list[i].isIn(group: group) { list[i].paused = paused } }
+    }
+
+    /// Puts a tunnel in a group (nil: no group).
+    public func setGroup(_ id: UUID, _ group: String?) {
+        mutate { list in
+            if let i = list.firstIndex(where: { $0.id == id }) { list[i].group = Tunnel.cleanGroup(group) }
+        }
+    }
 
     public func move(fromOffsets: IndexSet, toOffset: Int) {
         mutate { list in
@@ -191,6 +273,7 @@ public final class TunnelManager {
             case .offline: s.problem = info[t.id]?.lastProblem
             default: break
             }
+            s.group = t.group
             s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
             return s
         }
@@ -322,6 +405,16 @@ public final class TunnelManager {
             }
         case "pause", "resume", "reconnect":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel: tunnels \(req.command) NAME", tunnels: nil) }
+            if name.hasPrefix("@"), req.command != "reconnect" {
+                do {
+                    let g = try Self.findGroup(name, in: tunnels)
+                    setGroupPaused(g, req.command == "pause")
+                    return ControlResponse(ok: true, message: Wording.groupPaused(g, paused: req.command == "pause",
+                                                                                   count: tunnels.filter { $0.isIn(group: g) }.count))
+                } catch {
+                    return ControlResponse(ok: false, message: "\(error)")
+                }
+            }
             do {
                 let t = try find(name)
                 switch req.command {
@@ -371,7 +464,30 @@ public final class TunnelManager {
             do {
                 let t = try find(name)
                 remove(t.id)
-                return ControlResponse(ok: true, message: "Removed \(t.name).")
+                return ControlResponse(ok: true, message: Wording.removed(t.name))
+            } catch {
+                return ControlResponse(ok: false, message: "\(error)")
+            }
+        case "removed":
+            return ControlResponse(ok: true, removed: recentlyRemoved().map(RemovedSummary.init))
+        case "restore":
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel to put back.") }
+            do {
+                let r = try findRemoved(name)
+                guard let t = restore(r.tunnel.id) else { return ControlResponse(ok: false, message: "That tunnel can no longer be put back.") }
+                return ControlResponse(ok: true, message: Wording.restored(t.name))
+            } catch {
+                return ControlResponse(ok: false, message: "\(error)")
+            }
+        case "group":
+            // name: the tunnel; fingerprint field is not used; the group
+            // travels in `group`.
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
+            do {
+                let t = try find(name)
+                setGroup(t.id, req.group)
+                let g = Tunnel.cleanGroup(req.group)
+                return ControlResponse(ok: true, message: g.map { "Moved \(t.name) to \($0)." } ?? "\(t.name) is in no group now.")
             } catch {
                 return ControlResponse(ok: false, message: "\(error)")
             }

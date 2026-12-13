@@ -30,6 +30,8 @@ public enum AppPaths {
         return directory.appendingPathComponent("control.sock")
     }
     public static var pidFile: URL { directory.appendingPathComponent("children.pids") }
+    /// Tunnels removed in the last 30 days, for Undo and `tunnels restore`.
+    public static var removedFile: URL { directory.appendingPathComponent("removed.json") }
 }
 
 /// The JSON file. Version 2 is an object `{ "version": 2, "tunnels": [...] }`.
@@ -108,12 +110,37 @@ public struct TunnelStore {
         return try enc.encode(TunnelFile(tunnels: tunnels))
     }
 
+    /// The format version of a saved file: 1 for the first format (a bare
+    /// array), else its "version" field. Nil when it can't be read.
+    public static func formatVersion(of data: Data) -> Int? {
+        let trimmed = data.drop { [0x20, 0x0A, 0x0D, 0x09].contains($0) }
+        if trimmed.first == UInt8(ascii: "[") { return 1 }
+        struct Head: Decodable { var version: Int? }
+        return (try? JSONDecoder().decode(Head.self, from: data))?.version
+    }
+
+    /// Where the copy of a version-`v` file is kept before it is rewritten
+    /// in the current format: `tunnels.v1-backup.json`.
+    public func backupURL(forVersion v: Int) -> URL {
+        url.deletingLastPathComponent().appendingPathComponent("tunnels.v\(v)-backup.json")
+    }
+
     /// Loads the list. A missing file is an empty list. A file that cannot be
-    /// read is moved aside (never silently overwritten) and reported.
+    /// read is moved aside (never silently overwritten) and reported. A file
+    /// in another format version (older, or written by a newer Tunnels) is
+    /// copied aside once before the next save rewrites it.
     public func load() -> (tunnels: [Tunnel], warning: String?) {
         guard let data = try? Data(contentsOf: url) else { return ([], nil) }
         do {
-            return (try Self.decode(data), nil)
+            let list = try Self.decode(data)
+            if let v = Self.formatVersion(of: data), v != TunnelFile.currentVersion {
+                let backup = backupURL(forVersion: v)
+                if !FileManager.default.fileExists(atPath: backup.path) {
+                    try? data.write(to: backup, options: .atomic)
+                    try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: backup.path)
+                }
+            }
+            return (list, nil)
         } catch {
             let aside = url.deletingLastPathComponent()
                 .appendingPathComponent("tunnels.unreadable-\(Int(Date().timeIntervalSince1970)).json")
@@ -150,5 +177,65 @@ public struct TunnelStore {
         } catch {
             throw StoreError.unreadable("\(url.lastPathComponent) is not a tunnel list exported by Tunnels.")
         }
+    }
+}
+
+/// A tunnel that was removed, kept for 30 days so it can be put back.
+public struct RemovedTunnel: Codable, Equatable, Sendable {
+    public var tunnel: Tunnel
+    public var removedAt: Date
+    public init(tunnel: Tunnel, removedAt: Date) {
+        self.tunnel = tunnel
+        self.removedAt = removedAt
+    }
+}
+
+/// `removed.json`: the tunnels removed in the last 30 days, newest first.
+public struct RemovedStore {
+    public static let keepFor: TimeInterval = 30 * 24 * 3600
+    public static let maxCount = 50
+    public let url: URL
+    public init(url: URL = AppPaths.removedFile) { self.url = url }
+
+    public func load(now: Date = Date()) -> [RemovedTunnel] {
+        guard let data = try? Data(contentsOf: url) else { return [] }
+        let dec = JSONDecoder()
+        dec.dateDecodingStrategy = .iso8601
+        let list = (try? dec.decode([RemovedTunnel].self, from: data)) ?? []
+        return Self.trimmed(list, now: now)
+    }
+
+    public func save(_ list: [RemovedTunnel]) {
+        let enc = JSONEncoder()
+        enc.outputFormatting = [.prettyPrinted, .sortedKeys]
+        enc.dateEncodingStrategy = .iso8601
+        guard let data = try? enc.encode(list) else { return }
+        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        try? data.write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
+    /// Newest first, nothing older than 30 days, at most 50.
+    static func trimmed(_ list: [RemovedTunnel], now: Date) -> [RemovedTunnel] {
+        Array(list.filter { now.timeIntervalSince($0.removedAt) < keepFor }
+            .sorted { $0.removedAt > $1.removedAt }
+            .prefix(maxCount))
+    }
+
+    /// Keeps `t`, paused, as removed now.
+    public func add(_ t: Tunnel, now: Date = Date()) {
+        var kept = t
+        kept.paused = true
+        save(Self.trimmed([RemovedTunnel(tunnel: kept, removedAt: now)] + load(now: now).filter { $0.tunnel.id != t.id }, now: now))
+    }
+
+    /// Takes a tunnel out of the removed list and returns it.
+    public func take(_ id: UUID, now: Date = Date()) -> Tunnel? {
+        var list = load(now: now)
+        guard let i = list.firstIndex(where: { $0.tunnel.id == id }) else { return nil }
+        let t = list.remove(at: i).tunnel
+        save(list)
+        return t
     }
 }

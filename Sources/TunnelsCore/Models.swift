@@ -196,10 +196,13 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// A key held by an ssh agent (1Password, Secretive…). When set, it is
     /// used instead of `keyPath`.
     public var agent: AgentKey?
+    /// Optional group, such as "Work" or "Home lab": the panel shows tunnels
+    /// under it, and the whole group pauses and resumes together.
+    public var group: String?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
-                healthCheck: HealthCheck? = nil, agent: AgentKey? = nil) {
+                healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -212,9 +215,10 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.paused = paused
         self.healthCheck = healthCheck
         self.agent = agent
+        self.group = Self.cleanGroup(group)
     }
 
-    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent }
+    enum CodingKeys: String, CodingKey { case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -230,6 +234,18 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         paused = try c.decodeIfPresent(Bool.self, forKey: .paused) ?? false
         healthCheck = try c.decodeIfPresent(HealthCheck.self, forKey: .healthCheck)
         agent = try c.decodeIfPresent(AgentKey.self, forKey: .agent)
+        group = Self.cleanGroup(try c.decodeIfPresent(String.self, forKey: .group))
+    }
+
+    /// A group name trimmed, with an empty one meaning no group.
+    public static func cleanGroup(_ g: String?) -> String? {
+        guard let t = g?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return nil }
+        return t
+    }
+
+    /// True when this tunnel is in `group` (any case).
+    public func isIn(group g: String) -> Bool {
+        group?.lowercased() == g.trimmingCharacters(in: .whitespaces).lowercased()
     }
 
     /// The same tunnel with the run state ignored: used to tell whether an
@@ -241,6 +257,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.paused = false
         t.healthCheck = nil
         t.name = ""
+        t.group = nil
         for i in t.forwards.indices { t.forwards[i].web = nil }
         return t
     }
