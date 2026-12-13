@@ -329,6 +329,14 @@ public final class Supervisor {
         }
     }
 
+    /// The server check for sharing: one login, within the login limit.
+    public func shareCheck(_ t: Tunnel, timeout: TimeInterval = 30,
+                           completion: @escaping (TestOutcome, Share.Check?) -> Void) {
+        test(t, command: Share.checkCommand, timeout: timeout) { o in
+            completion(o, o.ok ? Share.parseCheck(o.lines) : nil)
+        }
+    }
+
     /// Login attempts recorded for a server in the current window (tests, log).
     public func loginAttempts(for server: ServerKey) -> Int {
         sync { limiter.count(for: server, now: now()) }

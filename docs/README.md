@@ -13,6 +13,7 @@ tunnels up without ever getting your address banned by a server.
 | [User guide](user-guide.md) | The menu, creating and editing tunnels, the three kinds of forward, jump hosts, keys, the log, notifications and settings |
 | [How Tunnels keeps you from being banned](staying-unbanned.md) | The exact ssh command, the login limits, reconnect timing and host keys |
 | [Command line](command-line.md) | The `tunnels` command, on both systems |
+| [Sharing](sharing.md) | A public address for a port on your computer, through your own server |
 | [Files and settings](files.md) | Where Tunnels keeps its files, the `tunnels.json` format, import and export |
 | [Troubleshooting](troubleshooting.md) | Every message Tunnels can show, what it means, and what to do |
 | [Privacy and security](privacy-and-security.md) | What Tunnels stores, what it never touches, and how to report a problem |

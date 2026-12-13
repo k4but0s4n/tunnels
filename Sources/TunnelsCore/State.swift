@@ -119,6 +119,17 @@ public struct Notice: Sendable, Equatable {
     public var tunnelID: UUID
     public var title: String
     public var body: String
+
+    public init(tunnelID: UUID, title: String, body: String) {
+        self.tunnelID = tunnelID
+        self.title = title
+        self.body = body
+    }
+
+    /// A share reached its end time.
+    public static func shareEnded(_ t: Tunnel) -> Notice {
+        Notice(tunnelID: t.id, title: "Sharing stopped", body: Wording.shareEnded(t.name))
+    }
 }
 
 /// A fixed-size log of the most recent lines.

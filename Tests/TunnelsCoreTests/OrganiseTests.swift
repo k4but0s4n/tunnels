@@ -130,6 +130,19 @@ final class OrganiseTests: XCTestCase {
         XCTAssertFalse(manager.handle(ControlRequest(command: "forward", name: "web", port: 70000)).ok)
     }
 
+    func testSharesPauseAtTheirEndTime() throws {
+        var share = Share.make(from: tunnel("Base"), localPort: 3000, serverPort: 8000, mode: .proxy,
+                               publicURL: "https://s.example.net", stopsAt: Date().addingTimeInterval(-1))
+        share.paused = false
+        try start([tunnel("Web"), share])
+        let ended = manager.expireShares()
+        XCTAssertEqual(ended.map(\.name), ["Share :3000"])
+        XCTAssertTrue(manager.tunnels[1].paused)
+        XCTAssertNil(manager.tunnels[1].stopsAt)
+        XCTAssertTrue(manager.expireShares().isEmpty, "once")
+        XCTAssertEqual(Notice.shareEnded(share).title, "Sharing stopped")
+    }
+
     func testUndoPutsItBackAsItWas() throws {
         var web = tunnel("Web")
         web.paused = false

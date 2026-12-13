@@ -41,6 +41,9 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels test NAME             One test login (counts toward the limit)
       tunnels ports NAME            What listens on the server (one login; --json)
       tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
+      tunnels share-check NAME      What the server allows for sharing (one login)
+      tunnels share NAME PORT --url URL | --direct  [--for 2h]
+                                    Share a port here at a public address, via NAME's server
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -204,7 +207,7 @@ case "list", "ls", "status":
                       status: $0.paused ? "Paused" : "Will start with \(serviceName)", description: Wording.describe($0),
                       state: $0.paused ? "paused" : "stopped", route: Wording.route($0), kind: Wording.kind($0), group: $0.group)
     }
-    for i in list.indices { list[i].mode = saved.first { $0.id == list[i].id }.flatMap(Wording.modeLine) }
+    for i in list.indices { list[i].mode = saved.first { $0.id == list[i].id }.flatMap { Wording.modeLine($0) } }
     if json { printJSON(list); exit(0) }
     print("(\(serviceName) is not running; showing the saved list.)")
     printList(list)
@@ -288,6 +291,67 @@ case "forward":
     let taken = Set(list.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
     let port = local ?? ServerPorts.suggestedLocalPort(for: remote, taken: taken)
     upsert(ServerPorts.adding(remote, local: port, to: t), adding: false)
+
+case "share-check":
+    let name = nameArg()
+    print("Checking what the server allows for sharing (one login; it counts toward the limit of 3 in 10 minutes)…")
+    guard let r = ask(ControlRequest(command: "share-check", name: name)) else { requireRunning("a check") }
+    guard r.ok, let c = r.shareCheck else { fail(r.message ?? "The server didn't answer.") }
+    print(r.message ?? "")
+    let port = Share.suggestedServerPort(used: Set(c.usedPorts))
+    for mode in Share.Mode.allCases {
+        let problems = Share.problems(c, mode: mode, serverPort: port)
+        print("\n" + (mode == .proxy ? "Through a web server (HTTPS): " : "Directly (HTTP): ") + (problems.isEmpty ? "ready." : ""))
+        for p in problems { print("  - " + p) }
+    }
+    print("\nFree port on the server for a share: \(port)")
+    exit(0)
+
+case "share":
+    // tunnels share NAME LOCAL-PORT (--url https://share.example.net | --direct) [--server-port N] [--for 2h] [--as NAME]
+    var words: [String] = []
+    var url: String?, direct = false, serverPort: Int?, lasts: TimeInterval?, shareName: String?
+    var i = 0
+    while i < args.count {
+        let a = args[i]
+        func value() -> String { i += 1; guard i < args.count else { fail("\(a) needs a value.", code: 2) }; return args[i] }
+        switch a {
+        case "--url": url = value()
+        case "--direct": direct = true
+        case "--server-port": guard let n = Int(value()) else { fail("--server-port needs a number.", code: 2) }; serverPort = n
+        case "--for": guard let d = Wording.parseDuration(value()) else { fail("Write the time as 30m, 2h or 1d.", code: 2) }; lasts = d
+        case "--as": shareName = value()
+        default: words.append(a)
+        }
+        i += 1
+    }
+    guard let last = words.last, let localPort = Int(last), words.count >= 2 else {
+        fail("tunnels share NAME LOCAL-PORT --url https://share.example.net   (or --direct)", code: 2)
+    }
+    if url == nil && !direct { fail("Say where people open it: --url https://share.example.net (a domain your web server answers), or --direct for http://server:port.", code: 2) }
+    let base = lookup(nameArg(Array(words.dropLast())))
+    var used: Set<Int> = []
+    if let r = ask(ControlRequest(command: "share-check", name: base.id.uuidString)) {
+        print("Checked the server first (one login).")
+        if let c = r.shareCheck {
+            used = Set(c.usedPorts)
+            let port = serverPort ?? Share.suggestedServerPort(used: used)
+            let problems = Share.problems(c, mode: direct ? .direct : .proxy, serverPort: port)
+            if !problems.isEmpty { fail(problems.joined(separator: "\n")) }
+        } else if let m = r.message { print(m) }
+    }
+    let port = serverPort ?? Share.suggestedServerPort(used: used)
+    let publicURL = url.map(Share.normalizedURL) ?? Share.directURL(host: base.host, serverPort: port)
+    let share = Share.make(from: base, localPort: localPort, serverPort: port, mode: direct ? .direct : .proxy,
+                           publicURL: publicURL, stopsAt: lasts.map { Date().addingTimeInterval($0) }, name: shareName)
+    if !direct, let domain = Share.domain(of: publicURL) {
+        print("\nOn \(base.host), add this to Caddy's settings (/etc/caddy/Caddyfile), then reload Caddy:\n")
+        print(Share.caddySnippet(domain: domain, serverPort: port))
+        print("\nand point \(domain) at the server in your DNS. nginx works too: see docs/sharing.md.")
+    }
+    print("\nPublic address: \(publicURL)")
+    if let q = Spawn.which("qrencode") { _ = runAttached(q, ["-t", "ANSIUTF8", publicURL]) }
+    upsert(share, adding: true)
 
 case "reconnect", "test":
     let name = nameArg()

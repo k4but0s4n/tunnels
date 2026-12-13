@@ -224,6 +224,14 @@ The listing is one ordinary login, so it counts as one of the 3 logins
 allowed per server in 10 minutes. The command it runs only reads: `ss`
 (or `netstat`, or `lsof`) and `docker ps`.
 
+## Sharing a port
+
+**Share a port from this Mac…** in a tunnel's **⋯** menu gives a port on
+this Mac a public address, such as `https://share.example.net`, through
+that tunnel's server: your own, so no account and no one else's relay. The
+share shows on its own card with the address, a Copy button, a QR code and
+when it stops. See [Sharing](sharing.md) for the server side.
+
 ## When it connects
 
 Two settings in the editor, under **When it connects**, decide when a tunnel
