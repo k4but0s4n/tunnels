@@ -74,13 +74,36 @@ public enum Wording {
         "Waiting \(duration(until.timeIntervalSince(now))): 3 logins to \(servers.map(\.description).joined(separator: ", ")) in the last 10 minutes. The app holds back so the server does not ban this address."
     }
 
+    /// "Local port 8080 is already used by node (process 4312). Quit node,
+    /// or pick another port, such as 8081."
+    public static func localPortBusy(_ port: Int, owner: PortOwner?, suggestion: Int?) -> String {
+        let who = owner.map { "\($0.name) (process \($0.pid))" } ?? "another program"
+        let quit = owner.map { "Quit \($0.name)" } ?? "Close that program"
+        let other = suggestion.map { "pick another port, such as \($0)" } ?? "pick another port"
+        return "Local port \(port) is already used by \(who). \(quit), or \(other)."
+    }
+
+    public static func removed(_ name: String) -> String {
+        "Removed \(name). It can be put back for 30 days: tunnels restore \(name)"
+    }
+
+    public static func restored(_ name: String) -> String {
+        "Put back \(name), paused. Resume it when you're ready."
+    }
+
+    public static func groupPaused(_ group: String, paused: Bool, count: Int) -> String {
+        let n = count == 1 ? "1 tunnel" : "\(count) tunnels"
+        return paused ? "Paused \(group) (\(n))." : "Resumed \(group) (\(n))."
+    }
+
     public static func problem(_ r: ExitReason, tunnel t: Tunnel) -> String {
         switch r {
         case .loginRefused: return refusedStop
         case .hostKeyChanged: return hostKeyChanged(t)
         case .hostKeyUnknown: return hostKeyUnknown(t)
         case .localPortInUse(let p):
-            return "Local port \(p.map(String.init) ?? "") is already used by another program. Close that program or pick another port.".replacingOccurrences(of: "port  is", with: "port is")
+            guard let p else { return "A local port is already used by another program. Close that program or pick another port." }
+            return localPortBusy(p, owner: PortOwner.lookup(p), suggestion: nil)
         case .remotePortBusy(let p):
             return "The server's port \(p.map(String.init) ?? "") is already in use, often by an old connection that has not closed yet. The app keeps retrying.".replacingOccurrences(of: "port  is", with: "port is")
         case .unreachable(let m): return m

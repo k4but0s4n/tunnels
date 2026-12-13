@@ -2,7 +2,7 @@
 //   node linux/tests/model.test.js
 const fs = require('fs')
 const src = fs.readFileSync(require('path').join(__dirname, '../omarchy-plugin/Model.js'), 'utf8').replace('.pragma library', '')
-const M = {}; new Function('M', src + '\nM.duration=duration;M.statusText=statusText;M.summary=summary;M.tooltip=tooltip;M.anyActive=anyActive;M.readable=readable;M.contrast=contrast')(M)
+const M = {}; new Function('M', src + '\nM.duration=duration;M.statusText=statusText;M.summary=summary;M.tooltip=tooltip;M.anyActive=anyActive;M.readable=readable;M.contrast=contrast;M.sortByGroup=sortByGroup;M.groupHeader=groupHeader;M.groupMembers=groupMembers;M.groupSummary=groupSummary')(M)
 const now = 1_800_000_000_000
 const eq = (a, b) => { if (a !== b) { console.error('FAIL', JSON.stringify(a), '!=', JSON.stringify(b)); process.exitCode = 1 } }
 eq(M.duration(5), '5 s'); eq(M.duration(125), '2 min'); eq(M.duration(8040), '2 h 14 m'); eq(M.duration(3600), '1 h')
@@ -19,4 +19,12 @@ eq(M.readable(yellow, accent, bg, fg), yellow)                          // a the
 eq(M.readable(undefined, accent, bg, fg), accent)                       // no Color.warning: accent
 eq(M.readable({r:0,g:0,b:0}, accent, bg, fg), fg)                       // black on a dark panel: foreground
 eq(M.readable(undefined, undefined, bg, fg), fg)
+// Groups: grouped first, in the order each group first appears, then the rest.
+const G = [{name:'a'},{name:'b',group:'Work',state:'up'},{name:'c',group:'home'},{name:'d',group:'work',state:'paused'},{name:'e',group:'Home'}]
+const sorted = M.sortByGroup(G)
+eq(sorted.map(t => t.name).join(), 'b,d,c,e,a')
+eq(sorted.map((t, i) => M.groupHeader(sorted, i)).join('|'), 'Work||home||No group')
+eq(M.groupHeader([{name:'x'},{name:'y'}], 0), '')                       // nothing grouped: no headers
+eq(M.groupMembers(G, 'WORK').length, 2); eq(M.groupMembers(G, '').length, 0)
+eq(M.groupSummary(G, 'Work'), '1 of 2 up'); eq(M.groupSummary(G, 'No group'), '0 of 1 up')
 console.log(process.exitCode ? 'model tests failed' : 'model tests passed')

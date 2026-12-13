@@ -14,7 +14,7 @@ do what the **What to do** column says. If none fits, open the tunnel's
 | The key id_ed25519 has a passphrase and is not unlocked. … | The key has a passphrase, and neither the agent nor the Keychain has it. | Run `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` once, then press **Reconnect now**. |
 | No key file is chosen. Edit the tunnel and pick one. | The tunnel has no key. | **Edit…** the tunnel, then choose a key. |
 | The key file … is missing or cannot be read. … | The key was moved, deleted, or its permissions changed. | **Edit…** the tunnel and choose the key again. Check it with `ls -l`; it should be mode 600. |
-| Local port 9443 is already used by another program. … | Another program, or another copy of the tunnel, is listening on that port. | **Edit…** the tunnel: the editor names the program and offers a free port. Or run `lsof -nP -iTCP:9443 -sTCP:LISTEN` to find it. |
+| Local port 9443 is already used by node (process 4312). … | Another program, or another copy of the tunnel, is listening on that port. The message names it when it can (a program of another user shows as "another program"). | Quit that program, or **Edit…** the tunnel and take the free port it offers. Or run `lsof -nP -iTCP:9443 -sTCP:LISTEN` (Mac) or `ss -ltnp 'sport = :9443'` (Linux) to find it. |
 
 ## The tunnel keeps retrying
 

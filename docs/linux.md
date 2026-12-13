@@ -169,8 +169,13 @@ The icon shows all your tunnels at a glance, by shape as well as colour:
 - **Middle click:** pause or resume everything.
 
 The panel works with the keyboard: `j`/`k` or the arrows move, `Enter`
-pauses or resumes, `r` reconnects, `o` opens, `l` shows the log and history,
-`n` adds a tunnel, `,` opens Settings, `Esc` goes back or closes.
+pauses or resumes, `a` pauses or resumes the selected tunnel's group, `r`
+reconnects, `o` opens, `l` shows the log and history, `n` adds a tunnel, `,`
+opens Settings, `Esc` goes back or closes.
+
+**Groups:** give a tunnel a group in the form (Work, Home lab…). The panel
+shows tunnels under their group with how many are up, and a switch that
+pauses or resumes the whole group.
 
 ### In a terminal (any desktop)
 
@@ -189,13 +194,17 @@ tunnels list                  Each tunnel and its state (--json for scripts)
 tunnels add NAME -- ssh …     Add a tunnel from the ssh command you'd type
 tunnels import [HOST…]        Bring in Host entries from ~/.ssh/config (paused)
 tunnels pause NAME            Pause one (resume, reconnect work the same way)
+tunnels pause @GROUP          Pause every tunnel in a group (resume too)
+tunnels group NAME GROUP      Put a tunnel in a group (--none: no group)
 tunnels pause-all             Pause every tunnel (resume-all)
 tunnels test NAME             One test login, within the login limit
 tunnels trust NAME            Check and trust a server's identity, once
 tunnels edit NAME             Edit a tunnel as JSON in $EDITOR
 tunnels log NAME [-f]         Its history and ssh's own output
 tunnels diagnostics [--names] A report for a bug report (names hidden)
-tunnels remove NAME           Delete it
+tunnels remove NAME           Delete it (kept 30 days: tunnels removed)
+tunnels restore NAME          Put a removed one back, paused
+tunnels completion SHELL      Completion for bash, zsh or fish
 tunnels watch                 One JSON line per change (what the bar uses)
 tunnels update [--check]      Install the latest version (see Updates)
 tunnels ui [--new|--import]   The full-screen interface
@@ -280,6 +289,7 @@ shows its fingerprint and asks you).
 | What | Where |
 | --- | --- |
 | Your tunnels | `~/.config/tunnels/tunnels.json` |
+| Tunnels removed in the last 30 days | `~/.config/tunnels/removed.json` |
 | Settings (notifications) | `~/.config/tunnels/settings.json` |
 | The last 24 hours, for the history bar | `~/.config/tunnels/history.json` |
 | Control socket | `$XDG_RUNTIME_DIR/tunnels.sock` |

@@ -67,6 +67,52 @@ function tooltip(tunnels, running, nowMs) {
   return line
 }
 
+// The list in the order the panel shows it: each group where its first
+// tunnel stands, then the tunnels in no group. Same order as the Mac panel,
+// `tunnels list` and `tunnels ui`.
+function sortByGroup(tunnels) {
+  var order = [], byKey = {}, loose = []
+  for (var i = 0; i < (tunnels || []).length; i++) {
+    var t = tunnels[i]
+    var g = t.group ? String(t.group).trim() : ""
+    if (g === "") { loose.push(t); continue }
+    var k = g.toLowerCase()
+    if (!(k in byKey)) { byKey[k] = []; order.push(k) }
+    byKey[k].push(t)
+  }
+  var out = []
+  for (var j = 0; j < order.length; j++) out = out.concat(byKey[order[j]])
+  return out.concat(loose)
+}
+
+// The header to draw above row i of a sorted list: the group's name, "No
+// group" where the ungrouped tunnels start, or "" for none (no header when
+// nothing is grouped).
+function groupHeader(tunnels, i) {
+  var list = tunnels || []
+  if (i < 0 || i >= list.length) return ""
+  var any = false
+  for (var k = 0; k < list.length; k++) if (list[k].group) { any = true; break }
+  if (!any) return ""
+  var key = function(t) { return t && t.group ? String(t.group).toLowerCase() : "" }
+  if (i > 0 && key(list[i - 1]) === key(list[i])) return ""
+  return list[i].group ? String(list[i].group) : "No group"
+}
+
+// The tunnels in the same group as t (none when t has no group).
+function groupMembers(tunnels, group) {
+  if (!group) return []
+  var k = String(group).toLowerCase()
+  return (tunnels || []).filter(function(t) { return t.group && String(t.group).toLowerCase() === k })
+}
+
+// "2 of 3 up"
+function groupSummary(tunnels, group) {
+  var m = group === "No group" ? (tunnels || []).filter(function(t) { return !t.group }) : groupMembers(tunnels, group)
+  var up = m.filter(function(t) { return t.state === "up" }).length
+  return up + " of " + m.length + " up"
+}
+
 // Should the whole-list switch read as on?
 function anyActive(tunnels) {
   for (var i = 0; i < (tunnels || []).length; i++) if (!tunnels[i].paused) return true

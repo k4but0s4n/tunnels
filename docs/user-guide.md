@@ -82,6 +82,20 @@ or **What changed…** instead.
 Right-click a card for the same actions, plus **Open** and **Copy** the
 address of each port on this Mac (for example `https://localhost:9443`).
 
+**Groups.** Give tunnels a **Group** in the editor (Work, Home lab…), or
+right-click a card → **Group**. The panel then shows each group with how
+many of it are up, **Pause group** or **Resume group**, and a chevron that
+folds it shut. Tunnels in no group come last.
+
+**Removing a tunnel** takes it off the list at once; **Undo** (⌘Z) shows at
+the bottom of the panel for a few seconds. For 30 days it also stays in the
+**⋯** menu → **Recently removed**, where a click puts it back, paused.
+
+**From any app:** **⌃⌥T** opens and closes the panel. Change the keys, or
+turn this off, in Settings → General → Keyboard. Shortcuts, Raycast or a
+bookmark can use `tunnels://` links: see
+[Command line](command-line.md#links-for-shortcuts).
+
 At the bottom of the panel, **New tunnel** (⌘N) opens the editor. The **⋯**
 menu holds **New tunnel from an ssh command…**, **Log and history**, **Add servers from ~/.ssh/config…**, **Open
 at login**, **Settings…** and **Quit Tunnels**. Quitting closes every tunnel

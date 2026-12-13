@@ -11,7 +11,7 @@ import TunnelsCore
 struct FormError: Error, CustomStringConvertible { var description: String }
 
 final class TunnelForm {
-    enum Field: Int, CaseIterable { case kind, name, server, key, jump, portA, targetB, paste }
+    enum Field: Int, CaseIterable { case kind, name, group, server, key, jump, portA, targetB, paste }
     enum Outcome { case stay, cancel, save(Tunnel) }
 
     struct Check { var ok: Bool; var warning: Bool; var text: String }
@@ -60,6 +60,7 @@ final class TunnelForm {
 
     private func load(_ t: Tunnel) {
         values[.name] = t.name
+        values[.group] = t.group ?? ""
         values[.server] = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
         values[.key] = Self.tilde(t.keyPath)
         if let j = t.jump {
@@ -82,6 +83,7 @@ final class TunnelForm {
         switch f {
         case .kind: return "Kind"
         case .name: return "Name"
+        case .group: return "Group"
         case .server: return "Server"
         case .key: return "Key"
         case .jump: return "Jump via"
@@ -95,6 +97,7 @@ final class TunnelForm {
         switch f {
         case .kind: return "← → to change"
         case .name: return "a short name, such as Cloud web"
+        case .group: return "optional: Work, Home lab… pauses and resumes together"
         case .server: return "user@host or user@host:port"
         case .key: return "the one key it logs in with"
         case .jump: return "optional: user@host it goes through"
@@ -275,6 +278,7 @@ final class TunnelForm {
 
         var t = editing ?? Tunnel(name: name, host: server.host, user: server.user, keyPath: key, forwards: [forward])
         t.name = name
+        t.group = Tunnel.cleanGroup(values[.group])
         t.host = server.host
         t.port = server.port
         t.user = server.user

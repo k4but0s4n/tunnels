@@ -1,6 +1,7 @@
 import QtQuick
 import Quickshell
 import Quickshell.Io
+import "Model.js" as Model
 
 // One `tunnels watch` for the whole shell, however many monitors draw the bar
 // widget. tunnelsd pushes a JSON line whenever anything changes, so nothing
@@ -44,7 +45,7 @@ Item {
     if (s.length === 0) return
     var r
     try { r = JSON.parse(s) } catch (e) { return }
-    root.tunnels = Array.isArray(r.tunnels) ? r.tunnels : []
+    root.tunnels = Model.sortByGroup(Array.isArray(r.tunnels) ? r.tunnels : [])
     root.overall = r.overall ? String(r.overall) : "empty"
     root.newVersion = r.update ? String(r.update) : ""
     root.running = true
@@ -82,6 +83,12 @@ Item {
   function pauseAll() { run(["pause-all"]) }
   function resumeAll() { run(["resume-all"]) }
   function setAllPaused(paused) { paused ? pauseAll() : resumeAll() }
+  // Pauses the group when any of it runs, else resumes it.
+  function toggleGroup(group) {
+    if (!group) return
+    run([Model.anyActive(Model.groupMembers(root.tunnels, group)) ? "pause" : "resume", "@" + group])
+  }
+  function undoRemove(id) { if (id) run(["restore", id]) }
 
   // Opens `tunnels ui` (floating, like Omarchy's other TUIs).
   function openUi(extra) {

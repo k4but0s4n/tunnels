@@ -105,6 +105,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // Signed automatic updates, only in builds that carry a feed and key.
         MainActor.assumeIsolated { Updates.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }
+        MainActor.assumeIsolated { PanelHotkey.shared.start() }
+    }
+
+    /// tunnels:// links (Shortcuts, Raycast, bookmarks). See `TunnelsURL`.
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated { for url in urls { TunnelsURL.handle(url) } }
     }
 
     func applicationWillTerminate(_ notification: Notification) {

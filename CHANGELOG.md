@@ -9,6 +9,38 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Groups.** Give tunnels a group, such as Work or Home lab, in the
+  editor (or with `tunnels group NAME GROUP`). The Mac panel, the Omarchy
+  panel, `tunnels ui` and `tunnels list` show tunnels under their group with
+  how many are up, and the whole group pauses and resumes together: **Pause
+  group** in the panel, `a` in `tunnels ui` and the Omarchy panel, and
+  `tunnels pause @Work` / `tunnels resume @Work`. On the Mac a group folds
+  shut with its chevron.
+- **Undo Remove, and Recently removed.** Removing a tunnel no longer asks
+  first: the panel shows **Undo** for a few seconds, and the **⋯** menu keeps
+  it under **Recently removed** for 30 days. `tunnels removed` lists them and
+  `tunnels restore NAME` puts one back, paused. `u` in `tunnels ui` undoes
+  the last delete.
+- **Open the panel from any app** on the Mac with **⌃⌥T** (Settings →
+  General → Keyboard, where you can turn it off or pick other keys).
+- **`tunnels://` links**, for Shortcuts ("Open URLs"), Raycast, Alfred or a
+  bookmark: `tunnels://pause/NAME`, `resume`, `toggle`, `reconnect`,
+  `pause-all`, `resume-all` and `open`. `@GROUP` works in place of a name.
+- **Shell completion:** `tunnels completion bash|zsh|fish` completes
+  commands, tunnel names and `@groups`.
+
+### Changed
+
+- **"Local port in use" names the program and offers a free port**
+  everywhere: in `tunnels ui`, the Omarchy form, `tunnels add`, and when a
+  running tunnel stops on it ("Local port 8080 is already used by node
+  (process 4312). Quit node, or pick another port, such as 8081."). The Mac
+  editor already did this.
+- Before an older `tunnels.json` (or one written by a newer Tunnels) is
+  rewritten, a copy is kept as `tunnels.vN-backup.json`.
+
 ## [1.2.0] - 2026-12-12
 
 ### Added

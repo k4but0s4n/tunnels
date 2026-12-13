@@ -28,6 +28,12 @@ final class AppModel: ObservableObject {
     @Published var toast: String?
     /// The card that is open in the panel.
     @Published var expanded: UUID?
+    /// The tunnel just removed, while the panel offers Undo.
+    @Published private(set) var justRemoved: Tunnel?
+    /// Tunnels removed in the last 30 days (the ⋯ menu's Recently removed).
+    @Published private(set) var recentlyRemoved: [RemovedTunnel] = []
+    /// Groups folded shut in the panel, lowercased, kept across launches.
+    @AppStorage("collapsedGroups") private var collapsedGroupsText = ""
 
     @AppStorage("notifyStops") var notifyStops = true
     @AppStorage("notifyBack") var notifyBack = true
@@ -44,6 +50,7 @@ final class AppModel: ObservableObject {
     private var refreshPending = false
     private var started = false
     private var toastTask: Task<Void, Never>?
+    private var undoTask: Task<Void, Never>?
 
     private init() {
         // A crash in an earlier run may have left ssh children behind.
@@ -52,6 +59,7 @@ final class AppModel: ObservableObject {
         manager = TunnelManager(supervisor: supervisor)
         notice = manager.loadWarning
         tunnels = manager.tunnels
+        recentlyRemoved = manager.recentlyRemoved()
         openAtLogin = SMAppService.mainApp.status == .enabled
 
         supervisor.onChange = { [weak self] _ in
@@ -197,7 +205,10 @@ final class AppModel: ObservableObject {
     }
 
     private func refresh() {
+        let before = tunnels.count
         tunnels = manager.tunnels
+        // A tunnel removed or put back from the `tunnels` command.
+        if tunnels.count != before { recentlyRemoved = manager.recentlyRemoved() }
         info = supervisor.allInfo()
         now = Date()
         for t in tunnels {
@@ -229,15 +240,64 @@ final class AppModel: ObservableObject {
     func resumeAll() { manager.setAllPaused(false) }
     func save(_ t: Tunnel) { manager.upsert(t) }
 
+    /// Removes a tunnel at once. The panel offers Undo for a few seconds,
+    /// and the ⋯ menu keeps it under Recently removed for 30 days.
     func remove(_ id: UUID) {
         guard let t = manager.tunnel(id) else { return }
-        NSApp.activate(ignoringOtherApps: true)
-        let alert = NSAlert()
-        alert.messageText = "Remove \(t.name)?"
-        alert.informativeText = "The tunnel stops and is removed from the list. Your key file is not touched."
-        alert.addButton(withTitle: "Remove")
-        alert.addButton(withTitle: "Cancel")
-        if alert.runModal() == .alertFirstButtonReturn { manager.remove(id) }
+        manager.remove(id)
+        if expanded == id { expanded = nil }
+        recentlyRemoved = manager.recentlyRemoved()
+        justRemoved = t
+        undoTask?.cancel()
+        undoTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            if !Task.isCancelled { justRemoved = nil }
+        }
+    }
+
+    /// Puts a removed tunnel back, paused.
+    func restore(_ id: UUID) {
+        undoTask?.cancel()
+        justRemoved = nil
+        if let t = manager.restore(id) { showToast(Wording.restored(t.name)) }
+        recentlyRemoved = manager.recentlyRemoved()
+    }
+
+    func dismissUndo() {
+        undoTask?.cancel()
+        justRemoved = nil
+    }
+
+    // MARK: Groups
+
+    /// The group names in use, in list order.
+    var groups: [String] { TunnelManager.groups(in: tunnels) }
+
+    /// Tunnels under their groups, as the panel shows them.
+    var sections: [GroupSection<Tunnel>] { GroupSections.make(tunnels, group: \.group) }
+
+    func members(of group: String) -> [Tunnel] { tunnels.filter { $0.isIn(group: group) } }
+
+    func groupIsRunning(_ group: String) -> Bool { members(of: group).contains { !$0.paused } }
+
+    func setGroupPaused(_ group: String, _ paused: Bool) {
+        manager.setGroupPaused(group, paused)
+        let n = members(of: group).count
+        showToast(Wording.groupPaused(group, paused: paused, count: n))
+    }
+
+    private var collapsedGroups: Set<String> {
+        get { Set(collapsedGroupsText.split(separator: "\n").map(String.init)) }
+        set { collapsedGroupsText = newValue.sorted().joined(separator: "\n") }
+    }
+
+    func isCollapsed(_ group: String) -> Bool { collapsedGroups.contains(group.lowercased()) }
+
+    func toggleCollapsed(_ group: String) {
+        objectWillChange.send()
+        var c = collapsedGroups
+        if !c.insert(group.lowercased()).inserted { c.remove(group.lowercased()) }
+        collapsedGroups = c
     }
 
     func copyCommand(_ id: UUID) {

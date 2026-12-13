@@ -52,6 +52,8 @@ final class TUI {
     private var message = ""
     private var messageIsError = false
     private var confirmDelete: UUID?
+    /// The last tunnel deleted here, for u (undo).
+    private var lastDeleted: (id: UUID, name: String)?
     private var showHelp = false
     private var form: TunnelForm?
     private var original = termios()
@@ -181,7 +183,7 @@ final class TUI {
                 do {
                     try ControlClient().watch { r in
                         lock.lock()
-                        tunnels = r.tunnels ?? []
+                        tunnels = GroupSections.make(r.tunnels ?? [], group: \.group).flatMap(\.items)
                         update = r.update
                         running = true
                         if let name = selectName, let i = tunnels.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) {
@@ -198,9 +200,10 @@ final class TUI {
                 lock.lock()
                 if running || tunnels.isEmpty {
                     running = false
-                    tunnels = TunnelStore().load().tunnels.map {
+                    tunnels = GroupSections.make(TunnelStore().load().tunnels, group: \.group).flatMap(\.items).map {
                         TunnelSummary(id: $0.id, name: $0.name, paused: $0.paused, status: $0.paused ? "Paused" : "Not running",
-                                      description: Wording.describe($0), state: "stopped", route: Wording.route($0), kind: Wording.kind($0))
+                                      description: Wording.describe($0), state: "stopped", route: Wording.route($0), kind: Wording.kind($0),
+                                      group: $0.group)
                     }
                     dirty = true
                 }
@@ -220,10 +223,11 @@ final class TUI {
         lock.lock(); message = m; messageIsError = error; dirty = true; lock.unlock()
     }
 
-    private func send(_ req: ControlRequest) {
+    /// Sends a request and shows its answer (or `reword`'s, when it gives one).
+    private func send(_ req: ControlRequest, reword: ((ControlResponse) -> String?)? = nil) {
         DispatchQueue.global().async { [self] in
             guard let r = try? ControlClient().send(req) else { say("\(serviceName) is not running. Press s to start it.", error: true); return }
-            if let m = r.message { say(m, error: !r.ok) }
+            if let m = reword?(r) ?? r.message { say(m, error: !r.ok) }
         }
     }
 
@@ -243,7 +247,13 @@ final class TUI {
         let t = current
         if let pending = confirmDelete {
             confirmDelete = nil
-            if key == .char("y") || key == .char("Y") { send(ControlRequest(command: "remove", name: pending.uuidString)) } else { say("Kept it.") }
+            if key == .char("y") || key == .char("Y") {
+                lock.lock(); let name = tunnels.first(where: { $0.id == pending })?.name; lock.unlock()
+                if let name { lastDeleted = (pending, name) }
+                send(ControlRequest(command: "remove", name: pending.uuidString)) { [self] r in
+                    r.ok ? "Deleted \(lastDeleted?.name ?? "it"). Press u to undo." : nil
+                }
+            } else { say("Kept it.") }
             return true
         }
         switch key {
@@ -260,6 +270,17 @@ final class TUI {
             if let t { send(ControlRequest(command: t.paused ? "resume" : "pause", name: t.id.uuidString)) }
         case .char("r"):
             if let t { send(ControlRequest(command: "reconnect", name: t.id.uuidString)) }
+        case .char("a"):
+            // The selected tunnel's group: pause it if any of it runs, else resume it.
+            if let t, let g = t.group {
+                lock.lock(); let anyRunning = tunnels.contains { $0.group?.lowercased() == g.lowercased() && !$0.paused }; lock.unlock()
+                send(ControlRequest(command: anyRunning ? "pause" : "resume", name: "@" + g))
+            } else if t != nil { say("This tunnel is in no group. Put it in one with: tunnels group NAME GROUP") }
+        case .char("u"):
+            if let d = lastDeleted {
+                lastDeleted = nil
+                send(ControlRequest(command: "restore", name: d.id.uuidString))
+            } else { say("Nothing to undo. See `tunnels removed` for the last 30 days.") }
         case .char("p"): send(ControlRequest(command: "pause-all"))
         case .char("P"): send(ControlRequest(command: "resume-all"))
         case .char("t"):
@@ -498,14 +519,22 @@ final class TUI {
             lines.append(isUp ? "No tunnels yet. Press n to add one, or run `tunnels import` for hosts in ~/.ssh/config."
                               : "Press s to start the service (systemctl --user enable --now tunnels).")
         }
+        let grouped = list.contains { $0.group != nil }
+        var headers = 0
         for (i, s) in list.enumerated() {
+            if grouped, i == 0 || list[i - 1].group?.lowercased() != s.group?.lowercased() {
+                let members = list.filter { $0.group?.lowercased() == s.group?.lowercased() }
+                let up = members.filter { $0.state == "up" }.count
+                lines.append(c("1", s.group.map { "@" + $0 } ?? "No group") + c("90", "  \(up) of \(members.count) up"))
+                headers += 1
+            }
             let col = color(for: s.state)
             var row = c(col, glyph(for: s.state)) + " " + fit(s.name, nameW) + "  " + c("90", fit(s.kind ?? "", kindW)) + "  "
                 + fit(s.route ?? s.description, routeW) + "  " + c(col, liveStatus(s))
             if i == sel { row = "\(Self.esc)7m" + fit(row.replacingOccurrences(of: "\(Self.esc)0m", with: "\(Self.esc)0m\(Self.esc)7m"), w - 4) }
             lines.append(row)
         }
-        let listH = min(max(5, list.count + 3), max(5, rows / 2))
+        let listH = min(max(5, list.count + headers + 3), max(5, rows / 2))
         screen += box(title, width: w, lines: lines, height: listH)
 
         // Details and history.
@@ -606,6 +635,7 @@ final class TUI {
             "n         new tunnel         e         edit",
             "i         trust a new server l         history and ssh output",
             "I         import ~/.ssh/config  d     delete",
+            "a         pause or resume the group  u  undo the last delete",
             "U         update Tunnels     q esc     quit",
             "",
             "The anti-ban rules always apply: one key per tunnel, at most 3 logins",

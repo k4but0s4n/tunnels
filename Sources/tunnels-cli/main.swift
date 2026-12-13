@@ -23,14 +23,17 @@ func usage(_ code: Int32 = 2) -> Never {
     Usage:
       tunnels list                  Show each tunnel and its state
       tunnels status --json         The same, as JSON
-      tunnels pause NAME            Pause a tunnel
-      tunnels resume NAME           Resume a tunnel
+      tunnels pause NAME|@GROUP     Pause a tunnel, or every tunnel in a group
+      tunnels resume NAME|@GROUP    Resume a tunnel, or a group
       tunnels reconnect NAME        Reconnect now (within the login limit)
       tunnels pause-all | resume-all
       tunnels add NAME -- ssh ...   New tunnel from an ssh command
       tunnels import [HOST...]      New tunnels from ~/.ssh/config (paused)
       tunnels edit NAME             Edit a tunnel in $EDITOR
-      tunnels remove NAME           Delete a tunnel
+      tunnels remove NAME           Delete a tunnel (kept 30 days)
+      tunnels removed               Tunnels removed in the last 30 days
+      tunnels restore NAME          Put a removed tunnel back, paused
+      tunnels group NAME GROUP...   Put a tunnel in a group (--none: no group)
       tunnels test NAME             One test login (counts toward the limit)
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
@@ -38,6 +41,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels watch                 One JSON line per change, for scripts
       tunnels ui [--new|--import]   The full-screen interface
       tunnels update [--check]      Install the latest version (--check: only look)
+      tunnels completion SHELL      Shell completion for bash, zsh or fish
       tunnels --version             Show the version
     NAME is the tunnel's name (any case) or a unique start of it.
     """)
@@ -55,10 +59,20 @@ func printList(_ list: [TunnelSummary]) {
         return
     }
     let width = min(max(list.map(\.name.count).max() ?? 0, 4), 30)
-    for s in list {
-        let name = s.name.padding(toLength: width, withPad: " ", startingAt: 0)
-        print("\(name)  \(s.status)")
-        print("\(String(repeating: " ", count: width))  \(s.description)")
+    let sections = GroupSections.make(list, group: \.group)
+    let grouped = sections.contains { $0.name != nil }
+    for (i, section) in sections.enumerated() {
+        if grouped {
+            if i > 0 { print("") }
+            let up = section.items.filter { $0.state == "up" }.count
+            print("\(section.name.map { "@" + $0 } ?? "No group")  (\(up) of \(section.items.count) up)")
+        }
+        let indent = grouped ? "  " : ""
+        for s in section.items {
+            let name = s.name.padding(toLength: width, withPad: " ", startingAt: 0)
+            print("\(indent)\(name)  \(s.status)")
+            print("\(indent)\(String(repeating: " ", count: width))  \(s.description)")
+        }
     }
 }
 
@@ -179,7 +193,7 @@ case "list", "ls", "status":
     let list = loadSaved().map {
         TunnelSummary(id: $0.id, name: $0.name, paused: $0.paused,
                       status: $0.paused ? "Paused" : "Will start with \(serviceName)", description: Wording.describe($0),
-                      state: $0.paused ? "paused" : "stopped", route: Wording.route($0), kind: Wording.kind($0))
+                      state: $0.paused ? "paused" : "stopped", route: Wording.route($0), kind: Wording.kind($0), group: $0.group)
     }
     if json { printJSON(list); exit(0) }
     print("(\(serviceName) is not running; showing the saved list.)")
@@ -200,6 +214,15 @@ case "watch":
 case "pause", "resume":
     let name = nameArg()
     if let r = ask(ControlRequest(command: cmd, name: name)) { finish(r) }
+    if name.hasPrefix("@") {
+        var list = loadSaved()
+        let g: String
+        do { g = try TunnelManager.findGroup(name, in: list) } catch { fail("\(error)") }
+        for i in list.indices where list[i].isIn(group: g) { list[i].paused = (cmd == "pause") }
+        saveOffline(list)
+        print(cmd == "pause" ? "\(g) will stay paused when \(serviceName) starts." : "\(g) will start when \(serviceName) starts.")
+        exit(0)
+    }
     var (t, list) = findOffline(name)
     t.paused = (cmd == "pause")
     if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t }
@@ -225,8 +248,73 @@ case "remove", "rm", "delete":
     let name = nameArg()
     if let r = ask(ControlRequest(command: "remove", name: name)) { finish(r) }
     let (t, list) = findOffline(name)
+    RemovedStore().add(t)
     saveOffline(list.filter { $0.id != t.id })
-    print("Removed \(t.name).")
+    print(Wording.removed(t.name))
+    exit(0)
+
+case "removed":
+    let list: [RemovedSummary]
+    if let r = ask(ControlRequest(command: "removed")) { list = r.removed ?? [] } else { list = RemovedStore().load().map(RemovedSummary.init) }
+    if args.contains("--json") { printJSON(list); exit(0) }
+    if list.isEmpty { print("Nothing was removed in the last 30 days."); exit(0) }
+    let width = min(max(list.map(\.name.count).max() ?? 0, 4), 30)
+    for r in list {
+        let secs = Date().timeIntervalSince1970 - r.removedAt
+        let ago = secs < 60 ? "just now" : Wording.duration(secs) + " ago"
+        print("\(r.name.padding(toLength: width, withPad: " ", startingAt: 0))  removed \(ago)  \(r.description)")
+    }
+    print("Put one back with: tunnels restore NAME")
+    exit(0)
+
+case "restore", "undo":
+    let name = nameArg()
+    if let r = ask(ControlRequest(command: "restore", name: name)) { finish(r) }
+    let removed = RemovedStore().load()
+    let found: Tunnel
+    do { found = try TunnelManager.find(name, in: removed.map(\.tunnel)) } catch { fail("\(error)") }
+    var t = RemovedStore().take(found.id)!
+    var list = loadSaved()
+    if list.contains(where: { $0.name.lowercased() == t.name.lowercased() }) { t.name += " (restored)" }
+    if list.contains(where: { $0.id == t.id }) { t.id = UUID() }
+    t.paused = true
+    list.append(t)
+    saveOffline(list)
+    print(Wording.restored(t.name))
+    exit(0)
+
+case "group":
+    // tunnels group NAME GROUP   or   tunnels group NAME --none
+    // A multi-word name needs quotes: tunnels group "Cloud web" Work
+    guard let first = args.first else { usage() }
+    let rest = Array(args.dropFirst())
+    let none = rest.contains("--none")
+    let group = none ? nil : Tunnel.cleanGroup(rest.joined(separator: " "))
+    if !none && group == nil { fail("Say which group, or --none: tunnels group \(shellQuote(first)) Work", code: 2) }
+    if let r = ask(ControlRequest(command: "group", name: first, group: group)) { finish(r) }
+    var (t, list) = findOffline(first)
+    t.group = group
+    if let i = list.firstIndex(where: { $0.id == t.id }) { list[i] = t }
+    saveOffline(list)
+    print(group.map { "Moved \(t.name) to \($0)." } ?? "\(t.name) is in no group now.")
+    exit(0)
+
+case "completion":
+    guard let shell = args.first, let script = Completion.script(for: shell) else {
+        fail("Say which shell: tunnels completion bash | zsh | fish", code: 2)
+    }
+    print(script)
+    exit(0)
+
+case "names":
+    // For shell completion: tunnel names, then @groups, one per line.
+    let list = ask(ControlRequest(command: "status"))?.tunnels?.map { ($0.name, $0.group) } ?? loadSaved().map { ($0.name, $0.group) }
+    for (n, _) in list { print(n) }
+    var seen = Set<String>()
+    for case let (_, g?) in list where seen.insert(g.lowercased()).inserted { print("@" + g) }
+    if args.contains("--removed") {
+        for r in RemovedStore().load() { print(r.tunnel.name) }
+    }
     exit(0)
 
 case "add", "new":

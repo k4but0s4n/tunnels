@@ -14,11 +14,14 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var tunnel: Tunnel?
     /// For "trust": the fingerprint the person checked.
     public var fingerprint: String?
-    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil) {
+    /// For "group": the group to move the tunnel to (nil or empty: none).
+    public var group: String?
+    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil) {
         self.command = command
         self.name = name
         self.tunnel = tunnel
         self.fingerprint = fingerprint
+        self.group = group
     }
 }
 
@@ -57,9 +60,11 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     /// For "list", "status" and "watch": a newer version of Tunnels, when the
     /// daily check found one (Linux service only).
     public var update: String?
+    /// For "removed": the tunnels removed in the last 30 days.
+    public var removed: [RemovedSummary]?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
-                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil) {
+                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil) {
         self.ok = ok
         self.message = message
         self.tunnels = tunnels
@@ -67,6 +72,22 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.overall = overall
         self.hostKeys = hostKeys
         self.update = update
+        self.removed = removed
+    }
+}
+
+/// One removed tunnel, as "removed" reports it.
+public struct RemovedSummary: Codable, Equatable, Sendable {
+    public var id: UUID
+    public var name: String
+    public var description: String
+    /// Unix time it was removed.
+    public var removedAt: Double
+    public init(_ r: RemovedTunnel) {
+        id = r.tunnel.id
+        name = r.tunnel.name
+        description = Wording.describe(r.tunnel)
+        removedAt = r.removedAt.timeIntervalSince1970
     }
 }
 

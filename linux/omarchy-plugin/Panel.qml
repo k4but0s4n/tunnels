@@ -220,6 +220,7 @@ Panel {
         else if (t === "e" && s) root.showForm(s)
         else if (t === "n") root.showForm(null)
         else if (t === "p") root.svc.setAllPaused(Model.anyActive(root.tunnels))
+        else if (t === "a" && s && s.group) root.svc.toggleGroup(s.group)
         else if (t === "s" && !root.serviceRunning) root.svc.startService()
       }
 
@@ -455,12 +456,27 @@ Panel {
 
             Repeater {
               model: root.tunnels
-              TunnelRow {
+              // One item per tunnel, so the cursor's row index still finds
+              // it: the group's header (when this tunnel starts one), then
+              // the tunnel's row.
+              Column {
+                id: rowItem
                 required property var modelData
                 required property int index
+                readonly property string header: Model.groupHeader(root.tunnels, index)
                 width: rowColumn.width
-                tunnel: modelData
-                rowIndex: index
+                spacing: Style.space(4)
+                Item { width: 1; height: Style.space(4); visible: rowItem.header !== "" && rowItem.index > 0 }
+                GroupHeader {
+                  visible: rowItem.header !== ""
+                  width: parent.width
+                  name: rowItem.header
+                }
+                TunnelRow {
+                  width: parent.width
+                  tunnel: rowItem.modelData
+                  rowIndex: rowItem.index
+                }
               }
             }
           }
@@ -497,6 +513,7 @@ Panel {
             KeyHint { key: "o"; label: "open" }
             KeyHint { key: "l"; label: "log" }
             KeyHint { key: "n"; label: "new" }
+            KeyHint { key: "a"; label: "group on/off"; visible: root.tunnels.some(function(t) { return !!t.group }) }
             KeyHint { key: ","; label: "settings" }
           }
         }
@@ -551,6 +568,48 @@ Panel {
         spacing: Style.space(1)
         Text { Layout.fillWidth: true; text: actionRow.label; textFormat: Text.PlainText; color: root.foreground; font.family: root.fontFamily; font.pixelSize: Style.font.body; elide: Text.ElideRight }
         Text { Layout.fillWidth: true; text: actionRow.detail; textFormat: Text.PlainText; color: root.dim; font.family: root.fontFamily; font.pixelSize: Style.font.caption; elide: Text.ElideRight }
+      }
+    }
+  }
+
+  // A group's name, how many of it are up, and one switch for the group.
+  component GroupHeader: RowLayout {
+    id: groupHeader
+    property string name: ""
+    readonly property bool isGroup: name !== "No group"
+    spacing: Style.space(8)
+    Text {
+      Layout.leftMargin: Style.space(10)
+      text: groupHeader.name
+      textFormat: Text.PlainText
+      color: root.foreground
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+      font.bold: true
+      font.capitalization: Font.AllUppercase
+      font.letterSpacing: 0.6
+    }
+    Text {
+      text: Model.groupSummary(root.tunnels, groupHeader.name)
+      textFormat: Text.PlainText
+      color: root.dim
+      font.family: root.fontFamily
+      font.pixelSize: Style.font.caption
+    }
+    Item { Layout.fillWidth: true }
+    ToggleSwitch {
+      id: groupSwitch
+      visible: groupHeader.isGroup
+      Layout.rightMargin: Style.space(10)
+      checked: Model.anyActive(Model.groupMembers(root.tunnels, groupHeader.name))
+      cursorRing: false
+      trackHeight: Math.max(12, Math.round(Style.spacing.controlHeight * 0.34))
+      foreground: root.foreground
+      onToggled: if (root.svc) root.svc.toggleGroup(groupHeader.name)
+      PanelToolTip {
+        visible: groupSwitch.containsMouse
+        text: (groupSwitch.checked ? "Pause " : "Resume ") + groupHeader.name + " (a)"
+        fontFamily: root.fontFamily
       }
     }
   }

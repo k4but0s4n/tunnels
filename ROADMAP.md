@@ -123,20 +123,21 @@ run by the project, and telemetry.
   - Detect security keys that need a touch and say so plainly.
 - **Health check:** (done in 0.10.0) an optional check through the tunnel (TCP or HTTP) that
   shows "Up, but the service does not answer".
-- **Busy port:** name the app holding a busy local port, and say what to do.
-- **Safe storage:** a backup of `tunnels.json` before each format upgrade, and
-  a friendly recovery when the file is damaged.
+- **Busy port:** (done in 1.3.0) name the app holding a busy local port, and say what to do.
+- **Safe storage:** (backup done in 1.3.0) a backup of `tunnels.json` before each format upgrade, and
+  a friendly recovery when the file is damaged. Removed tunnels are kept 30 days.
 - **Sleep and network:** a real-hardware checklist run before each release
   (lid closed, Wi-Fi off/on, network switch, a wrong key against a fail2ban
   VPS, a reverse tunnel, a crash and restart).
 - **Swift 6 strict concurrency:** fix the 2 Sendable warnings.
 - **Diagnostics:** (Copy diagnostics done in 0.11.0) add `os.Logger`, and a "Copy diagnostics" button that
   removes personal details, for bug reports.
-- **Command line:** add `tunnels status --json`, shell completion, and
+- **Command line:** (done in 1.3.0) add `tunnels status --json`, shell completion, and
   "Install command line tool" in Settings.
-- **Shortcuts:** App Intents ("Resume Cloud web"), so tunnels work from
-  Spotlight, Shortcuts and the Action button on supported Macs.
-- **Global hotkey:** a hotkey that opens the panel.
+- **Shortcuts:** (`tunnels://` links done in 1.3.0) App Intents ("Resume Cloud web"), so tunnels work from
+  Spotlight, Shortcuts and the Action button on supported Macs. App Intents
+  need their metadata built by Xcode, which `swift build` does not do yet.
+- **Global hotkey:** (done in 1.3.0, ⌃⌥T) a hotkey that opens the panel.
 
 ---
 
@@ -188,7 +189,7 @@ Next:
 
 ## Later, if people ask
 
-- **Groups:** Work and Personal, with a pause/resume toggle per group.
+- **Groups:** (done in 1.3.0) Work and Personal, with a pause/resume toggle per group.
 - **Network rules:** pause a tunnel on a given network.
 - **Widget:** a desktop or Notification Centre widget with tunnel state.
 - **Unix socket forwards and jump-host chains.**
