@@ -46,17 +46,44 @@ final class PanelHotkey: ObservableObject {
 
     var choice: Choice { Choice(rawValue: choiceRaw) ?? .controlOptionT }
 
+    /// ⌃⌥S: Quick share, from any app.
+    @AppStorage("quickShareHotkeyOn") var quickShareOn = true { didSet { applyQuickShare() } }
+    @Published private(set) var quickShareRegistered = false
+
     private var ref: EventHotKeyRef?
+    private var quickRef: EventHotKeyRef?
     private var handler: EventHandlerRef?
 
     func start() {
         guard handler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            DispatchQueue.main.async { MainActor.assumeIsolated { PanelOpener.toggle() } }
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var hk = EventHotKeyID()
+            GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                              MemoryLayout<EventHotKeyID>.size, nil, &hk)
+            let which = hk.id
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    if which == 2 { AppModel.shared.show(.quickShare) } else { PanelOpener.toggle() }
+                }
+            }
             return noErr
         }, 1, &spec, nil, &handler)
         apply()
+        applyQuickShare()
+    }
+
+    private func applyQuickShare() {
+        if let quickRef { UnregisterEventHotKey(quickRef); self.quickRef = nil }
+        quickShareRegistered = false
+        guard quickShareOn else { return }
+        let id = EventHotKeyID(signature: OSType(0x544E_4C53), id: 2)
+        var newRef: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_S), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &newRef)
+        if status == noErr, let newRef {
+            quickRef = newRef
+            quickShareRegistered = true
+        }
     }
 
     private func apply() {

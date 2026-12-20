@@ -119,6 +119,7 @@ struct PanelView: View {
 
             Menu {
                 Button("New tunnel from an ssh command…") { model.show(.editor(EditorTarget(pasteCommand: true))) }
+                Button("Quick share a dev server…  ⌃⌥S") { model.show(.quickShare) }
                 Button("Share a port through a free relay…") { model.show(.relayShare) }
                 Button("Log and history") { model.show(.log(model.expanded)) }
                 Button("Copy diagnostics") { model.copyDiagnostics() }

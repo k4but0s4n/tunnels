@@ -94,6 +94,13 @@ struct TunnelsApp: App {
             }
         }
 
+        Window("Quick share", id: "quick-share") {
+            QuickShareView()
+                .opensInFront()
+                .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+
         Window("Share through a free relay", id: "relay-share") {
             RelayShareView()
                 .opensInFront()

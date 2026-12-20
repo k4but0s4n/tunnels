@@ -142,3 +142,22 @@ this share…** (`tunnels requests NAME` on the command line).
 - The last 200 requests are kept, in memory only, and only the first 256 KB of
   each body. Authorization, cookies, and signature or token headers are
   shown masked.
+
+## Quick share (⌃⌥S)
+
+Press **⌃⌥S** from any app (or **⋯ › Quick share a dev server…**). Tunnels
+lists the dev servers running on this Mac, such as `:3000 next dev` or
+`:8000 python -m http.server`, with the program, the project folder and when
+it started. Pick one and press **Share**:
+
+- **Through** picks the free relay, or one of your own shares through a web
+  server (Tunnels points that share at the new port, keeping its address and
+  server settings).
+- The link is copied as soon as it's up, and a QR code shows for your phone.
+- It stops after 1 hour.
+
+On the command line, `tunnels servers` lists the same dev servers.
+
+**Keep the Mac awake while sharing** (Settings › General, on by default)
+stops the Mac from going to sleep by itself while a share is up. The screen
+can still turn off.

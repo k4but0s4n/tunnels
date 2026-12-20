@@ -47,6 +47,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels share --relay PORT [--password] [--for 2h]
                                     Share a port here through a free public relay (no server needed)
       tunnels requests NAME         Requests that reached a share (webhook inspector)
+      tunnels servers               Dev servers listening on this computer
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -678,6 +679,15 @@ case "trust":
     }
     guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
     finish(t)
+
+case "servers":
+    // Dev servers listening on this computer, for tunnels share --relay PORT.
+    let own = Set(loadSaved().flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
+    let list = LocalServer.filter(LocalServer.scan(), excluding: own)
+    if list.isEmpty { print("No dev server is listening on this computer."); exit(0) }
+    for s in list { print(":\(s.port)".padding(toLength: 8, withPad: " ", startingAt: 0) + s.name.padding(toLength: 24, withPad: " ", startingAt: 0) + s.detail()) }
+    print("\nShare one: tunnels share --relay PORT")
+    exit(0)
 
 case "requests":
     // The webhook inspector's list, oldest first.

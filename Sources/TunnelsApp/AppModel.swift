@@ -38,6 +38,9 @@ final class AppModel: ObservableObject {
     @AppStorage("notifyStops") var notifyStops = true
     @AppStorage("notifyBack") var notifyBack = true
     @AppStorage("didOnboard") var didOnboard = false
+    @AppStorage("keepAwakeWhileSharing") var keepAwakeWhileSharing = true { didSet { refreshAwake() } }
+    /// Held while a share is up, so the Mac doesn't fall asleep under it.
+    private var awake: NSObjectProtocol?
 
     /// When each tunnel began its current wait, for the countdown ring.
     private(set) var waitStarted: [UUID: Date] = [:]
@@ -144,6 +147,7 @@ final class AppModel: ObservableObject {
         case share(UUID)
         case relayShare
         case inspector(UUID)
+        case quickShare
         case trust(TrustTarget)
     }
 
@@ -161,6 +165,7 @@ final class AppModel: ObservableObject {
         case .share(let id): openWindow(id: "share", value: id)
         case .relayShare: openWindow(id: "relay-share")
         case .inspector(let id): openWindow(id: "inspector", value: id)
+        case .quickShare: openWindow(id: "quick-share")
         case .trust(let t): openWindow(id: "trust", value: t)
         }
     }
@@ -238,6 +243,7 @@ final class AppModel: ObservableObject {
             history.record(t.id, s, at: now)
         }
         history.forget(except: Set(tunnels.map(\.id)))
+        refreshAwake()
         if !tunnels.isEmpty { didOnboard = true }
     }
 
@@ -260,6 +266,62 @@ final class AppModel: ObservableObject {
         refresh()
         return r
     }
+
+    /// Whether a share is up right now.
+    var sharing: Bool { tunnels.contains { $0.isShare && state($0.id).isUp } }
+
+    /// Keeps the Mac from idle sleep while a share is up (the screen may
+    /// still turn off), when the setting is on.
+    private func refreshAwake() {
+        let want = keepAwakeWhileSharing && sharing
+        if want && awake == nil {
+            awake = ProcessInfo.processInfo.beginActivity(options: [.idleSystemSleepDisabled],
+                                                          reason: "Tunnels is sharing a port")
+        } else if !want, let a = awake {
+            ProcessInfo.processInfo.endActivity(a)
+            awake = nil
+        }
+    }
+
+    /// The public address of a share, once there is one.
+    func shareAddress(_ t: Tunnel) -> String? { t.shareRelay != nil ? relayURL(t.id) : t.publicURL }
+
+    /// Quick share: a relay share of `port`, or one of the person's own
+    /// shares pointed at it, for an hour. Returns the share's id, or a
+    /// problem in words.
+    func quickShare(port: Int, through existing: UUID?) -> Result<UUID, QuickShareError> {
+        let lasts: TimeInterval = 3600
+        if let id = existing, let share = tunnels.first(where: { $0.id == id }) {
+            let t = Share.repointed(share, toLocalPort: port, lasts: lasts)
+            let problems = TunnelValidator.validate(t, others: tunnels).filter { !$0.isWarning }
+            if let p = problems.first { return .failure(.init(message: p.message)) }
+            manager.upsert(t)
+            refresh()
+            return .success(t.id)
+        }
+        // Already shared through the relay: use that one, for another hour.
+        if var t = tunnels.first(where: { $0.shareRelay != nil && $0.forwards.first?.targetPort == port }) {
+            t.paused = false
+            t.stopsAt = Date().addingTimeInterval(lasts)
+            manager.upsert(t)
+            refresh()
+            return .success(t.id)
+        }
+        let relay = ShareRelay.defaultRelay
+        let key: String
+        do { key = try ShareRelay.ensureKey() } catch { return .failure(.init(message: "\(error)")) }
+        var name = "Share :\(port)"
+        var n = 2
+        while tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(port) (\(n))"; n += 1 }
+        let t = Share.make(relay: relay, localPort: port, keyPath: key, stopsAt: Date().addingTimeInterval(lasts), name: name)
+        if let e = addShare(t) { return .failure(.init(message: e)) }
+        if HostKeys.knownFingerprints(host: relay.host, port: relay.port).isEmpty {
+            show(.trust(TrustTarget(kind: .unknown, host: relay.host, port: relay.port, tunnelID: t.id)))
+        }
+        return .success(t.id)
+    }
+
+    struct QuickShareError: Error { let message: String }
 
     /// A relay share's address, once the relay has given it.
     func relayURL(_ id: UUID) -> String? { info[id]?.publicURL }
