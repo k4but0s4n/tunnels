@@ -4,10 +4,10 @@ import Foundation
 /// they follow the list as it changes.
 enum Completion {
     static let commands = ["list", "status", "pause", "resume", "reconnect", "pause-all", "resume-all", "add", "import",
-                           "edit", "remove", "removed", "restore", "group", "on-demand", "networks", "wifi", "test", "ports", "forward", "share", "share-check", "trust", "log", "diagnostics",
+                           "edit", "remove", "removed", "restore", "group", "on-demand", "networks", "wifi", "test", "ports", "forward", "ignore", "open", "share", "share-check", "trust", "log", "diagnostics",
                            "watch", "ui", "update", "completion", "help"]
     /// Commands whose argument is a tunnel name.
-    static let takesName = ["pause", "resume", "reconnect", "edit", "remove", "test", "trust", "log", "group", "on-demand", "networks", "ports", "forward", "share", "share-check"]
+    static let takesName = ["pause", "resume", "reconnect", "edit", "remove", "test", "trust", "log", "group", "on-demand", "networks", "ports", "forward", "ignore", "open", "share", "share-check"]
 
     static func script(for shell: String) -> String? {
         switch shell {

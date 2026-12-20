@@ -60,9 +60,11 @@ public struct RuntimeInfo: Sendable {
     public var connections: Int?
     /// A relay share: the address the relay gave this time.
     public var publicURL: String?
+    /// Ports that started listening on the server while it was up.
+    public var newPorts: [SeenPort]
 
     public init(state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent], pid: Int32?,
-                connections: Int? = nil, publicURL: String? = nil) {
+                connections: Int? = nil, publicURL: String? = nil, newPorts: [SeenPort] = []) {
         self.state = state
         self.lastProblem = lastProblem
         self.log = log
@@ -70,6 +72,7 @@ public struct RuntimeInfo: Sendable {
         self.pid = pid
         self.connections = connections
         self.publicURL = publicURL
+        self.newPorts = newPorts
     }
 }
 

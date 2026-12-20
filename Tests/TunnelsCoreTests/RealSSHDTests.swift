@@ -244,4 +244,30 @@ final class RealSSHDTests: XCTestCase {
         wait(for: [e2], timeout: 20)
         XCTAssertEqual(s.loginAttempts(for: server), 2)
     }
+
+    /// A server started on the server while the tunnel is up shows up by
+    /// itself, found over the tunnel's connection: no login is counted.
+    func testNewPortShowsUpWithoutALogin() throws {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.5, 1])
+        p.killGrace = 0.5
+        p.portWatchFirst = 0.3
+        p.portWatchEvery = 0.5
+        let cm = dir.appendingPathComponent("cm").path
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true)
+        let s = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        let t = tunnel(key: "good", forwards: [.local(18086, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        usleep(1_500_000) // the baseline listing
+        XCTAssertEqual(s.info(t.id)?.newPorts.count, 0)
+        let server = try sh("cd \(dir.path) && (python3 -m http.server 18977 --bind 127.0.0.1 >/dev/null 2>&1 & echo $!)")
+        defer { _ = try? sh("kill \(server.trimmingCharacters(in: .whitespacesAndNewlines))") }
+        waitUntil(10, "new port") { s.info(t.id)?.newPorts.contains { $0.port == 18977 } == true }
+        let seen = s.info(t.id)!.newPorts.first { $0.port == 18977 }!
+        XCTAssertTrue(seen.localOnly)
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: "127.0.0.1", port: port)), 1, "the watch never logs in")
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1)
+    }
 }

@@ -39,9 +39,11 @@ func usage(_ code: Int32 = 2) -> Never {
                                     Run only on, or never on, some Wi-Fi networks
       tunnels wifi                  The Wi-Fi name this computer is on
       tunnels test NAME             One test login (counts toward the limit)
-      tunnels ports NAME            What listens on the server (one login; --json)
+      tunnels ports NAME            What listens on the server (no login if it's up; --json)
       tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
-      tunnels share-check NAME      What the server allows for sharing (one login)
+      tunnels ignore NAME PORT      Stop offering a new port on the server
+      tunnels open NAME [PORT]      Open a forward in its app (psql, redis-cli, the browser…)
+      tunnels share-check NAME      What the server allows for sharing (no login if it's up)
       tunnels share NAME PORT --url URL | --direct  [--password] [--for 2h]
                                     Share a port here at a public address, via NAME's server
       tunnels share --relay PORT [--password] [--for 2h]
@@ -94,6 +96,10 @@ func printList(_ list: [TunnelSummary]) {
             print("\(indent)\(name)  \(s.status)")
             print("\(indent)\(pad)  \(s.description)")
             if let m = s.mode { print("\(indent)\(pad)  \(m)") }
+            for p in s.newPorts ?? [] {
+                print("\(indent)\(pad)  New on the server: \(p.port)" + (p.label.map { " (\($0))" } ?? "")
+                      + " · tunnels forward \(shellQuote(s.name)) \(p.port)")
+            }
         }
     }
 }
@@ -401,7 +407,7 @@ case "ports":
     // tunnels ports NAME [--json]
     let json = args.contains("--json")
     let name = nameArg(args.filter { $0 != "--json" })
-    if !json { print("Asking the server what listens on it (one login; it counts toward the limit of 3 in 10 minutes)…") }
+    if !json { print("Asking the server what listens on it (over the tunnel if it's up, else one login within the limit of 3 in 10 minutes)…") }
     guard let r = ask(ControlRequest(command: "ports", name: name)) else { requireRunning("a listing") }
     guard r.ok, let listing = r.serverPorts else { fail(r.message ?? "The server didn't answer.") }
     if json { printJSON(listing); exit(0) }
@@ -438,9 +444,51 @@ case "forward":
     let port = local ?? ServerPorts.suggestedLocalPort(for: remote, taken: taken)
     upsert(ServerPorts.adding(remote, local: port, to: t), adding: false)
 
+case "ignore":
+    // tunnels ignore NAME PORT: a new port on the server, never offered again.
+    guard args.count >= 2, let port = Int(args.last!) else { fail("tunnels ignore NAME PORT", code: 2) }
+    let name = nameArg(Array(args.dropLast()))
+    guard let r = ask(ControlRequest(command: "ignore-port", name: name, port: port)) else { requireRunning("new ports") }
+    finish(r)
+
+case "open":
+    // tunnels open NAME [PORT]: the forward in the app that fits it.
+    var words = args
+    var port: Int?
+    if words.count >= 2, let n = Int(words.last!) { port = n; words.removeLast() }
+    let t = lookup(nameArg(words))
+    let local = t.forwards.filter { $0.kind == .local }
+    let picked: Forward? = port.map { p in local.first { $0.listenPort == p || $0.targetPort == p } } ?? local.first
+    guard let f = picked else {
+        fail(port.map { "\(t.name) has no forward on port \($0)." } ?? "\(t.name) has no forward to open.")
+    }
+    let app = OpenWith.app(for: f, settings: .load())
+    if let c = OpenWith.command(for: f, app: app) {
+        // Run it right here, in this terminal.
+        print(c)
+        let words = c.split(separator: " ").map(String.init)
+        var argv = words.map { strdup($0) } + [nil]
+        execvp(words[0], &argv)
+        fail("Couldn't run \(words[0]): is it installed?")
+    }
+    if app == .copyAddress { print(OpenWith.address(for: f)); exit(0) }
+    guard let url = OpenWith.url(for: f, app: app) else { print(OpenWith.address(for: f)); exit(0) }
+    #if os(macOS)
+    var openArgs = [url.absoluteString]
+    if app == .tablePlus { openArgs = ["-a", "TablePlus"] + openArgs }
+    if app == .postico { openArgs = ["-a", "Postico 2"] + openArgs }
+    let opener = "/usr/bin/open"
+    #else
+    let openArgs = [url.absoluteString]
+    let opener = "/usr/bin/xdg-open"
+    #endif
+    print("Opening \(url.absoluteString)")
+    guard let r = Spawn.run(opener, openArgs), r.status == 0 else { fail("Couldn't open \(url.absoluteString).") }
+    exit(0)
+
 case "share-check":
     let name = nameArg()
-    print("Checking what the server allows for sharing (one login; it counts toward the limit of 3 in 10 minutes)…")
+    print("Checking what the server allows for sharing (over the tunnel if it's up, else one login within the limit of 3 in 10 minutes)…")
     guard let r = ask(ControlRequest(command: "share-check", name: name)) else { requireRunning("a check") }
     guard r.ok, let c = r.shareCheck else { fail(r.message ?? "The server didn't answer.") }
     print(r.message ?? "")

@@ -225,6 +225,33 @@ new login, nothing counted. Otherwise it is one ordinary login, so it counts
 as one of the 3 logins allowed per server in 10 minutes. The command it runs only reads: `ss`
 (or `netstat`, or `lsof`) and `docker ps`.
 
+## New ports and Open with
+
+While a tunnel is connected, Tunnels lists its server's ports every 30
+seconds over the tunnel's own connection (no new login, nothing counted).
+When something new starts listening, such as a dev server on port 3000, the
+card shows **New on Cloud: 3000** with the program's name. **Forward** adds a
+forward to it; **Ignore** stops offering that port. A forward made from a
+Docker container keeps the container's name and follows it if it comes back
+on another port. Turn this off in **Settings › Open with**.
+
+Each forward on an open card has a button for the app it opens in, picked
+from what listens there:
+
+| Service | Found by | Opens in (default) |
+| --- | --- | --- |
+| PostgreSQL | `postgres`, port 5432 | TablePlus, else Postico, else `psql` in Terminal |
+| MySQL | `mysqld`, port 3306 | TablePlus, else `mysql` in Terminal |
+| Redis | `redis-server`, port 6379 | `redis-cli` in Terminal |
+| MongoDB | `mongod`, port 27017 | `mongosh` in Terminal |
+| Web (HTTP) | anything else that answers HTTP | the browser, at the forward's saved path |
+| Anything else | | Copy address |
+
+Change the app per service, or add a rule for a program name or a port, in
+**Settings › Open with**. A web forward's path (such as `/d/home`) is set in
+the editor next to **In the browser**. From a terminal, `tunnels open NAME
+[PORT]` runs `psql`, `redis-cli`… right there, or opens the address.
+
 ## Sharing a port
 
 **Share a port from this Mac…** in a tunnel's **⋯** menu gives a port on

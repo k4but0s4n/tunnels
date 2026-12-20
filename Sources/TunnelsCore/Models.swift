@@ -36,9 +36,19 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
     /// the person's own server (see `Share`). Shown and copied; ssh never
     /// sees it.
     public var publicURL: String?
+    /// Local forwards: what listens at the target, as the server named it
+    /// ("postgres", "node"). Picks the app it opens in (`OpenWith`).
+    public var service: String?
+    /// Local forwards to a Docker container's published port: the
+    /// container's name. When it comes back on another port, the forward
+    /// follows it (`DockerFollow`).
+    public var container: String?
+    /// Web forwards: the path opened in the browser, such as "/d/home".
+    public var openPath: String?
 
     public init(id: UUID = UUID(), kind: ForwardKind, listenPort: Int, bindAddress: String? = nil,
-                targetHost: String = "localhost", targetPort: Int = 0, web: WebScheme? = nil, publicURL: String? = nil) {
+                targetHost: String = "localhost", targetPort: Int = 0, web: WebScheme? = nil, publicURL: String? = nil,
+                service: String? = nil, container: String? = nil, openPath: String? = nil) {
         self.id = id
         self.kind = kind
         self.listenPort = listenPort
@@ -47,6 +57,9 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         self.targetPort = targetPort
         self.web = web
         self.publicURL = publicURL
+        self.service = service
+        self.container = container
+        self.openPath = openPath
     }
 
     /// Ports that are almost never a web page.
@@ -72,7 +85,16 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
     public var localURL: URL? {
         let s = webScheme
         guard s != .none else { return nil }
-        return URL(string: "\(s.rawValue)://localhost:\(listenPort)")
+        return URL(string: "\(s.rawValue)://localhost:\(listenPort)" + Self.cleanPath(openPath))
+    }
+
+    /// "" for no path, else one starting with "/".
+    public static func cleanPath(_ p: String?) -> String {
+        guard let t = p?.trimmingCharacters(in: .whitespaces), !t.isEmpty, t != "/" else { return "" }
+        let path = t.hasPrefix("/") ? t : "/" + t
+        // Only a path: nothing that could change the host.
+        guard !path.hasPrefix("//"), !path.contains(where: { $0.isWhitespace || $0 == "@" || $0 == "\\" }) else { return "" }
+        return path
     }
 
     public static func local(_ port: Int, to host: String = "localhost", _ targetPort: Int) -> Forward {
@@ -92,7 +114,9 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         return !["localhost", "127.0.0.1", "::1"].contains(b.lowercased())
     }
 
-    enum CodingKeys: String, CodingKey { case id, kind, listenPort, bindAddress, targetHost, targetPort, web, publicURL }
+    enum CodingKeys: String, CodingKey {
+        case id, kind, listenPort, bindAddress, targetHost, targetPort, web, publicURL, service, container, openPath
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -104,6 +128,9 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         targetPort = try c.decodeIfPresent(Int.self, forKey: .targetPort) ?? 0
         web = try c.decodeIfPresent(WebScheme.self, forKey: .web)
         publicURL = try c.decodeIfPresent(String.self, forKey: .publicURL)
+        service = try c.decodeIfPresent(String.self, forKey: .service)
+        container = try c.decodeIfPresent(String.self, forKey: .container)
+        openPath = try c.decodeIfPresent(String.self, forKey: .openPath)
     }
 }
 
@@ -290,6 +317,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// The folder of the project whose `.tunnels.toml` this tunnel comes
     /// from. Shown under "This project" in the panel.
     public var project: String?
+    /// Server ports the person chose to ignore when they appeared
+    /// ("New on Cloud: 3000 · Ignore").
+    public var ignoredPorts: [Int]?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
@@ -319,7 +349,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
-        case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project
+        case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project, ignoredPorts
     }
 
     public init(from decoder: Decoder) throws {
@@ -343,6 +373,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         shareRelay = try c.decodeIfPresent(String.self, forKey: .shareRelay)
         sharePassword = try c.decodeIfPresent(String.self, forKey: .sharePassword)
         project = try c.decodeIfPresent(String.self, forKey: .project)
+        ignoredPorts = try c.decodeIfPresent([Int].self, forKey: .ignoredPorts)
     }
 
     /// The public address of a share, if this tunnel is one.
@@ -387,7 +418,15 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.project = nil
         // The share's gate takes a new password (or none) at once.
         t.sharePassword = nil
-        for i in t.forwards.indices { t.forwards[i].web = nil; t.forwards[i].publicURL = nil }
+        t.ignoredPorts = nil
+        for i in t.forwards.indices {
+            t.forwards[i].web = nil
+            t.forwards[i].publicURL = nil
+            // What it opens in, and what is behind it, are not ssh's business.
+            t.forwards[i].service = nil
+            t.forwards[i].container = nil
+            t.forwards[i].openPath = nil
+        }
         return t
     }
 

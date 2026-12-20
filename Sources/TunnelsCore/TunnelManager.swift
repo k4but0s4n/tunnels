@@ -42,6 +42,9 @@ public struct TunnelSummary: Codable, Equatable, Sendable {
     public var share: Bool?
     /// The first port on this computer ("localhost:5433" to copy).
     public var localPort: Int?
+    /// Ports that started listening on the server while it was up, not
+    /// forwarded yet ("3000 node").
+    public var newPorts: [SeenPort]?
 
     public init(id: UUID, name: String, paused: Bool, status: String, description: String,
                 state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil,
@@ -114,6 +117,33 @@ public final class TunnelManager {
         list = loaded.tunnels
         loadWarning = loaded.warning
         agents.perform = { [weak self] r in self?.performAgent(r) ?? (false, "Tunnels stopped.") }
+        supervisor.onPortsSeen = { [weak self] id, listing in
+            // Off the supervisor's queue: saving applies the list to it.
+            DispatchQueue.global().async { self?.followContainers(id, listing) }
+        }
+    }
+
+    /// A forward to a Docker container moves to the port the container
+    /// publishes now (it came back on another one). Saves, which restarts
+    /// the tunnel.
+    func followContainers(_ id: UUID, _ listing: ServerPorts.Listing) {
+        guard let t = tunnel(id) else { return }
+        let moves = DockerFollow.moves(t, listing: listing)
+        guard !moves.isEmpty else { return }
+        upsert(DockerFollow.apply(moves, to: t))
+    }
+
+    /// "New on Cloud: 3000 · Ignore": never offer this port again.
+    public func ignoreNewPort(_ id: UUID, port: Int) {
+        guard var t = tunnel(id) else { return }
+        t.ignoredPorts = Array(Set((t.ignoredPorts ?? []) + [port])).sorted()
+        upsert(t)
+    }
+
+    /// "New on Cloud: 3000 · Forward".
+    public func forwardNewPort(_ id: UUID, _ p: SeenPort) -> ControlResponse {
+        guard let t = tunnel(id) else { return ControlResponse(ok: false, message: "This tunnel was removed.") }
+        return addForward(t, remote: p.port, local: nil, service: p.process, container: p.container)
     }
 
     /// Runs what the person allowed an agent to do.
@@ -327,6 +357,7 @@ public final class TunnelManager {
             s.share = t.isShare ? true : nil
             s.localPort = t.forwards.first { $0.kind != .remote }?.listenPort
             s.connections = info[t.id]?.connections
+            if let fresh = info[t.id]?.newPorts, !fresh.isEmpty { s.newPorts = fresh }
             s.mode = Wording.modeLine(t, now: now)
             s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")
             return s
@@ -468,13 +499,17 @@ public final class TunnelManager {
 
     /// Adds a forward to `remote` on the tunnel's server, on `local` or a
     /// suggested free port. Saves, which restarts the tunnel if it runs.
-    public func addForward(_ t: Tunnel, remote: Int, local: Int?) -> ControlResponse {
+    public func addForward(_ t: Tunnel, remote: Int, local: Int?, service: String? = nil, container: String? = nil) -> ControlResponse {
         guard (1...65535).contains(remote) else { return ControlResponse(ok: false, message: "A port is a number from 1 to 65535.") }
         if let f = ServerPorts.existingForward(in: t, to: remote) {
             return ControlResponse(ok: true, message: "\(t.name) already reaches port \(remote) on localhost:\(f.listenPort).")
         }
         let port = local ?? ServerPorts.suggestedLocalPort(for: remote, taken: localPortsInUse)
-        let updated = ServerPorts.adding(remote, local: port, to: t)
+        var updated = ServerPorts.adding(remote, local: port, to: t)
+        if let i = updated.forwards.lastIndex(where: { $0.kind == .local && $0.targetPort == remote }) {
+            updated.forwards[i].service = service
+            updated.forwards[i].container = container
+        }
         let others = tunnels.filter { $0.id != t.id }
         let held = Set(t.forwards.filter { $0.kind != .remote }.map(\.listenPort))
         if let p = TunnelValidator.validate(updated, others: others, portsHeldByThisTunnel: held).first(where: { !$0.isWarning }) {
@@ -513,13 +548,21 @@ public final class TunnelManager {
         case "share-check":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             do { return shareCheck(try find(name)) } catch { return ControlResponse(ok: false, message: "\(error)") }
+        case "ignore-port":
+            guard let name = req.name, let port = req.port else { return ControlResponse(ok: false, message: "Say which tunnel and port.") }
+            let t: Tunnel
+            do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            ignoreNewPort(t.id, port: port)
+            return ControlResponse(ok: true, message: Wording.portIgnored(port, tunnel: t))
         case "ports", "forward":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             let t: Tunnel
             do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
             if req.command == "ports" { return ports(t) }
             guard let remote = req.port else { return ControlResponse(ok: false, message: "Say which port on the server.") }
-            return addForward(t, remote: remote, local: req.localPort)
+            // A port the watch found carries its program and container.
+            let seen = supervisor.info(t.id)?.newPorts.first { $0.port == remote }
+            return addForward(t, remote: remote, local: req.localPort, service: seen?.process, container: seen?.container)
         case "scan", "trust", "test":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             let t: Tunnel
