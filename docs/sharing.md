@@ -111,8 +111,9 @@ a Copy button.
 
 - Visitors' browsers show their own password box first. Any user name works;
   only the password counts.
-- Tunnels checks it on this computer, before anything reaches your port, and
-  takes it out of the request, so your app never sees it.
+- Tunnels checks it on this computer, on every request, before anything
+  reaches your port, and takes it out of the request, so your app never sees
+  it.
 - After 20 wrong passwords in a minute, every visitor waits a minute.
 - A webhook sender can put it in the address:
   `https://any:PASSWORD@4f2a9c.lhr.life/hook`.
@@ -120,3 +121,24 @@ a Copy button.
   up, and a relay share keeps its address.
 - The password is saved with the share in Tunnels' settings file, in plain
   text: it's made to be handed out, so don't reuse a real password.
+
+## Requests to a share (webhook inspector)
+
+Every share keeps a list of the requests that reached it and what your app
+answered: click the list button on the share's card, or **⋯ › Requests to
+this share…** (`tunnels requests NAME` on the command line).
+
+- Pick a request to see its headers and body, and the answer from your port.
+  JSON is shown indented.
+- **Replay** sends it again to your port; **Edit & resend** lets you change
+  the method, path, headers or body first. Both go straight to the port on
+  this computer, not through the public address, and show in the list with a
+  ↻ mark.
+- **Copy curl** copies the same request as a `curl` command.
+- **Pause** stops recording (requests still go through); **Clear** empties
+  the list. Filter by path, method, or status (`500`, `4xx`).
+- Requests turned away for a missing or wrong password are listed too, as
+  401, and never reached your port.
+- The last 200 requests are kept, in memory only, and only the first 256 KB of
+  each body. Authorization, cookies, and signature or token headers are
+  shown masked.

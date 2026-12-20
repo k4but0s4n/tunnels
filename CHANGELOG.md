@@ -25,6 +25,11 @@ Tunnels and how a release is made.
   stopping the share (**Ask for a password** when sharing,
   `tunnels share … --password`).
 
+- **Webhook inspector.** Every share lists the requests that reached it,
+  with headers, body and your app's answer. Replay one, edit and resend it,
+  or copy it as `curl` (the list button on a share's card,
+  `tunnels requests NAME`). In memory only; secrets are masked.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

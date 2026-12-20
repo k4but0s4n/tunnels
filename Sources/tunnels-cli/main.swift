@@ -46,6 +46,7 @@ func usage(_ code: Int32 = 2) -> Never {
                                     Share a port here at a public address, via NAME's server
       tunnels share --relay PORT [--password] [--for 2h]
                                     Share a port here through a free public relay (no server needed)
+      tunnels requests NAME         Requests that reached a share (webhook inspector)
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -677,6 +678,12 @@ case "trust":
     }
     guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
     finish(t)
+
+case "requests":
+    // The webhook inspector's list, oldest first.
+    let name = nameArg()
+    guard let r = ask(ControlRequest(command: "requests", name: name)) else { requireRunning("the request list") }
+    finish(r)
 
 case "diagnostics":
     // A report for a bug report. Names hidden unless --names.

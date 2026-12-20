@@ -380,13 +380,15 @@ struct TunnelCard: View {
             }
             if let relay = ShareRelay.named(tunnel.shareRelay) {
                 if let u = model.relayURL(tunnel.id) {
-                    ShareRow(url: u, password: tunnel.sharePassword, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
+                    ShareRow(url: u, password: tunnel.sharePassword, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now,
+                         onRequests: { model.show(.inspector(tunnel.id)) })
                 } else if state.isUp || state == .connecting {
                     Label("Waiting for the address from \(relay.name)…", systemImage: "globe")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if let u = tunnel.publicURL {
-                ShareRow(url: u, password: tunnel.sharePassword, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
+                ShareRow(url: u, password: tunnel.sharePassword, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now,
+                         onRequests: { model.show(.inspector(tunnel.id)) })
             }
 
             if case .failed(let message) = state {
@@ -587,6 +589,9 @@ struct TunnelCard: View {
         Button("Test connection…") { model.show(.test(tunnel.id)) }
         Button("What's on this server…") { model.show(.ports(tunnel.id)) }
         Button("Share a port from this Mac…") { model.show(.share(tunnel.id)) }
+        if tunnel.isShare {
+            Button("Requests to this share…") { model.show(.inspector(tunnel.id)) }
+        }
         if let f = model.webForward(tunnel), let url = f.localURL {
             Divider()
             Button("Open \(url.absoluteString)") { model.open(f) }

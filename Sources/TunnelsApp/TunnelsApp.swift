@@ -86,6 +86,14 @@ struct TunnelsApp: App {
         }
         .windowResizability(.contentSize)
 
+        WindowGroup("Requests", id: "inspector", for: UUID.self) { $id in
+            if let id {
+                InspectorWindow(tunnelID: id)
+                    .opensInFront()
+                    .environmentObject(model)
+            }
+        }
+
         Window("Share through a free relay", id: "relay-share") {
             RelayShareView()
                 .opensInFront()

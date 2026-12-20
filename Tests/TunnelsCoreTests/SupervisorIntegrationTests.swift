@@ -60,7 +60,8 @@ final class SupervisorIntegrationTests: XCTestCase {
         let call = fake.calls[0]
         XCTAssertTrue(call.contains("-T "))
         XCTAssertFalse(call.contains("-N "))
-        XCTAssertTrue(call.contains("-R 80:localhost:3000"))
+        XCTAssertTrue(call.contains("-R 80:127.0.0.1:"), "through the share's gate")
+        XCTAssertNotNil(sup.inspector(t.id))
         // ssh's input stays open, so the relay session does not end.
         Thread.sleep(forTimeInterval: 1)
         XCTAssertEqual(state(t.id)?.isUp, true)

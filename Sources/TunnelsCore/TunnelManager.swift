@@ -516,6 +516,16 @@ public final class TunnelManager {
             return ControlResponse(ok: true)
         case let c where extraCommands[c] != nil:
             return extraCommands[c]!(req)
+        case "requests":
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which share.") }
+            let t: Tunnel
+            do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            guard t.isShare else { return ControlResponse(ok: false, message: "\(t.name) isn't a share of a port on this computer.") }
+            guard let s = supervisor.inspector(t.id) else {
+                return ControlResponse(ok: true, message: "\(t.name) isn't running, so nothing is recorded.")
+            }
+            let list = s.inspector.exchanges
+            return ControlResponse(ok: true, message: list.isEmpty ? "No requests to \(t.name) yet." : ShareInspector.listing(list))
         case "diagnostics":
             // name "names" keeps tunnel, server and user names in.
             return ControlResponse(ok: true, message: diagnostics(showNames: req.name == "names"))

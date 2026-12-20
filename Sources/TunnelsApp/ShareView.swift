@@ -10,6 +10,8 @@ struct ShareRow: View {
     let stopsAt: Date?
     let live: Bool
     let now: Date
+    /// Opens the webhook inspector.
+    var onRequests: (() -> Void)? = nil
     @State private var showQR = false
 
     var body: some View {
@@ -51,6 +53,12 @@ struct ShareRow: View {
                 .buttonStyle(.borderless)
                 .help("Copy the address")
                 .accessibilityLabel("Copy the address")
+            if let onRequests {
+                Button(action: onRequests) { Image(systemName: "list.bullet.rectangle") }
+                    .buttonStyle(.borderless)
+                    .help("Requests to this share (webhook inspector)")
+                    .accessibilityLabel("Show requests")
+            }
             Button { showQR.toggle() } label: { Image(systemName: "qrcode") }
                 .buttonStyle(.borderless)
                 .help("Show a QR code, to open it on a phone")

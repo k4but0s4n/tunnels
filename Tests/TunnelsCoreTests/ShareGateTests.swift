@@ -6,56 +6,114 @@ import Darwin
 import Glibc
 #endif
 
+/// A small HTTP/1.1 server on a free port: answers every request on a
+/// connection with "echo: METHOD PATH BODY" and remembers the heads it got.
+final class EchoHTTPServer {
+    let fd: Int32
+    let port: Int
+    private let lock = NSLock()
+    private var _heads: [HTTPHead] = []
+    var heads: [HTTPHead] { lock.lock(); defer { lock.unlock() }; return _heads }
+    var status = 200
+
+    init() {
+        let lfd = DemandRelay.listener(port: 0)!
+        var addr = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(lfd, $0, &len) } }
+        fd = lfd
+        port = Int(UInt16(bigEndian: addr.sin_port))
+        Thread { [weak self] in
+            while true {
+                let c = accept(lfd, nil, nil)
+                if c < 0 { return }
+                Thread { [weak self] in self?.serve(c) }.start()
+            }
+        }.start()
+    }
+
+    private func serve(_ c: Int32) {
+        defer { DemandRelay.closeFD(c) }
+        let r = SocketReader(c)
+        while let d = r.readHead(), let h = HTTPHead.parse(d) {
+            lock.lock(); _heads.append(h); let st = status; lock.unlock()
+            var body = Data()
+            if case .length(let n)? = h.requestFraming {
+                while body.count < n, let more = r.readSome(max: n - body.count) { body.append(more) }
+            }
+            let text = Data("echo: \(h.method) \(h.target) ".utf8) + body
+            let resp = "HTTP/1.1 \(st) X\r\nContent-Type: text/plain\r\nSet-Cookie: s=1\r\nContent-Length: \(text.count)\r\n\r\n"
+            guard Wire.write(c, Data(resp.utf8) + text) else { return }
+        }
+    }
+
+    func stop() { _ = shutdown(fd, Int32(SHUT_RDWR)); DemandRelay.closeFD(fd) }
+}
+
+/// One client connection to the gate, request by request.
+final class Client {
+    let fd: Int32
+    let reader: SocketReader
+    init?(_ port: Int) {
+        guard let fd = DemandRelay.connectLocal(port: port) else { return nil }
+        self.fd = fd
+        reader = SocketReader(fd)
+        reader.setTimeout(5)
+    }
+    deinit { DemandRelay.closeFD(fd) }
+
+    /// Sends one request and reads one response: (status, headers, body).
+    func send(_ method: String, _ path: String, _ headers: [String] = [], body: String = "") -> (Int, HTTPHead?, String) {
+        var hs = ["Host: localhost"] + headers
+        if !body.isEmpty { hs.append("Content-Length: \(body.utf8.count)") }
+        let req = ([method + " " + path + " HTTP/1.1"] + hs).joined(separator: "\r\n") + "\r\n\r\n" + body
+        guard Wire.write(fd, Data(req.utf8)), let d = reader.readHead(), let h = HTTPHead.parse(d) else { return (0, nil, "") }
+        var out = Data()
+        if case .length(let n) = h.responseFraming(method: method) {
+            while out.count < n, let more = reader.readSome(max: n - out.count) { out.append(more) }
+        }
+        return (h.status, h, String(decoding: out, as: UTF8.self))
+    }
+}
+
 final class ShareGateTests: XCTestCase {
     func basic(_ user: String, _ pw: String) -> String {
         "Authorization: Basic " + Data("\(user):\(pw)".utf8).base64EncodedString()
     }
 
-    func head(_ headers: [String], body: String = "") -> Data {
-        Data((["POST /hook HTTP/1.1", "Host: x.lhr.life"] + headers).joined(separator: "\r\n").utf8)
-            + Data("\r\n\r\n".utf8) + Data(body.utf8)
-    }
+    // MARK: Rules
 
-    func testRightPasswordPassesWithoutTheHeader() {
-        let g = ShareGate(password: "abcd-efgh-jkmn", targetPort: 1)
-        guard case .pass(let out) = g.judge(head: head([basic("anyone", "abcd-efgh-jkmn"), "X-A: 1"], body: "{\"a\":1}")) else {
-            return XCTFail("should pass")
-        }
-        let text = String(decoding: out, as: UTF8.self)
-        XCTAssertFalse(text.lowercased().contains("authorization"), "the password is never passed on")
-        XCTAssertTrue(text.hasPrefix("POST /hook HTTP/1.1\r\nHost: x.lhr.life\r\nX-A: 1\r\n\r\n"))
-        XCTAssertTrue(text.hasSuffix("{\"a\":1}"), "body bytes that came along are kept")
-        XCTAssertEqual(g.judge(head: head(["authorization: basic " + Data(":abcd-efgh-jkmn".utf8).base64EncodedString()])),
-                       .pass(head([])), "any case, empty user name")
-    }
-
-    func testMissingOrWrongPasswordAsks() {
+    func testPasswordCheck() {
         let g = ShareGate(password: "secret-pass", targetPort: 1)
-        XCTAssertEqual(g.judge(head: head([])), .askPassword)
-        XCTAssertEqual(g.judge(head: head([basic("u", "secret-pas")])), .askPassword)
-        XCTAssertEqual(g.judge(head: head([basic("u", "secret-pass2")])), .askPassword)
-        XCTAssertEqual(g.judge(head: head(["Authorization: Bearer secret-pass"])), .askPassword)
-        XCTAssertEqual(g.judge(head: Data("SSH-2.0-OpenSSH\r\n\r\n".utf8)), .notHTTP)
+        XCTAssertEqual(g.check("secret-pass"), .ok)
+        XCTAssertEqual(g.check(nil), .ask)
+        XCTAssertEqual(g.check("secret-pas"), .ask)
+        XCTAssertEqual(ShareGate(password: nil, targetPort: 1).check(nil), .ok)
+        let h = HTTPHead.parse(Data("GET / HTTP/1.1\r\n\(basic("anyone", "a:b c"))".utf8))!
+        XCTAssertEqual(ShareGate.password(in: h), "a:b c", "any user name; the password may hold a colon")
+        let bearer = HTTPHead.parse(Data("GET / HTTP/1.1\r\nAuthorization: Bearer x".utf8))!
+        XCTAssertNil(ShareGate.password(in: bearer))
     }
 
     func testTooManyWrongPasswordsBlocksForAWhile() {
         var t = Date(timeIntervalSince1970: 1000)
         let g = ShareGate(password: "right-one", targetPort: 1, now: { t })
         g.maxFailures = 3
-        for _ in 0..<3 { XCTAssertEqual(g.judge(head: head([basic("u", "wrong")])), .askPassword) }
-        XCTAssertEqual(g.judge(head: head([basic("u", "right-one")])), .tooManyTries, "even the right one waits")
-        XCTAssertEqual(g.judge(head: head([])), .tooManyTries)
+        for _ in 0..<3 { XCTAssertEqual(g.check("wrong"), .ask) }
+        XCTAssertEqual(g.check("right-one"), .tooMany, "even the right one waits")
+        XCTAssertEqual(g.check(nil), .tooMany)
         t += 61
-        XCTAssertEqual(g.judge(head: head([basic("u", "right-one")])), .pass(head([])))
-        XCTAssertEqual(g.judge(head: head([])), .askPassword, "no password at all is not a wrong try")
-        XCTAssertEqual(g.judge(head: head([])), .askPassword)
+        XCTAssertEqual(g.check("right-one"), .ok)
+        for _ in 0..<5 { XCTAssertEqual(g.check(nil), .ask, "no password at all is not a wrong try") }
     }
 
-    func testPasswordChangesForTheNextVisitor() {
+    func testPasswordChangesForTheNextRequest() {
         let g = ShareGate(password: "old-password", targetPort: 1)
         g.password = "new-password"
-        XCTAssertEqual(g.judge(head: head([basic("u", "old-password")])), .askPassword)
-        XCTAssertEqual(g.judge(head: head([basic("u", "new-password")])), .pass(head([])))
+        XCTAssertEqual(g.check("old-password"), .ask)
+        XCTAssertEqual(g.check("new-password"), .ok)
+        g.password = nil
+        XCTAssertEqual(g.check(nil), .ok)
     }
 
     func testSameAndNewPassword() {
@@ -79,79 +137,179 @@ final class ShareGateTests: XCTestCase {
         XCTAssertTrue(String(decoding: ShareGate.tooManyResponse, as: UTF8.self).hasPrefix("HTTP/1.1 429 "))
     }
 
+    // MARK: HTTP
+
+    func testHeadAndFraming() {
+        let h = HTTPHead.parse(Data("POST /hook?a=1 HTTP/1.1\r\nHost: x\r\nContent-Length: 12\r\nConnection: keep-alive, Upgrade".utf8))!
+        XCTAssertEqual([h.method, h.target], ["POST", "/hook?a=1"])
+        XCTAssertEqual(h.requestFraming, .length(12))
+        XCTAssertTrue(h.connectionHas("upgrade"))
+        XCTAssertNil(HTTPHead.parse(Data("SSH-2.0-OpenSSH_9".utf8)))
+        XCTAssertNil(HTTPHead.parse(Data("GET / HTTP/1.1\r\nno colon here".utf8)))
+        let chunked = HTTPHead.parse(Data("HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked".utf8))!
+        XCTAssertEqual(chunked.status, 200)
+        XCTAssertEqual(chunked.responseFraming(method: "GET"), .chunked)
+        XCTAssertEqual(chunked.responseFraming(method: "HEAD"), HTTPHead.Framing.none)
+        XCTAssertEqual(HTTPHead.parse(Data("HTTP/1.1 200 OK".utf8))!.responseFraming(method: "GET"), .untilClose)
+        XCTAssertEqual(HTTPHead.parse(Data("HTTP/1.1 304 Not Modified\r\nContent-Length: 50".utf8))!.responseFraming(method: "GET"), HTTPHead.Framing.none)
+        XCTAssertNil(HTTPHead.parse(Data("POST / HTTP/1.1\r\nContent-Length: -1".utf8))!.requestFraming)
+    }
+
+    func testCopyChunkedBodyKeepsItDecoded() throws {
+        var fds: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, Sock.stream, 0, &fds), 0)
+        var out: [Int32] = [0, 0]
+        XCTAssertEqual(socketpair(AF_UNIX, Sock.stream, 0, &out), 0)
+        defer { (fds + out).forEach { DemandRelay.closeFD($0) } }
+        let wire = "5\r\nhello\r\n7;x=1\r\n, world\r\n0\r\nX-T: 1\r\n\r\nNEXT"
+        Wire.write(fds[1], Data(wire.utf8))
+        let r = SocketReader(fds[0])
+        let got = try XCTUnwrap(Wire.copyBody(.chunked, from: r, to: out[0], keep: 8))
+        XCTAssertEqual(String(decoding: got.kept, as: UTF8.self), "hello, w")
+        XCTAssertEqual(got.size, 12)
+        XCTAssertEqual(String(decoding: r.takeBuffer(), as: UTF8.self), "NEXT", "the next request stays")
+        var buf = [UInt8](repeating: 0, count: 200)
+        let n = read(out[1], &buf, buf.count)
+        XCTAssertEqual(String(decoding: buf[0..<n], as: UTF8.self), String(wire.dropLast(4)), "passed on as it came")
+    }
+
     // MARK: Real sockets
 
-    /// A one-shot HTTP server on a free port that answers with the request
-    /// it got.
-    final class EchoServer {
-        let fd: Int32
-        let port: Int
-        var received: [String] = []
-        let lock = NSLock()
-        init() {
-            let lfd = DemandRelay.listener(port: 0)!
-            var addr = sockaddr_in()
-            var len = socklen_t(MemoryLayout<sockaddr_in>.size)
-            _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(lfd, $0, &len) } }
-            fd = lfd
-            port = Int(UInt16(bigEndian: addr.sin_port))
-            let fd = lfd
-            Thread { [weak self] in
-                while true {
-                    let c = accept(fd, nil, nil)
-                    if c < 0 { return }
-                    var buf = [UInt8](repeating: 0, count: 8192)
-                    let n = read(c, &buf, buf.count)
-                    let req = n > 0 ? String(decoding: buf[0..<n], as: UTF8.self) : ""
-                    self?.lock.lock(); self?.received.append(req); self?.lock.unlock()
-                    let body = "hello"
-                    let resp = "HTTP/1.1 200 OK\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n\(body)"
-                    _ = resp.withCString { send(c, $0, strlen($0), DemandRelay.sendFlags) }
-                    DemandRelay.closeFD(c)
-                }
-            }.start()
-        }
-        func stop() { _ = shutdown(fd, Int32(SHUT_RDWR)); DemandRelay.closeFD(fd) }
-    }
-
-    func request(_ port: Int, _ headers: [String]) -> String {
-        guard let fd = DemandRelay.connectLocal(port: port) else { return "" }
-        defer { DemandRelay.closeFD(fd) }
-        var tv = timeval(tv_sec: 5, tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        let req = (["GET / HTTP/1.1", "Host: localhost"] + headers).joined(separator: "\r\n") + "\r\n\r\n"
-        _ = req.withCString { send(fd, $0, strlen($0), DemandRelay.sendFlags) }
-        var out = Data()
-        var buf = [UInt8](repeating: 0, count: 4096)
-        while true {
-            let n = read(fd, &buf, buf.count)
-            if n <= 0 { break }
-            out.append(contentsOf: buf[0..<n])
-        }
-        return String(decoding: out, as: UTF8.self)
-    }
-
-    func testGateInFrontOfARealServer() throws {
-        let server = EchoServer()
+    func testPasswordOnEveryRequestOfAConnection() throws {
+        let server = EchoHTTPServer()
         defer { server.stop() }
         let g = ShareGate(password: "open-sesame-1", targetPort: server.port)
         try g.start()
         defer { g.stop() }
-        XCTAssertNotEqual(g.port, server.port)
 
-        let denied = request(g.port, [])
-        XCTAssertTrue(denied.hasPrefix("HTTP/1.1 401 "), denied)
-        server.lock.lock(); XCTAssertTrue(server.received.isEmpty, "nothing reaches the port without the password"); server.lock.unlock()
+        let c = try XCTUnwrap(Client(g.port))
+        let (s1, _, b1) = c.send("POST", "/hook", [basic("guest", "open-sesame-1")], body: "{\"a\":1}")
+        XCTAssertEqual(s1, 200)
+        XCTAssertEqual(b1, "echo: POST /hook {\"a\":1}")
+        // Same connection, no password: refused, and the port never sees it.
+        let (s2, h2, _) = c.send("GET", "/admin")
+        XCTAssertEqual(s2, 401)
+        XCTAssertEqual(h2?.value("www-authenticate"), "Basic realm=\"Tunnels share\", charset=\"UTF-8\"")
+        XCTAssertEqual(server.heads.map(\.target), ["/hook"])
+        XCTAssertNil(server.heads[0].value("authorization"), "the password is never passed on")
 
-        let ok = request(g.port, [basic("guest", "open-sesame-1")])
-        XCTAssertTrue(ok.hasPrefix("HTTP/1.1 200 OK"), ok)
-        XCTAssertTrue(ok.hasSuffix("hello"))
-        server.lock.lock(); let got = server.received; server.lock.unlock()
-        XCTAssertEqual(got.count, 1)
-        XCTAssertFalse(got[0].lowercased().contains("authorization"))
+        let c2 = try XCTUnwrap(Client(g.port))
+        XCTAssertEqual(c2.send("GET", "/a", [basic("", "open-sesame-1")]).0, 200)
+        XCTAssertEqual(c2.send("GET", "/b", [basic("", "open-sesame-1")]).0, 200, "kept alive")
+        XCTAssertEqual(server.heads.map(\.target), ["/hook", "/a", "/b"])
 
         g.stop()
         XCTAssertNil(DemandRelay.connectLocal(port: g.port), "stopped means closed")
+    }
+
+    func testInspectorRecordsAndReplays() throws {
+        let server = EchoHTTPServer()
+        defer { server.stop() }
+        let g = ShareGate(password: nil, targetPort: server.port)
+        try g.start()
+        defer { g.stop() }
+        let c = try XCTUnwrap(Client(g.port))
+        XCTAssertEqual(c.send("POST", "/api/webhooks/stripe", ["Stripe-Signature: t=1797785,v1=abcdef", "Cookie: a=b"], body: "{\"id\":\"evt_1\"}").0, 200)
+        server.status = 500
+        XCTAssertEqual(c.send("GET", "/favicon.ico").0, 500)
+        waitUntil(2, "recorded") { g.inspector.exchanges.count == 2 }
+
+        let list = g.inspector.exchanges
+        XCTAssertEqual(list.map(\.path), ["/favicon.ico", "/api/webhooks/stripe"], "newest first")
+        let hook = list[1]
+        XCTAssertEqual(hook.method, "POST")
+        XCTAssertEqual(hook.status, 200)
+        XCTAssertEqual(String(decoding: hook.requestBody, as: UTF8.self), "{\"id\":\"evt_1\"}")
+        XCTAssertEqual(String(decoding: hook.responseBody, as: UTF8.self), "echo: POST /api/webhooks/stripe {\"id\":\"evt_1\"}")
+        let sig = hook.requestHeaders.first { $0.name == "Stripe-Signature" }!
+        XCTAssertEqual(sig.masked, "t=1797785…•••••••")
+        XCTAssertEqual(hook.requestHeaders.first { $0.name == "Cookie" }!.masked, "•••••••")
+        XCTAssertEqual(hook.responseHeaders.first { $0.name == "Set-Cookie" }!.masked, "•••••••")
+        XCTAssertEqual(ShareInspector.filter(list, "stripe").count, 1)
+        XCTAssertEqual(ShareInspector.filter(list, "5xx").map(\.path), ["/favicon.ico"])
+        XCTAssertEqual(ShareInspector.filter(list, "post").count, 1)
+
+        server.status = 200
+        let done = expectation(description: "replayed")
+        var edited = ShareInspector.Request(hook)
+        edited.body = Data("{\"id\":\"evt_2\"}".utf8)
+        g.inspector.send(edited, toPort: server.port) { e in
+            XCTAssertEqual(e?.status, 200)
+            XCTAssertEqual(e.map { String(decoding: $0.responseBody, as: UTF8.self) }, "echo: POST /api/webhooks/stripe {\"id\":\"evt_2\"}")
+            done.fulfill()
+        }
+        wait(for: [done], timeout: 5)
+        XCTAssertEqual(g.inspector.exchanges.first?.replayed, true)
+        XCTAssertEqual(server.heads.last?.value("content-length"), "14")
+
+        g.inspector.paused = true
+        XCTAssertEqual(c.send("GET", "/quiet").0, 200)
+        usleep(100_000)
+        XCTAssertEqual(g.inspector.exchanges.count, 3, "paused: requests go through, nothing is recorded")
+        g.inspector.clear()
+        XCTAssertTrue(g.inspector.exchanges.isEmpty)
+    }
+
+    func testRefusedRequestsAreListedToo() throws {
+        let server = EchoHTTPServer()
+        defer { server.stop() }
+        let g = ShareGate(password: "pw-pw-pw-pw", targetPort: server.port)
+        try g.start()
+        defer { g.stop() }
+        XCTAssertEqual(try XCTUnwrap(Client(g.port)).send("GET", "/").0, 401)
+        waitUntil(2, "recorded") { g.inspector.exchanges.count == 1 }
+        XCTAssertEqual(g.inspector.exchanges[0].status, 401)
+        XCTAssertTrue(g.inspector.exchanges[0].refused)
+    }
+
+    func testNotHTTPPassesThroughWithoutAPassword() throws {
+        // A raw TCP echo behind the gate.
+        let lfd = DemandRelay.listener(port: 0)!
+        var addr = sockaddr_in()
+        var len = socklen_t(MemoryLayout<sockaddr_in>.size)
+        _ = withUnsafeMutablePointer(to: &addr) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { getsockname(lfd, $0, &len) } }
+        let port = Int(UInt16(bigEndian: addr.sin_port))
+        defer { DemandRelay.closeFD(lfd) }
+        Thread {
+            let c = accept(lfd, nil, nil)
+            guard c >= 0 else { return }
+            var buf = [UInt8](repeating: 0, count: 100)
+            let n = read(c, &buf, buf.count)
+            if n > 0 { Wire.write(c, Data(buf[0..<n])) }
+            DemandRelay.closeFD(c)
+        }.start()
+        let g = ShareGate(password: nil, targetPort: port)
+        try g.start()
+        defer { g.stop() }
+        let fd = try XCTUnwrap(DemandRelay.connectLocal(port: g.port))
+        defer { DemandRelay.closeFD(fd) }
+        Wire.write(fd, Data("PING\r\n\r\n".utf8))
+        let r = SocketReader(fd)
+        r.setTimeout(5)
+        XCTAssertEqual(r.readSome(max: 100).map { String(decoding: $0, as: UTF8.self) }, "PING\r\n\r\n")
+    }
+
+    func testListingForTheCommandLine() {
+        let t = Date(timeIntervalSince1970: 3600)
+        let list = [
+            ShareInspector.Exchange(id: 2, time: t + 5, method: "GET", path: "/", requestHeaders: [], requestBody: Data(), status: 401, refused: true),
+            ShareInspector.Exchange(id: 1, time: t, method: "POST", path: "/hook", requestHeaders: [], requestBody: Data(), status: 500, duration: 0.212),
+        ]
+        XCTAssertEqual(ShareInspector.listing(list, timeZone: TimeZone(identifier: "UTC")!),
+                       "01:00:00  POST    500    212 ms  /hook\n01:00:05  GET     401      0 ms  /  (no or wrong password)")
+    }
+
+    func testCurlAndWire() {
+        let req = ShareInspector.Request(method: "post", path: "/hook", headers: [.init("Host", "x.lhr.life"), .init("Content-Type", "application/json"),
+                                                                              .init("Content-Length", "99"), .init("Connection", "keep-alive")],
+                                         body: Data("{\"a\":\"it's\"}".utf8))
+        XCTAssertEqual(req.curl(port: 3000),
+                       #"curl -i -X POST http://localhost:3000/hook -H 'Content-Type: application/json' --data-binary '{"a":"it'\''s"}'"#)
+        let wire = String(decoding: req.wire(port: 3000), as: UTF8.self)
+        XCTAssertTrue(wire.hasPrefix("POST /hook HTTP/1.1\r\nHost: x.lhr.life\r\nContent-Type: application/json\r\n"))
+        XCTAssertTrue(wire.contains("Content-Length: 12\r\n"))
+        XCTAssertTrue(wire.contains("Connection: close\r\n"))
+        XCTAssertFalse(wire.contains("99"))
     }
 
     func testValidation() {
@@ -174,7 +332,9 @@ final class ShareGateTests: XCTestCase {
         b.sharePassword = "second-password"
         XCTAssertEqual(a.configurationOnly, b.configurationOnly)
         b.sharePassword = nil
-        XCTAssertNotEqual(a.configurationOnly, b.configurationOnly, "on or off changes the forward")
+        XCTAssertEqual(a.configurationOnly, b.configurationOnly, "on or off too: the gate is there either way")
+        XCTAssertTrue(a.isShare)
+        XCTAssertFalse(Tunnel(name: "x", host: "h", user: "u", keyPath: "/k", forwards: [.remote(80, 3000)]).isShare)
         let back = try? JSONDecoder().decode(Tunnel.self, from: JSONEncoder().encode(a))
         XCTAssertEqual(back?.sharePassword, "first-password")
     }
