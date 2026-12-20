@@ -86,6 +86,13 @@ struct TunnelsApp: App {
         }
         .windowResizability(.contentSize)
 
+        Window("Share through a free relay", id: "relay-share") {
+            RelayShareView()
+                .opensInFront()
+                .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+
         Window("Welcome to Tunnels", id: "onboarding") {
             OnboardingView()
                 .opensInFront()

@@ -119,6 +119,8 @@ struct ShareView: View {
                 Text("People open a public address; it reaches a port on this Mac through \(base.host), your own server. No account and no one else's relay. Anyone with the address can open it while it's shared.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
+                Button("No web server set up? Share through a free relay instead") { model.show(.relayShare); dismiss() }
+                    .buttonStyle(.link).font(.callout)
             }
 
             Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
@@ -247,5 +249,83 @@ struct ShareView: View {
         let t = Share.make(from: base, localPort: lp, serverPort: p, mode: mode, publicURL: publicURL,
                            stopsAt: lasts.seconds.map { Date().addingTimeInterval($0) })
         if let e = model.addShare(t) { error = e } else { dismiss() }
+    }
+}
+
+/// "Share through a free relay": for people without a server. One reverse
+/// forward to the relay, with Tunnels' own relay key; the relay picks the
+/// public address and the card shows it once it arrives.
+struct RelayShareView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var localPort = ""
+    @State private var lasts: ShareView.Lasts = .hour
+    @State private var error: String?
+    private let relay = ShareRelay.defaultRelay
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Share a port through a free relay").font(.title3.weight(.semibold))
+                Text("No server needed. People open an HTTPS address that \(relay.name) gives out, and it reaches a port on this Mac. Anyone with the address can open it while it's shared.")
+                    .font(.callout).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Grid(alignment: .leading, horizontalSpacing: 12, verticalSpacing: 10) {
+                GridRow {
+                    Text("Port on this Mac").foregroundStyle(.secondary)
+                    TextField("", text: $localPort, prompt: Text("3000")).textFieldStyle(.roundedBorder).frame(width: 90)
+                }
+                GridRow {
+                    Text("Relay").foregroundStyle(.secondary)
+                    Link(relay.name, destination: URL(string: relay.website)!)
+                }
+                GridRow {
+                    Text("Stop sharing after").foregroundStyle(.secondary)
+                    Picker("", selection: $lasts) { ForEach(ShareView.Lasts.allCases) { Text($0.rawValue).tag($0) } }
+                        .labelsHidden().frame(width: 180)
+                }
+            }
+
+            Label("Traffic to the address passes through \(relay.name)'s servers, which Tunnels doesn't run. \(relay.note) For something private, share through your own server instead.",
+                  systemImage: "exclamationmark.shield")
+                .font(.callout).foregroundStyle(.orange)
+                .fixedSize(horizontal: false, vertical: true)
+            Text("Tunnels makes a key just for relays, so \(relay.name) never sees a key that opens your servers. The first time, you'll check the relay's identity, as for any new server.")
+                .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+
+            if let error {
+                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            HStack {
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Share") { create() }
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(Int(localPort.trimmingCharacters(in: .whitespaces)) == nil)
+            }
+        }
+        .padding(22)
+        .frame(width: 520)
+    }
+
+    private func create() {
+        guard let lp = Int(localPort.trimmingCharacters(in: .whitespaces)) else { return }
+        let key: String
+        do { key = try ShareRelay.ensureKey() } catch { self.error = "\(error)"; return }
+        var name = "Share :\(lp)"
+        var n = 2
+        while model.tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(lp) (\(n))"; n += 1 }
+        let t = Share.make(relay: relay, localPort: lp, keyPath: key,
+                           stopsAt: lasts.seconds.map { Date().addingTimeInterval($0) }, name: name)
+        if let e = model.addShare(t) { error = e; return }
+        if HostKeys.knownFingerprints(host: relay.host, port: relay.port).isEmpty {
+            model.show(.trust(TrustTarget(kind: .unknown, host: relay.host, port: relay.port, tunnelID: t.id)))
+        }
+        dismiss()
     }
 }

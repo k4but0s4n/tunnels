@@ -142,6 +142,7 @@ final class AppModel: ObservableObject {
         case test(UUID?)
         case ports(UUID)
         case share(UUID)
+        case relayShare
         case trust(TrustTarget)
     }
 
@@ -157,6 +158,7 @@ final class AppModel: ObservableObject {
         case .test(let id): if let id { openWindow(id: "test", value: id) }
         case .ports(let id): openWindow(id: "ports", value: id)
         case .share(let id): openWindow(id: "share", value: id)
+        case .relayShare: openWindow(id: "relay-share")
         case .trust(let t): openWindow(id: "trust", value: t)
         }
     }
@@ -256,6 +258,9 @@ final class AppModel: ObservableObject {
         refresh()
         return r
     }
+
+    /// A relay share's address, once the relay has given it.
+    func relayURL(_ id: UUID) -> String? { info[id]?.publicURL }
 
     /// Adds a share tunnel (Share a port from this Mac).
     func addShare(_ t: Tunnel) -> String? {

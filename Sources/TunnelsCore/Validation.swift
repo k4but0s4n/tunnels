@@ -82,6 +82,16 @@ public enum TunnelValidator {
                 p.append(Problem("Shared directly: plain HTTP, and anyone who finds the address can open it. Share through a web server for HTTPS.", warning: true))
             }
         }
+        if let id = t.shareRelay {
+            if let relay = ShareRelay.named(id) {
+                if t.forwards.count != 1 || t.forwards.first?.kind != .remote {
+                    p.append(Problem("A share through \(relay.name) has exactly one reverse forward."))
+                }
+                if t.jump != nil { p.append(Problem("A share through \(relay.name) can't go through a jump host.")) }
+            } else {
+                p.append(Problem("\(id) is not a relay Tunnels knows. Share through \(ShareRelay.defaultRelay.name) instead."))
+            }
+        }
         if let rule = t.networkRule, rule.networks.isEmpty {
             p.append(Problem("Add at least one Wi-Fi name to the network rule, or turn the rule off."))
         }
