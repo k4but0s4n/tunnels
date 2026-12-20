@@ -37,6 +37,13 @@ Tunnels and how a release is made.
 
 - **Keep the Mac awake while sharing**, on by default in Settings.
 
+- **Project tunnels.** A `.tunnels.toml` in a repository lists the tunnels
+  the project needs. `tunnels run -- npm run dev` starts them, sets their
+  variables (such as `DATABASE_URL`) and runs the command; the panel shows
+  them under **This project**. Nothing connects until you approve the file,
+  and keys always come from your own computer. See
+  [Project tunnels](docs/projects.md).
+
 ## [1.3.0] - 2026-12-13
 
 ### Added
