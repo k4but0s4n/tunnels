@@ -32,9 +32,13 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
     /// Local forwards: how it opens in the browser. `nil` means guessed from
     /// the port (see `webScheme`).
     public var web: WebScheme?
+    /// Reverse only: the public address this forward is shared at, through
+    /// the person's own server (see `Share`). Shown and copied; ssh never
+    /// sees it.
+    public var publicURL: String?
 
     public init(id: UUID = UUID(), kind: ForwardKind, listenPort: Int, bindAddress: String? = nil,
-                targetHost: String = "localhost", targetPort: Int = 0, web: WebScheme? = nil) {
+                targetHost: String = "localhost", targetPort: Int = 0, web: WebScheme? = nil, publicURL: String? = nil) {
         self.id = id
         self.kind = kind
         self.listenPort = listenPort
@@ -42,6 +46,7 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         self.targetHost = targetHost
         self.targetPort = targetPort
         self.web = web
+        self.publicURL = publicURL
     }
 
     /// Ports that are almost never a web page.
@@ -87,7 +92,7 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         return !["localhost", "127.0.0.1", "::1"].contains(b.lowercased())
     }
 
-    enum CodingKeys: String, CodingKey { case id, kind, listenPort, bindAddress, targetHost, targetPort, web }
+    enum CodingKeys: String, CodingKey { case id, kind, listenPort, bindAddress, targetHost, targetPort, web, publicURL }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
@@ -98,6 +103,7 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         targetHost = try c.decodeIfPresent(String.self, forKey: .targetHost) ?? "localhost"
         targetPort = try c.decodeIfPresent(Int.self, forKey: .targetPort) ?? 0
         web = try c.decodeIfPresent(WebScheme.self, forKey: .web)
+        publicURL = try c.decodeIfPresent(String.self, forKey: .publicURL)
     }
 }
 
@@ -272,11 +278,13 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     public var networkRule: NetworkRule?
     /// Optional: connect only while something uses the tunnel.
     public var onDemand: OnDemand?
+    /// Optional: pause the tunnel at this time (a share that should end).
+    public var stopsAt: Date?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
                 healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil,
-                networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil) {
+                networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil, stopsAt: Date? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -292,11 +300,12 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.group = Self.cleanGroup(group)
         self.networkRule = networkRule
         self.onDemand = onDemand
+        self.stopsAt = stopsAt
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
-        case networkRule, onDemand
+        case networkRule, onDemand, stopsAt
     }
 
     public init(from decoder: Decoder) throws {
@@ -316,7 +325,11 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         group = Self.cleanGroup(try c.decodeIfPresent(String.self, forKey: .group))
         networkRule = try c.decodeIfPresent(NetworkRule.self, forKey: .networkRule)
         onDemand = try c.decodeIfPresent(OnDemand.self, forKey: .onDemand)
+        stopsAt = try c.decodeIfPresent(Date.self, forKey: .stopsAt)
     }
+
+    /// The public address of a share, if this tunnel is one.
+    public var publicURL: String? { forwards.first { $0.kind == .remote && $0.publicURL != nil }?.publicURL }
 
     /// The forwards an on-demand tunnel listens for itself: from this
     /// computer (local and SOCKS).
@@ -345,7 +358,8 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.group = nil
         // Where it may run is the supervisor's call, not ssh's: no restart.
         t.networkRule = nil
-        for i in t.forwards.indices { t.forwards[i].web = nil }
+        t.stopsAt = nil
+        for i in t.forwards.indices { t.forwards[i].web = nil; t.forwards[i].publicURL = nil }
         return t
     }
 

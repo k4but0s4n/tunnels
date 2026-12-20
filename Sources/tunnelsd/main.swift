@@ -160,6 +160,9 @@ ticker.setEventHandler {
     if ticks % 30 == 0 && history.dirty { history.save() }
     if ticks % 15 == 0 { updates.poke() }
     if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
+    if ticks % 5 == 0 && manager.tunnels.contains(where: { $0.stopsAt != nil }) {
+        for t in manager.expireShares() { notifier.send(.shareEnded(t), tunnelName: t.name) }
+    }
     if ticks == 20 || ticks % 3600 == 0 { checkForUpdate() }
 }
 ticker.resume()

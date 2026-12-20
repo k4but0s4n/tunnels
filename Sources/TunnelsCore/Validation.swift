@@ -72,6 +72,16 @@ public enum TunnelValidator {
                 p.append(Problem("The service check would keep an on-demand tunnel connected all the time. Turn one of them off."))
             }
         }
+        for f in t.forwards where f.publicURL != nil {
+            let u = f.publicURL!.lowercased()
+            if f.kind != .remote {
+                p.append(Problem("Only a reverse forward can have a public address."))
+            } else if !(u.hasPrefix("https://") || u.hasPrefix("http://")) || URL(string: f.publicURL!)?.host == nil {
+                p.append(Problem("Write the public address as https://share.example.net (or http://server:port for a direct share)."))
+            } else if f.needsGatewayPorts && u.hasPrefix("http://") {
+                p.append(Problem("Shared directly: plain HTTP, and anyone who finds the address can open it. Share through a web server for HTTPS.", warning: true))
+            }
+        }
         if let rule = t.networkRule, rule.networks.isEmpty {
             p.append(Problem("Add at least one Wi-Fi name to the network rule, or turn the rule off."))
         }

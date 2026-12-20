@@ -11,6 +11,15 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Share a port through your own server.** Give a port on this computer a
+  public address such as `https://share.example.net`, through a tunnel's
+  server: no account, no relay, no cap. **Check the server** (one login)
+  says what it allows and which web server it has, and Tunnels gives the
+  Caddy (or nginx) settings to add. A share is its own tunnel with Copy, a
+  QR code and an end time, after which it pauses by itself (**⋯ › Share a
+  port from this Mac…**, `tunnels share`, `tunnels share-check`). See
+  [Sharing](docs/sharing.md).
+
 - **What's on this server?** One login lists the ports listening on a
   tunnel's server, with the program and Docker container names, and
   **Forward** adds one to the tunnel (**⋯ › What's on this server…** on the

@@ -11,10 +11,14 @@ import Foundation
 /// stream Tunnels reads from ssh.
 public enum ServerPorts {
     /// The command run on the server, for a POSIX shell.
-    public static let command: String = {
+    public static let command = "{ \(body) } 1>&2"
+
+    /// The listing itself, each part ending in ";", for other commands to
+    /// include (see `Share.checkCommand`).
+    static let body: String = {
         let ports = "(ss -Hltnp 2>/dev/null || ss -Hltn 2>/dev/null || netstat -ltnp 2>/dev/null || netstat -ltn 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null)"
         let docker = "(docker ps --format '{{.Names}}\\t{{.Ports}}' 2>/dev/null)"
-        return "{ echo '\(marker)begin'; \(ports) | sed 's/^/\(marker)L /'; \(docker) | sed 's/^/\(marker)D /'; echo '\(marker)end'; } 1>&2"
+        return "echo '\(marker)begin'; \(ports) | sed 's/^/\(marker)L /'; \(docker) | sed 's/^/\(marker)D /'; echo '\(marker)end';"
     }()
 
     static let marker = "@@tunnels "

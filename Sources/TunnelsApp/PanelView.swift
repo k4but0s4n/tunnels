@@ -377,6 +377,9 @@ struct TunnelCard: View {
             if state.isUp, tunnel.healthCheck != nil || model.webForward(tunnel) != nil {
                 quickRow
             }
+            if let u = tunnel.publicURL {
+                ShareRow(url: u, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
+            }
 
             if case .failed(let message) = state {
                 failure(message)
@@ -575,6 +578,7 @@ struct TunnelCard: View {
         Button("Reconnect now") { model.reconnect(tunnel.id) }
         Button("Test connection…") { model.show(.test(tunnel.id)) }
         Button("What's on this server…") { model.show(.ports(tunnel.id)) }
+        Button("Share a port from this Mac…") { model.show(.share(tunnel.id)) }
         if let f = model.webForward(tunnel), let url = f.localURL {
             Divider()
             Button("Open \(url.absoluteString)") { model.open(f) }
