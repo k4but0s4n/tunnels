@@ -42,9 +42,9 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels ports NAME            What listens on the server (one login; --json)
       tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
       tunnels share-check NAME      What the server allows for sharing (one login)
-      tunnels share NAME PORT --url URL | --direct  [--for 2h]
+      tunnels share NAME PORT --url URL | --direct  [--password] [--for 2h]
                                     Share a port here at a public address, via NAME's server
-      tunnels share --relay PORT [--for 2h]
+      tunnels share --relay PORT [--password] [--for 2h]
                                     Share a port here through a free public relay (no server needed)
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
@@ -175,13 +175,14 @@ func runAttached(_ path: String, _ arguments: [String]) -> Int32 {
 /// people without a server. Waits for the relay to give the address.
 func shareThroughRelay(_ args: [String]) -> Never {
     var words: [String] = []
-    var lasts: TimeInterval?, shareName: String?
+    var lasts: TimeInterval?, shareName: String?, password: String?
     var i = 0
     while i < args.count {
         let a = args[i]
         func value() -> String { i += 1; guard i < args.count else { fail("\(a) needs a value.", code: 2) }; return args[i] }
         switch a {
         case "--relay": break
+        case "--password": password = ShareGate.newPassword()
         case "--for": guard let d = Wording.parseDuration(value()) else { fail("Write the time as 30m, 2h or 1d.", code: 2) }; lasts = d
         case "--as": shareName = value()
         default: words.append(a)
@@ -189,13 +190,14 @@ func shareThroughRelay(_ args: [String]) -> Never {
         i += 1
     }
     guard words.count == 1, let localPort = Int(words[0]), (1...65535).contains(localPort) else {
-        fail("tunnels share --relay LOCAL-PORT [--for 2h] [--as NAME]", code: 2)
+        fail("tunnels share --relay LOCAL-PORT [--password] [--for 2h] [--as NAME]", code: 2)
     }
     let relay = ShareRelay.defaultRelay
     let key: String
     do { key = try ShareRelay.ensureKey() } catch { fail("\(error)") }
-    let share = Share.make(relay: relay, localPort: localPort, keyPath: key,
+    var share = Share.make(relay: relay, localPort: localPort, keyPath: key,
                            stopsAt: lasts.map { Date().addingTimeInterval($0) }, name: shareName)
+    share.sharePassword = password
     print("Sharing port \(localPort) through \(relay.name). Traffic to the address passes through their servers. \(relay.note)")
     guard let added = ask(ControlRequest(command: "add", tunnel: share)) else {
         requireRunning("a relay share (the address only exists while it runs)")
@@ -217,6 +219,7 @@ func shareThroughRelay(_ args: [String]) -> Never {
            let s = r.tunnels?.first(where: { $0.id == share.id }) {
             if let u = s.url, relay.url(in: u) != nil {
                 print("\nPublic address: \(u)")
+                if let pw = password { print("Password: \(pw)   (any user name works)") }
                 if let q = Spawn.which("qrencode") { _ = runAttached(q, ["-t", "ANSIUTF8", u]) }
                 print("Stop sharing: tunnels remove \"\(share.name)\"")
                 exit(0)
@@ -373,7 +376,7 @@ case "share" where args.contains("--relay"):
 case "share":
     // tunnels share NAME LOCAL-PORT (--url https://share.example.net | --direct) [--server-port N] [--for 2h] [--as NAME]
     var words: [String] = []
-    var url: String?, direct = false, serverPort: Int?, lasts: TimeInterval?, shareName: String?
+    var url: String?, direct = false, serverPort: Int?, lasts: TimeInterval?, shareName: String?, password: String?
     var i = 0
     while i < args.count {
         let a = args[i]
@@ -384,6 +387,7 @@ case "share":
         case "--server-port": guard let n = Int(value()) else { fail("--server-port needs a number.", code: 2) }; serverPort = n
         case "--for": guard let d = Wording.parseDuration(value()) else { fail("Write the time as 30m, 2h or 1d.", code: 2) }; lasts = d
         case "--as": shareName = value()
+        case "--password": password = ShareGate.newPassword()
         default: words.append(a)
         }
         i += 1
@@ -405,8 +409,9 @@ case "share":
     }
     let port = serverPort ?? Share.suggestedServerPort(used: used)
     let publicURL = url.map(Share.normalizedURL) ?? Share.directURL(host: base.host, serverPort: port)
-    let share = Share.make(from: base, localPort: localPort, serverPort: port, mode: direct ? .direct : .proxy,
+    var share = Share.make(from: base, localPort: localPort, serverPort: port, mode: direct ? .direct : .proxy,
                            publicURL: publicURL, stopsAt: lasts.map { Date().addingTimeInterval($0) }, name: shareName)
+    share.sharePassword = password
     if !direct, let domain = Share.domain(of: publicURL) {
         print("\nOn \(base.host), add this to Caddy's settings (/etc/caddy/Caddyfile), then reload Caddy:\n")
         print(Share.caddySnippet(domain: domain, serverPort: port))
@@ -414,6 +419,7 @@ case "share":
     }
     print("\nPublic address: \(publicURL)")
     if let q = Spawn.which("qrencode") { _ = runAttached(q, ["-t", "ANSIUTF8", publicURL]) }
+    if let pw = password { print("Password: \(pw)   (any user name works)") }
     upsert(share, adding: true)
 
 case "reconnect", "test":

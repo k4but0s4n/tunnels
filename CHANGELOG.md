@@ -19,6 +19,12 @@ Tunnels and how a release is made.
   passes through the relay (**⋯ › Share a port through a free relay…**,
   `tunnels share --relay PORT`). See [Sharing](docs/sharing.md).
 
+- **A password on a share.** Visitors type it in their browser before
+  anything reaches your port. Tunnels checks it on this computer, never
+  passes it to your app, slows down guessing, and lets you change it without
+  stopping the share (**Ask for a password** when sharing,
+  `tunnels share … --password`).
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

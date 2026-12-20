@@ -74,6 +74,31 @@ final class SupervisorIntegrationTests: XCTestCase {
         XCTAssertNil(sup.info(t.id)?.publicURL, "an old address is never shown")
     }
 
+    func testPasswordShareForwardsToTheGate() {
+        sup = makeSupervisor()
+        fake.setMode("relay")
+        var t = Share.make(relay: .localhostRun, localPort: 3000, keyPath: fake.makeKey())
+        t.sharePassword = "abcd-efgh-jkmn"
+        sup.apply([t])
+        waitUntil(5, "address") { sup.info(t.id)?.publicURL != nil }
+        let call = fake.calls[0]
+        XCTAssertFalse(call.contains("-R 80:localhost:3000"), "never straight to the port")
+        let gatePort = call.components(separatedBy: "-R 80:127.0.0.1:").dropFirst().first.flatMap { Int($0.prefix { $0.isNumber }) }
+        XCTAssertNotNil(gatePort)
+        XCTAssertNotNil(gatePort.flatMap { DemandRelay.connectLocal(port: $0) }.map { DemandRelay.closeFD($0) }, "the gate listens")
+        // A new password is used at once, with no new login.
+        var changed = t
+        changed.sharePassword = "kmnp-qrst-uvwx"
+        sup.apply([changed])
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(fake.calls.count, 1)
+        var paused = changed
+        paused.paused = true
+        sup.apply([paused])
+        waitUntil(5, "paused") { state(t.id) == .paused }
+        XCTAssertNil(gatePort.flatMap { DemandRelay.connectLocal(port: $0) }, "the gate closes with the share")
+    }
+
     func testDropAndReconnect() {
         sup = makeSupervisor()
         fake.setMode("drop")

@@ -82,6 +82,19 @@ public enum TunnelValidator {
                 p.append(Problem("Shared directly: plain HTTP, and anyone who finds the address can open it. Share through a web server for HTTPS.", warning: true))
             }
         }
+        if let pw = t.sharePassword {
+            let shared = t.forwards.filter { $0.kind == .remote }
+            if shared.count != 1 {
+                p.append(Problem("A password works on a share with one reverse forward."))
+            } else if !["localhost", "127.0.0.1", "::1"].contains(shared[0].targetHost.lowercased()) {
+                p.append(Problem("A password works when the shared port is on \(Wording.here) (localhost)."))
+            }
+            if pw.isEmpty {
+                p.append(Problem("Type a password, or turn the password off."))
+            } else if pw.count < 8 {
+                p.append(Problem("A password under 8 characters is easy to guess.", warning: true))
+            }
+        }
         if let id = t.shareRelay {
             if let relay = ShareRelay.named(id) {
                 if t.forwards.count != 1 || t.forwards.first?.kind != .remote {

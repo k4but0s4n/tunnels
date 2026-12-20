@@ -380,13 +380,13 @@ struct TunnelCard: View {
             }
             if let relay = ShareRelay.named(tunnel.shareRelay) {
                 if let u = model.relayURL(tunnel.id) {
-                    ShareRow(url: u, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
+                    ShareRow(url: u, password: tunnel.sharePassword, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
                 } else if state.isUp || state == .connecting {
                     Label("Waiting for the address from \(relay.name)…", systemImage: "globe")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             } else if let u = tunnel.publicURL {
-                ShareRow(url: u, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
+                ShareRow(url: u, password: tunnel.sharePassword, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
             }
 
             if case .failed(let message) = state {
