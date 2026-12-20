@@ -190,8 +190,8 @@ Next:
 ## Later, if people ask
 
 - **Groups:** (done in 1.3.0) Work and Personal, with a pause/resume toggle per group.
-- **Network rules:** (done in 1.4.0) run a tunnel only on, or never on, some Wi-Fi networks.
-- **On-demand tunnels:** (done in 1.4.0) connect when something uses the port, stop when unused.
+- **Network rules:** (done in 1.3.0) run a tunnel only on, or never on, some Wi-Fi networks.
+- **On-demand tunnels:** (done in 1.3.0) connect when something uses the port, stop when unused.
 - **Widget:** a desktop or Notification Centre widget with tunnel state.
 - **Unix socket forwards and jump-host chains.**
 - **Translations** by the community, through a String Catalog.
