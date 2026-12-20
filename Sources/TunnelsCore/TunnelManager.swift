@@ -429,7 +429,8 @@ public final class TunnelManager {
         _ = done.wait(timeout: .now() + 45)
         guard let o = box.outcome else { return ControlResponse(ok: false, message: "The server did not answer in time.") }
         guard o.ok, let l = box.listing else { return ControlResponse(ok: false, message: o.message) }
-        return ControlResponse(ok: true, message: Wording.serverPortsSummary(l, host: t.host), serverPorts: l)
+        let note = o.reused ? " " + Wording.overOpenConnection(t) : ""
+        return ControlResponse(ok: true, message: Wording.serverPortsSummary(l, host: t.host) + note, serverPorts: l)
     }
 
     /// The server check for sharing. Blocks for at most 45 s.
@@ -441,7 +442,8 @@ public final class TunnelManager {
         _ = done.wait(timeout: .now() + 45)
         guard let o = box.outcome else { return ControlResponse(ok: false, message: "The server did not answer in time.") }
         guard o.ok, let c = box.check else { return ControlResponse(ok: false, message: o.message) }
-        return ControlResponse(ok: true, message: Wording.shareCheckSummary(c, host: t.host), shareCheck: c)
+        let note = o.reused ? " " + Wording.overOpenConnection(t) : ""
+        return ControlResponse(ok: true, message: Wording.shareCheckSummary(c, host: t.host) + note, shareCheck: c)
     }
 
     /// Pauses every tunnel whose `stopsAt` has passed (a share that should

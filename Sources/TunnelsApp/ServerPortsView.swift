@@ -26,6 +26,7 @@ struct ServerPortsView: View {
     @State private var problem: String?
     @State private var note: String?
     @State private var showAll = false
+    @State private var reused = false
 
     /// Port 22 is ssh itself; hide it unless asked.
     private var shown: [ServerPorts.Port] {
@@ -36,7 +37,9 @@ struct ServerPortsView: View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 4) {
                 Text("What's on \(tunnel.host)").font(.title3.weight(.semibold))
-                Text("Tunnels logs in once with \(tunnel.name)'s key and lists what listens there. It counts as one of the 3 logins allowed in 10 minutes.")
+                Text(model.state(tunnel.id).isUp
+                     ? "\(tunnel.name) is connected, so Tunnels asks over that connection: no new login."
+                     : "Tunnels logs in once with \(tunnel.name)'s key and lists what listens there. It counts as one of the 3 logins allowed in 10 minutes.")
                     .font(.callout).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -50,6 +53,10 @@ struct ServerPortsView: View {
                     .fixedSize(horizontal: false, vertical: true)
             } else if let listing {
                 Text(Wording.serverPortsSummary(listing, host: tunnel.host)).font(.callout)
+                if reused {
+                    Label(Wording.overOpenConnection(tunnel), systemImage: "arrow.triangle.2.circlepath")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
                 if !shown.isEmpty {
                     VStack(spacing: 0) {
                         ForEach(shown, id: \.port) { p in
@@ -118,6 +125,7 @@ struct ServerPortsView: View {
         model.supervisor.serverPorts(tunnel) { outcome, l in
             DispatchQueue.main.async {
                 loading = false
+                reused = outcome.reused
                 if let l { listing = l } else { problem = outcome.message }
             }
         }

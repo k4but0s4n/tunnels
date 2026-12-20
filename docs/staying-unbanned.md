@@ -39,12 +39,27 @@ tunnel):
 A jump host is passed as a `ProxyCommand` that runs a second `/usr/bin/ssh`
 with the same rules and its own single key.
 
+### One login, reused
+
+A running tunnel also adds `-o ControlMaster=yes -o ControlPath=… -o
+ControlPersist=no`: its connection can carry other sessions to the same
+server. **What's on this server?** and **Check the server** (for sharing) go
+over it while the tunnel is connected, so they cost no login and are not
+counted. They run with `-o ControlMaster=no -o ProxyCommand=false -n`: if the
+tunnel's connection has just closed, ssh stops before reaching the server
+instead of logging in on its own, and Tunnels then makes an ordinary,
+counted login. The socket is in a folder only you can open (`$XDG_RUNTIME_DIR`
+on Linux, your private temporary folder on a Mac) and goes away with the
+tunnel. **Test connection** always logs in fresh, since testing the login is
+its job. Relay shares don't share their connection.
+
 ## At most 3 logins per server in any 10 minutes
 
 - The limit counts across **all** tunnels to the same server. A server is
   its host name plus its port. A jump host counts as its own server.
 - Every start of `ssh` counts **before** it runs, and so does **Test
-  connection**. Asking a new server for its key, so that you can check its
+  connection**. A port list or server check over a running tunnel's
+  connection is not a login and is not counted. Asking a new server for its key, so that you can check its
   identity, counts too.
 - An attempt is given back only when ssh never reached the server's login:
   the name was not found, the connection timed out, or it was refused or had

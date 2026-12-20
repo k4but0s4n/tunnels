@@ -23,9 +23,9 @@ tunnels group NAME GROUP Put a tunnel in a group (--none: no group)
 tunnels on-demand NAME MIN  Connect only when used; stop after MIN unused (off: always on)
 tunnels networks NAME only|not WIFI[, WIFI…]  Run only on, or never on, these Wi-Fi networks (any: everywhere)
 tunnels wifi             Show the Wi-Fi network's name as Tunnels reads it
-tunnels ports NAME       What listens on the tunnel's server (one login; --json)
+tunnels ports NAME       What listens on the tunnel's server (no login if it is up; --json)
 tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
-tunnels share-check NAME What the server allows for sharing (one login)
+tunnels share-check NAME What the server allows for sharing (no login if it is up)
 tunnels share NAME PORT --url URL | --direct [--for 2h]  Share a port at a public address
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days
 tunnels removed          Tunnels removed in the last 30 days

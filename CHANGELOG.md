@@ -61,6 +61,17 @@ Tunnels and how a release is made.
 - `tunnels list --json` also gives each tunnel's project, local port, and
   whether it's a share and when it stops.
 
+- **One login, reused.** While a tunnel is connected, **What's on this
+  server?** and **Check the server** go over its open connection, so they
+  cost no login and don't count toward the 3 in 10 minutes. If that
+  connection has just closed, they log in as before. See
+  [One login, reused](docs/staying-unbanned.md#one-login-reused).
+
+### Fixed
+
+- Linux: while one tunnel was connected, another tunnel dropping, or a port
+  list finishing, could go unnoticed until the first tunnel stopped.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

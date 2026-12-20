@@ -30,15 +30,46 @@ final class SystemChild: ChildProcess {
     /// Held open for the child's life: a relay share's session ends when its
     /// input does, so ssh must not read end-of-file from /dev/null.
     let input: Pipe?
+    private let lock = NSLock()
+    private var ended = false
     init(_ p: Process, input: Pipe? = nil) { process = p; self.input = input }
     var pid: Int32 { process.processIdentifier }
-    var isRunning: Bool { process.isRunning }
-    func terminate() { if process.isRunning { process.terminate() } }
+    var isRunning: Bool {
+        lock.lock(); defer { lock.unlock() }
+        return !ended && process.isRunning
+    }
+    /// The child has exited (seen by `ExitWatcher` before Foundation does).
+    func markEnded() { lock.lock(); ended = true; lock.unlock() }
+    func terminate() { if isRunning { process.terminate() } }
     func kill() {
         let p = pid
-        if p > 0 && process.isRunning { _ = Foundation.kill(p, SIGKILL) }
+        if p > 0 && isRunning { _ = Foundation.kill(p, SIGKILL) }
     }
 }
+
+#if os(Linux)
+/// Foundation on Linux learns that a child ended on one shared thread that
+/// waits for each child in turn, and ssh closes the socket Foundation
+/// watches as soon as it starts. So while one long-lived ssh runs (a
+/// tunnel), Foundation does not report any later child ending until that
+/// one ends: a port list or a second tunnel's drop would go unnoticed. This
+/// waits for one child on its own thread, without reaping it (WNOWAIT), so
+/// Foundation still reaps it and the pid cannot be reused meanwhile.
+enum ExitWatcher {
+    static func watch(_ pid: Int32, _ done: @escaping (Int32) -> Void) {
+        let t = Thread {
+            var info = siginfo_t()
+            while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1 {
+                if errno != EINTR { return }
+            }
+            // Like Foundation: the exit status, or the signal that ended it.
+            done(info._sifields._sigchld.si_status)
+        }
+        t.stackSize = 64 * 1024
+        t.start()
+    }
+}
+#endif
 
 /// Splits bytes into lines and joins "process exited" with "stderr closed".
 final class OutputJoiner {
@@ -148,6 +179,14 @@ public struct SystemLauncher: ProcessLauncher {
             try? input.fileHandleForWriting.close()
         }
         try p.run()
-        return SystemChild(p, input: input)
+        let child = SystemChild(p, input: input)
+        #if os(Linux)
+        ExitWatcher.watch(p.processIdentifier) { code in
+            child.markEnded()
+            joiner.exited(code)
+            try? input.fileHandleForWriting.close()
+        }
+        #endif
+        return child
     }
 }

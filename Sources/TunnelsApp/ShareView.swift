@@ -270,6 +270,7 @@ struct ShareView: View {
                 if let c {
                     check = c
                     checkMessage = Wording.shareCheckSummary(c, host: base.host)
+                        + (outcome.reused ? " " + Wording.overOpenConnection(base) : "")
                     if let p = port, c.usedPorts.contains(p) { serverPort = String(Share.suggestedServerPort(used: Set(c.usedPorts))) }
                 } else {
                     checkMessage = outcome.message

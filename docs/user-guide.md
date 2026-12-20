@@ -220,8 +220,9 @@ is the only way in). **Forward** adds a forward from this Mac to that port,
 on the same number when it is free here (ports below 1024 move up by 8000,
 so 80 becomes 8080), and the tunnel reconnects to use it.
 
-The listing is one ordinary login, so it counts as one of the 3 logins
-allowed per server in 10 minutes. The command it runs only reads: `ss`
+When the tunnel is connected, the listing goes over its open connection: no
+new login, nothing counted. Otherwise it is one ordinary login, so it counts
+as one of the 3 logins allowed per server in 10 minutes. The command it runs only reads: `ss`
 (or `netstat`, or `lsof`) and `docker ps`.
 
 ## Sharing a port

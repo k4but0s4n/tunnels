@@ -95,7 +95,7 @@ public final class Supervisor {
     public var onNotice: ((Notice) -> Void)?
 
     public init(policy: Policy = .standard,
-                builder: SSHCommandBuilder = SSHCommandBuilder(),
+                builder: SSHCommandBuilder = SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory),
                 launcher: ProcessLauncher = SystemLauncher(),
                 preflight: Preflight = StandardPreflight(),
                 pidFile: URL? = nil,
@@ -282,9 +282,88 @@ public final class Supervisor {
     /// Like `testConnection`, with the reason and ssh's output, so the app can
     /// show which step failed.
     /// With `command`, the login runs that instead of `true` (see `ServerPorts`).
+    /// When the tunnel is up, a command goes over its open connection and
+    /// costs no login; if that connection has just gone, it logs in as usual.
     public func test(_ t: Tunnel, command: String? = nil, timeout: TimeInterval = 30,
                      completion: @escaping (TestOutcome) -> Void) {
         queue.async { [self] in
+            if command != nil, let running = openConnection(for: t) {
+                overConnection(running, command: command, timeout: timeout) { [self] outcome in
+                    // Called on the queue.
+                    if let outcome { completion(outcome) } else { login(t, command: command, timeout: timeout, completion: completion) }
+                }
+                return
+            }
+            login(t, command: command, timeout: timeout, completion: completion)
+        }
+    }
+
+    /// The running tunnel to the same server and account whose shared
+    /// connection is there to use. On the queue.
+    private func openConnection(for t: Tunnel) -> Tunnel? {
+        guard let r = runners[t.id], r.state.isUp, r.child != nil,
+              r.tunnel.host == t.host, r.tunnel.port == t.port, r.tunnel.user == t.user,
+              let cp = builder.controlPath(for: r.tunnel) else { return nil }
+        var st = stat()
+        guard lstat(cp, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
+        return r.tunnel
+    }
+
+    /// Runs `command` over the tunnel's open connection. Calls back with nil
+    /// when that connection could not be used (nothing reached the server),
+    /// so the caller can log in instead.
+    private func overConnection(_ t: Tunnel, command: String?, timeout: TimeInterval,
+                                completion: @escaping (TestOutcome?) -> Void) {
+        final class Run { var lines: [String] = []; var done = false }
+        let run = Run()
+        let q = queue
+        let finish: (TestOutcome?) -> Void = { o in
+            if run.done { return }
+            run.done = true
+            completion(o)
+        }
+        do {
+            let child = try launcher.launch(
+                path: builder.sshPath,
+                arguments: builder.arguments(for: t, mode: command.map { .run($0) } ?? .test, overConnection: true),
+                onLine: { l in q.async { run.lines.append(l) } },
+                onExit: { code in q.async {
+                    if code == 0 {
+                        finish(TestOutcome(ok: true, message: Wording.overOpenConnection(t), stage: .done,
+                                           reason: nil, lines: run.lines, reused: true))
+                    } else if Self.connectionUnused(run.lines) {
+                        finish(nil)
+                    } else {
+                        let reason = FailureClassifier.classify(lines: run.lines, authenticated: true, exitCode: code)
+                        finish(TestOutcome(ok: false, message: Wording.problem(reason, tunnel: t), stage: .ssh,
+                                           reason: reason, lines: run.lines, reused: true))
+                    }
+                } })
+            queue.asyncAfter(deadline: .now() + timeout) {
+                if !run.done {
+                    child.kill()
+                    finish(TestOutcome(ok: false, message: "The server did not answer within \(Int(timeout)) s.",
+                                       stage: .timeout, reason: nil, lines: run.lines, reused: true))
+                }
+            }
+        } catch {
+            finish(nil)
+        }
+    }
+
+    /// ssh's words when the shared connection was not there and
+    /// ProxyCommand=false stopped it before anything reached the server.
+    static func connectionUnused(_ lines: [String]) -> Bool {
+        lines.contains { l in
+            l.contains("kex_exchange_identification") || l.contains("UNKNOWN port 65535")
+                || l.contains("Control socket connect") || l.contains("mux_client")
+        }
+    }
+
+    /// One login, within the login limit.
+    private func login(_ t: Tunnel, command: String?, timeout: TimeInterval,
+                       completion: @escaping (TestOutcome) -> Void) {
+        do {
             if let m = preflight.check(t) {
                 completion(TestOutcome(ok: false, message: m, stage: .preflight, reason: nil, lines: []))
                 return
@@ -469,6 +548,12 @@ public final class Supervisor {
             // reaches the port.
             launched.forwards[i].targetHost = "127.0.0.1"
             launched.forwards[i].targetPort = g.port
+        }
+        if let cp = builder.controlPath(for: launched) {
+            // A socket left by an ssh that was killed would stop this one
+            // from sharing its connection.
+            var st = stat()
+            if lstat(cp, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK { unlink(cp) }
         }
         do {
             r.child = try launcher.launch(
