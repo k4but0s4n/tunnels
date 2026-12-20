@@ -51,6 +51,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels run [--] COMMAND      Start this project's tunnels (.tunnels.toml), set
                                     their variables, run COMMAND, then pause them
       tunnels project               Review this project's .tunnels.toml and add its tunnels
+      tunnels up | down             Start or pause this project's tunnels
       tunnels mcp                   MCP server for AI agents (claude mcp add tunnels -- tunnels mcp)
       tunnels agents [allow|always|deny ID | forget]
                                     AI agents waiting for your answer
@@ -763,6 +764,14 @@ case "trust":
 
 case "run":
     runInProject(args)
+
+case "up", "down":
+    // This project's tunnels on or off, without running a command.
+    let project = approvedProject(askIfNeeded: cmd == "up")
+    let (tunnels, _) = syncProject(project, resume: false)
+    for t in tunnels { _ = ask(ControlRequest(command: cmd == "up" ? "resume" : "pause", name: t.id.uuidString)) }
+    print("\(cmd == "up" ? "Starting" : "Paused") \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s") for \(project.name).")
+    exit(0)
 
 case "mcp":
     // For AI agents: claude mcp add tunnels -- tunnels mcp
