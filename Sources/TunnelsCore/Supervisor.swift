@@ -267,7 +267,8 @@ public final class Supervisor {
 
     /// Like `testConnection`, with the reason and ssh's output, so the app can
     /// show which step failed.
-    public func test(_ t: Tunnel, timeout: TimeInterval = 30,
+    /// With `command`, the login runs that instead of `true` (see `ServerPorts`).
+    public func test(_ t: Tunnel, command: String? = nil, timeout: TimeInterval = 30,
                      completion: @escaping (TestOutcome) -> Void) {
         queue.async { [self] in
             if let m = preflight.check(t) {
@@ -293,7 +294,7 @@ public final class Supervisor {
             let q = queue
             do {
                 let child = try launcher.launch(
-                    path: builder.sshPath, arguments: builder.arguments(for: t, mode: .test),
+                    path: builder.sshPath, arguments: builder.arguments(for: t, mode: command.map { .run($0) } ?? .test),
                     onLine: { l in q.async {
                         run.lines.append(l)
                         if FailureClassifier.isAuthenticatedLine(l) { run.authenticated = true }
@@ -315,6 +316,16 @@ public final class Supervisor {
                 limiter.refund(servers, at: at)
                 finish(false, Wording.cannotStartSSH(builder.sshPath, error), nil, .ssh)
             }
+        }
+    }
+
+    /// "What's on this server?": one login, within the login limit, that
+    /// lists the server's listening ports. The listing is nil when the
+    /// login failed; the outcome says why.
+    public func serverPorts(_ t: Tunnel, timeout: TimeInterval = 30,
+                            completion: @escaping (TestOutcome, ServerPorts.Listing?) -> Void) {
+        test(t, command: ServerPorts.command, timeout: timeout) { o in
+            completion(o, o.ok ? ServerPorts.parse(o.lines) : nil)
         }
     }
 

@@ -254,4 +254,22 @@ extension Wording {
         case nil: return "Empty"
         }
     }
+
+    // MARK: What's on this server
+
+    /// "4 ports listening on example.net, 2 of them from Docker."
+    public static func serverPortsSummary(_ l: ServerPorts.Listing, host: String) -> String {
+        if l.ports.isEmpty {
+            return l.complete ? "Nothing is listening on \(host), or the server doesn't let this user see it."
+                              : "\(host) didn't list its ports (it may not have ss, netstat or lsof)."
+        }
+        let docker = l.ports.filter { $0.container != nil }.count
+        let n = l.ports.count
+        return "\(n) port\(n == 1 ? "" : "s") listening on \(host)" + (docker > 0 ? ", \(docker) of them from Docker." : ".")
+    }
+
+    /// "Added: localhost:5432 on this Mac → port 5432 on the server. Web restarts to use it."
+    public static func forwardAdded(remote: Int, local: Int, tunnel t: Tunnel) -> String {
+        "Added: localhost:\(local) on \(here) → port \(remote) on \(t.host)." + (t.paused ? "" : " \(t.name) reconnects to use it.")
+    }
 }

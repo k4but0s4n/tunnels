@@ -16,12 +16,18 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var fingerprint: String?
     /// For "group": the group to move the tunnel to (nil or empty: none).
     public var group: String?
-    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil) {
+    /// For "forward": the port on the server, and the local port (nil: chosen).
+    public var port: Int?
+    public var localPort: Int?
+    public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
+                port: Int? = nil, localPort: Int? = nil) {
         self.command = command
         self.name = name
         self.tunnel = tunnel
         self.fingerprint = fingerprint
         self.group = group
+        self.port = port
+        self.localPort = localPort
     }
 }
 
@@ -62,9 +68,12 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var update: String?
     /// For "removed": the tunnels removed in the last 30 days.
     public var removed: [RemovedSummary]?
+    /// For "ports": what listens on the server.
+    public var serverPorts: ServerPorts.Listing?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
-                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil) {
+                overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,
+                serverPorts: ServerPorts.Listing? = nil) {
         self.ok = ok
         self.message = message
         self.tunnels = tunnels
@@ -73,6 +82,7 @@ public struct ControlResponse: Codable, Equatable, Sendable {
         self.hostKeys = hostKeys
         self.update = update
         self.removed = removed
+        self.serverPorts = serverPorts
     }
 }
 

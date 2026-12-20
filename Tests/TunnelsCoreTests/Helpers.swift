@@ -68,6 +68,11 @@ final class FakeSSH {
           hostkey) echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2; echo "Host key verification failed." >&2; exit 255 ;;
           unreachable) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
           test) exit 0 ;;
+          run)
+            # Runs the remote command here, with fake ss and docker from
+            # "$d/bin" first in PATH (see ServerPortsTests).
+            echo "Authenticated to localhost ([127.0.0.1]:22) using \"publickey\"." >&2
+            PATH="$d/bin:$PATH" exec bash -c "${@: -1}" ;;
           echo)
             # Logs in, then answers on the -L port: each line comes back
             # with "echo: " in front, like a service behind the tunnel.

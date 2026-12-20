@@ -137,6 +137,7 @@ final class AppModel: ObservableObject {
         case log(UUID?)
         case onboarding
         case test(UUID?)
+        case ports(UUID)
         case trust(TrustTarget)
     }
 
@@ -150,6 +151,7 @@ final class AppModel: ObservableObject {
         case .log(let id): openWindow(id: "log", value: id ?? tunnels.first?.id ?? UUID())
         case .onboarding: openWindow(id: "onboarding")
         case .test(let id): if let id { openWindow(id: "test", value: id) }
+        case .ports(let id): openWindow(id: "ports", value: id)
         case .trust(let t): openWindow(id: "trust", value: t)
         }
     }
@@ -243,6 +245,13 @@ final class AppModel: ObservableObject {
     func reconnect(_ id: UUID) { manager.reconnect(id) }
     func pauseAll() { manager.setAllPaused(true) }
     func resumeAll() { manager.setAllPaused(false) }
+    /// Adds a forward to `remote` on the tunnel's server (What's on this server?).
+    func addForward(_ t: Tunnel, remote: Int) -> ControlResponse {
+        let r = manager.addForward(t, remote: remote, local: nil)
+        refresh()
+        return r
+    }
+
     func save(_ t: Tunnel) {
         manager.upsert(t)
         if t.networkRule != nil { readWiFi() }

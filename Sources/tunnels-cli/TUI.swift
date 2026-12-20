@@ -55,6 +55,9 @@ final class TUI {
     /// The last tunnel deleted here, for u (undo).
     private var lastDeleted: (id: UUID, name: String)?
     private var showHelp = false
+    /// "What's on this server?" for one tunnel, with the selected row.
+    private struct PortsView { var id: UUID; var name: String; var host: String; var listing: ServerPorts.Listing; var forwarded: [Int: Int]; var sel = 0 }
+    private var portsView: PortsView?
     private var form: TunnelForm?
     private var original = termios()
 
@@ -244,6 +247,29 @@ final class TUI {
             return true
         }
         if showHelp { showHelp = false; return true }
+        lock.lock(); let pv = portsView; lock.unlock()
+        if var v = pv {
+            switch key {
+            case .down, .char("j"): v.sel = min(v.sel + 1, max(0, v.listing.ports.count - 1))
+            case .up, .char("k"): v.sel = max(v.sel - 1, 0)
+            case .enter, .char("f"):
+                if v.listing.ports.indices.contains(v.sel) {
+                    let p = v.listing.ports[v.sel]
+                    if let local = v.forwarded[p.port] {
+                        say("Already forwarded: localhost:\(local) reaches port \(p.port).")
+                    } else {
+                        send(ControlRequest(command: "forward", name: v.id.uuidString, port: p.port))
+                        lock.lock(); portsView = nil; dirty = true; lock.unlock()
+                        return true
+                    }
+                }
+            default:
+                lock.lock(); portsView = nil; dirty = true; lock.unlock()
+                return true
+            }
+            lock.lock(); portsView = v; dirty = true; lock.unlock()
+            return true
+        }
         let t = current
         if let pending = confirmDelete {
             confirmDelete = nil
@@ -283,6 +309,25 @@ final class TUI {
             } else { say("Nothing to undo. See `tunnels removed` for the last 30 days.") }
         case .char("p"): send(ControlRequest(command: "pause-all"))
         case .char("P"): send(ControlRequest(command: "resume-all"))
+        case .char("f"):
+            if let t {
+                say("Asking \(t.server ?? t.name) what listens on it (one login)…")
+                let id = t.id, name = t.name
+                DispatchQueue.global().async { [self] in
+                    guard let r = try? ControlClient().send(ControlRequest(command: "ports", name: id.uuidString)) else {
+                        say("\(serviceName) is not running. Press s to start it.", error: true); return
+                    }
+                    guard r.ok, let l = r.serverPorts else { say(r.message ?? "The server didn't answer.", error: true); return }
+                    let saved = (try? ControlClient().send(ControlRequest(command: "get", name: id.uuidString)))?.details?.tunnel
+                    var forwarded: [Int: Int] = [:]
+                    if let saved { for p in l.ports { if let f = ServerPorts.existingForward(in: saved, to: p.port) { forwarded[p.port] = f.listenPort } } }
+                    say(r.message ?? "")
+                    lock.lock()
+                    portsView = PortsView(id: id, name: name, host: saved?.host ?? name, listing: l, forwarded: forwarded)
+                    dirty = true
+                    lock.unlock()
+                }
+            }
         case .char("t"):
             if let t {
                 say("Testing one login to \(t.server ?? t.name)…")
@@ -589,11 +634,13 @@ final class TUI {
         else { screen.append("") }
         let keys: [(String, String)] = isUp
             ? [("j/k", "move"), ("↵", "pause/resume"), ("r", "reconnect"), ("o", "open"), ("n", "new"), ("e", "edit"),
-               ("t", "test"), ("i", "trust"), ("l", "log"), ("d", "delete"), ("?", "help"), ("q", "quit")]
+               ("t", "test"), ("f", "ports"), ("i", "trust"), ("l", "log"), ("d", "delete"), ("?", "help"), ("q", "quit")]
             : [("s", "start service"), ("n", "new"), ("e", "edit"), ("q", "quit")]
         screen.append(" " + keys.map { c("1", $0.0) + " " + c("90", $0.1) }.joined(separator: "  "))
 
         if help { screen = helpScreen(w, rows) }
+        lock.lock(); let pv = portsView; lock.unlock()
+        if let v = pv { screen = portsScreen(v, w, rows) }
         if let f = form { screen = formScreen(f, w, rows) }
 
         var frame = "\(Self.esc)H"
@@ -631,11 +678,25 @@ final class TUI {
         return screen
     }
 
+    private func portsScreen(_ v: PortsView, _ w: Int, _ h: Int) -> [String] {
+        var lines: [String] = []
+        if v.listing.ports.isEmpty { lines.append(c("90", "Nothing to show.")) }
+        for (i, p) in v.listing.ports.enumerated() {
+            let reach = v.forwarded[p.port].map { c("32", "→ localhost:\($0)") } ?? ""
+            let row = fit(String(p.port), 7) + fit(p.localOnly ? "server only" : "open", 13) + fit(p.label ?? "", 24) + reach
+            lines.append((i == v.sel ? c("7", "›") : " ") + " " + row)
+        }
+        lines.append("")
+        lines.append(c("90", "↵ forward it to this computer   j k move   any other key closes"))
+        return box("On \(v.host) · \(v.name)", width: w, lines: lines, height: min(h, lines.count + 2))
+    }
+
     private func helpScreen(_ w: Int, _ h: Int) -> [String] {
         let lines = [
             "j k ↑ ↓   move               ↵ space   pause or resume",
             "r         reconnect now      p P       pause all, resume all",
             "o         open its web page  t         one test login",
+            "f         what's on the server (one login), ↵ to forward a port",
             "n         new tunnel         e         edit",
             "i         trust a new server l         history and ssh output",
             "I         import ~/.ssh/config  d     delete",

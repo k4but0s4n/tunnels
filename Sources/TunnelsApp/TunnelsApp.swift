@@ -59,6 +59,15 @@ struct TunnelsApp: App {
         }
         .windowResizability(.contentSize)
 
+        WindowGroup("What's on the server", id: "ports", for: UUID.self) { $id in
+            if let id {
+                ServerPortsWindow(tunnelID: id)
+                    .opensInFront()
+                    .environmentObject(model)
+            }
+        }
+        .windowResizability(.contentSize)
+
         WindowGroup("Server identity", id: "trust", for: TrustTarget.self) { $target in
             if let target {
                 TrustView(target: target)
