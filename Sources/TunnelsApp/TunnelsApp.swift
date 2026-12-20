@@ -94,6 +94,13 @@ struct TunnelsApp: App {
             }
         }
 
+        Window("AI agent", id: "agent-approval") {
+            AgentApprovalView()
+                .opensInFront()
+                .environmentObject(model)
+        }
+        .windowResizability(.contentSize)
+
         Window("Quick share", id: "quick-share") {
             QuickShareView()
                 .opensInFront()
