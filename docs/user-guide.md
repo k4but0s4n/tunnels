@@ -266,6 +266,25 @@ Tunnels to count it, and nothing is kept: the numbers are gone when the
 tunnel stops. Remote forwards (a port on the server pointing here) aren't
 counted.
 
+## Shortcuts and widgets
+
+**Shortcuts** (macOS 14 or later) lists Tunnels' own actions: **Start
+Tunnel**, **Pause Tunnel**, **Reconnect Tunnel**, **Get Tunnel Status**,
+**Get Share Link**, **Share a Port** (an hour through the free relay; it
+gives back the public address), **Pause All Tunnels** and **Resume All
+Tunnels**. Pick the tunnel from the list in each action. They go through the
+same rules as the panel, so the login limit still applies. The older
+`tunnels://` links keep working too.
+
+**Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. The
+small one shows how many tunnels are up, and how many are paused or shared.
+The medium and large ones list your tunnels with a button each: **Pause**,
+**Resume**, **Reconnect**, or **Copy link** for a share. Every row has a
+symbol (✓ up, ↗ shared, ❙❙ paused, ! failed) as well as its colour. The
+widgets only read what the app writes for them; they never connect to
+anything. Builds signed by a developer account have them; a build you make
+yourself without one shows only a placeholder.
+
 ## Editing a forward
 
 The pencil next to a forward opens its editor:

@@ -46,6 +46,82 @@ fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
+# The app group the app shares with its widgets. On a Mac it must start with
+# the signing team's ID (no provisioning profile is needed then); an ad-hoc
+# build has no team, so its widgets show only a placeholder.
+TEAM_ID="${TEAM_ID:-$(sed -nE 's/.*\(([A-Z0-9]{10})\)$/\1/p' <<<"$SIGN_IDENTITY")}"
+if [ -n "$TEAM_ID" ]; then APP_GROUP="$TEAM_ID.$BUNDLE_ID"; else APP_GROUP="group.$BUNDLE_ID"; fi
+/usr/libexec/PlistBuddy -c "Add :TunnelsAppGroup string $APP_GROUP" "$APP/Contents/Info.plist"
+echo "App group: $APP_GROUP"
+
+# Shortcuts actions: macOS finds an app's App Intents through
+# Contents/Resources/Metadata.appintents, which Xcode makes and SwiftPM does
+# not. Same steps as Xcode: the compiler lists the intents' constant values,
+# then appintentsmetadataprocessor writes the metadata.
+SDK="$(xcrun --sdk macosx --show-sdk-path)"
+TOOLCHAIN="$(dirname "$(dirname "$(xcrun --find swiftc)")")"
+INTENTS_TMP="build/intents"
+rm -rf "$INTENTS_TMP"; mkdir -p "$INTENTS_TMP"
+printf '%s' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider"]' \
+  > "$INTENTS_TMP/protocols.json"
+FIRST_ARCH="${ARCHS%% *}"
+# Where SwiftPM left TunnelsCore's module (it depends on how many archs).
+CORE_MODULE="$(find "$BIN" .build -name 'TunnelsCore.swiftmodule' -not -path '*/checkouts/*' 2>/dev/null | head -1)"
+MODULES="$(dirname "${CORE_MODULE:-$BIN/Modules/x}")"
+echo "Intents: TunnelsCore module in $MODULES"
+APP_SOURCES=(Sources/TunnelsApp/*.swift)
+printf '%s\n' "${APP_SOURCES[@]}" > "$INTENTS_TMP/sources.txt"
+if xcrun swiftc -typecheck -wmo -module-name Tunnels -parse-as-library \
+     -target "$FIRST_ARCH-apple-macos14.0" -sdk "$SDK" \
+     -I "$MODULES" -F "$(dirname "$(find .build/artifacts -maxdepth 6 -path '*macos-arm64_x86_64*' -name Sparkle.framework | head -1)")" \
+     -emit-const-values-path "$INTENTS_TMP/Tunnels.swiftconstvalues" \
+     -Xfrontend -const-gather-protocols-file -Xfrontend "$INTENTS_TMP/protocols.json" \
+     "${APP_SOURCES[@]}" 2> "$INTENTS_TMP/typecheck.log" \
+   && [ -s "$INTENTS_TMP/Tunnels.swiftconstvalues" ]; then
+  src_args=(); for f in "${APP_SOURCES[@]}"; do src_args+=(--source-files "$f"); done
+  if xcrun appintentsmetadataprocessor \
+       --toolchain-dir "$TOOLCHAIN" --sdk-root "$SDK" --module-name Tunnels \
+       --deployment-target 14.0 --target-triple "$FIRST_ARCH-apple-macos14.0" \
+       --output "$APP/Contents/Resources" --binary-file "$APP/Contents/MacOS/Tunnels" \
+       --compile-time-extraction "${src_args[@]}" \
+       --swift-const-vals "$INTENTS_TMP/Tunnels.swiftconstvalues" \
+       --xcode-version "$(xcodebuild -version | awk 'NR==2{print $3}')" > "$INTENTS_TMP/metadata.log" 2>&1 \
+     && [ -f "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" ]; then
+    echo "Shortcuts actions: $(grep -o '"[A-Za-z]*Intent"' "$APP/Contents/Resources/Metadata.appintents/extract.actionsdata" | sort -u | tr '\n' ' ')"
+  else
+    echo "warning: Shortcuts actions left out: appintentsmetadataprocessor failed:" >&2
+    tail -20 "$INTENTS_TMP/metadata.log" >&2
+    [ "$SIGN_IDENTITY" = "-" ] || exit 1   # a release must have them
+  fi
+else
+  echo "warning: Shortcuts actions left out: the intents' constant values could not be listed:" >&2
+  tail -20 "$INTENTS_TMP/typecheck.log" >&2
+  [ "$SIGN_IDENTITY" = "-" ] || exit 1   # a release must have them
+fi
+
+# The widgets: an app extension, built straight with swiftc (SwiftPM can't
+# make one). It holds only the widget's views and the snapshot it reads.
+WEX="$APP/Contents/PlugIns/TunnelsWidgets.appex"
+mkdir -p "$WEX/Contents/MacOS"
+wbins=()
+for a in $ARCHS; do
+  xcrun swiftc -O -parse-as-library -application-extension -module-name TunnelsWidgets \
+    -target "$a-apple-macos14.0" -sdk "$SDK" \
+    Widgets/TunnelsWidgets.swift Sources/TunnelsCore/WidgetSnapshot.swift \
+    -Xlinker -rpath -Xlinker @executable_path/../../../../Frameworks \
+    -o "build/TunnelsWidgets-$a"
+  wbins+=("build/TunnelsWidgets-$a")
+done
+lipo -create "${wbins[@]}" -output "$WEX/Contents/MacOS/TunnelsWidgets"
+sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" \
+    -e "s/__APP_GROUP__/$APP_GROUP/" Widgets/Info.plist > "$WEX/Contents/Info.plist"
+plutil -lint "$WEX/Contents/Info.plist" >/dev/null
+sed -e "s/__APP_GROUP__/$APP_GROUP/" Widgets/Widgets.entitlements > build/Widgets.entitlements
+# The app reads and writes the same group folder.
+cp Resources/Tunnels.entitlements build/Tunnels.entitlements
+/usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" \
+                        -c "Add :com.apple.security.application-groups:0 string $APP_GROUP" build/Tunnels.entitlements
+
 # Sparkle's framework, next to the app's code.
 mkdir -p "$APP/Contents/Frameworks"
 # The universal (arm64 + x86_64) build from the package's xcframework.
@@ -70,7 +146,7 @@ sign() {
   [ "$SIGN_IDENTITY" = "-" ] && ts=(--timestamp=none)
   while true; do
     if out="$(codesign --force ${RUNTIME[@]+"${RUNTIME[@]}"} "${ts[@]}" \
-                --entitlements Resources/Tunnels.entitlements \
+                --entitlements "${ENTITLEMENTS:-build/Tunnels.entitlements}" \
                 --sign "$SIGN_IDENTITY" "$@" 2>&1)"; then
       return 0
     fi
@@ -100,6 +176,7 @@ sign_plain "$FW/Autoupdate"
 sign_plain "$FW/Updater.app"
 sign_plain "$APP/Contents/Frameworks/Sparkle.framework"
 sign --identifier "$BUNDLE_ID.cli" "$APP/Contents/Helpers/tunnels"
+ENTITLEMENTS=build/Widgets.entitlements sign "$WEX"
 sign "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Built $APP"

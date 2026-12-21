@@ -132,6 +132,7 @@ enum PanelOpener {
 ///     tunnels://toggle/NAME           tunnels://reconnect/NAME
 ///     tunnels://pause-all             tunnels://resume-all
 ///     tunnels://open                  (the panel)
+///     tunnels://copy-link/NAME        (a share's public address)
 ///
 /// Each goes through the same control requests as the `tunnels` command, so
 /// the login limit and every other rule still apply.
@@ -149,6 +150,10 @@ enum TunnelsURL {
         case "pause-all", "resume-all":
             report(model.manager.handle(ControlRequest(command: action)), model: model)
             return
+        case "copy-link":
+            guard let t = try? model.manager.find(name) else { model.showToast("Tunnels has no tunnel called \(name)"); return }
+            guard let address = model.shareAddress(t) else { model.showToast("\(t.name) has no public address right now"); return }
+            model.copy(address, toast: "Copied \(address)")
         case "pause", "resume", "reconnect", "toggle":
             guard !name.isEmpty else { model.showToast("Say which tunnel: tunnels://\(action)/NAME"); return }
             var command = action

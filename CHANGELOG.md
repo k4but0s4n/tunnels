@@ -90,6 +90,12 @@ Tunnels and how a release is made.
 - **Chains of jump hosts.** This Mac → bastion → 10.0.2.14 → the server,
   each hop with its own single key and its own login limit (**+ Add hop**
   in the forward editor; `ssh -J a,b` commands keep every hop).
+- **Shortcuts actions.** Start, pause or reconnect a tunnel, get its status
+  or a share's link, share a port and get its address, pause or resume
+  everything, all from the Shortcuts app.
+- **Desktop widgets.** A small widget with how many tunnels are up, paused
+  and shared; medium and large ones list them with Pause, Resume,
+  Reconnect or Copy link.
 - **Traffic on each card.** A connected tunnel shows how many connections
   are open through it and its speed each way (↓ down · ↑ up), with a
   sparkline of the last minute; each forward says "2 open" or "idle". Read

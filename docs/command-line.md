@@ -59,7 +59,11 @@ tunnels://pause/Cloud%20web      tunnels://resume/@Work
 tunnels://toggle/NAME            tunnels://reconnect/NAME
 tunnels://pause-all              tunnels://resume-all
 tunnels://open                   opens the panel
+tunnels://copy-link/NAME         copies a share's public address
 ```
+
+The Shortcuts app also has Tunnels' own actions (Start Tunnel, Share a
+Port…): see the [user guide](user-guide.md#shortcuts-and-widgets).
 
 They go through the same rules as the command, login limit included.
 
