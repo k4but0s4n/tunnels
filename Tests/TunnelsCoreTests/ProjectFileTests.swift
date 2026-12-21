@@ -43,9 +43,10 @@ final class ProjectFileTests: XCTestCase {
     }
 
     func testProjectFilesCantDoUnsafeThings() {
-        XCTAssertThrowsError(try parse("[[tunnel]]\nserver = \"a@b\"\nforward = \"1:x:2\"\nkey = \"~/.ssh/id_rsa\"")) {
-            XCTAssertTrue("\($0)".contains("key can't come from the project file"))
+        XCTAssertThrowsError(try parse("[[tunnel]]\nserver = \"a@b\"\nforward = \"1:x:2\"\nkey = \"-----BEGIN OPENSSH PRIVATE KEY-----\"")) {
+            XCTAssertTrue("\($0)".contains("never the key itself"))
         }
+        XCTAssertThrowsError(try parse("[[tunnel]]\nserver = \"a@b\"\nforward = \"1:x:2\"\nkey = \"id_rsa\""))
         XCTAssertThrowsError(try parse("[[tunnel]]\nserver = \"a@b\"\nremote = \"8080:localhost:3000\"")) {
             XCTAssertTrue("\($0)".contains("isn't something Tunnels reads"))
         }
@@ -54,6 +55,26 @@ final class ProjectFileTests: XCTestCase {
         XCTAssertThrowsError(try parse("[[tunnel]]\nforward = \"1:2\"")) { XCTAssertTrue("\($0)".contains("say which server")) }
         XCTAssertThrowsError(try parse("[[tunnel]]\nserver = \"a@b\"\nforward = \"1:2\"\nenv = { \"BAD NAME\" = \"x\" }"))
         XCTAssertThrowsError(try parse("# nothing")) { XCTAssertTrue("\($0)".contains("no [[tunnel]]")) }
+    }
+
+    func testKeyPathAndPortPlaceholder() throws {
+        let p = try parse("""
+        [[tunnel]]
+        name = "Staging DB"
+        server = "deploy@staging.acme.dev"
+        key = "~/.ssh/acme_ed25519"
+        forward = "5433:db:5432"
+        env = { DATABASE_URL = "postgres://localhost:{port}/acme" }
+        """)
+        XCTAssertEqual(p.entries[0].key, "~/.ssh/acme_ed25519")
+        XCTAssertEqual(p.environment["DATABASE_URL"], "postgres://localhost:5433/acme")
+        XCTAssertTrue(p.summary[0].contains("key ~/.ssh/acme_ed25519 if you have it"))
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("home-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        try FileManager.default.createDirectory(atPath: home + "/.ssh", withIntermediateDirectories: true)
+        XCTAssertNotEqual(ProjectFile.defaultKey(for: p.entries[0], home: home), home + "/.ssh/acme_ed25519", "only if it exists here")
+        FileManager.default.createFile(atPath: home + "/.ssh/acme_ed25519", contents: Data("x".utf8))
+        XCTAssertEqual(ProjectFile.defaultKey(for: p.entries[0], home: home), home + "/.ssh/acme_ed25519")
     }
 
     func testTOMLErrorsSayTheLine() {

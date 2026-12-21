@@ -1,0 +1,41 @@
+{
+  "$schema": "https://www.raycast.com/schemas/extension.json",
+  "name": "tunnels",
+  "title": "Tunnels",
+  "description": "Search your SSH tunnels, start or stop them, copy their address, and share a local port.",
+  "icon": "icon.png",
+  "author": "k4but0s4n",
+  "license": "MIT",
+  "categories": ["Developer Tools"],
+  "commands": [
+    {
+      "name": "tunnels",
+      "title": "Search Tunnels",
+      "description": "Your tunnels: start or stop, copy the local address, share a port.",
+      "mode": "view"
+    }
+  ],
+  "preferences": [
+    {
+      "name": "tunnelsPath",
+      "title": "tunnels command",
+      "description": "Where the tunnels command is. Install it from Tunnels › Settings › General.",
+      "type": "textfield",
+      "required": false,
+      "default": "/usr/local/bin/tunnels"
+    }
+  ],
+  "dependencies": {
+    "@raycast/api": "^1.104.0"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "@types/react": "19.0.10",
+    "typescript": "^5.4.0"
+  },
+  "scripts": {
+    "build": "ray build -e dist",
+    "dev": "ray develop",
+    "check": "tsc --noEmit"
+  }
+}

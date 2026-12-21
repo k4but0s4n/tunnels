@@ -50,6 +50,17 @@ Tunnels and how a release is made.
   internet asks every time, and agents never see keys. See
   [AI agents](docs/agents.md).
 
+- **VS Code / Cursor extension** (`extensions/vscode`): this project's
+  tunnels and every other one in the sidebar, **tunnels up**, **Share
+  port…**, copy an address, and `Tunnels: 2 up · 1 shared` in the status bar.
+- **Raycast extension** (`extensions/raycast`): search tunnels, start or stop
+  (↵), share a port (⌘S), copy the local address (⌘C).
+- `tunnels up` and `tunnels down` start or pause this project's tunnels.
+  A `.tunnels.toml` may suggest a key file by path (used only if you have
+  it), and `{port}` in `env` is the tunnel's local port.
+- `tunnels list --json` also gives each tunnel's project, local port, and
+  whether it's a share and when it stops.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

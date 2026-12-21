@@ -34,6 +34,14 @@ public struct TunnelSummary: Codable, Equatable, Sendable {
     /// How it connects, in words, when that's not "all the time": "Connects
     /// when used, stops after 10 min unused", "Only on Home, Studio".
     public var mode: String?
+    /// The project folder, for a tunnel from a `.tunnels.toml`.
+    public var project: String?
+    /// A share: when it stops by itself (seconds since 1970).
+    public var stopsAt: Double?
+    /// True for a share (through a server or a relay).
+    public var share: Bool?
+    /// The first port on this computer ("localhost:5433" to copy).
+    public var localPort: Int?
 
     public init(id: UUID, name: String, paused: Bool, status: String, description: String,
                 state: String? = nil, route: String? = nil, kind: String? = nil, service: String? = nil, url: String? = nil,
@@ -314,6 +322,10 @@ public final class TunnelManager {
             default: break
             }
             s.group = t.group
+            s.project = t.project
+            s.stopsAt = t.stopsAt?.timeIntervalSince1970
+            s.share = t.isShare ? true : nil
+            s.localPort = t.forwards.first { $0.kind != .remote }?.listenPort
             s.connections = info[t.id]?.connections
             s.mode = Wording.modeLine(t, now: now)
             s.server = (t.user.isEmpty ? "" : t.user + "@") + t.host + (t.port == 22 ? "" : ":\(t.port)")

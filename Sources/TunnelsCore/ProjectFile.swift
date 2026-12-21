@@ -27,6 +27,9 @@ public struct ProjectFile: Equatable, Sendable {
         public var env: [String: String]
         /// A Host alias from ~/.ssh/config, when `server` named one.
         public var sshConfigHost: String?
+        /// The key file the project suggests (a path on each person's own
+        /// computer, never the key itself). Used only if it exists there.
+        public var key: String? = nil
     }
 
     /// The project's folder.
@@ -61,11 +64,12 @@ public struct ProjectFile: Equatable, Sendable {
                 guard case .string(let s) = v else { throw ParseError.entry(n, "\(k) must be text in quotes.") }
                 return s
             }
-            for k in t.keys where !["name", "server", "port", "forward", "forwards", "socks", "env", "key", "identity"].contains(k) {
+            for k in t.keys where !["name", "server", "port", "forward", "forwards", "socks", "env", "key"].contains(k) {
                 throw ParseError.entry(n, "\(k) isn't something Tunnels reads here.")
             }
-            if t["key"] != nil || t["identity"] != nil {
-                throw ParseError.entry(n, "a key can't come from the project file. Tunnels uses your own key for the server.")
+            let key = try string("key")
+            if let k = key, k.contains("BEGIN") || k.contains("\n") || !(k.hasPrefix("~/") || k.hasPrefix("/")) {
+                throw ParseError.entry(n, "key is the path of a key file on each person's computer, such as \"~/.ssh/acme_ed25519\", never the key itself.")
             }
             guard let server = try string("server"), !server.isEmpty else { throw ParseError.entry(n, "say which server: server = \"user@host\".") }
             var user = ""
@@ -105,6 +109,7 @@ public struct ProjectFile: Equatable, Sendable {
             if case .int(let socks)? = t["socks"] { forwards.append(.socks(socks)) }
             if forwards.isEmpty { throw ParseError.entry(n, "add a forward, such as forward = \"5433:localhost:5432\".") }
             var env: [String: String] = [:]
+            let firstLocal = forwards.first { $0.kind != .remote }?.listenPort
             if let e = t["env"] {
                 guard case .table(let tab) = e else { throw ParseError.entry(n, "env must be { NAME = \"value\" }.") }
                 for (k, v) in tab {
@@ -112,11 +117,12 @@ public struct ProjectFile: Equatable, Sendable {
                     guard k.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else {
                         throw ParseError.entry(n, "\(k) isn't a valid variable name.")
                     }
-                    env[k] = s
+                    // {port}: this tunnel's port on this computer.
+                    env[k] = firstLocal.map { s.replacingOccurrences(of: "{port}", with: String($0)) } ?? s
                 }
             }
             let name = try string("name") ?? "\(host) \(forwards.map { String($0.listenPort) }.joined(separator: ","))"
-            entries.append(Entry(name: name, host: host, user: user, port: port, forwards: forwards, env: env, sshConfigHost: alias))
+            entries.append(Entry(name: name, host: host, user: user, port: port, forwards: forwards, env: env, sshConfigHost: alias, key: key))
         }
         if entries.isEmpty { throw ParseError.toml(line: 1, "no [[tunnel]] in the file.") }
         return ProjectFile(directory: directory, text: text, entries: entries)
@@ -164,6 +170,10 @@ public struct ProjectFile: Equatable, Sendable {
     /// The key Tunnels uses for an entry: the one ~/.ssh/config names for
     /// the server, else the usual ed25519 or RSA key.
     public static func defaultKey(for e: Entry, home: String = NSHomeDirectory()) -> String {
+        if let k = e.key {
+            let path = k.hasPrefix("~/") ? home + k.dropFirst(1) : k
+            if FileManager.default.fileExists(atPath: path) { return path }
+        }
         if let alias = e.sshConfigHost, let k = SSHConfig.load().resolve(alias).identityFile { return k }
         let ed = home + "/.ssh/id_ed25519"
         if FileManager.default.fileExists(atPath: ed) { return ed }
@@ -227,6 +237,7 @@ public struct ProjectFile: Equatable, Sendable {
             let fw = e.forwards.map { Wording.describe($0) }.joined(separator: ", ")
             let env = e.env.keys.sorted().joined(separator: ", ")
             return "\(e.name): \(e.user.isEmpty ? "" : e.user + "@")\(e.host)\(e.port == 22 ? "" : ":\(e.port)") · \(fw)"
+                + (e.key.map { " · key \($0) if you have it" } ?? "")
                 + (env.isEmpty ? "" : " · sets \(env)")
         }
     }

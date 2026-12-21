@@ -1,0 +1,69 @@
+{
+  "name": "tunnels",
+  "displayName": "Tunnels",
+  "description": "Your SSH tunnels and shares in the sidebar: the project's .tunnels.toml, start, stop and share a port.",
+  "version": "0.1.0",
+  "publisher": "k4but0s4n",
+  "license": "MIT",
+  "repository": { "type": "git", "url": "https://github.com/k4but0s4n/tunnels" },
+  "engines": { "vscode": "^1.85.0" },
+  "categories": ["Other"],
+  "keywords": ["ssh", "tunnel", "port forwarding", "share", "localhost"],
+  "main": "./extension.js",
+  "activationEvents": ["onStartupFinished", "workspaceContains:.tunnels.toml"],
+  "contributes": {
+    "viewsContainers": {
+      "activitybar": [{ "id": "tunnels", "title": "Tunnels", "icon": "media/tunnels.svg" }]
+    },
+    "views": {
+      "tunnels": [{ "id": "tunnels.list", "name": "Tunnels" }]
+    },
+    "viewsWelcome": [
+      {
+        "view": "tunnels.list",
+        "contents": "The Tunnels app or tunnelsd isn't running, or has no tunnels yet.\n[Open Tunnels](command:tunnels.open)\nAdd a .tunnels.toml to this project to share its tunnels with your team. [Learn how](https://github.com/k4but0s4n/tunnels/blob/main/docs/projects.md)"
+      }
+    ],
+    "commands": [
+      { "command": "tunnels.up", "title": "tunnels up", "category": "Tunnels", "icon": "$(play)" },
+      { "command": "tunnels.down", "title": "Pause this project's tunnels", "category": "Tunnels", "icon": "$(debug-pause)" },
+      { "command": "tunnels.start", "title": "Start…", "category": "Tunnels" },
+      { "command": "tunnels.stop", "title": "Stop…", "category": "Tunnels" },
+      { "command": "tunnels.share", "title": "Share port…", "category": "Tunnels", "icon": "$(globe)" },
+      { "command": "tunnels.open", "title": "Open in Tunnels", "category": "Tunnels", "icon": "$(link-external)" },
+      { "command": "tunnels.refresh", "title": "Refresh", "category": "Tunnels", "icon": "$(refresh)" },
+      { "command": "tunnels.toggleItem", "title": "Start or stop" },
+      { "command": "tunnels.copyItem", "title": "Copy address" },
+      { "command": "tunnels.requestsItem", "title": "Requests (webhook inspector)" }
+    ],
+    "menus": {
+      "view/title": [
+        { "command": "tunnels.up", "when": "view == tunnels.list && tunnels.hasProject", "group": "navigation@1" },
+        { "command": "tunnels.share", "when": "view == tunnels.list", "group": "navigation@2" },
+        { "command": "tunnels.open", "when": "view == tunnels.list", "group": "navigation@3" },
+        { "command": "tunnels.down", "when": "view == tunnels.list && tunnels.hasProject", "group": "more@1" },
+        { "command": "tunnels.refresh", "when": "view == tunnels.list", "group": "more@2" }
+      ],
+      "view/item/context": [
+        { "command": "tunnels.toggleItem", "when": "view == tunnels.list && viewItem =~ /tunnel/", "group": "inline@1" },
+        { "command": "tunnels.copyItem", "when": "view == tunnels.list && viewItem =~ /tunnel/", "group": "1@1" },
+        { "command": "tunnels.requestsItem", "when": "view == tunnels.list && viewItem =~ /share/", "group": "1@2" }
+      ],
+      "commandPalette": [
+        { "command": "tunnels.toggleItem", "when": "false" },
+        { "command": "tunnels.copyItem", "when": "false" },
+        { "command": "tunnels.requestsItem", "when": "false" }
+      ]
+    },
+    "configuration": {
+      "title": "Tunnels",
+      "properties": {
+        "tunnels.path": {
+          "type": "string",
+          "default": "tunnels",
+          "description": "The tunnels command. Install it from the Mac app (Settings › General) or with tunnelsd on Linux."
+        }
+      }
+    }
+  }
+}
