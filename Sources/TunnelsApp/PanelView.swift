@@ -412,6 +412,10 @@ struct TunnelCard: View {
                          onRequests: { model.show(.inspector(tunnel.id)) })
             }
 
+            if state.isUp, let r = model.traffic[tunnel.id] {
+                TrafficRow(reading: r)
+            }
+
             if state.isUp {
                 ForEach(model.newPorts(tunnel.id), id: \.port) { p in
                     NewPortRow(tunnel: tunnel, port: p)
@@ -516,6 +520,12 @@ struct TunnelCard: View {
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         Spacer(minLength: 4)
+                        if f.kind != .remote, model.state(tunnel.id).isUp, let r = model.traffic[tunnel.id] {
+                            Text(Wording.forwardConnections(r.perPort[f.listenPort] ?? 0))
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .monospacedDigit()
+                        }
                         Button {
                             model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: f.id)))
                         } label: { Image(systemName: "pencil") }
@@ -767,5 +777,62 @@ struct RunCommandRow: View {
         .padding(.horizontal, 10).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
         .help("Starts this project's tunnels, sets their variables for the command, and pauses them again after")
+    }
+}
+
+
+/// "4 connections · ↓ 1.2 MB/s · ↑ 40 KB/s" with a sparkline of the last minute.
+struct TrafficRow: View {
+    let reading: TrafficMeter.Reading
+
+    var body: some View {
+        HStack(spacing: 10) {
+            if reading.hasBytes, reading.history.count > 1 {
+                Sparkline(values: reading.history)
+                    .frame(width: 150, height: 32)
+                    .accessibilityLabel("Traffic over the last minute")
+            }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(Wording.connections(reading.connections))
+                if reading.hasBytes {
+                    Text(Wording.traffic(down: reading.down, up: reading.up))
+                        .monospacedDigit()
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+struct Sparkline: View {
+    let values: [Double]
+
+    var body: some View {
+        GeometryReader { g in
+            let top = max(values.max() ?? 0, 1)
+            let step = values.count > 1 ? g.size.width / CGFloat(values.count - 1) : 0
+            let points = values.enumerated().map { i, v in
+                CGPoint(x: CGFloat(i) * step, y: g.size.height - 2 - CGFloat(v / top) * (g.size.height - 4))
+            }
+            ZStack {
+                Path { p in
+                    guard let first = points.first, let last = points.last else { return }
+                    p.move(to: CGPoint(x: first.x, y: g.size.height))
+                    points.forEach { p.addLine(to: $0) }
+                    p.addLine(to: CGPoint(x: last.x, y: g.size.height))
+                    p.closeSubpath()
+                }
+                .fill(Color.accentColor.opacity(0.1))
+                Path { p in
+                    guard let first = points.first else { return }
+                    p.move(to: first)
+                    points.dropFirst().forEach { p.addLine(to: $0) }
+                }
+                .stroke(Color.accentColor, lineWidth: 1.6)
+            }
+        }
     }
 }

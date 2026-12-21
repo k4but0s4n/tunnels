@@ -41,6 +41,10 @@ final class AppModel: ObservableObject {
     @AppStorage("keepAwakeWhileSharing") var keepAwakeWhileSharing = true { didSet { refreshAwake() } }
     /// Which app each kind of forward opens in (Settings › Open with).
     @Published var openWith = OpenWith.Settings.load()
+    /// Connections and speed on each card, read every 2 s while a tunnel is up.
+    @Published private(set) var traffic: [UUID: TrafficMeter.Reading] = [:]
+    private let meter = TrafficMeter()
+    private var trafficBusy = false
     /// New ports on the server are offered (listed over the tunnel's own
     /// connection every 30 s).
     @AppStorage("watchPorts") var watchPorts = true { didSet { supervisor.watchPorts = watchPorts } }
@@ -123,6 +127,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.now = Date()
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
+                if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic() }
                 if self.tunnels.contains(where: { $0.stopsAt != nil }) {
                     for t in self.manager.expireShares(now: self.now) { Notifier.shared.post(.shareEnded(t)) }
                 }
@@ -192,6 +197,32 @@ final class AppModel: ObservableObject {
 
     func state(_ id: UUID) -> TunnelState {
         info[id]?.state ?? (tunnels.first { $0.id == id }?.paused == true ? .paused : .connecting)
+    }
+
+    /// Reads the open connections of every tunnel that is up, off the main
+    /// thread. An on-demand tunnel's forwards are listened on by this app.
+    private func sampleTraffic() {
+        guard !trafficBusy else { return }
+        var jobs: [(Tunnel, Int32)] = []
+        for t in tunnels where t.forwards.contains(where: { $0.kind != .remote }) {
+            guard state(t.id).isUp, let pid = t.onDemand != nil ? getpid() : info[t.id]?.pid else {
+                if traffic[t.id] != nil { traffic[t.id] = nil; meter.forget(t.id) }
+                continue
+            }
+            jobs.append((t, pid))
+        }
+        guard !jobs.isEmpty else { return }
+        trafficBusy = true
+        let meter = self.meter
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            var got: [UUID: TrafficMeter.Reading] = [:]
+            for (t, pid) in jobs { got[t.id] = meter.sample(t, pid: pid) }
+            Task { @MainActor in
+                guard let self else { return }
+                self.trafficBusy = false
+                for (id, r) in got { self.traffic[id] = r }
+            }
+        }
     }
 
     func statusLine(_ id: UUID) -> String { Wording.statusLine(state(id), now: now) }

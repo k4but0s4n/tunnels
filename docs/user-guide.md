@@ -252,6 +252,20 @@ Change the app per service, or add a rule for a program name or a port, in
 the editor next to **In the browser**. From a terminal, `tunnels open NAME
 [PORT]` runs `psql`, `redis-cli`… right there, or opens the address.
 
+## Traffic on each card
+
+A connected tunnel's card shows the connections open through its forwards
+and how fast data goes each way: **↓** is coming down from the server to
+this computer, **↑** is going up. The line next to it is the last minute.
+On an open card, each forward says how many connections it has ("2 open")
+or "idle".
+
+Tunnels reads these every 2 seconds from the system's counters for ssh's
+own sockets (`nettop` on a Mac, `ss` on Linux). Nothing is relayed through
+Tunnels to count it, and nothing is kept: the numbers are gone when the
+tunnel stops. Remote forwards (a port on the server pointing here) aren't
+counted.
+
 ## Editing a forward
 
 The pencil next to a forward opens its editor:

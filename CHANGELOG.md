@@ -90,6 +90,11 @@ Tunnels and how a release is made.
 - **Chains of jump hosts.** This Mac → bastion → 10.0.2.14 → the server,
   each hop with its own single key and its own login limit (**+ Add hop**
   in the forward editor; `ssh -J a,b` commands keep every hop).
+- **Traffic on each card.** A connected tunnel shows how many connections
+  are open through it and its speed each way (↓ down · ↑ up), with a
+  sparkline of the last minute; each forward says "2 open" or "idle". Read
+  every 2 s from the system's own counters for ssh's sockets (`nettop` on a
+  Mac, `ss` on Linux); nothing passes through Tunnels to count it.
 
 ### Fixed
 
