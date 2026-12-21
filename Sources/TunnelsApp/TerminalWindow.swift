@@ -297,9 +297,9 @@ final class TerminalModel: ObservableObject {
     }
 
     /// The terminal's background, to pad around it in the same colour.
-    func background(for host: SavedHost?) -> Color {
+    func background(for host: SavedHost?) -> SwiftUI.Color {
         let c = TerminalTheme.rgb(TerminalTheme.named(host?.theme ?? themeName).background) ?? (0, 0, 0)
-        return Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+        return SwiftUI.Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
     }
 
     private func restyle() {
