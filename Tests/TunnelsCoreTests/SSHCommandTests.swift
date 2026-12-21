@@ -114,4 +114,68 @@ final class SSHCommandTests: XCTestCase {
         XCTAssertEqual(shellQuote("it's"), "'it'\\''s'")
         XCTAssertEqual(shellQuote("plain-word"), "plain-word")
     }
+
+    // MARK: One login, reused
+
+    func testTunnelSharesItsConnectionWhenAFolderIsSet() {
+        let shared = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: "/tmp/cm")
+        let t = Tunnel(name: "db", host: "example.com", user: "me", keyPath: "/k", forwards: [.local(5432, 5432)])
+        let cp = shared.controlPath(for: t)!
+        XCTAssertTrue(cp.hasPrefix("/tmp/cm/"))
+        XCTAssertEqual(cp.count, "/tmp/cm/".count + 12)
+        let a = shared.arguments(for: t)
+        XCTAssertTrue(a.joined(separator: " ").contains("-o ControlMaster=yes -o ControlPath=\(cp) -o ControlPersist=no"), "\(a)")
+        // Without a folder, nothing is shared (and the tests above stay exact).
+        XCTAssertFalse(b.arguments(for: t).contains { $0.hasPrefix("Control") })
+        XCTAssertNil(b.controlPath(for: t))
+    }
+
+    func testCommandOverTheConnectionCannotLogIn() {
+        let shared = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: "/tmp/cm")
+        var t = Tunnel(name: "db", host: "example.com", user: "me", keyPath: "/k", forwards: [.local(5432, 5432)])
+        t.jump = JumpHost(host: "bastion", user: "me", keyPath: "/j")
+        let a = shared.arguments(for: t, mode: .run("ss -ltn"), overConnection: true)
+        let line = a.joined(separator: " ")
+        XCTAssertTrue(line.contains("-o ControlMaster=no -o ControlPath=\(shared.controlPath(for: t)!) -o ProxyCommand=false"), line)
+        // Only the failing ProxyCommand: no jump that could log in instead.
+        XCTAssertEqual(a.filter { $0.hasPrefix("ProxyCommand=") }, ["ProxyCommand=false"])
+        XCTAssertFalse(a.contains("-L"), "no forwards on a command")
+        XCTAssertEqual(a.last, "ss -ltn")
+        // The anti-ban options are all still there.
+        for o in SSHCommandBuilder.requiredOptions { XCTAssertTrue(a.contains(o), o) }
+        // A plain test still logs in on its own.
+        XCTAssertFalse(shared.arguments(for: t, mode: .test).contains { $0.hasPrefix("Control") })
+    }
+
+    func testRelayShareHasNoSharedConnection() {
+        let shared = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: "/tmp/cm")
+        var t = Tunnel(name: "s", host: "localhost.run", user: "tunnels", keyPath: "/k", forwards: [.remote(80, 3000)])
+        t.shareRelay = "localhost.run"
+        XCTAssertNil(shared.controlPath(for: t))
+        XCTAssertFalse(shared.arguments(for: t).contains { $0.hasPrefix("Control") })
+    }
+
+    func testControlPathEscapesPercent() {
+        XCTAssertEqual(SSHCommandBuilder.controlPathOption("/tmp/a%b"), "ControlPath=/tmp/a%%b")
+        XCTAssertEqual(SSHCommandBuilder.controlPathOption("/tmp/a b"), "ControlPath=\"/tmp/a b\"")
+    }
+
+    func testPrivateControlFolder() throws {
+        let base = "/tmp/tunnels-cmtest-\(UUID().uuidString.prefix(6))"
+        defer { try? FileManager.default.removeItem(atPath: base) }
+        XCTAssertEqual(AppPaths.privateDirectory(base), base)
+        let mode = try FileManager.default.attributesOfItem(atPath: base)[.posixPermissions] as! Int
+        XCTAssertEqual(mode & 0o777, 0o700)
+        XCTAssertNil(AppPaths.privateDirectory("/tmp/" + String(repeating: "x", count: 80)), "too long for a socket")
+        let link = base + "-link"
+        try FileManager.default.createSymbolicLink(atPath: link, withDestinationPath: base)
+        defer { try? FileManager.default.removeItem(atPath: link) }
+        XCTAssertNil(AppPaths.privateDirectory(link), "never a link")
+    }
+
+    func testUnusedConnectionIsRecognised() {
+        XCTAssertTrue(Supervisor.connectionUnused(["kex_exchange_identification: Connection closed by remote host",
+                                                   "Connection closed by UNKNOWN port 65535"]))
+        XCTAssertFalse(Supervisor.connectionUnused(["bash: ss: command not found"]))
+    }
 }

@@ -20,10 +20,29 @@ public struct SSHCommandBuilder: Sendable {
     /// Adds `UseKeychain=yes` so a key with a passphrase stored in the macOS
     /// Keychain works without a prompt. Apple's ssh only, so off on Linux.
     public var appleKeychain: Bool
+    /// Where a running tunnel keeps its shared connection (ssh's
+    /// ControlMaster), so a port list or check on the same server goes over
+    /// it instead of logging in again. Nil turns sharing off.
+    public var controlDirectory: String?
 
-    public init(sshPath: String = SSHCommandBuilder.systemSSH, appleKeychain: Bool = SSHCommandBuilder.isApple) {
+    public init(sshPath: String = SSHCommandBuilder.systemSSH, appleKeychain: Bool = SSHCommandBuilder.isApple,
+                controlDirectory: String? = nil) {
         self.sshPath = sshPath
         self.appleKeychain = appleKeychain
+        self.controlDirectory = controlDirectory
+    }
+
+    /// The shared-connection socket of a tunnel, or nil when it has none.
+    /// A relay share has none: the relay runs no commands.
+    public func controlPath(for t: Tunnel) -> String? {
+        guard let dir = controlDirectory, t.shareRelay == nil else { return nil }
+        let name = String(t.id.uuidString.lowercased().filter { $0 != "-" }.prefix(12))
+        return dir + "/" + name
+    }
+
+    /// ssh expands `%` tokens in ControlPath and splits at spaces.
+    static func controlPathOption(_ path: String) -> String {
+        "ControlPath=" + quoteOption(path.replacingOccurrences(of: "%", with: "%%"))
     }
 
     public static var isApple: Bool {
@@ -55,7 +74,10 @@ public struct SSHCommandBuilder: Sendable {
         "LogLevel=VERBOSE",
     ]
 
-    public func arguments(for t: Tunnel, mode: SSHMode = .tunnel) -> [String] {
+    /// With `overConnection`, a test or command goes through the running
+    /// tunnel's shared connection and nothing else: if that connection is
+    /// gone, ssh fails at once (ProxyCommand=false) instead of logging in.
+    public func arguments(for t: Tunnel, mode: SSHMode = .tunnel, overConnection: Bool = false) -> [String] {
         var a: [String] = []
         if mode == .tunnel {
             // A relay share keeps a session without a shell or terminal (-T):
@@ -68,6 +90,20 @@ public struct SSHCommandBuilder: Sendable {
         // the app when the tunnel is created instead.
         a += ["-F", "none"]
         for o in Self.requiredOptions { a += ["-o", o] }
+        let control = controlPath(for: t)
+        if mode == .tunnel, let cp = control {
+            // This tunnel's connection can carry other sessions to the same
+            // server. It ends with the tunnel (ControlPersist=no), and the
+            // forwards stay this connection's own.
+            a += ["-o", "ControlMaster=yes", "-o", Self.controlPathOption(cp), "-o", "ControlPersist=no"]
+        }
+        let reuse = overConnection && mode != .tunnel ? control : nil
+        if let cp = reuse {
+            // -n: no input. A shared session otherwise stays open after the
+            // command ends, waiting for input that never comes.
+            a.append("-n")
+            a += ["-o", "ControlMaster=no", "-o", Self.controlPathOption(cp), "-o", "ProxyCommand=false"]
+        }
         if let k = t.agent {
             // The agent's key, and only it: IdentitiesOnly with the public
             // key file makes ssh offer just the matching key from the agent.
@@ -82,7 +118,7 @@ public struct SSHCommandBuilder: Sendable {
         if mode == .tunnel {
             for f in t.forwards { a += Self.forwardArgument(f) }
         }
-        if let j = t.jump { a += ["-o", "ProxyCommand=" + proxyCommand(for: j)] }
+        if let j = t.jump, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(for: j)] }
         a.append("--")
         a.append(t.host)
         if mode == .test { a.append("true") }

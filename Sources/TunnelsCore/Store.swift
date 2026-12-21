@@ -32,6 +32,52 @@ public enum AppPaths {
     public static var pidFile: URL { directory.appendingPathComponent("children.pids") }
     /// Tunnels removed in the last 30 days, for Undo and `tunnels restore`.
     public static var removedFile: URL { directory.appendingPathComponent("removed.json") }
+
+    /// Where a running tunnel's ssh keeps its shared-connection socket, so
+    /// port lists and checks on that server cost no new login. Private to
+    /// this user (0700). Nil when no such folder can be made, or its path is
+    /// too long for a socket (about 104 bytes on macOS, with ssh's own
+    /// suffix); sharing is then simply off.
+    public static var controlDirectory: String? {
+        var base: String
+        if let home = env["TUNNELS_HOME"], !home.isEmpty {
+            base = home + "/cm"
+        } else {
+            #if os(Linux)
+            if let run = env["XDG_RUNTIME_DIR"], run.hasPrefix("/") {
+                base = run + "/tunnels-cm"
+            } else {
+                base = "/tmp/tunnels-cm-\(getuid())"
+            }
+            #else
+            // The per-user temporary folder (/var/folders/…/T/), short
+            // enough for a socket, unlike Application Support.
+            var tmp = NSTemporaryDirectory()
+            if tmp.hasSuffix("/") { tmp.removeLast() }
+            base = tmp + "/tunnels-cm"
+            #endif
+        }
+        return privateDirectory(base)
+    }
+
+    /// The longest folder path that leaves room for a socket name (13) and
+    /// the 17 characters ssh adds while it sets the socket up.
+    static let maxControlDirectoryLength = 70
+
+    /// Makes `path` a folder only this user can use, or nil when it is too
+    /// long, is a link, or belongs to someone else.
+    static func privateDirectory(_ path: String) -> String? {
+        guard path.utf8.count <= maxControlDirectoryLength else { return nil }
+        let fm = FileManager.default
+        if !fm.fileExists(atPath: path) {
+            guard (try? fm.createDirectory(atPath: path, withIntermediateDirectories: true,
+                                           attributes: [.posixPermissions: 0o700])) != nil else { return nil }
+        }
+        var st = stat()
+        guard lstat(path, &st) == 0, (st.st_mode & S_IFMT) == S_IFDIR, st.st_uid == getuid() else { return nil }
+        if (st.st_mode & 0o077) != 0 { guard chmod(path, 0o700) == 0 else { return nil } }
+        return path
+    }
 }
 
 /// The JSON file. Version 2 is an object `{ "version": 2, "tunnels": [...] }`.

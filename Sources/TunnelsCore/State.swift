@@ -167,4 +167,6 @@ public struct TestOutcome: Sendable {
     public var reason: ExitReason?
     /// ssh's output.
     public var lines: [String]
+    /// It went over the tunnel's open connection: no new login was made.
+    public var reused: Bool = false
 }

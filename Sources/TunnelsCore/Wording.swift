@@ -320,4 +320,9 @@ extension Wording {
         parts.append(c.webServers.isEmpty ? "no web server found" : "web server: " + c.webServers.joined(separator: ", "))
         return "\(host): " + parts.joined(separator: "; ") + "."
     }
+
+    /// A port list or check that went over a running tunnel's connection.
+    public static func overOpenConnection(_ t: Tunnel) -> String {
+        "Used \(t.name)'s open connection: no new login."
+    }
 }

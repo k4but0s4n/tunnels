@@ -197,4 +197,51 @@ final class RealSSHDTests: XCTestCase {
         waitUntil(10, "failed") { s.info(t.id)?.state.isFailed == true }
         if case .failed(let m)? = s.info(t.id)?.state { XCTAssertTrue(m.contains("does not know the server's identity"), m) }
     }
+
+    /// A port list on a server whose tunnel is up goes over the tunnel's
+    /// connection: the server sees no second login and the limit is not used.
+    func testPortListReusesTheTunnelsLogin() throws {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.5, 1])
+        p.killGrace = 0.5
+        let cm = dir.appendingPathComponent("cm").path
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true)
+        let s = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        let t = tunnel(key: "good", forwards: [.local(18085, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        let server = ServerKey(host: "127.0.0.1", port: port)
+        XCTAssertEqual(s.loginAttempts(for: server), 1)
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1)
+
+        let e = expectation(description: "ports")
+        s.serverPorts(t) { o, listing in
+            XCTAssertTrue(o.ok, o.message)
+            XCTAssertTrue(o.reused)
+            // The command ran on the server (this container may have no `ss`).
+            XCTAssertNotNil(listing, "\(o.lines)")
+            XCTAssertTrue(o.lines.contains("@@tunnels end"), "\(o.lines)")
+            e.fulfill()
+        }
+        wait(for: [e], timeout: 20)
+        XCTAssertEqual(s.loginAttempts(for: server), 1, "no login counted")
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1, "no new login on the server")
+        XCTAssertEqual(banner(18085), "SSH-2.0", "the tunnel still carries traffic")
+
+        // Paused: the shared connection is gone with it, and a port list
+        // logs in again, counted.
+        var paused = t
+        paused.paused = true
+        s.apply([paused])
+        waitUntil(5, "socket gone") { !FileManager.default.fileExists(atPath: SSHCommandBuilder(controlDirectory: cm).controlPath(for: t)!) }
+        let e2 = expectation(description: "ports again")
+        s.serverPorts(paused) { o, _ in
+            XCTAssertTrue(o.ok, o.message)
+            XCTAssertFalse(o.reused)
+            e2.fulfill()
+        }
+        wait(for: [e2], timeout: 20)
+        XCTAssertEqual(s.loginAttempts(for: server), 2)
+    }
 }
