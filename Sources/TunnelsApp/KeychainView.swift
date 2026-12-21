@@ -15,42 +15,73 @@ struct KeychainPage: View {
     @State private var installKey: SSHKeyFile?
 
     var body: some View {
-        HSplitView {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("Keychain").font(.title3.weight(.semibold))
-                    Spacer()
-                    Button("Generate key") { generating = true }
-                    Button("Import…", action: importKey)
-                }
-                List(selection: $selected) {
-                    Section("Keys") {
-                        ForEach(model.keys) { k in
-                            row(k.name, k.summary + (k.encrypted && !k.isSecurityKey ? " in Keychain" : ""), uses(model.uses(of: k).count))
-                                .tag(k.id)
-                        }
-                        if model.keys.isEmpty {
-                            Text("No keys in ~/.ssh yet. Generate one: it takes a second.").foregroundStyle(.secondary)
-                        }
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 8) {
+                    HStack(spacing: 8) {
+                        Text("Keychain").font(.system(size: 16, weight: .bold))
+                        Spacer()
+                        Button("Generate key") { generating = true }.buttonStyle(.borderedProminent)
+                        Button("Import…", action: importKey)
                     }
-                    Section("Identities · a user name and how it logs in, shared by hosts") {
-                        ForEach(model.identities) { i in
-                            row(i.name, i.summary, uses(model.hostsUsing(i)))
-                                .contextMenu {
-                                    Button("Edit…") { editingIdentity = i }
-                                    Button("Delete", role: .destructive) { model.deleteIdentity(i) }
+                    .padding(.bottom, 2)
+                    Text("KEYS").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Look.dim)
+                    ForEach(model.keys) { k in
+                        let on = selected == k.id
+                        Button { selected = k.id } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: k.isSecurityKey ? "key.radiowaves.forward" : "key")
+                                    .foregroundStyle(Look.dim).frame(width: 18).accessibilityHidden(true)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(k.name).fontWeight(.semibold).foregroundStyle(Look.text)
+                                    Text(k.summary + (k.encrypted && !k.isSecurityKey ? " in Keychain" : ""))
+                                        .font(.system(size: 12)).foregroundStyle(Look.dim)
                                 }
-                                .onTapGesture(count: 2) { editingIdentity = i }
+                                Spacer()
+                                Text(uses(model.uses(of: k).count)).font(.system(size: 11.5)).foregroundStyle(Look.dim)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 9)
+                            .background(on ? Color(red: 0.165, green: 0.227, blue: 0.333) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color(red: 0.24, green: 0.36, blue: 0.54) : Color(red: 0.2, green: 0.21, blue: 0.23)))
+                            .contentShape(Rectangle())
                         }
-                        Button("New identity…") { editingIdentity = SavedIdentity(name: "", user: NSUserName()) }
-                            .buttonStyle(.link)
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
+                    if model.keys.isEmpty {
+                        Text("No keys in ~/.ssh yet. Generate one: it takes a second.").font(.callout).foregroundStyle(Look.dim)
+                    }
+                    Text("IDENTITIES · a user name and how it logs in, shared by hosts")
+                        .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Look.dim)
+                        .padding(.top, 6)
+                    ForEach(model.identities) { i in
+                        Button { editingIdentity = i } label: {
+                            HStack(spacing: 10) {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(i.name).fontWeight(.semibold).foregroundStyle(Look.text)
+                                    Text(i.summary).font(.system(size: 12)).foregroundStyle(Look.dim)
+                                }
+                                Spacer()
+                                Text(model.hostsUsing(i) == 1 ? "1 host" : "\(model.hostsUsing(i)) hosts")
+                                    .font(.system(size: 11.5)).foregroundStyle(Look.dim)
+                            }
+                            .padding(.horizontal, 10).padding(.vertical, 9)
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(red: 0.2, green: 0.21, blue: 0.23)))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .contextMenu {
+                            Button("Edit…") { editingIdentity = i }
+                            Button("Delete", role: .destructive) { model.deleteIdentity(i) }
+                        }
+                    }
+                    Button("New identity…") { editingIdentity = SavedIdentity(name: "", user: NSUserName()) }
+                        .buttonStyle(.link)
                 }
-                .listStyle(.inset)
+                .padding(14)
             }
-            .padding(14)
-            .frame(minWidth: 360)
-
+            .frame(width: 420)
+            Divider()
             Group {
                 if let k = model.keys.first(where: { $0.id == selected }) {
                     KeyDetail(key: k, install: { installKey = k })
@@ -59,8 +90,9 @@ struct KeychainPage: View {
                                            description: Text("See its fingerprint, copy its public key, or install it on a server."))
                 }
             }
-            .frame(minWidth: 360, maxWidth: .infinity, maxHeight: .infinity)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+        .background(Color(red: 0.11, green: 0.114, blue: 0.125))
         .onAppear { model.reloadKeys(); if selected == nil { selected = model.keys.first?.id } }
         .sheet(isPresented: $generating) { GenerateKeySheet { name in model.reloadKeys(); selected = SSHKeys.directory + "/" + name } }
         .sheet(item: $editingIdentity) { i in IdentitySheet(identity: i) }
@@ -120,50 +152,56 @@ private struct KeyDetail: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(key.name).font(.title3.weight(.semibold))
-                    Text("\(key.shortType) · from ~/.ssh").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(key.name).font(.system(size: 18, weight: .bold))
+                    Text("\(key.shortType) · from ~/.ssh").foregroundStyle(Look.dim)
                 }
-                field("Fingerprint") { Text(fingerprint).font(.caption.monospaced()).textSelection(.enabled) }
-                field("Public key") {
-                    Text(key.publicKey).font(.caption.monospaced()).lineLimit(3).truncationMode(.middle).textSelection(.enabled)
-                }
-                HStack {
-                    Button(copied ? "Copied" : "Copy public key") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(key.publicKey, forType: .string)
-                        copied = true
+                Card {
+                    Text("Fingerprint").font(.system(size: 12)).foregroundStyle(Look.dim)
+                    Text(fingerprint).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    Text("Public key").font(.system(size: 12)).foregroundStyle(Look.dim).padding(.top, 6)
+                    Text(key.publicKey).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color(red: 0.77, green: 0.78, blue: 0.8))
+                        .lineLimit(3).truncationMode(.middle).textSelection(.enabled)
+                    HStack(spacing: 8) {
+                        Button(copied ? "Copied" : "Copy public key") {
+                            NSPasteboard.general.clearContents()
+                            NSPasteboard.general.setString(key.publicKey, forType: .string)
+                            copied = true
+                        }
+                        Button("Install on a server…", action: install).buttonStyle(.borderedProminent)
                     }
-                    Button("Install on a server…", action: install)
+                    .controlSize(.small)
+                    .padding(.top, 4)
                 }
-                field("Passphrase") {
+                Card {
+                    Text("Passphrase").fontWeight(.semibold)
                     if key.isSecurityKey {
-                        Text("A security key has no passphrase here: ssh asks you to touch it at each login.").font(.caption)
+                        Text("A security key has no passphrase here: ssh asks you to touch it at each login.")
                     } else if key.encrypted {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("Kept in your Mac's Keychain and given to ssh-agent, so you type it once. The private key stays in ~/.ssh and never leaves this Mac.")
-                                .font(.caption)
-                            Button("Add to Keychain…") { PassphraseTerminal.addToKeychain(key) }
-                                .help("Opens Terminal to run ssh-add --apple-use-keychain: you type the passphrase there, never in Tunnels.")
-                        }
+                        Text("Kept in your Mac's Keychain and given to ssh-agent, so you type it once. The private key stays in ~/.ssh and never leaves this Mac.")
+                        Button("Add to Keychain…") { PassphraseTerminal.addToKeychain(key) }
+                            .controlSize(.small)
+                            .help("Opens Terminal to run ssh-add --apple-use-keychain: you type the passphrase there, never in Tunnels.")
                     } else {
-                        VStack(alignment: .leading, spacing: 6) {
-                            Text("None. The key is protected by your Mac account (the file is readable only by you).").font(.caption)
-                            Button("Add a passphrase…") { PassphraseTerminal.addPassphrase(key) }
-                                .help("Opens Terminal to run ssh-keygen -p, then keeps the passphrase in your Keychain.")
-                        }
+                        Text("None. The key is protected by your Mac account (the file is readable only by you).")
+                        Button("Add a passphrase…") { PassphraseTerminal.addPassphrase(key) }
+                            .controlSize(.small)
+                            .help("Opens Terminal to run ssh-keygen -p, then keeps the passphrase in your Keychain.")
                     }
                 }
-                field("Used by") {
+                .foregroundStyle(Color(red: 0.77, green: 0.78, blue: 0.8))
+                Card {
+                    Text("Used by").fontWeight(.semibold)
                     let uses = model.uses(of: key)
-                    if uses.isEmpty { Text("Nothing yet").font(.caption).foregroundStyle(.secondary) }
+                    if uses.isEmpty { Text("Nothing yet").foregroundStyle(Look.dim) }
                     ForEach(uses, id: \.name) { u in
-                        HStack { Text(u.name); Spacer(); Text(u.kind).foregroundStyle(.secondary) }.font(.callout)
+                        HStack { Text(u.name); Spacer(); Text(u.kind).foregroundStyle(Look.dim) }
                     }
                 }
             }
-            .padding(18)
+            .padding(.horizontal, 22)
+            .padding(.vertical, 18)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .task(id: key.id) {

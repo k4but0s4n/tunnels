@@ -260,28 +260,31 @@ struct HostEditorPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(model.draftIsNew ? "New host" : "Edit \(host.name)").font(.headline)
+                Text(model.draftIsNew ? "New host" : host.name).font(.system(size: 15, weight: .bold))
                 Spacer()
                 Button("Esc") { model.cancel() }
                     .keyboardShortcut(.cancelAction)
-                    .buttonStyle(.borderless)
-                    .foregroundStyle(.secondary)
+                    .buttonStyle(.plain)
+                    .foregroundStyle(Look.dim)
             }
-            .padding(14)
+            .padding(.horizontal, 18)
+            .padding(.vertical, 14)
             Divider()
             ScrollView {
-                VStack(alignment: .leading, spacing: 18) {
+                VStack(alignment: .leading, spacing: 12) {
                     address
                     general
                     login
                     options
                 }
-                .padding(14)
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
             }
             Divider()
             footer
         }
-        .frame(minWidth: 380, idealWidth: 420)
+        .frame(minWidth: 420, idealWidth: 440)
+        .background(Look.panel)
         .onAppear { tagsText = host.tags.joined(separator: ", ") }
         .onChange(of: host.id) { _, _ in tagsText = host.tags.joined(separator: ", ") }
         .sheet(item: $detail) { d in DetailSheet(detail: d, host: $host) }
@@ -290,21 +293,24 @@ struct HostEditorPanel: View {
     // MARK: Sections
 
     private var address: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("Address")
-            HStack(spacing: 6) {
-                TextField("db.example.net or 10.0.0.5", text: $host.host)
-                    .textFieldStyle(.roundedBorder)
+        Card {
+            Text("Address").fontWeight(.semibold)
+            HStack(spacing: 8) {
+                TextField("db.staging.example.net", text: $host.host)
+                    .boxed(focus: true)
                 TextField("22", value: $host.port, format: .number.grouping(.never))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(width: 64)
+                    .boxed()
+                    .frame(width: 70)
             }
             HStack(spacing: 6) {
                 TextField("Or paste an ssh command: ssh -J bastion deploy@db -p 2222", text: $pasted)
-                    .textFieldStyle(.roundedBorder)
-                    .font(.caption)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Look.dim)
                     .onSubmit(applyPasted)
-                if !pasted.isEmpty { Button("Fill in", action: applyPasted) }
+                if !pasted.isEmpty {
+                    Button("Fill in", action: applyPasted).controlSize(.small)
+                }
             }
         }
     }
@@ -323,36 +329,37 @@ struct HostEditorPanel: View {
     }
 
     private var general: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            SectionLabel("General")
-            TextField("Label", text: $host.label).textFieldStyle(.roundedBorder)
-            HStack(spacing: 6) {
-                TextField("Group", text: Binding(get: { host.group ?? "" }, set: { host.group = $0.isEmpty ? nil : $0 }))
-                    .textFieldStyle(.roundedBorder)
-                    .overlay(alignment: .trailing) {
-                        if !model.groups.isEmpty {
-                            Menu {
-                                ForEach(model.groups, id: \.self) { g in Button(g) { host.group = g } }
-                            } label: { Image(systemName: "chevron.down") }
-                            .menuStyle(.borderlessButton)
-                            .menuIndicator(.hidden)
-                            .frame(width: 22)
-                            .padding(.trailing, 4)
-                        }
+        Card {
+            Text("General").fontWeight(.semibold)
+            InlineField(label: "Label", text: $host.label, placeholder: host.host.isEmpty ? "staging db" : host.host)
+            HStack(spacing: 8) {
+                InlineField(label: "Group", text: Binding(get: { host.group ?? "" }, set: { host.group = $0.isEmpty ? nil : $0 }),
+                            placeholder: "none") {
+                    if !model.groups.isEmpty {
+                        Menu {
+                            ForEach(model.groups, id: \.self) { g in Button(g) { host.group = g } }
+                        } label: { Image(systemName: "chevron.down").font(.caption2) }
+                        .menuStyle(.borderlessButton)
+                        .menuIndicator(.hidden)
+                        .fixedSize()
                     }
-                TextField("Tags, comma separated", text: $tagsText)
-                    .textFieldStyle(.roundedBorder)
+                }
+                InlineField(label: "Tags", text: $tagsText, placeholder: "db, staging")
                     .onChange(of: tagsText) { _, t in host.tags = t.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) } }
             }
         }
     }
 
+    private var identityName: String {
+        usesIdentity ? model.identities.first { $0.id == host.identityID }?.name ?? "None" : "None"
+    }
+
     private var login: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            SectionLabel("Log in as")
-            HStack(spacing: 6) {
+        Card {
+            Text("Log in as").fontWeight(.semibold)
+            HStack(spacing: 8) {
                 TextField("user", text: usesIdentity ? .constant(resolved.user) : $host.user)
-                    .textFieldStyle(.roundedBorder)
+                    .textFieldStyle(.plain)
                     .disabled(usesIdentity)
                 Menu {
                     Button("None: set it here") { host.identityID = nil }
@@ -364,19 +371,18 @@ struct HostEditorPanel: View {
                     Button("Save this login as an identity…") { saveAsIdentity() }
                         .disabled(usesIdentity || host.user.isEmpty)
                 } label: {
-                    Text("Identity: " + (usesIdentity ? model.identities.first { $0.id == host.identityID }?.name ?? "None" : "None"))
+                    Text("Identity: \(identityName) ▾").foregroundStyle(Look.dim)
                 }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
                 .fixedSize()
             }
+            .box()
             if usesIdentity {
-                Text("Uses the \(model.identities.first { $0.id == host.identityID }?.name ?? "") identity: \(resolved.user), \(resolved.auth.title.lowercased()). Change it in Keychain.")
-                    .font(.caption).foregroundStyle(.secondary)
+                Text("Uses the \(identityName) identity: \(resolved.user), \(resolved.auth.title.lowercased()). Change it in Keychain.")
+                    .font(.system(size: 12)).foregroundStyle(Look.dim)
             } else {
-                Picker("", selection: $host.auth) {
-                    ForEach(SavedHost.Auth.allCases, id: \.self) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .labelsHidden()
+                Segments(selection: $host.auth)
                 authFields
             }
         }
@@ -386,57 +392,86 @@ struct HostEditorPanel: View {
         switch host.auth {
         case .key, .securityKey:
             let shown = model.keys.filter { host.auth == .securityKey ? $0.isSecurityKey : !$0.isSecurityKey }
-            HStack(spacing: 6) {
-                Picker("Key", selection: $host.identity) {
-                    if host.identity.isEmpty { Text("Choose a key").tag("") }
-                    ForEach(shown) { k in Text("\(k.name) · \(k.shortType)").tag(k.path) }
-                    if !host.identity.isEmpty, !shown.contains(where: { $0.path == host.identity }) {
-                        Text((host.identity as NSString).lastPathComponent).tag(host.identity)
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(shown) { k in Button("\(k.name) · \(k.shortType)") { host.identity = k.path } }
+                    if shown.isEmpty { Text(host.auth == .securityKey ? "No security keys in ~/.ssh" : "No keys in ~/.ssh") }
+                    Divider()
+                    Button("Choose file…", action: chooseKeyFile)
+                    Button("Generate a key in Keychain…") { model.page = .keychain }
+                } label: {
+                    HStack {
+                        Text(host.identity.isEmpty ? "Choose a key" : (host.identity as NSString).lastPathComponent)
+                            .foregroundStyle(host.identity.isEmpty ? Look.dim : Look.text)
+                        Spacer()
+                        Text(host.auth == .securityKey ? "touch to use ▾" : "from ~/.ssh ▾").font(.system(size: 12)).foregroundStyle(Look.dim)
                     }
+                    .contentShape(Rectangle())
                 }
-                Button("Choose file…", action: chooseKeyFile)
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
             }
-            if host.auth == .securityKey {
-                Note("ssh asks you to touch the key at each login.", icon: "hand.tap")
-            }
+            .box()
         case .password:
-            HStack(spacing: 6) {
-                SecureField(model.hasPassword(host) ? "••••••••••  (saved, type to replace)" : "Password", text: $model.draftPassword)
-                    .textFieldStyle(.roundedBorder)
-                Label("In your Mac's Keychain", systemImage: "key.fill")
-                    .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                SecureField(model.hasPassword(host) ? "••••••••••" : "Password", text: $model.draftPassword)
+                    .textFieldStyle(.plain)
+                Text(model.hasPassword(host) || !model.draftPassword.isEmpty ? "In your Mac's Keychain" : "Saved in your Mac's Keychain")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Look.green)
                     .fixedSize()
             }
-            VStack(alignment: .leading, spacing: 6) {
-                Text("Passwords can get you banned after a few typos. Switch to a key: one login, then never a password again. Each password login gets one try and counts toward 3 logins in 10 minutes.")
-                    .font(.caption)
+            .box()
+            HStack(alignment: .center, spacing: 10) {
+                Text("Passwords can get you banned after a few typos. Switch to a key: one login, then never a password again.")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Color(red: 0.81, green: 0.88, blue: 1))
+                    .fixedSize(horizontal: false, vertical: true)
                 Button("Set up a key") {
                     if let saved = model.host(host.id) { model.keySetup = saved }
                     else { problem = "Save the host first, then set up a key." }
                 }
+                .buttonStyle(.borderedProminent)
                 .controlSize(.small)
             }
-            .padding(10)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 8))
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color(red: 0.14, green: 0.20, blue: 0.31), in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(red: 0.24, green: 0.36, blue: 0.54)))
         case .agent:
             let presets = AgentPreset.available()
-            Picker("Agent", selection: Binding(get: { host.agent?.socket ?? presets.first?.socket ?? "" },
-                                                set: { s in host.agent = AgentKey(socket: s, publicKey: host.agent?.publicKey ?? ""); Task { await loadAgent() } })) {
-                ForEach(presets, id: \.socket) { p in Text(p.name).tag(p.socket) }
-                if let s = host.agent?.socket, !presets.contains(where: { $0.socket == s }) { Text(s).tag(s) }
-            }
-            HStack(spacing: 6) {
-                Picker("Key", selection: Binding(get: { host.agent?.publicKey ?? "" },
-                                                 set: { k in host.agent = AgentKey(socket: host.agent?.socket ?? presets.first?.socket ?? "", publicKey: k) })) {
-                    if (host.agent?.publicKey ?? "").isEmpty { Text("Choose a key").tag("") }
-                    ForEach(agentKeys, id: \.publicKey) { k in Text(k.label).tag(k.publicKey) }
+            HStack(spacing: 8) {
+                Menu {
+                    ForEach(presets, id: \.socket) { p in
+                        Button(p.name) { host.agent = AgentKey(socket: p.socket, publicKey: ""); Task { await loadAgent() } }
+                    }
+                    if presets.isEmpty { Text("No 1Password, Secretive or yubikey-agent found") }
+                } label: {
+                    Text(host.agent.map { AgentPreset.name(forSocket: $0.socket) } ?? presets.first?.name ?? "Agent")
                 }
-                Button { Task { await loadAgent() } } label: { Image(systemName: "arrow.clockwise") }
-                    .buttonStyle(.borderless)
+                .menuStyle(.borderlessButton)
+                .fixedSize()
+                Divider().frame(height: 16)
+                Menu {
+                    ForEach(agentKeys, id: \.publicKey) { k in
+                        Button(k.label) { host.agent = AgentKey(socket: host.agent?.socket ?? presets.first?.socket ?? "", publicKey: k.publicKey) }
+                    }
+                    Divider()
+                    Button("Ask the agent again") { Task { await loadAgent() } }
+                } label: {
+                    HStack {
+                        Text((host.agent?.publicKey ?? "").isEmpty ? "Choose a key" : host.agent?.label ?? "")
+                        Spacer()
+                        Text("▾").foregroundStyle(Look.dim)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .menuStyle(.borderlessButton)
+                .menuIndicator(.hidden)
             }
+            .box()
             .task { await loadAgent() }
-            if let e = agentError { Note(e, icon: "exclamationmark.triangle") }
+            if let e = agentError { Text(e).font(.system(size: 12)).foregroundStyle(Look.amber) }
         }
     }
 
@@ -488,9 +523,9 @@ struct HostEditorPanel: View {
     private var options: some View {
         VStack(alignment: .leading, spacing: 0) {
             OptionRow(label: "Jump hosts", value: host.jumps.isEmpty ? "None" : host.jumps.map(\.host).joined(separator: " → "),
-                      set: !host.jumps.isEmpty) { detail = .jumps }
+                      set: !host.jumps.isEmpty, first: true) { detail = .jumps }
             OptionRow(label: "Proxy", value: host.proxy?.summary ?? "None", set: host.proxy != nil) { detail = .proxy }
-            OptionRow(label: "Agent forwarding", value: host.agentForwarding ? "On · the server can use your keys while you're in" : "Off",
+            OptionRow(label: "Agent forwarding", value: host.agentForwarding ? "On · the server can use your keys" : "Off · asks with a warning",
                       set: host.agentForwarding, warn: host.agentForwarding) { detail = .forwarding }
             OptionRow(label: "Startup snippet", value: TerminalModel.shared.snippets.first { $0.id == host.startupSnippet }?.command ?? "None",
                       set: host.startupSnippet != nil) { detail = .snippet }
@@ -504,24 +539,27 @@ struct HostEditorPanel: View {
                       value: "\(host.keepAlive) s · \(host.backspace == .delete ? "Default" : "^H") · \(host.charset)",
                       set: false) { detail = .advanced }
         }
-        .background(Color.primary.opacity(0.04), in: RoundedRectangle(cornerRadius: 8))
+        .padding(.horizontal, 12)
+        .padding(.vertical, 4)
+        .background(Look.card, in: RoundedRectangle(cornerRadius: 10))
     }
 
     private var footer: some View {
         VStack(alignment: .leading, spacing: 8) {
             if let p = problem ?? resolved.problem.flatMap({ host.host.isEmpty ? nil : $0 }) {
-                Label(p, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(.red)
+                Label(p, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(Look.red)
             }
-            HStack {
-                Label("Checks the server's identity first", systemImage: "checkmark.shield")
-                    .font(.caption).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                Text("Checks the server's identity first").font(.system(size: 12)).foregroundStyle(Look.dim)
                 Spacer()
                 Button("Save") { save(connect: false) }
                 Button("Save and connect") { save(connect: true) }
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.defaultAction)
             }
         }
-        .padding(14)
+        .padding(.horizontal, 18)
+        .padding(.vertical, 12)
     }
 
     private func save(connect: Bool) {
@@ -532,19 +570,97 @@ struct HostEditorPanel: View {
     }
 }
 
-private struct SectionLabel: View {
-    let text: String
-    init(_ text: String) { self.text = text }
+/// The mockup's colours for the Terminal window's panels.
+enum Look {
+    static let panel = Color(red: 0.133, green: 0.137, blue: 0.153)    // #222327
+    static let card = Color(red: 0.165, green: 0.169, blue: 0.188)     // #2a2b30
+    static let field = Color(red: 0.102, green: 0.106, blue: 0.118)    // #1a1b1e
+    static let edge = Color(red: 0.267, green: 0.275, blue: 0.298)     // #44464c
+    static let text = Color(red: 0.925, green: 0.925, blue: 0.941)
+    static let dim = Color(red: 0.639, green: 0.647, blue: 0.671)      // #a3a5ab
+    static let green = Color(red: 0.56, green: 0.88, blue: 0.64)       // #8fe0a4
+    static let amber = Color(red: 0.91, green: 0.77, blue: 0.42)
+    static let red = Color(red: 1.0, green: 0.61, blue: 0.58)
+    static let blue = Color(red: 0.184, green: 0.435, blue: 0.871)     // #2f6fde
+}
+
+/// A rounded section, as in the mockup.
+struct Card<Content: View>: View {
+    @ViewBuilder var content: Content
     var body: some View {
-        Text(text.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        VStack(alignment: .leading, spacing: 8) { content }
+            .padding(12)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Look.card, in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
-private struct Note: View {
-    let text: String
-    let icon: String
-    init(_ text: String, icon: String) { self.text = text; self.icon = icon }
-    var body: some View { Label(text, systemImage: icon).font(.caption).foregroundStyle(.secondary) }
+extension View {
+    /// The mockup's field: dark, rounded, with a thin edge.
+    func box(focus: Bool = false) -> some View {
+        self.padding(.horizontal, 10)
+            .padding(.vertical, 7)
+            .background(Look.field, in: RoundedRectangle(cornerRadius: 7))
+            .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(focus ? Look.blue : Look.edge, lineWidth: focus ? 2 : 1))
+    }
+
+    func boxed(focus: Bool = false) -> some View {
+        self.textFieldStyle(.plain).box(focus: focus)
+    }
+}
+
+/// "Label            value" in one field.
+private struct InlineField<Trailing: View>: View {
+    let label: String
+    @Binding var text: String
+    var placeholder = ""
+    @ViewBuilder var trailing: Trailing
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(label).foregroundStyle(Look.dim)
+            TextField(placeholder, text: $text)
+                .textFieldStyle(.plain)
+                .multilineTextAlignment(.trailing)
+            trailing
+        }
+        .box()
+    }
+}
+
+extension InlineField where Trailing == EmptyView {
+    init(label: String, text: Binding<String>, placeholder: String = "") {
+        self.label = label
+        self._text = text
+        self.placeholder = placeholder
+        self.trailing = EmptyView()
+    }
+}
+
+/// Key · Password · Agent · Security key, as one dark bar with the chosen
+/// one in blue.
+private struct Segments: View {
+    @Binding var selection: SavedHost.Auth
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(SavedHost.Auth.allCases, id: \.self) { a in
+                Button { selection = a } label: {
+                    Text(a.title)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(a == selection ? Color.white : Look.dim)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(a == selection ? Look.blue : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(a == selection ? .isSelected : [])
+            }
+        }
+        .padding(2)
+        .background(Look.field, in: RoundedRectangle(cornerRadius: 8))
+        .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Look.edge))
+    }
 }
 
 private struct OptionRow: View {
@@ -552,23 +668,23 @@ private struct OptionRow: View {
     let value: String
     var set: Bool
     var warn = false
+    var first = false
     let action: () -> Void
 
     var body: some View {
         Button(action: action) {
-            HStack {
-                Text(label)
-                Spacer()
-                if warn { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).accessibilityLabel("Warning") }
-                Text(value).foregroundStyle(set ? .primary : .secondary).lineLimit(1).truncationMode(.middle)
-                Image(systemName: "chevron.right").font(.caption).foregroundStyle(.tertiary)
+            HStack(spacing: 10) {
+                Text(label).foregroundStyle(Look.text)
+                Spacer(minLength: 8)
+                if warn { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Look.amber).accessibilityLabel("Warning") }
+                Text(value).font(.system(size: 12)).foregroundStyle(set ? Look.text : Look.dim).lineLimit(1).truncationMode(.middle)
+                Text("›").foregroundStyle(Color(red: 0.43, green: 0.44, blue: 0.46))
             }
-            .padding(.horizontal, 10)
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .bottom) { Divider().padding(.leading, 10) }
+        .overlay(alignment: .top) { if !first { Rectangle().fill(Color(red: 0.23, green: 0.23, blue: 0.25)).frame(height: 1) } }
     }
 }
 

@@ -385,17 +385,11 @@ struct TerminalWindow: View {
     @State private var search = ""
 
     var body: some View {
-        VStack(spacing: 0) {
-            pageBar
-            Divider()
-            switch hosts.page {
-            case .hosts: terminals
-            case .keychain: KeychainPage()
-            case .snippets: SnippetsView(embedded: true)
-            case .knownHosts: KnownHostsPage().environmentObject(app)
-            }
-        }
+        terminals
         .frame(minWidth: 820, minHeight: 480)
+        .toolbar {
+            ToolbarItem(placement: .primaryAction) { pageLinks }
+        }
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .sheet(isPresented: $model.quickConnect) { QuickConnectView().environmentObject(app) }
         .sheet(isPresented: $model.showSnippets) { SnippetsView() }
@@ -407,19 +401,20 @@ struct TerminalWindow: View {
         )
     }
 
-    /// "Hosts · Keychain · Snippets · Known hosts", as in the mockup.
-    private var pageBar: some View {
-        HStack {
-            Picker("", selection: $hosts.page) {
-                ForEach(HostsModel.Page.allCases) { Text($0.rawValue).tag($0) }
+    /// "Hosts · Keychain · Snippets · Known hosts" on the right of the title
+    /// bar, as in the mockup; the page you're on is in white.
+    private var pageLinks: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(HostsModel.Page.allCases.enumerated()), id: \.element) { i, p in
+                if i > 0 { Text("·").foregroundStyle(Look.dim) }
+                Button(p.rawValue) { hosts.page = p }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(hosts.page == p ? Look.text : Look.dim)
+                    .fontWeight(hosts.page == p ? .semibold : .regular)
+                    .accessibilityAddTraits(hosts.page == p ? .isSelected : [])
             }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .fixedSize()
-            Spacer()
         }
-        .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.horizontal, 8)
     }
 
     private var terminals: some View {
@@ -427,6 +422,16 @@ struct TerminalWindow: View {
             sidebar
                 .navigationSplitViewColumnWidth(min: 200, ideal: 240)
         } detail: {
+            switch hosts.page {
+            case .hosts: shells
+            case .keychain: KeychainPage()
+            case .snippets: SnippetsView(embedded: true)
+            case .knownHosts: KnownHostsPage().environmentObject(app)
+            }
+        }
+    }
+
+    private var shells: some View {
             VStack(spacing: 0) {
                 tabBar
                 if let tab = model.current {
@@ -443,10 +448,9 @@ struct TerminalWindow: View {
                                     onConnect: { saved in
                                         if let h = model.hostList().all.first(where: { $0.saved?.id == saved.id }) { model.open(h) }
                                     })
-                    .inspectorColumnWidth(min: 380, ideal: 420, max: 520)
+                    .inspectorColumnWidth(min: 420, ideal: 440, max: 520)
                 }
             }
-        }
     }
 
     /// A host that isn't saved yet (a tunnel's server, ~/.ssh/config) as a
@@ -471,14 +475,15 @@ struct TerminalWindow: View {
             HStack(spacing: 6) {
                 TextField("Search hosts", text: $search)
                     .textFieldStyle(.roundedBorder)
-                Button("+ Host") { hosts.newHost() }
+                Button("+ Host") { hosts.page = .hosts; hosts.newHost() }
+                    .buttonStyle(.borderedProminent)
                     .help("Save a host with its login, jump hosts, proxy and more")
             }
             List {
                 ForEach(shown, id: \.title) { section in
                     Section(section.title.uppercased()) {
                         ForEach(section.hosts) { h in
-                            Button { model.open(h) } label: {
+                            Button { hosts.page = .hosts; model.open(h) } label: {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(h.name).fontWeight(.medium)
                                     Text(h.detail + (h.saved?.auth == .password ? " · password" : ""))
@@ -488,6 +493,13 @@ struct TerminalWindow: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .listRowBackground(
+                                model.current?.host.id == h.id
+                                    ? AnyView(HStack(spacing: 0) {
+                                        Rectangle().fill(Look.blue).frame(width: 3)
+                                        Rectangle().fill(Color(red: 0.165, green: 0.227, blue: 0.333))
+                                    })
+                                    : AnyView(Color.clear))
                             .contextMenu {
                                 Button("Open in a new tab") { model.open(h) }
                                 Button("Open as a split") { model.open(h, split: true) }
