@@ -177,6 +177,11 @@ final class TerminalModel: ObservableObject {
         if let t = tabs.first(where: { $0.host.id == host.id }) { selected = t.id } else { open(host) }
     }
 
+    /// From the panel: end every tab on this host.
+    func disconnect(hostID: String) {
+        for t in tabs where t.host.id == hostID { close(t) }
+    }
+
     func close(_ tab: TerminalTab) {
         retries.forget(tab: tab.id)
         for p in tab.panes { p.terminate() }
@@ -465,7 +470,8 @@ struct TerminalWindow: View {
         }
         .padding(.vertical, 10)
         .frame(width: 64)
-        .background(Look.panel)
+        // Not under the title bar: it keeps its own colour there.
+        .background(Look.panel, ignoresSafeAreaEdges: [])
     }
 
     private func railButton(_ item: RailItem, _ title: String, _ symbol: String, key: Character?) -> some View {
@@ -578,7 +584,8 @@ struct TerminalWindow: View {
         }
         .padding(.vertical, 10)
         .frame(width: 56)
-        .background(Look.panel)
+        // Not under the title bar: it keeps its own colour there.
+        .background(Look.panel, ignoresSafeAreaEdges: [])
     }
 
     private func stripButton(_ title: String, _ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
@@ -601,7 +608,7 @@ struct TerminalWindow: View {
     // MARK: Tabs (in the title bar)
 
     private var tabStrip: some View {
-        HStack(spacing: 4) {
+        HStack(spacing: 6) {
             Button { hosts.page = .hosts } label: {
                 Label("Hosts", systemImage: "server.rack").labelStyle(.titleAndIcon)
                     .foregroundStyle(hosts.page == .hosts && model.current == nil ? Look.text : Look.dim)
@@ -688,7 +695,7 @@ struct TerminalWindow: View {
             .help("Each tab attaches to (or starts) the session \"tunnels\" on the server, when tmux or zellij is there, so a closed tab loses nothing.")
         }
         .padding(.vertical, 10)
-        .background(Look.sidebar)
+        .background(Look.sidebar, ignoresSafeAreaEdges: [])
     }
 
     private func hostRow(_ h: HostList.Host) -> some View {
@@ -758,7 +765,13 @@ private struct TabButton: View {
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.primary.opacity(0.1) : .clear))
+        // Each tab is its own chip, and the current one stands out with
+        // an accent fill and border (and bold text), not only a shade.
+        .background(RoundedRectangle(cornerRadius: 7)
+            .fill(selected ? Color.accentColor.opacity(0.22) : Color.primary.opacity(0.05)))
+        .overlay(RoundedRectangle(cornerRadius: 7)
+            .strokeBorder(selected ? Color.accentColor.opacity(0.8) : Color.primary.opacity(0.12), lineWidth: selected ? 1.5 : 1))
+        .foregroundStyle(selected ? Color.primary : Color.secondary)
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .accessibilityElement(children: .combine)
@@ -808,7 +821,8 @@ private struct TabContent: View {
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
-                .background(model.background(for: tab.host.saved))
+                // Only under the terminal, never up into the title bar.
+                .background(model.background(for: tab.host.saved), ignoresSafeAreaEdges: [])
             }
             ForEach(tab.offers, id: \.self) { port in
                 HStack {

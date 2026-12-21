@@ -880,6 +880,55 @@ struct Sparkline: View {
     }
 }
 
+/// One host under Open shells: "Connected" turns into Disconnect when
+/// the pointer is on it.
+private struct ShellRow: View {
+    @EnvironmentObject private var model: AppModel
+    let row: ShellList.Row
+    @State private var hovering = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button { model.show(.shell(row.host)) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: "terminal").foregroundStyle(.secondary)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.host.name).fontWeight(.semibold).lineLimit(1)
+                        Text(row.host.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                    Spacer(minLength: 6)
+                    if row.openTabs == 0 {
+                        Text(row.note).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help(row.openTabs > 0 ? "Go to its tab" : "Open a tab on \(row.host.name)")
+            if row.openTabs > 0 {
+                Button { TerminalModel.shared.disconnect(hostID: row.host.id) } label: {
+                    Label(hovering ? "Disconnect" : row.note,
+                          systemImage: hovering ? "xmark.circle.fill" : "circle.fill")
+                        .labelStyle(.titleAndIcon)
+                        .font(.caption.weight(.semibold))
+                        .imageScale(.small)
+                        .foregroundStyle(hovering ? Color.red : Color.green)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Capsule().fill(hovering ? Color.red.opacity(0.12) : Color.clear))
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help("Disconnect: close \(row.openTabs == 1 ? "its tab" : "its \(row.openTabs) tabs")")
+                .accessibilityLabel("Disconnect \(row.host.name)")
+                .accessibilityValue(row.note)
+            }
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 7)
+    }
+}
+
 /// Under the tunnels: hosts with terminal tabs open, then recent ones.
 struct ShellsSection: View {
     @EnvironmentObject private var model: AppModel
@@ -897,30 +946,7 @@ struct ShellsSection: View {
                 VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
                         if i > 0 { Divider() }
-                        Button { model.show(.shell(r.host)) } label: {
-                            HStack(spacing: 10) {
-                                Image(systemName: "terminal").foregroundStyle(.secondary)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(r.host.name).fontWeight(.semibold).lineLimit(1)
-                                    Text(r.host.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                Spacer(minLength: 6)
-                                if r.openTabs > 0 {
-                                    Label(r.note, systemImage: "circle.fill")
-                                        .labelStyle(.titleAndIcon)
-                                        .font(.caption.weight(.semibold))
-                                        .foregroundStyle(.green)
-                                        .imageScale(.small)
-                                } else {
-                                    Text(r.note).font(.caption).foregroundStyle(.secondary)
-                                }
-                            }
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 7)
-                            .contentShape(Rectangle())
-                        }
-                        .buttonStyle(.plain)
-                        .help(r.openTabs > 0 ? "Go to its tab" : "Open a tab on \(r.host.name)")
+                        ShellRow(row: r)
                     }
                 }
                 .card(highlighted: false)

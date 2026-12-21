@@ -115,10 +115,11 @@ struct OpenWithSettings: View {
     @State private var adding = false
 
     var body: some View {
-        ScrollView {
+        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("When you open a forward, Tunnels picks the app from what is listening on the server.")
                     .font(.body)
+                    .fixedSize(horizontal: false, vertical: true)
                 // The table, as in the Open with mockup: one row per service,
                 // its menu on the right, then your own rules.
                 VStack(spacing: 0) {
@@ -133,14 +134,14 @@ struct OpenWithSettings: View {
                             }
                             .labelsHidden()
                             .pickerStyle(.menu)
-                            .frame(width: 260)
+                            .frame(width: 210)
                             .accessibilityLabel("\(s.title) opens in")))
                     }
                     ForEach(model.openWith.rules) { r in
                         Divider()
                         row(title: Text(r.process ?? "Port \(String(r.port ?? 0))"), found: Text(r.foundBy), opens: AnyView(
                             HStack(spacing: 8) {
-                                Text(r.app.title).frame(width: 226, alignment: .leading)
+                                Text(r.app.title).frame(width: 176, alignment: .leading)
                                 Button {
                                     model.openWith.rules.removeAll { $0.id == r.id }
                                     model.saveOpenWith()
@@ -170,6 +171,7 @@ struct OpenWithSettings: View {
                 .toggleStyle(.switch)
             }
             .padding(20)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .sheet(isPresented: $adding) { AddOpenWithRule { r in
             model.openWith.rules.append(r)
@@ -181,12 +183,14 @@ struct OpenWithSettings: View {
         HStack(spacing: 14) {
             title.font(header ? .callout : .body.weight(.semibold))
                 .foregroundStyle(header ? .secondary : .primary)
-                .frame(width: 150, alignment: .leading)
-            found.font(header ? .callout : .callout).foregroundStyle(.secondary)
-                .frame(width: 150, alignment: .leading)
+                .frame(width: 112, alignment: .leading)
                 .lineLimit(1)
+            found.font(.callout).foregroundStyle(.secondary)
+                .frame(minWidth: 90, maxWidth: .infinity, alignment: .leading)
+                .lineLimit(1)
+                .truncationMode(.tail)
             opens.font(header ? .callout : .body).foregroundStyle(header ? .secondary : .primary)
-            Spacer(minLength: 0)
+                .frame(width: 210, alignment: .leading)
         }
         .padding(.horizontal, 16).padding(.vertical, header ? 10 : 8)
     }

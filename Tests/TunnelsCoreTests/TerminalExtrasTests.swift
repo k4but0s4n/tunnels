@@ -215,8 +215,8 @@ final class ShellListTests: XCTestCase {
                        TerminalRecents.Entry(id: "old", at: nil)]
         let rows = ShellList.make(hosts: hosts, openTabs: ["staging", "staging"], recents: recents, now: now)
         XCTAssertEqual(rows.map(\.id), ["staging", "home-lab", "cloud-01"], "a host no longer known is left out")
-        XCTAssertEqual(rows.map(\.note), ["2 tabs open", "10 min ago", "2 d ago"])
-        XCTAssertEqual(ShellList.make(hosts: hosts, openTabs: ["old"], recents: [], now: now).map(\.note), ["1 tab open"])
+        XCTAssertEqual(rows.map(\.note), ["Connected · 2 tabs", "10 min ago", "2 d ago"])
+        XCTAssertEqual(ShellList.make(hosts: hosts, openTabs: ["old"], recents: [], now: now).map(\.note), ["Connected"])
         XCTAssertEqual(ShellList.make(hosts: hosts, openTabs: [], recents: recents, limit: 5, now: now).last?.note, "")
     }
 

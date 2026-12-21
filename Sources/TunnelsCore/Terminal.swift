@@ -348,7 +348,7 @@ public enum ShellList {
             guard let h = hosts.first(where: { $0.id == id }) else { continue }
             let n = counts[id] ?? 0
             let note: String
-            if n > 0 { note = n == 1 ? "1 tab open" : "\(n) tabs open" }
+            if n > 0 { note = n == 1 ? "Connected" : "Connected · \(n) tabs" }
             else if let at = when[id] ?? nil { note = Wording.ago(at, now: now) }
             else { note = "" }
             rows.append(Row(host: h, openTabs: n, note: note))

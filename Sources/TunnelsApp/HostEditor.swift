@@ -308,7 +308,7 @@ struct HostEditorPanel: View {
             footer
         }
         .frame(minWidth: 420, idealWidth: 440)
-        .background(Look.panel)
+        .background(Look.panel, ignoresSafeAreaEdges: [])
         .onAppear { tagsText = host.tags.joined(separator: ", ") }
         .onChange(of: host.id) { _, _ in tagsText = host.tags.joined(separator: ", ") }
         .sheet(item: $detail) { d in DetailSheet(detail: d, host: $host) }
