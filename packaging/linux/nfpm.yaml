@@ -40,6 +40,10 @@ contents:
   - src: ${SRC}/systemd/tunnels.service
     dst: /usr/share/tunnels/systemd/tunnels.service
     file_info: { mode: 0644 }
+  - src: ${SRC}/tunnels-tray.desktop
+    dst: /etc/xdg/autostart/tunnels-tray.desktop
+    type: config
+    file_info: { mode: 0644 }
   - src: ${SRC}/omarchy-plugin
     dst: /usr/share/tunnels/omarchy-plugin
     type: tree

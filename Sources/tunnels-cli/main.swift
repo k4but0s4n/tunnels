@@ -54,6 +54,7 @@ func usage(_ code: Int32 = 2) -> Never {
                                     their variables, run COMMAND, then pause them
       tunnels project               Review this project's .tunnels.toml and add its tunnels
       tunnels up | down             Start or pause this project's tunnels
+      tunnels tray                  The menu in the GNOME, KDE or Xfce top bar
       tunnels mcp                   MCP server for AI agents (claude mcp add tunnels -- tunnels mcp)
       tunnels agents [allow|always|deny ID | forget]
                                     AI agents waiting for your answer
@@ -874,6 +875,9 @@ case "diagnostics":
 
 case "form":
     runFormCommand(args)
+
+case "tray":
+    runTray(args)
 
 case "ui":
     var select: String?

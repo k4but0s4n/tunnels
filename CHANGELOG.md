@@ -90,6 +90,10 @@ Tunnels and how a release is made.
 - **Chains of jump hosts.** This Mac → bastion → 10.0.2.14 → the server,
   each hop with its own single key and its own login limit (**+ Add hop**
   in the forward editor; `ssh -J a,b` commands keep every hop).
+- **Linux: a menu in the GNOME, KDE and Xfce top bar** (`tunnels tray`,
+  started at login by the installer and the packages): what needs you, each
+  tunnel with Pause, Resume and Reconnect, Share a port…, Pause all and Open
+  Tunnels. GNOME needs the AppIndicator extension.
 - **Shortcuts actions.** Start, pause or reconnect a tunnel, get its status
   or a share's link, share a port and get its address, pause or resume
   everything, all from the Shortcuts app.
