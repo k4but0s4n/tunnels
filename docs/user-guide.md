@@ -266,6 +266,30 @@ Tunnels to count it, and nothing is kept: the numbers are gone when the
 tunnel stops. Remote forwards (a port on the server pointing here) aren't
 counted.
 
+## Terminal
+
+**⋯ › Terminal…** (or **Open a terminal on this server** in a tunnel's
+menu) opens a terminal window. On the left are your servers: those of your
+tunnels by group, then hosts that are only in `~/.ssh/config`, recent ones
+first. Click one to open a tab; right-click for a split. **⌘K** (Quick
+connect) finds a host, a snippet, or a new `user@host` by typing: ↵ opens,
+⌘↵ opens a split.
+
+Each tab uses the same rules as a tunnel: one key, the server's identity
+checked, no password tries. When a tunnel to the same server is up, the tab
+goes over its connection and no new login is counted; otherwise it is one
+login, and the 3-in-10-minutes limit applies (a fourth tab waits). A new
+host typed in Quick connect first shows its identity to check, then asks
+which one key to use.
+
+When a dev server starts in a tab ("Local: http://localhost:3000"), the tab
+offers **Forward and open**: Tunnels adds the forward to that server's tunnel
+and opens it. **Reattach to tmux** makes each tab join the tmux session
+"tunnels" on the server (when tmux is there), so a closed tab loses nothing.
+**Snippets** are saved commands; one that looks risky (`sudo`, `rm`,
+`reboot`…) asks before it runs. The terminal is
+[SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
+
 ## Shortcuts and widgets
 
 **Shortcuts** (macOS 14 or later) lists Tunnels' own actions: **Start

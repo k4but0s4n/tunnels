@@ -1,0 +1,87 @@
+import XCTest
+@testable import TunnelsCore
+
+final class TerminalTests: XCTestCase {
+    private func t(_ name: String, host: String, user: String = "deploy", group: String? = nil) -> Tunnel {
+        Tunnel(name: name, host: host, user: user, keyPath: "/k/id", forwards: [.local(5433, 5432)], group: group)
+    }
+
+    func testInteractiveArgumentsKeepTheRulesAndStayQuiet() {
+        let b = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: "/tmp/cm")
+        let tun = t("Staging DB", host: "staging.acme.dev")
+        let a = b.interactiveArguments(for: tun, overConnection: false)
+        XCTAssertEqual(Array(a.prefix(2)), ["-F", "none"])
+        for o in ["IdentitiesOnly=yes", "StrictHostKeyChecking=yes", "PasswordAuthentication=no", "LogLevel=ERROR", "BatchMode=yes"] {
+            XCTAssertTrue(a.contains(o), o)
+        }
+        XCTAssertFalse(a.contains("LogLevel=VERBOSE"))
+        XCTAssertFalse(a.contains("-N"))
+        XCTAssertFalse(a.contains { $0.hasPrefix("ControlMaster") })
+        XCTAssertEqual(a.filter { $0 == "-i" }.count, 1)
+        XCTAssertEqual(Array(a.suffix(2)), ["--", "staging.acme.dev"])
+
+        let reuse = b.interactiveArguments(for: tun, overConnection: true, command: "tmux new -A -s dev")
+        XCTAssertTrue(reuse.contains("ControlMaster=no"))
+        XCTAssertTrue(reuse.contains("ProxyCommand=false"))
+        XCTAssertTrue(reuse.contains("-t"))
+        XCTAssertFalse(reuse.contains("-n"), "a terminal needs its input")
+        XCTAssertEqual(reuse.last, "tmux new -A -s dev")
+    }
+
+    func testHostListGroupsAndRecentsAndSearch() {
+        let staging = t("staging", host: "staging.acme.dev", group: "Acme web")
+        let db = t("Staging DB", host: "staging.acme.dev", group: "Acme web") // same server: listed once
+        let prod = t("production", host: "prod.acme.dev", group: "Acme web")
+        let nas = t("nas", host: "nas.local", user: "me")
+        let cfgPi = t("pi", host: "raspberrypi.local", user: "pi")
+        var cfgDup = t("dup", host: "nas.local", user: "me"); cfgDup.sshConfigHost = "nas-alias"
+        var share = t("Share :3000", host: "localhost.run"); share.shareRelay = "localhost.run"
+        let list = HostList.make(tunnels: [staging, db, prod, nas, share], config: [cfgPi, cfgDup],
+                                 up: [db.id], recents: [prod.id.uuidString])
+        XCTAssertEqual(list.sections.map(\.title), ["Acme web", "Personal", HostList.configTitle])
+        XCTAssertEqual(list.sections[0].hosts.map(\.name), ["production", "staging"])
+        XCTAssertEqual(list.sections[0].hosts[1].tunnelUp, "Staging DB")
+        XCTAssertEqual(list.sections[0].hosts[1].detail, "deploy@staging.acme.dev · Staging DB up")
+        XCTAssertEqual(list.sections[2].hosts.map(\.name), ["pi"])
+        XCTAssertEqual(list.search("acme prod").map(\.name), ["production"])
+        XCTAssertEqual(list.search("").count, 4)
+    }
+
+    func testQuickHostParsing() {
+        XCTAssertEqual(QuickHost.parse("deploy@staging:2222", defaultUser: "me"), QuickHost(user: "deploy", host: "staging", port: 2222))
+        XCTAssertEqual(QuickHost.parse("ssh pi@raspberrypi.local", defaultUser: "me"), QuickHost(user: "pi", host: "raspberrypi.local", port: 22))
+        XCTAssertEqual(QuickHost.parse("box", defaultUser: "me"), QuickHost(user: "me", host: "box", port: 22))
+        XCTAssertEqual(QuickHost.parse("u@[fe80::1]:22", defaultUser: "me"), QuickHost(user: "u", host: "fe80::1", port: 22))
+        XCTAssertNil(QuickHost.parse("-oProxyCommand=x", defaultUser: "me"))
+        XCTAssertNil(QuickHost.parse("a b", defaultUser: "me"))
+        XCTAssertNil(QuickHost.parse("h:99999", defaultUser: "me"))
+        XCTAssertNil(QuickHost.parse("h;rm", defaultUser: "me"))
+    }
+
+    func testPortSnifferFindsDevServersOnce() {
+        var s = PortSniffer()
+        XCTAssertEqual(s.feed("  ▲ Next.js 16.1\n  - Local:        \u{1B}[1mhttp://localhost:3000\u{1B}[0m\n"), [3000])
+        XCTAssertEqual(s.feed("again http://localhost:3000\n"), [], "offered once")
+        XCTAssertEqual(s.feed("Server listening on port 8080"), [], "waits for the end of the line")
+        XCTAssertEqual(s.feed("\r\n"), [8080])
+        XCTAssertEqual(PortSniffer.ports(in: "ssh on localhost:22"), [], "below 1024 is not a dev server")
+        XCTAssertEqual(PortSniffer.ports(in: "VITE ready: http://0.0.0.0:5173/ and http://127.0.0.1:5174/"), [5173, 5174])
+    }
+
+    func testSnippets() throws {
+        XCTAssertTrue(Snippet(name: "pi reboot", command: "sudo reboot").asksFirst)
+        XCTAssertTrue(Snippet(name: "clean", command: "cd /tmp && rm -rf x").asksFirst)
+        XCTAssertFalse(Snippet(name: "logs", command: "tail -f /var/log/app.log").asksFirst)
+        XCTAssertEqual(Snippet(name: "x", command: "ls").typed, "ls\n")
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SnippetStore(url: dir.appendingPathComponent("snippets.json"))
+        XCTAssertEqual(store.load(), [])
+        let list = [Snippet(name: "a", command: "ls")]
+        try store.save(list)
+        XCTAssertEqual(store.load(), list)
+        let r = TerminalRecents(url: dir.appendingPathComponent("r.json"))
+        r.add("a"); r.add("b"); r.add("a")
+        XCTAssertEqual(r.load(), ["a", "b"])
+    }
+}

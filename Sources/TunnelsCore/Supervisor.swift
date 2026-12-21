@@ -319,6 +319,26 @@ public final class Supervisor {
 
     /// The running tunnel to the same server and account whose shared
     /// connection is there to use. On the queue.
+    /// How the built-in terminal reaches `t`'s server: over a running
+    /// tunnel's connection to the same server and user (no login), or with
+    /// one new login that counts toward the limit (recorded here), or not
+    /// now.
+    public func terminalPlan(for t: Tunnel, command: String? = nil) -> TerminalPlan {
+        sync {
+            if let pre = preflight.check(t) { return .refused(pre) }
+            if let open = runners.values.map(\.tunnel).first(where: { $0.id == t.id ? true : ($0.host == t.host && $0.port == t.port && $0.user == t.user) }),
+               let via = openConnection(for: open) {
+                return .reuse(arguments: builder.interactiveArguments(for: via, overConnection: true, command: command), tunnel: via.name)
+            }
+            let servers = t.servers
+            let at = now()
+            let next = limiter.nextAllowed(servers, now: at)
+            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
+            limiter.record(servers, at: at)
+            return .login(arguments: builder.interactiveArguments(for: t, overConnection: false, command: command))
+        }
+    }
+
     private func openConnection(for t: Tunnel) -> Tunnel? {
         guard let r = runners[t.id], r.state.isUp, r.child != nil,
               r.tunnel.host == t.host, r.tunnel.port == t.port, r.tunnel.user == t.user,

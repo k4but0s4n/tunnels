@@ -245,6 +245,44 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(s.loginAttempts(for: server), 2)
     }
 
+    /// The built-in terminal opens over the tunnel's connection (no login),
+    /// and once the tunnel is paused, each tab is a counted login, up to the
+    /// limit.
+    func testTerminalReusesTheTunnelsLogin() throws {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.5, 1])
+        p.killGrace = 0.5
+        let cm = dir.appendingPathComponent("cm").path
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true)
+        let s = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        let t = tunnel(key: "good", forwards: [.local(18086, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        let server = ServerKey(host: "127.0.0.1", port: port)
+
+        guard case .reuse(let args, let via) = s.terminalPlan(for: t, command: "echo terminal-$((40+2))") else {
+            return XCTFail("\(s.terminalPlan(for: t))")
+        }
+        XCTAssertEqual(via, t.name)
+        let r = try XCTUnwrap(Spawn.run("/usr/bin/ssh", args))
+        XCTAssertTrue(r.stdout.contains("terminal-42"), r.stdout)
+        XCTAssertEqual(s.loginAttempts(for: server), 1, "no login counted")
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1, "no new login on the server")
+
+        var paused = t
+        paused.paused = true
+        s.apply([paused])
+        waitUntil(5, "socket gone") { !FileManager.default.fileExists(atPath: SSHCommandBuilder(controlDirectory: cm).controlPath(for: t)!) }
+        guard case .login(let a2) = s.terminalPlan(for: paused, command: "echo own-login") else { return XCTFail() }
+        let r2 = try XCTUnwrap(Spawn.run("/usr/bin/ssh", a2))
+        XCTAssertTrue(r2.stdout.contains("own-login"), r2.stdout)
+        XCTAssertEqual(s.loginAttempts(for: server), 2)
+        guard case .login = s.terminalPlan(for: paused) else { return XCTFail() }
+        guard case .refused(let why) = s.terminalPlan(for: paused) else { return XCTFail("the 4th login in 10 min must wait") }
+        XCTAssertTrue(why.contains("Not connecting now"), why)
+    }
+
     /// A server started on the server while the tunnel is up shows up by
     /// itself, found over the tunnel's connection: no login is counted.
     func testNewPortShowsUpWithoutALogin() throws {

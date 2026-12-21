@@ -103,6 +103,11 @@ struct TunnelsApp: App {
             }
         }
 
+        Window("Terminal", id: "terminal") {
+            TerminalWindow()
+                .environmentObject(model)
+        }
+
         Window("AI agent", id: "agent-approval") {
             AgentApprovalView()
                 .opensInFront()

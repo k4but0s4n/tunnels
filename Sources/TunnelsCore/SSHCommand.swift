@@ -126,6 +126,36 @@ public struct SSHCommandBuilder: Sendable {
         return a
     }
 
+    /// An interactive session for the built-in terminal: the same single
+    /// key and host-key rules, but quiet (no "Authenticated to" lines in the
+    /// terminal) and with a terminal. Over a running tunnel's connection it
+    /// never logs in again. `command` is a fixed command of Tunnels' own,
+    /// such as attaching to tmux.
+    public func interactiveArguments(for t: Tunnel, overConnection: Bool, command: String? = nil) -> [String] {
+        var a: [String] = ["-F", "none"]
+        for o in Self.requiredOptions where !o.hasPrefix("LogLevel=") && !o.hasPrefix("ExitOnForwardFailure=") {
+            a += ["-o", o]
+        }
+        a += ["-o", "LogLevel=ERROR"]
+        let reuse = overConnection ? controlPath(for: t) : nil
+        if let cp = reuse {
+            a += ["-o", "ControlMaster=no", "-o", Self.controlPathOption(cp), "-o", "ProxyCommand=false"]
+        }
+        if let k = t.agent {
+            a += ["-o", "IdentityAgent=" + Self.quoteOption(k.socketPath), "-i", k.identityFile.path]
+        } else {
+            if appleKeychain { a += ["-o", "UseKeychain=yes", "-o", "AddKeysToAgent=yes"] }
+            a += ["-i", t.keyPath]
+        }
+        a += ["-p", String(t.port)]
+        if !t.user.isEmpty { a += ["-l", t.user] }
+        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain)] }
+        if command != nil { a.append("-t") }
+        a += ["--", t.host]
+        if let command { a.append(command) }
+        return a
+    }
+
     /// The command as one line a person can paste in Terminal.
     public func commandLine(for t: Tunnel, mode: SSHMode = .tunnel) -> String {
         ([sshPath] + arguments(for: t, mode: mode)).map(shellQuote).joined(separator: " ")

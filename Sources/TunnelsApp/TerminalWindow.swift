@@ -1,0 +1,509 @@
+import AppKit
+import SwiftTerm
+import SwiftUI
+import TunnelsCore
+
+// The built-in terminal (Terminal mockup): the hosts on the left, tabs on
+// top, a terminal (or two side by side), a line offering to forward a dev
+// server that starts in it, and a status line. Every tab is /usr/bin/ssh
+// with Tunnels' own rules: one key, host key checked, and over a running
+// tunnel's connection when there is one, so no new login is counted.
+
+/// One tab: a host, and one or two terminals on it.
+@MainActor
+final class TerminalTab: ObservableObject, Identifiable {
+    enum Phase: Equatable { case connecting, connected, ended(Int32?), refused(String) }
+
+    let id = UUID()
+    let host: HostList.Host
+    @Published var phase: Phase = .connecting
+    @Published var note: String?
+    @Published var offers: [Int] = []
+    @Published var split = false
+    var panes: [TunnelsTerminalView] = []
+
+    init(host: HostList.Host) { self.host = host }
+
+    var title: String { host.name }
+}
+
+@MainActor
+final class TerminalModel: ObservableObject {
+    static let shared = TerminalModel()
+
+    @Published var tabs: [TerminalTab] = []
+    @Published var selected: UUID?
+    @Published var quickConnect = false
+    @Published var snippets: [Snippet] = SnippetStore().load()
+    @Published var showSnippets = false
+    @AppStorage("terminalTmux") var tmux = false
+
+    private let recents = TerminalRecents()
+
+    var current: TerminalTab? { tabs.first { $0.id == selected } }
+
+    func hostList() -> HostList {
+        let app = AppModel.shared
+        let config = SSHConfig.load()
+        let fromConfig = config.hostAliases.map { config.tunnel(from: $0).0 }
+        let up = Set(app.tunnels.filter { app.state($0.id).isUp }.map(\.id))
+        return HostList.make(tunnels: app.tunnels, config: fromConfig, up: up, recents: recents.load())
+    }
+
+    /// Opens `host` in a new tab, or as a split of the current tab.
+    func open(_ host: HostList.Host, split: Bool = false) {
+        recents.add(host.id)
+        if split, let tab = current, tab.host.id == host.id {
+            tab.split = true
+            return
+        }
+        let tab = TerminalTab(host: host)
+        tabs.append(tab)
+        selected = tab.id
+    }
+
+    func close(_ tab: TerminalTab) {
+        for p in tab.panes { p.terminate() }
+        tabs.removeAll { $0.id == tab.id }
+        if selected == tab.id { selected = tabs.last?.id }
+    }
+
+    /// The ssh arguments for one terminal of `tab`, or nil (with the reason
+    /// on the tab) when it can't connect now.
+    func plan(for tab: TerminalTab) -> [String]? {
+        let command = tmux ? "command -v tmux >/dev/null 2>&1 && exec tmux new -A -s tunnels || exec \"$SHELL\" -l" : nil
+        switch AppModel.shared.supervisor.terminalPlan(for: tab.host.server, command: command) {
+        case .reuse(let args, let via):
+            tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "reused the \(via) tunnel's login"
+            return args
+        case .login(let args):
+            tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "one login (counts toward 3 in 10 min)"
+            return args
+        case .refused(let why):
+            tab.phase = .refused(why)
+            return nil
+        }
+    }
+
+    /// Forwards a port that started in a tab, then opens it.
+    func forward(_ port: Int, in tab: TerminalTab) {
+        tab.offers.removeAll { $0 == port }
+        let app = AppModel.shared
+        guard app.tunnels.contains(where: { $0.id == tab.host.server.id }) else { return }
+        let r = app.manager.handle(ControlRequest(command: "forward", name: tab.host.server.id.uuidString, port: port))
+        if let m = r.message { app.showToast(m) }
+        guard r.ok else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            MainActor.assumeIsolated {
+                if let t = app.manager.tunnels.first(where: { $0.id == tab.host.server.id }),
+                   let f = t.forwards.last(where: { $0.kind == .local && $0.targetPort == port }) {
+                    app.open(f)
+                }
+            }
+        }
+    }
+
+    func send(_ snippet: Snippet) {
+        guard let pane = current?.panes.first else { return }
+        if snippet.asksFirst {
+            let alert = NSAlert()
+            alert.messageText = "Run \u{201C}\(snippet.name)\u{201D} on \(current?.host.name ?? "the server")?"
+            alert.informativeText = snippet.command
+            alert.addButton(withTitle: "Run")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        pane.send(txt: snippet.typed)
+    }
+
+    func saveSnippets() { try? SnippetStore().save(snippets) }
+}
+
+/// SwiftTerm's local-process terminal, running ssh, watching its output
+/// for dev servers starting.
+final class TunnelsTerminalView: LocalProcessTerminalView {
+    var onOutput: ((String) -> Void)?
+    var onEnd: ((Int32?) -> Void)?
+
+    override func dataReceived(slice: ArraySlice<UInt8>) {
+        super.dataReceived(slice: slice)
+        let text = String(decoding: slice, as: UTF8.self)
+        DispatchQueue.main.async { self.onOutput?(text) }
+    }
+
+    override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
+        super.processTerminated(source, exitCode: exitCode)
+        DispatchQueue.main.async { self.onEnd?(exitCode) }
+    }
+}
+
+struct TerminalPane: NSViewRepresentable {
+    @ObservedObject var tab: TerminalTab
+    let index: Int
+
+    func makeNSView(context: Context) -> TunnelsTerminalView {
+        let v = TunnelsTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
+        v.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        v.nativeBackgroundColor = NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.14, alpha: 1)
+        v.nativeForegroundColor = NSColor(calibratedWhite: 0.9, alpha: 1)
+        var sniffer = PortSniffer()
+        let tab = self.tab
+        v.onOutput = { text in
+            MainActor.assumeIsolated {
+                if tab.phase == .connecting { tab.phase = .connected }
+                let isTunnel = AppModel.shared.tunnels.contains { $0.id == tab.host.server.id }
+                for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
+            }
+        }
+        v.onEnd = { code in MainActor.assumeIsolated { tab.phase = .ended(code) } }
+        MainActor.assumeIsolated {
+            if tab.panes.count <= index { tab.panes.append(v) } else { tab.panes[index] = v }
+            if let args = TerminalModel.shared.plan(for: tab) {
+                var env = ProcessInfo.processInfo.environment
+                env["TERM"] = "xterm-256color"
+                env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+                v.startProcess(executable: SSHCommandBuilder.systemSSH, args: args,
+                               environment: env.map { "\($0.key)=\($0.value)" }, execName: "ssh")
+            }
+        }
+        return v
+    }
+
+    func updateNSView(_ nsView: TunnelsTerminalView, context: Context) {}
+
+    static func dismantleNSView(_ nsView: TunnelsTerminalView, coordinator: ()) {
+        nsView.terminate()
+    }
+}
+
+struct TerminalWindow: View {
+    @ObservedObject private var model = TerminalModel.shared
+    @EnvironmentObject private var app: AppModel
+    @State private var search = ""
+
+    var body: some View {
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 230)
+        } detail: {
+            VStack(spacing: 0) {
+                tabBar
+                if let tab = model.current {
+                    TabContent(tab: tab).id(tab.id)
+                } else {
+                    ContentUnavailableView("Pick a host", systemImage: "terminal",
+                                           description: Text("Or press ⌘K to connect to one by name."))
+                }
+            }
+        }
+        .frame(minWidth: 820, minHeight: 480)
+        .sheet(isPresented: $model.quickConnect) { QuickConnectView().environmentObject(app) }
+        .sheet(isPresented: $model.showSnippets) { SnippetsView() }
+        .background(
+            Button("") { model.quickConnect = true }.keyboardShortcut("k").hidden()
+        )
+    }
+
+    private var sidebar: some View {
+        let list = model.hostList()
+        let shown = search.isEmpty ? list.sections : [HostList.Section(title: "Matches", hosts: list.search(search))]
+        return VStack(alignment: .leading, spacing: 8) {
+            Button { model.quickConnect = true } label: {
+                HStack { Text("Quick connect"); Spacer(); Text("⌘K").foregroundStyle(.secondary) }
+            }
+            .buttonStyle(.bordered)
+            TextField("Search hosts", text: $search)
+                .textFieldStyle(.roundedBorder)
+            List {
+                ForEach(shown, id: \.title) { section in
+                    Section(section.title.uppercased()) {
+                        ForEach(section.hosts) { h in
+                            Button { model.open(h) } label: {
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(h.name).fontWeight(.medium)
+                                    Text(h.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.plain)
+                            .contextMenu {
+                                Button("Open in a new tab") { model.open(h) }
+                                Button("Open as a split") { model.open(h, split: true) }
+                            }
+                        }
+                    }
+                }
+            }
+            .listStyle(.sidebar)
+            Toggle("Reattach to tmux", isOn: $model.tmux)
+                .font(.caption)
+                .help("Each tab attaches to (or starts) the tmux session \"tunnels\" on the server, when tmux is there.")
+        }
+        .padding(10)
+    }
+
+    private var tabBar: some View {
+        HStack(spacing: 2) {
+            ForEach(model.tabs) { tab in
+                TabButton(tab: tab, selected: tab.id == model.selected,
+                          select: { model.selected = tab.id }, close: { model.close(tab) })
+            }
+            Button { model.quickConnect = true } label: { Image(systemName: "plus") }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 8)
+                .help("New tab (⌘K)")
+            Spacer()
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(.bar)
+    }
+}
+
+private struct TabButton: View {
+    @ObservedObject var tab: TerminalTab
+    let selected: Bool
+    let select: () -> Void
+    let close: () -> Void
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(tab.phase == .connected ? "●" : tab.phase == .connecting ? "○" : "×")
+                .font(.caption2)
+                .foregroundStyle(tab.phase == .connected ? .green : .secondary)
+                .accessibilityHidden(true)
+            Text(tab.title).lineLimit(1)
+            Button(action: close) { Image(systemName: "xmark").font(.caption2) }
+                .buttonStyle(.borderless)
+                .accessibilityLabel("Close \(tab.title)")
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.primary.opacity(0.1) : .clear))
+        .contentShape(Rectangle())
+        .onTapGesture(perform: select)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+private struct TabContent: View {
+    @ObservedObject var tab: TerminalTab
+    @ObservedObject private var model = TerminalModel.shared
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if let note = tab.note {
+                Text(note.prefix(1).uppercased() + note.dropFirst())
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+            }
+            if case .refused(let why) = tab.phase {
+                ContentUnavailableView("Not connected", systemImage: "hourglass", description: Text(why))
+            } else {
+                HSplitView {
+                    TerminalPane(tab: tab, index: 0)
+                    if tab.split { TerminalPane(tab: tab, index: 1) }
+                }
+            }
+            ForEach(tab.offers, id: \.self) { port in
+                HStack {
+                    Text("Forward **localhost:\(port)** on \(tab.host.name) to this Mac?")
+                    Spacer()
+                    Button("Forward and open") { model.forward(port, in: tab) }.buttonStyle(.borderedProminent)
+                    Button("Not now") { tab.offers.removeAll { $0 == port } }
+                }
+                .padding(8)
+                .background(Color.accentColor.opacity(0.1))
+            }
+            statusLine
+        }
+    }
+
+    private var statusLine: some View {
+        let s = tab.host.server
+        let via = s.jumpChain.isEmpty ? "" : " via " + s.jumpChain.map(\.host).joined(separator: ", ")
+        let state: String
+        switch tab.phase {
+        case .connecting: state = "○ Connecting…"
+        case .connected: state = "● Connected"
+        case .ended(let code): state = "× Ended" + (code.map { $0 == 0 ? "" : " (\($0))" } ?? "")
+        case .refused: state = "× Not connected"
+        }
+        return HStack(spacing: 14) {
+            Text(state).fontWeight(.medium)
+            Text("\(s.user)@\(s.host)\(via)")
+            Text("Key: \(URL(fileURLWithPath: s.keyPath).lastPathComponent)")
+            Spacer()
+            if case .ended = tab.phase {
+                Button("Reconnect") {
+                    tab.phase = .connecting
+                    tab.split = false
+                    model.close(tab)
+                    model.open(tab.host)
+                }
+            }
+            Button("Snippets") { model.showSnippets = true }
+                .buttonStyle(.borderless)
+        }
+        .font(.caption)
+        .padding(.horizontal, 10)
+        .padding(.vertical, 5)
+        .background(.bar)
+    }
+}
+
+/// ⌘K: hosts, a new user@host, and snippets, by typing (QuickConnect mockup).
+struct QuickConnectView: View {
+    @ObservedObject private var model = TerminalModel.shared
+    @EnvironmentObject private var app: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var query = ""
+    @State private var selection = 0
+
+    private enum Row { case host(HostList.Host, split: Bool), new(QuickHost), snippet(Snippet) }
+
+    private var rows: [Row] {
+        var out: [Row] = []
+        let hosts = model.hostList().search(query)
+        for h in hosts.prefix(6) {
+            out.append(.host(h, split: false))
+            if h.id == hosts.first?.id { out.append(.host(h, split: true)) }
+        }
+        if !query.isEmpty, hosts.isEmpty, let q = QuickHost.parse(query) { out.append(.new(q)) }
+        let words = query.lowercased()
+        out += model.snippets.filter { words.isEmpty || ($0.name + " " + $0.command).lowercased().contains(words) }
+            .prefix(4).map { .snippet($0) }
+        return out
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text("Connect to").foregroundStyle(.secondary)
+                TextField("host, user@host or a snippet", text: $query)
+                    .textFieldStyle(.plain)
+                    .font(.title3)
+                    .onSubmit { run(selection, split: false) }
+                Text("⌘K").foregroundStyle(.secondary)
+            }
+            Divider()
+            let list = rows
+            ForEach(Array(list.enumerated()), id: \.offset) { i, row in
+                Button { run(i, split: false) } label: { label(row) }
+                    .buttonStyle(.plain)
+                    .padding(6)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(i == selection ? Color.accentColor.opacity(0.25) : .clear))
+            }
+            if list.isEmpty {
+                Text("New host from **user@host**: uses one key you pick, checks the host key first.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .padding(14)
+        .frame(width: 520)
+        .onChange(of: query) { selection = 0 }
+        .onKeyPress(.downArrow) { selection = min(selection + 1, max(rows.count - 1, 0)); return .handled }
+        .onKeyPress(.upArrow) { selection = max(selection - 1, 0); return .handled }
+        .onKeyPress(.escape) { dismiss(); return .handled }
+    }
+
+    @ViewBuilder
+    private func label(_ row: Row) -> some View {
+        switch row {
+        case .host(let h, let split):
+            line(split ? "\(h.name) (new tab, split)" : h.name, h.detail, split ? "⌘↵" : "↵ open")
+        case .new(let q):
+            line("New host \(q.user)@\(q.host)" + (q.port == 22 ? "" : ":\(q.port)"),
+                 "uses one key you pick, checks the host key first", "↵")
+        case .snippet(let s):
+            line("Snippet: \(s.name)", s.command + (s.asksFirst ? " · asks first" : ""), "")
+        }
+    }
+
+    private func line(_ title: String, _ sub: String, _ hint: String) -> some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).fontWeight(.medium)
+                Text(sub).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            Spacer()
+            Text(hint).font(.caption).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+    }
+
+    private func run(_ i: Int, split: Bool) {
+        let list = rows
+        guard list.indices.contains(i) else { return }
+        switch list[i] {
+        case .host(let h, let s): model.open(h, split: s || split)
+        case .new(let q): newHost(q)
+        case .snippet(let s): model.send(s)
+        }
+        dismiss()
+    }
+
+    /// A host typed in: first its identity (like any new server), then one
+    /// key from ~/.ssh, picked by the person.
+    private func newHost(_ q: QuickHost) {
+        if HostKeys.knownFingerprints(host: q.host, port: q.port).isEmpty {
+            app.show(.trust(TrustTarget(kind: .unknown, host: q.host, port: q.port, tunnelID: nil)))
+            return
+        }
+        let panel = NSOpenPanel()
+        panel.message = "Pick the one key to log in to \(q.host) with"
+        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
+        panel.showsHiddenFiles = true
+        guard panel.runModal() == .OK, let key = panel.url else { return }
+        let t = Tunnel(name: q.host, host: q.host, port: q.port, user: q.user, keyPath: key.path, forwards: [])
+        model.open(HostList.Host(id: "quick:\(q.user)@\(q.host):\(q.port)", name: q.host,
+                                 detail: "\(q.user)@\(q.host)", tunnelUp: nil, server: t))
+    }
+}
+
+struct SnippetsView: View {
+    @ObservedObject private var model = TerminalModel.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var name = ""
+    @State private var command = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text("Snippets").font(.headline)
+            List {
+                ForEach(model.snippets) { s in
+                    HStack {
+                        VStack(alignment: .leading) {
+                            Text(s.name).fontWeight(.medium)
+                            Text(s.command).font(.caption.monospaced()).foregroundStyle(.secondary)
+                        }
+                        Spacer()
+                        if s.asksFirst { Text("asks first").font(.caption).foregroundStyle(.secondary) }
+                        Button("Run") { dismiss(); model.send(s) }
+                    }
+                }
+                .onDelete { model.snippets.remove(atOffsets: $0); model.saveSnippets() }
+            }
+            .frame(minHeight: 160)
+            HStack {
+                TextField("Name", text: $name).frame(width: 140)
+                TextField("Command", text: $command)
+                Button("Add") {
+                    model.snippets.append(Snippet(name: name, command: command))
+                    model.saveSnippets()
+                    name = ""; command = ""
+                }
+                .disabled(name.isEmpty || command.isEmpty)
+            }
+            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+        }
+        .padding(14)
+        .frame(width: 520)
+    }
+}
