@@ -323,17 +323,17 @@ public final class Supervisor {
     /// tunnel's connection to the same server and user (no login), or with
     /// one new login that counts toward the limit (recorded here), or not
     /// now.
-    public func terminalPlan(for t: Tunnel, command: String? = nil) -> TerminalPlan {
+    public func terminalPlan(for t: Tunnel, command: String? = nil, saved: SavedHost? = nil) -> TerminalPlan {
         sync {
-            if let pre = preflight.check(t) { return .refused(pre) }
+            if let pre = terminalPreflight(t, saved: saved) { return .refused(pre) }
             if let open = runners.values.map(\.tunnel).first(where: { $0.host == t.host && $0.port == t.port && $0.user == t.user }),
                let via = openConnection(for: open), let cp = builder.controlPath(for: via) {
-                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: cp, command: command),
+                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: cp, command: command, saved: saved),
                               via: "the \(via.name) tunnel's login", controlPath: cp)
             }
             let master = builder.terminalControlPath(for: t)
             if let m = master, Self.isSocket(m) {
-                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: m, command: command),
+                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: m, command: command, saved: saved),
                               via: "an open tab's login", controlPath: m)
             }
             let servers = t.servers
@@ -341,8 +341,18 @@ public final class Supervisor {
             let next = limiter.nextAllowed(servers, now: at)
             if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
             limiter.record(servers, at: at)
-            return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, master: master, command: command), controlPath: master)
+            return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, master: master, command: command, saved: saved), controlPath: master)
         }
+    }
+
+    /// A password host has no key of its own to check, only its jump hosts'.
+    private func terminalPreflight(_ t: Tunnel, saved: SavedHost?) -> String? {
+        guard saved?.auth == .password else { return preflight.check(t) }
+        for j in t.jumpChain {
+            let hop = Tunnel(name: j.host, host: j.host, port: j.port, user: j.user, keyPath: j.keyPath, forwards: [])
+            if let m = preflight.check(hop) { return "Jump host \(j.host): " + m }
+        }
+        return nil
     }
 
     static func isSocket(_ path: String) -> Bool {

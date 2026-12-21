@@ -24,13 +24,16 @@ public struct HostList: Equatable, Sendable {
         /// A tunnel to the same server that is up, so a tab costs no login.
         public var tunnelUp: String?
         public var server: Tunnel
+        /// Set for a host from the host editor: its login and session options.
+        public var saved: SavedHost?
 
-        public init(id: String, name: String, detail: String, tunnelUp: String?, server: Tunnel) {
+        public init(id: String, name: String, detail: String, tunnelUp: String?, server: Tunnel, saved: SavedHost? = nil) {
             self.id = id
             self.name = name
             self.detail = detail
             self.tunnelUp = tunnelUp
             self.server = server
+            self.saved = saved
         }
     }
 
@@ -48,12 +51,27 @@ public struct HostList: Equatable, Sendable {
 
     public static let configTitle = "From ~/.ssh/config"
 
-    public static func make(tunnels: [Tunnel], config: [Tunnel], up: Set<UUID>, recents: [String]) -> HostList {
+    public static func make(tunnels: [Tunnel], config: [Tunnel], up: Set<UUID>, recents: [String],
+                            saved: [SavedHost] = []) -> HostList {
         func rank(_ id: String) -> Int { recents.firstIndex(of: id) ?? Int.max }
-        // One entry per server (host, port, user): the first tunnel names it.
+        // One entry per server (host, port, user): a saved host names it,
+        // else the first tunnel.
         var seen = Set<String>()
         var byGroup: [String: [Host]] = [:]
         var order: [String] = []
+        for h in saved {
+            let key = "\(h.user)@\(h.host.lowercased()):\(h.port)"
+            guard seen.insert(key).inserted else { continue }
+            let upName = tunnels.first { up.contains($0.id) && $0.host == h.host && $0.port == h.port && $0.user == h.user }?.name
+            var detail = h.address
+            if !h.jumps.isEmpty { detail += " · via " + h.jumps.map(\.host).joined(separator: ", ") }
+            if let p = h.proxy { detail += " · " + p.summary }
+            if let u = upName { detail += " · \(u) up" }
+            let g = h.group ?? "Personal"
+            if byGroup[g] == nil { order.append(g) }
+            byGroup[g, default: []].append(Host(id: "saved:" + h.id.uuidString, name: h.name, detail: detail,
+                                                tunnelUp: upName, server: h.server, saved: h))
+        }
         for t in tunnels where t.shareRelay == nil {
             let key = "\(t.user)@\(t.host.lowercased()):\(t.port)"
             guard seen.insert(key).inserted else { continue }
@@ -83,7 +101,7 @@ public struct HostList: Equatable, Sendable {
         let words = query.lowercased().split(separator: " ").map(String.init)
         guard !words.isEmpty else { return all }
         return all.filter { h in
-            let text = (h.name + " " + h.detail).lowercased()
+            let text = ([h.name, h.detail] + (h.saved?.tags ?? [])).joined(separator: " ").lowercased()
             return words.allSatisfy { text.contains($0) }
         }
     }

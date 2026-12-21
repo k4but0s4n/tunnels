@@ -142,9 +142,10 @@ public struct SSHCommandBuilder: Sendable {
     /// connection and never logs in; otherwise it logs in once and, with
     /// `master`, shares its connection for as long as it lasts. `command` is
     /// a fixed command of Tunnels' own, such as attaching to tmux.
-    public func interactiveArguments(for t: Tunnel, reuse: String?, master: String? = nil, command: String? = nil) -> [String] {
+    public func interactiveArguments(for t: Tunnel, reuse: String?, master: String? = nil, command: String? = nil,
+                                     saved: SavedHost? = nil) -> [String] {
         var a: [String] = ["-F", "none"]
-        a += sessionOptions(for: t, reuse: reuse)
+        a += sessionOptions(for: t, reuse: reuse, saved: saved)
         if reuse == nil, let m = master {
             a += ["-o", "ControlMaster=auto", "-o", Self.controlPathOption(m), "-o", "ControlPersist=no"]
         }
@@ -166,10 +167,12 @@ public struct SSHCommandBuilder: Sendable {
         return a
     }
 
-    private func sessionOptions(for t: Tunnel, reuse: String?) -> [String] {
+    private func sessionOptions(for t: Tunnel, reuse: String?, saved: SavedHost? = nil) -> [String] {
         var a: [String] = []
+        let changes = saved.map { savedHostOptions($0, reuse: reuse) }
         for o in Self.requiredOptions where !o.hasPrefix("LogLevel=") && !o.hasPrefix("ExitOnForwardFailure=") {
-            a += ["-o", o]
+            let key = String(o.prefix { $0 != "=" })
+            a += ["-o", changes?.replacing[key] ?? o]
         }
         a += ["-o", "LogLevel=ERROR"]
         if let cp = reuse {
@@ -177,10 +180,11 @@ public struct SSHCommandBuilder: Sendable {
         }
         if let k = t.agent {
             a += ["-o", "IdentityAgent=" + Self.quoteOption(k.socketPath), "-i", k.identityFile.path]
-        } else {
+        } else if saved?.auth != .password {
             if appleKeychain { a += ["-o", "UseKeychain=yes", "-o", "AddKeysToAgent=yes"] }
             a += ["-i", t.keyPath]
         }
+        if let c = changes { a += c.extra }
         if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain)] }
         return a
     }
@@ -238,7 +242,7 @@ public struct SSHCommandBuilder: Sendable {
         v.contains(" ") ? "\"" + v + "\"" : v
     }
 
-    static func bracket(_ host: String) -> String {
+    public static func bracket(_ host: String) -> String {
         host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
     }
 }
