@@ -383,13 +383,13 @@ struct TerminalWindow: View {
     @ObservedObject private var hosts = HostsModel.shared
     @EnvironmentObject private var app: AppModel
     @State private var search = ""
+    @AppStorage(Appearance.key) private var appearance: Appearance = .system
 
     var body: some View {
         terminals
         .frame(minWidth: hosts.draft == nil ? 820 : 1180, minHeight: 560)
-        // Dark throughout, as in the mockups: the host list, the tabs and
-        // the panels match the terminal instead of the system's light look.
-        .preferredColorScheme(.dark)
+        // System, Light or Dark, as chosen in Settings or under Aa.
+        .preferredColorScheme(appearance.scheme)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { pageLinks }
         }
@@ -524,7 +524,7 @@ struct TerminalWindow: View {
                                 isShown(h)
                                     ? AnyView(HStack(spacing: 0) {
                                         Rectangle().fill(Look.blue).frame(width: 3)
-                                        Rectangle().fill(Color(red: 0.165, green: 0.227, blue: 0.333))
+                                        Rectangle().fill(Look.selected)
                                     })
                                     : AnyView(Color.clear))
                             .contextMenu {
@@ -852,9 +852,15 @@ struct SnippetsView: View {
 /// Theme, font and size for every terminal.
 struct AppearanceView: View {
     @ObservedObject private var model = TerminalModel.shared
+    @AppStorage(Appearance.key) private var appearance: Appearance = .system
 
     var body: some View {
         Form {
+            Picker("Window", selection: $appearance) {
+                ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .onChange(of: appearance) { _, a in a.apply() }
             Picker("Theme", selection: $model.themeName) {
                 ForEach(TerminalTheme.all) { t in Text(t.name).tag(t.name) }
             }

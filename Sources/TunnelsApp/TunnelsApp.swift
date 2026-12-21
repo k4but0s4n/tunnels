@@ -180,6 +180,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.setActivationPolicy(.accessory)
         // While a window is open, show in Cmd-Tab and the Dock.
         MainActor.assumeIsolated { DockPresence.shared.start() }
+        // System, Light or Dark, as chosen in Settings.
+        MainActor.assumeIsolated { Appearance.current.apply() }
         // Signed automatic updates, only in builds that carry a feed and key.
         MainActor.assumeIsolated { Updates.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }

@@ -308,12 +308,18 @@ struct HostEditorPanel: View {
     private var address: some View {
         Card {
             Text("Address").fontWeight(.semibold)
-            HStack(spacing: 8) {
-                TextField("db.staging.example.net", text: $host.host)
-                    .boxed(focus: true)
-                TextField("22", value: $host.port, format: .number.grouping(.never))
-                    .boxed()
-                    .frame(width: 70)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 4) {
+                    FieldName("Host name or IP")
+                    TextField("db.staging.example.net", text: $host.host)
+                        .boxed(focus: true)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    FieldName("Port")
+                    TextField("22", value: $host.port, format: .number.grouping(.never))
+                        .boxed()
+                }
+                .frame(width: 70)
             }
             HStack(spacing: 6) {
                 TextField("Or paste an ssh command: ssh -J bastion deploy@db -p 2222", text: $pasted)
@@ -370,6 +376,7 @@ struct HostEditorPanel: View {
     private var login: some View {
         Card {
             Text("Log in as").fontWeight(.semibold)
+            FieldName("User")
             HStack(spacing: 8) {
                 TextField("user", text: usesIdentity ? .constant(resolved.user) : $host.user)
                     .textFieldStyle(.plain)
@@ -439,7 +446,7 @@ struct HostEditorPanel: View {
             HStack(alignment: .center, spacing: 10) {
                 Text("Passwords can get you banned after a few typos. Switch to a key: one login, then never a password again.")
                     .font(.system(size: 12))
-                    .foregroundStyle(Color(red: 0.81, green: 0.88, blue: 1))
+                    .foregroundStyle(Look.bannerText)
                     .fixedSize(horizontal: false, vertical: true)
                 Button("Set up a key") {
                     if let saved = model.host(host.id) { model.keySetup = saved }
@@ -450,8 +457,8 @@ struct HostEditorPanel: View {
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 8)
-            .background(Color(red: 0.14, green: 0.20, blue: 0.31), in: RoundedRectangle(cornerRadius: 8))
-            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(red: 0.24, green: 0.36, blue: 0.54)))
+            .background(Look.banner, in: RoundedRectangle(cornerRadius: 8))
+            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Look.selectedEdge))
         case .agent:
             let presets = AgentPreset.available()
             HStack(spacing: 8) {
@@ -597,18 +604,52 @@ struct HostEditorPanel: View {
     }
 }
 
-/// The mockup's colours for the Terminal window's panels.
+/// The mockup's colours for the Terminal window's panels, with a light
+/// version of each so the window follows Appearance (System, Light, Dark).
 enum Look {
-    static let panel = Color(red: 0.133, green: 0.137, blue: 0.153)    // #222327
-    static let card = Color(red: 0.165, green: 0.169, blue: 0.188)     // #2a2b30
-    static let field = Color(red: 0.102, green: 0.106, blue: 0.118)    // #1a1b1e
-    static let edge = Color(red: 0.267, green: 0.275, blue: 0.298)     // #44464c
-    static let text = Color(red: 0.925, green: 0.925, blue: 0.941)
-    static let dim = Color(red: 0.639, green: 0.647, blue: 0.671)      // #a3a5ab
-    static let green = Color(red: 0.56, green: 0.88, blue: 0.64)       // #8fe0a4
-    static let amber = Color(red: 0.91, green: 0.77, blue: 0.42)
-    static let red = Color(red: 1.0, green: 0.61, blue: 0.58)
-    static let blue = Color(red: 0.184, green: 0.435, blue: 0.871)     // #2f6fde
+    private static func pair(_ dark: (Double, Double, Double), _ light: (Double, Double, Double)) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            let d = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let c = d ? dark : light
+            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
+        })
+    }
+    static let window = pair((0.110, 0.114, 0.125), (0.965, 0.965, 0.973))   // #1c1d20
+    static let panel = pair((0.133, 0.137, 0.153), (0.945, 0.945, 0.953))    // #222327
+    static let card = pair((0.165, 0.169, 0.188), (1, 1, 1))                 // #2a2b30
+    static let field = pair((0.102, 0.106, 0.118), (0.976, 0.976, 0.980))   // #1a1b1e
+    static let edge = pair((0.267, 0.275, 0.298), (0.80, 0.80, 0.82))       // #44464c
+    static let line = pair((0.23, 0.23, 0.25), (0.88, 0.88, 0.90))
+    static let text = pair((0.925, 0.925, 0.941), (0.11, 0.11, 0.12))
+    static let soft = pair((0.77, 0.78, 0.80), (0.27, 0.28, 0.30))
+    static let dim = pair((0.639, 0.647, 0.671), (0.42, 0.43, 0.46))        // #a3a5ab
+    static let green = pair((0.56, 0.88, 0.64), (0.10, 0.50, 0.24))         // #8fe0a4
+    static let amber = pair((0.91, 0.77, 0.42), (0.62, 0.42, 0.0))
+    static let red = pair((1.0, 0.61, 0.58), (0.75, 0.15, 0.13))
+    static let blue = Color(red: 0.184, green: 0.435, blue: 0.871)           // #2f6fde
+    static let selected = pair((0.165, 0.227, 0.333), (0.86, 0.91, 0.99))
+    static let selectedEdge = pair((0.24, 0.36, 0.54), (0.55, 0.69, 0.93))
+    static let banner = pair((0.14, 0.20, 0.31), (0.90, 0.94, 1.0))
+    static let bannerText = pair((0.81, 0.88, 1.0), (0.10, 0.22, 0.45))
+}
+
+/// System, Light or Dark for Tunnels' windows (Settings › General, and Aa
+/// in the terminal).
+enum Appearance: String, CaseIterable, Identifiable {
+    case system, light, dark
+    var id: String { rawValue }
+    var title: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
+    var scheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
+    static let key = "appearance"
+
+    static var current: Appearance {
+        Appearance(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .system
+    }
+
+    /// Every window of Tunnels, the panel included.
+    @MainActor func apply() {
+        NSApp.appearance = self == .system ? nil : NSAppearance(named: self == .light ? .aqua : .darkAqua)
+    }
 }
 
 /// A rounded section, as in the mockup.
@@ -636,7 +677,15 @@ extension View {
     }
 }
 
-/// "Label            value" in one field.
+/// A field's name, above the field.
+private struct FieldName: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 11, weight: .medium)).foregroundStyle(Look.dim) }
+}
+
+/// A field with its name above it, as in a form: the name is not part of
+/// the field, and what you type starts on the left.
 private struct InlineField<Trailing: View>: View {
     let label: String
     @Binding var text: String
@@ -644,14 +693,17 @@ private struct InlineField<Trailing: View>: View {
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
-        HStack(spacing: 8) {
-            Text(label).foregroundStyle(Look.dim)
-            TextField(placeholder, text: $text)
-                .textFieldStyle(.plain)
-                .multilineTextAlignment(.trailing)
-            trailing
+        VStack(alignment: .leading, spacing: 4) {
+            FieldName(label)
+            HStack(spacing: 6) {
+                TextField(placeholder, text: $text)
+                    .textFieldStyle(.plain)
+                    .foregroundStyle(Look.text)
+                trailing
+            }
+            .box()
         }
-        .box()
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -705,13 +757,13 @@ private struct OptionRow: View {
                 Spacer(minLength: 8)
                 if warn { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Look.amber).accessibilityLabel("Warning") }
                 Text(value).font(.system(size: 12)).foregroundStyle(set ? Look.text : Look.dim).lineLimit(1).truncationMode(.middle)
-                Text("›").foregroundStyle(Color(red: 0.43, green: 0.44, blue: 0.46))
+                Text("›").foregroundStyle(Look.dim)
             }
             .padding(.vertical, 8)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .top) { if !first { Rectangle().fill(Color(red: 0.23, green: 0.23, blue: 0.25)).frame(height: 1) } }
+        .overlay(alignment: .top) { if !first { Rectangle().fill(Look.line).frame(height: 1) } }
     }
 }
 

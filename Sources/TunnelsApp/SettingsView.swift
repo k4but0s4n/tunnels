@@ -38,10 +38,17 @@ struct GeneralSettings: View {
     @ObservedObject private var hotkey = PanelHotkey.shared
     @State private var cli = CommandLineTool.status()
 
+    @AppStorage(Appearance.key) private var appearance: Appearance = .system
+
     var body: some View {
         Form {
             Section {
                 Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+                Picker("Appearance", selection: $appearance) {
+                    ForEach(Appearance.allCases) { Text($0.title).tag($0) }
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: appearance) { _, a in a.apply() }
             }
             Section("Keyboard") {
                 Toggle(isOn: $hotkey.isOn) {

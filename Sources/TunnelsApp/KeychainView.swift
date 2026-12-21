@@ -41,8 +41,8 @@ struct KeychainPage: View {
                                 Text(uses(model.uses(of: k).count)).font(.system(size: 11.5)).foregroundStyle(Look.dim)
                             }
                             .padding(.horizontal, 10).padding(.vertical, 9)
-                            .background(on ? Color(red: 0.165, green: 0.227, blue: 0.333) : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Color(red: 0.24, green: 0.36, blue: 0.54) : Color(red: 0.2, green: 0.21, blue: 0.23)))
+                            .background(on ? Look.selected : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Look.selectedEdge : Look.line))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -66,7 +66,7 @@ struct KeychainPage: View {
                                     .font(.system(size: 11.5)).foregroundStyle(Look.dim)
                             }
                             .padding(.horizontal, 10).padding(.vertical, 9)
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Color(red: 0.2, green: 0.21, blue: 0.23)))
+                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Look.line))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -92,7 +92,7 @@ struct KeychainPage: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
-        .background(Color(red: 0.11, green: 0.114, blue: 0.125))
+        .background(Look.window)
         .onAppear { model.reloadKeys(); if selected == nil { selected = model.keys.first?.id } }
         .sheet(isPresented: $generating) { GenerateKeySheet { name in model.reloadKeys(); selected = SSHKeys.directory + "/" + name } }
         .sheet(item: $editingIdentity) { i in IdentitySheet(identity: i) }
@@ -161,7 +161,7 @@ private struct KeyDetail: View {
                     Text("Fingerprint").font(.system(size: 12)).foregroundStyle(Look.dim)
                     Text(fingerprint).font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
                     Text("Public key").font(.system(size: 12)).foregroundStyle(Look.dim).padding(.top, 6)
-                    Text(key.publicKey).font(.system(size: 12, design: .monospaced)).foregroundStyle(Color(red: 0.77, green: 0.78, blue: 0.8))
+                    Text(key.publicKey).font(.system(size: 12, design: .monospaced)).foregroundStyle(Look.soft)
                         .lineLimit(3).truncationMode(.middle).textSelection(.enabled)
                     HStack(spacing: 8) {
                         Button(copied ? "Copied" : "Copy public key") {
@@ -190,7 +190,7 @@ private struct KeyDetail: View {
                             .help("Opens Terminal to run ssh-keygen -p, then keeps the passphrase in your Keychain.")
                     }
                 }
-                .foregroundStyle(Color(red: 0.77, green: 0.78, blue: 0.8))
+                .foregroundStyle(Look.soft)
                 Card {
                     Text("Used by").fontWeight(.semibold)
                     let uses = model.uses(of: key)
