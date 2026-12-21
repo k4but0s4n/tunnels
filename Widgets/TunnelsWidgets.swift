@@ -30,7 +30,13 @@ enum Store {
     }
 
     static func wave(_ seed: Double, _ n: Int = 60) -> [Double] {
-        (0..<n).map { i in 400_000 + 300_000 * sin(Double(i) / 5 + seed) + Double(i) * 20_000 }
+        var out: [Double] = []
+        for i in 0..<n {
+            let x = Double(i)
+            let wave: Double = 300_000 * sin(x / 5 + seed)
+            out.append(400_000 + wave + x * 20_000)
+        }
+        return out
     }
 
     static let sample: WidgetSnapshot = {
