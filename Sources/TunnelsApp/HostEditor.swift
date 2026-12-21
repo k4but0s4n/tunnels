@@ -103,6 +103,8 @@ final class HostsModel: ObservableObject {
     /// The host in the editor panel (a copy until saved).
     @Published var draft: SavedHost?
     @Published var draftIsNew = false
+    /// The host list entry the settings were opened from, for Connect.
+    @Published var draftSource: HostList.Host?
     /// Typed in the editor; goes to the Keychain on save and is then cleared.
     @Published var draftPassword = ""
     @Published var keySetup: SavedHost?
@@ -127,6 +129,7 @@ final class HostsModel: ObservableObject {
     }
 
     func newHost(from quick: QuickHost? = nil) {
+        draftSource = nil
         let key = keys.first(where: { !$0.isSecurityKey })?.path ?? ""
         draft = SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: key)
         draftIsNew = true
@@ -151,6 +154,7 @@ final class HostsModel: ObservableObject {
 
     func cancel() {
         draft = nil
+        draftSource = nil
         draftPassword = ""
     }
 
@@ -180,6 +184,7 @@ final class HostsModel: ObservableObject {
         do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
         draftPassword = ""
         draft = nil
+        draftSource = nil
         reload()
         return nil
     }
@@ -260,7 +265,15 @@ struct HostEditorPanel: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(model.draftIsNew ? "New host" : host.name).font(.system(size: 15, weight: .bold))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(model.draftSource != nil ? model.draftSource!.name : model.draftIsNew ? "New host" : host.name)
+                        .font(.system(size: 15, weight: .bold))
+                    if let src = model.draftSource, src.saved == nil {
+                        Text(src.id.hasPrefix("config:") ? "From ~/.ssh/config · save it to keep these settings"
+                                                         : "A tunnel's server · save it to keep these settings")
+                            .font(.system(size: 11)).foregroundStyle(Look.dim)
+                    }
+                }
                 Spacer()
                 Button("Esc") { model.cancel() }
                     .keyboardShortcut(.cancelAction)
@@ -410,6 +423,7 @@ struct HostEditorPanel: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .box()
         case .password:
@@ -468,6 +482,7 @@ struct HostEditorPanel: View {
                 }
                 .menuStyle(.borderlessButton)
                 .menuIndicator(.hidden)
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .box()
             .task { await loadAgent() }
@@ -552,10 +567,22 @@ struct HostEditorPanel: View {
             HStack(spacing: 8) {
                 Text("Checks the server's identity first").font(.system(size: 12)).foregroundStyle(Look.dim)
                 Spacer()
-                Button("Save") { save(connect: false) }
-                Button("Save and connect") { save(connect: true) }
-                    .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.defaultAction)
+                if let src = model.draftSource, src.saved == nil {
+                    Button("Connect") { model.cancel(); TerminalModel.shared.open(src) }
+                    Button("Save") { save(connect: false) }
+                } else if let src = model.draftSource {
+                    Button("Save") { save(connect: false) }
+                    Button("Connect") { model.cancel(); TerminalModel.shared.open(src) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Save") { save(connect: false) }
+                }
+                if model.draftSource == nil || model.draftSource?.saved == nil {
+                    Button("Save and connect") { save(connect: true) }
+                        .buttonStyle(.borderedProminent)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
         }
         .padding(.horizontal, 18)

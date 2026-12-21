@@ -386,7 +386,10 @@ struct TerminalWindow: View {
 
     var body: some View {
         terminals
-        .frame(minWidth: 820, minHeight: 480)
+        .frame(minWidth: hosts.draft == nil ? 820 : 1180, minHeight: 560)
+        // Dark throughout, as in the mockups: the host list, the tabs and
+        // the panels match the terminal instead of the system's light look.
+        .preferredColorScheme(.dark)
         .toolbar {
             ToolbarItem(placement: .primaryAction) { pageLinks }
         }
@@ -441,16 +444,36 @@ struct TerminalWindow: View {
                                            description: Text("Or press ⌘K to connect to one by name, or + Host to save one with every option."))
                 }
             }
-            .inspector(isPresented: Binding(get: { hosts.draft != nil }, set: { if !$0 { hosts.cancel() } })) {
+            .frame(minWidth: 420, maxWidth: .infinity)
+            .safeAreaInset(edge: .trailing, spacing: 0) {
+                // The host's settings, on the right of the terminal, as in
+                // the mockup. A column of the window's own, so opening it
+                // never squeezes the host list.
                 if hosts.draft != nil {
-                    HostEditorPanel(host: Binding(get: { hosts.draft ?? SavedHost(host: "", user: "") },
-                                                  set: { hosts.draft = $0 }),
-                                    onConnect: { saved in
-                                        if let h = model.hostList().all.first(where: { $0.saved?.id == saved.id }) { model.open(h) }
-                                    })
-                    .inspectorColumnWidth(min: 420, ideal: 440, max: 520)
+                    HStack(spacing: 0) {
+                        Divider()
+                        HostEditorPanel(host: Binding(get: { hosts.draft ?? SavedHost(host: "", user: "") },
+                                                      set: { hosts.draft = $0 }),
+                                        onConnect: { saved in
+                                            if let h = model.hostList().all.first(where: { $0.saved?.id == saved.id }) { model.open(h) }
+                                        })
+                        .frame(width: 440)
+                    }
+                    .transition(.move(edge: .trailing))
                 }
             }
+    }
+
+    /// The host whose settings are open, else the one in the current tab.
+    private func isShown(_ h: HostList.Host) -> Bool {
+        if let d = hosts.draft { return hosts.draftSource?.id == h.id || h.saved?.id == d.id }
+        return model.current?.host.id == h.id
+    }
+
+    /// One click on a host: its settings on the right, with Connect.
+    private func showSettings(_ h: HostList.Host) {
+        if let s = h.saved, let own = hosts.host(s.id) { hosts.edit(own) } else { saveAsHost(h) }
+        hosts.draftSource = h
     }
 
     /// A host that isn't saved yet (a tunnel's server, ~/.ssh/config) as a
@@ -462,6 +485,8 @@ struct TerminalWindow: View {
         if t.keyPath.hasSuffix("_sk") { s.auth = .securityKey }
         hosts.draft = s
         hosts.draftIsNew = true
+        hosts.draftPassword = ""
+        hosts.draftSource = h
     }
 
     private var sidebar: some View {
@@ -483,7 +508,7 @@ struct TerminalWindow: View {
                 ForEach(shown, id: \.title) { section in
                     Section(section.title.uppercased()) {
                         ForEach(section.hosts) { h in
-                            Button { hosts.page = .hosts; model.open(h) } label: {
+                            Button { hosts.page = .hosts; showSettings(h) } label: {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(h.name).fontWeight(.medium)
                                     Text(h.detail + (h.saved?.auth == .password ? " · password" : ""))
@@ -493,8 +518,10 @@ struct TerminalWindow: View {
                                 .contentShape(Rectangle())
                             }
                             .buttonStyle(.plain)
+                            .simultaneousGesture(TapGesture(count: 2).onEnded { hosts.page = .hosts; hosts.cancel(); model.open(h) })
+                            .help("Click for its settings, double-click to connect")
                             .listRowBackground(
-                                model.current?.host.id == h.id
+                                isShown(h)
                                     ? AnyView(HStack(spacing: 0) {
                                         Rectangle().fill(Look.blue).frame(width: 3)
                                         Rectangle().fill(Color(red: 0.165, green: 0.227, blue: 0.333))
