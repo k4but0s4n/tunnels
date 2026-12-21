@@ -5,18 +5,22 @@ import Darwin
 import Glibc
 #endif
 
-/// The password in front of a share. It listens on 127.0.0.1, and the
-/// share's reverse forward points at it instead of the shared port. Each
-/// new connection must start with an HTTP request carrying the password
-/// (HTTP Basic: browsers show their own password box). Then the connection
-/// is passed through to the shared port as it is.
+/// What stands between a share's public side and the shared port. It
+/// listens on 127.0.0.1, and the share's reverse forward points at it
+/// instead of the port. It passes HTTP on one request at a time, so it can:
 ///
-/// The check is per connection. A browser that keeps a connection open
-/// sends the password on every request anyway. The password is never
-/// passed on: the Authorization header is taken out first.
+/// - ask for the share's password (HTTP Basic: browsers show their own
+///   password box) on every request, before anything reaches the port, and
+///   take the password out of the request;
+/// - record each request and its answer for the webhook inspector
+///   (`inspector`).
+///
+/// A WebSocket (or other upgrade) is checked on its first request and then
+/// passed through as it is. Traffic that isn't HTTP is passed through as it
+/// is when there is no password, and closed when there is one.
 ///
 /// Wrong passwords are counted: after `maxFailures` in `failureWindow`,
-/// every new connection gets "429 Too many tries" until the window passes,
+/// every new request gets "429 Too many tries" until the window passes,
 /// so a password can't be guessed quickly.
 public final class ShareGate: @unchecked Sendable {
     public static let realm = "Tunnels share"
@@ -26,7 +30,7 @@ public final class ShareGate: @unchecked Sendable {
     public var failureWindow: TimeInterval = 60
 
     private let lock = NSLock()
-    private var _password: String
+    private var _password: String?
     private var listener: Int32 = -1
     private var stopped = false
     private var clients: Set<Int32> = []
@@ -36,15 +40,22 @@ public final class ShareGate: @unchecked Sendable {
 
     /// The port the gate listens on (127.0.0.1).
     public private(set) var port: Int = 0
+    /// The shared port the gate passes requests to.
+    public var shared: Int { targetPort }
 
-    public init(password: String, targetPort: Int, now: @escaping () -> Date = Date.init) {
+    /// Every request that came through, for the webhook inspector.
+    public let inspector = ShareInspector()
+    /// How long a kept-alive connection may sit idle between requests.
+    public var idleTimeout: TimeInterval = 120
+
+    public init(password: String?, targetPort: Int, now: @escaping () -> Date = Date.init) {
         _password = password
         self.targetPort = targetPort
         self.now = now
     }
 
-    /// Changing it takes effect for the next connection; open ones stay.
-    public var password: String {
+    /// Changing it takes effect for the next request. nil: no password.
+    public var password: String? {
         get { lock.lock(); defer { lock.unlock() }; return _password }
         set { lock.lock(); _password = newValue; lock.unlock() }
     }
@@ -80,67 +91,7 @@ public final class ShareGate: @unchecked Sendable {
         for c in open { _ = shutdown(c, Int32(SHUT_RDWR)) }
     }
 
-    // MARK: Rules, kept apart from sockets for tests
-
-    public enum Verdict: Equatable {
-        /// Pass on these bytes (the head without the password) and go on.
-        case pass(Data)
-        case askPassword
-        case tooManyTries
-        case notHTTP
-    }
-
-    /// What to do with a connection whose first bytes are `head` (up to and
-    /// including the blank line).
-    public func judge(head: Data) -> Verdict {
-        lock.lock()
-        let t = now()
-        failures.removeAll { t.timeIntervalSince($0) >= failureWindow }
-        let blocked = failures.count >= maxFailures
-        let pw = _password
-        lock.unlock()
-        if blocked { return .tooManyTries }
-        // Only the headers are read as text; body bytes that came along
-        // are passed on untouched.
-        let end = Data("\r\n\r\n".utf8)
-        guard let r = head.range(of: end), let parsed = Self.parse(Data(head[head.startIndex..<r.lowerBound])) else { return .notHTTP }
-        if let given = parsed.password, Self.same(given, pw) {
-            return .pass(parsed.withoutAuthorization + end + Data(head[r.upperBound...]))
-        }
-        if parsed.password != nil {
-            lock.lock(); failures.append(t); lock.unlock()
-        }
-        return .askPassword
-    }
-
-    struct Head {
-        var password: String?
-        var withoutAuthorization: Data
-    }
-
-    /// Reads the request line and headers (without the blank line). nil if
-    /// it isn't HTTP.
-    static func parse(_ head: Data) -> Head? {
-        let text = String(decoding: head, as: UTF8.self)
-        var lines = text.components(separatedBy: "\r\n")
-        guard let first = lines.first, first.split(separator: " ").count == 3,
-              first.hasSuffix("HTTP/1.1") || first.hasSuffix("HTTP/1.0") else { return nil }
-        var password: String?
-        lines.removeAll { line in
-            guard let colon = line.firstIndex(of: ":"),
-                  line[..<colon].trimmingCharacters(in: .whitespaces).lowercased() == "authorization" else { return false }
-            let value = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            let parts = value.split(separator: " ", maxSplits: 1)
-            if parts.count == 2, parts[0].lowercased() == "basic",
-               let d = Data(base64Encoded: String(parts[1])),
-               let creds = String(data: d, encoding: .utf8), let c = creds.firstIndex(of: ":") {
-                // Any user name: people only get the password.
-                password = String(creds[creds.index(after: c)...])
-            }
-            return true
-        }
-        return Head(password: password, withoutAuthorization: Data(lines.joined(separator: "\r\n").utf8))
-    }
+    // MARK: Rules
 
     /// Compares without stopping at the first difference.
     static func same(_ a: String, _ b: String) -> Bool {
@@ -197,55 +148,146 @@ public final class ShareGate: @unchecked Sendable {
     }
 
     private func serve(_ client: Int32) {
+        var upstream: Int32 = -1
         defer {
-            lock.lock(); clients.remove(client); lock.unlock()
+            lock.lock(); clients.remove(client); if upstream >= 0 { clients.remove(upstream) }; lock.unlock()
+            if upstream >= 0 { DemandRelay.closeFD(upstream) }
             DemandRelay.closeFD(client)
         }
-        guard let head = readHead(client) else { return }
-        switch judge(head: head) {
-        case .askPassword: write(client, Self.askPasswordResponse); return
-        case .tooManyTries: write(client, Self.tooManyResponse); return
-        case .notHTTP: return
-        case .pass(let bytes):
-            guard let up = DemandRelay.connectLocal(port: targetPort) ?? Self.connectLoopback6(port: targetPort) else {
-                write(client, Self.notReachableResponse)
+        let fromClient = SocketReader(client)
+        var upReader: SocketReader?
+        var first = true
+        while true {
+            fromClient.setTimeout(first ? headTimeout : idleTimeout)
+            guard let headData = fromClient.readHead() else { return }
+            guard var head = HTTPHead.parse(headData), head.isRequest, let framing = head.requestFraming else {
+                // Not HTTP: as it is, unless a password is asked.
+                if first, password == nil, let up = connectTarget() {
+                    upstream = up
+                    lock.lock(); clients.insert(up); lock.unlock()
+                    guard Wire.write(up, headData + Data("\r\n\r\n".utf8) + fromClient.takeBuffer()) else { return }
+                    passThrough(client, up)
+                }
                 return
             }
-            DemandRelay.noSigPipe(up)
-            lock.lock(); clients.insert(up); lock.unlock()
-            if !write(up, bytes) { lock.lock(); clients.remove(up); lock.unlock(); DemandRelay.closeFD(up); return }
-            let done = DispatchSemaphore(value: 0)
-            Thread {
-                DemandRelay.pump(from: up, to: client)
-                done.signal()
-            }.start()
-            DemandRelay.pump(from: client, to: up)
-            done.wait()
-            lock.lock(); clients.remove(up); lock.unlock()
-            DemandRelay.closeFD(up)
+            first = false
+            let started = now()
+            let given = Self.password(in: head)
+            head.remove("authorization")
+            switch check(given) {
+            case .tooMany:
+                Wire.write(client, Self.tooManyResponse)
+                record(head, framing: .none, reader: nil, status: 429, started: started, refused: true)
+                return
+            case .ask:
+                Wire.write(client, Self.askPasswordResponse)
+                record(head, framing: .none, reader: nil, status: 401, started: started, refused: true)
+                return
+            case .ok:
+                break
+            }
+            if head.value("expect")?.lowercased() == "100-continue" {
+                // Answered here; the port gets the whole request at once.
+                head.remove("expect")
+                guard Wire.write(client, Data("HTTP/1.1 100 Continue\r\n\r\n".utf8)) else { return }
+            }
+            if upstream < 0 {
+                guard let up = connectTarget() else {
+                    Wire.write(client, Self.notReachableResponse)
+                    record(head, framing: framing, reader: fromClient, status: 502, started: started, refused: false)
+                    return
+                }
+                upstream = up
+                lock.lock(); clients.insert(up); lock.unlock()
+                upReader = SocketReader(up)
+            }
+            guard let up = upReader else { return }
+            let upgrade = head.value("upgrade") != nil && head.connectionHas("upgrade")
+            guard Wire.write(upstream, head.bytes),
+                  let sent = Wire.copyBody(framing, from: fromClient, to: upstream, keep: ShareInspector.bodyLimit) else { return }
+            // The answer; informational ones (but 101) are passed on first.
+            var answer: HTTPHead
+            repeat {
+                guard let d = up.readHead(), let h = HTTPHead.parse(d), !h.isRequest else {
+                    Wire.write(client, Self.notReachableResponse)
+                    inspector.record(.init(time: started, method: head.method, path: head.target,
+                                           requestHeaders: Self.headers(head), requestBody: sent.kept, requestSize: sent.size,
+                                           status: 0, duration: now().timeIntervalSince(started)))
+                    return
+                }
+                answer = h
+                if (100..<200).contains(h.status) && h.status != 101 {
+                    guard Wire.write(client, h.bytes) else { return }
+                }
+            } while (100..<200).contains(answer.status) && answer.status != 101
+            guard Wire.write(client, answer.bytes) else { return }
+            let back = Wire.copyBody(answer.responseFraming(method: head.method), from: up, to: client, keep: ShareInspector.bodyLimit)
+            inspector.record(.init(time: started, method: head.method, path: head.target,
+                                   requestHeaders: Self.headers(head), requestBody: sent.kept, requestSize: sent.size,
+                                   status: answer.status, responseHeaders: Self.headers(answer),
+                                   responseBody: back?.kept ?? Data(), responseSize: back?.size ?? 0,
+                                   duration: now().timeIntervalSince(started)))
+            if answer.status == 101 && upgrade {
+                guard Wire.write(client, up.takeBuffer()), Wire.write(upstream, fromClient.takeBuffer()) else { return }
+                passThrough(client, upstream)
+                return
+            }
+            guard back != nil,
+                  answer.responseFraming(method: head.method) != .untilClose,
+                  !head.connectionHas("close"), !answer.connectionHas("close"),
+                  !head.startLine.hasSuffix("HTTP/1.0") else { return }
         }
     }
 
-    /// Reads up to the end of the headers (the blank line) and the bytes of
-    /// the body that came with them. nil on a timeout, EOF or 32 KB of headers.
-    private func readHead(_ fd: Int32) -> Data? {
-        var tv = timeval(tv_sec: Int(headTimeout), tv_usec: 0)
-        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
-        defer {
-            var zero = timeval(tv_sec: 0, tv_usec: 0)
-            setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &zero, socklen_t(MemoryLayout<timeval>.size))
-        }
-        var data = Data()
-        var buf = [UInt8](repeating: 0, count: 4096)
-        let end = Data("\r\n\r\n".utf8)
-        while data.count < 32 * 1024 {
-            let n = read(fd, &buf, buf.count)
-            if n < 0 && errno == EINTR { continue }
-            if n <= 0 { return nil }
-            data.append(contentsOf: buf[0..<n])
-            if data.range(of: end) != nil { return data }
-        }
-        return nil
+    enum Check: Equatable { case ok, ask, tooMany }
+
+    /// Whether a request with this password (nil: none) may go through.
+    /// A wrong one counts toward the limit; a missing one doesn't.
+    func check(_ given: String?) -> Check {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let pw = _password else { return .ok }
+        let t = now()
+        failures.removeAll { t.timeIntervalSince($0) >= failureWindow }
+        if failures.count >= maxFailures { return .tooMany }
+        guard let given else { return .ask }
+        if Self.same(given, pw) { return .ok }
+        failures.append(t)
+        return .ask
+    }
+
+    static func password(in head: HTTPHead) -> String? {
+        guard let v = head.value("authorization") else { return nil }
+        let parts = v.split(separator: " ", maxSplits: 1)
+        guard parts.count == 2, parts[0].lowercased() == "basic",
+              let d = Data(base64Encoded: String(parts[1])),
+              let creds = String(data: d, encoding: .utf8), let c = creds.firstIndex(of: ":") else { return nil }
+        // Any user name: people only get the password.
+        return String(creds[creds.index(after: c)...])
+    }
+
+    static func headers(_ h: HTTPHead) -> [ShareInspector.Header] { h.headers.map { .init($0.name, $0.value) } }
+
+    /// A refused or failed request: what came in, nothing from the port.
+    private func record(_ head: HTTPHead, framing: HTTPHead.Framing, reader: SocketReader?, status: Int, started: Date, refused: Bool) {
+        inspector.record(.init(time: started, method: head.method, path: head.target, requestHeaders: Self.headers(head),
+                               requestBody: Data(), status: status, duration: now().timeIntervalSince(started), refused: refused))
+    }
+
+    private func connectTarget() -> Int32? {
+        guard let fd = DemandRelay.connectLocal(port: targetPort) ?? Self.connectLoopback6(port: targetPort) else { return nil }
+        DemandRelay.noSigPipe(fd)
+        return fd
+    }
+
+    private func passThrough(_ a: Int32, _ b: Int32) {
+        let done = DispatchSemaphore(value: 0)
+        Thread {
+            DemandRelay.pump(from: b, to: a)
+            done.signal()
+        }.start()
+        DemandRelay.pump(from: a, to: b)
+        done.wait()
     }
 
     /// Dev servers that listen on "localhost" sometimes take only ::1.
@@ -261,19 +303,6 @@ public final class ShareGate: @unchecked Sendable {
         }
         if r != 0 { DemandRelay.closeFD(fd); return nil }
         return fd
-    }
-
-    @discardableResult
-    private func write(_ fd: Int32, _ d: Data) -> Bool {
-        var off = 0
-        let bytes = [UInt8](d)
-        while off < bytes.count {
-            let w = bytes.withUnsafeBytes { send(fd, $0.baseAddress! + off, bytes.count - off, DemandRelay.sendFlags) }
-            if w < 0 && errno == EINTR { continue }
-            if w <= 0 { return false }
-            off += w
-        }
-        return true
     }
 }
 

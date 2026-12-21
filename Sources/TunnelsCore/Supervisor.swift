@@ -132,7 +132,7 @@ public final class Supervisor {
                 if let r = runners[t.id] {
                     let old = r.tunnel
                     r.tunnel = t
-                    if let pw = t.sharePassword, !pw.isEmpty { r.gate?.password = pw }
+                    r.gate?.password = t.sharePassword.flatMap { $0.isEmpty ? nil : $0 }
                     if t.paused && !old.paused {
                         pauseRunner(r)
                     } else if !t.paused && old.paused {
@@ -233,6 +233,11 @@ public final class Supervisor {
             }
             return out
         }
+    }
+
+    /// The requests that reached a share, while it runs.
+    public func inspector(_ id: UUID) -> (inspector: ShareInspector, port: Int)? {
+        sync { runners[id]?.gate.map { ($0.inspector, $0.shared) } }
     }
 
     /// Pids of every live child (for tests and the quit check).
@@ -415,9 +420,9 @@ public final class Supervisor {
         } else {
             stopRelay(r)
         }
-        if let pw = r.tunnel.sharePassword, let f = r.tunnel.forwards.first(where: { $0.kind == .remote }) {
+        if r.tunnel.isShare, let f = r.tunnel.forwards.first(where: { $0.kind == .remote }) {
             if r.gate == nil {
-                let g = ShareGate(password: pw, targetPort: f.targetPort, now: now)
+                let g = ShareGate(password: r.tunnel.sharePassword, targetPort: f.targetPort, now: now)
                 do { try g.start() } catch { fail(r, "\(error)"); return }
                 r.gate = g
             }
@@ -460,7 +465,8 @@ public final class Supervisor {
             relay.setInner(maps)
         }
         if let g = r.gate, let i = launched.forwards.firstIndex(where: { $0.kind == .remote }) {
-            // Visitors reach the password gate, and only it reaches the port.
+            // Visitors reach the gate (password, inspector), and only it
+            // reaches the port.
             launched.forwards[i].targetHost = "127.0.0.1"
             launched.forwards[i].targetPort = g.port
         }

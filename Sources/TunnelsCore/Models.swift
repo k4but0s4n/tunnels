@@ -343,6 +343,14 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// The public address of a share, if this tunnel is one.
     public var publicURL: String? { forwards.first { $0.kind == .remote && $0.publicURL != nil }?.publicURL }
 
+    /// A share (through a server or a relay) of a port on this computer:
+    /// it runs behind a `ShareGate`, for the password and the inspector.
+    public var isShare: Bool {
+        guard shareRelay != nil || publicURL != nil,
+              let f = forwards.first(where: { $0.kind == .remote }) else { return false }
+        return ["localhost", "127.0.0.1", "::1"].contains(f.targetHost.lowercased())
+    }
+
     /// The forwards an on-demand tunnel listens for itself: from this
     /// computer (local and SOCKS).
     public var demandForwards: [Forward] { forwards.filter { $0.kind != .remote } }
@@ -371,9 +379,8 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         // Where it may run is the supervisor's call, not ssh's: no restart.
         t.networkRule = nil
         t.stopsAt = nil
-        // A new password applies to the next visitor without a restart;
-        // turning it on or off changes where the forward points, so that does.
-        if t.sharePassword != nil { t.sharePassword = "" }
+        // The share's gate takes a new password (or none) at once.
+        t.sharePassword = nil
         for i in t.forwards.indices { t.forwards[i].web = nil; t.forwards[i].publicURL = nil }
         return t
     }

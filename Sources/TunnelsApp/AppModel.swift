@@ -143,6 +143,7 @@ final class AppModel: ObservableObject {
         case ports(UUID)
         case share(UUID)
         case relayShare
+        case inspector(UUID)
         case trust(TrustTarget)
     }
 
@@ -159,6 +160,7 @@ final class AppModel: ObservableObject {
         case .ports(let id): openWindow(id: "ports", value: id)
         case .share(let id): openWindow(id: "share", value: id)
         case .relayShare: openWindow(id: "relay-share")
+        case .inspector(let id): openWindow(id: "inspector", value: id)
         case .trust(let t): openWindow(id: "trust", value: t)
         }
     }
