@@ -127,7 +127,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.now = Date()
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
-                if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic() }
+                if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
                 if Int(self.now.timeIntervalSince1970) % 60 == 0 { WidgetBridge.shared.update(self) }
                 if self.tunnels.contains(where: { $0.stopsAt != nil }) {
                     for t in self.manager.expireShares(now: self.now) { Notifier.shared.post(.shareEnded(t)) }
@@ -860,6 +860,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func post(_ n: Notice) {
+        WidgetBridge.shared.event(n.title)
         let back = n.title.hasSuffix(" is back up")
         let model = AppModel.shared
         if back ? !model.notifyBack : !model.notifyStops { return }

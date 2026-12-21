@@ -329,7 +329,7 @@ struct TerminalPane: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TunnelsTerminalView {
         let v = TunnelsTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
-        MainActor.assumeIsolated { TerminalModel.shared.style(v, host: tab.host.saved) }
+        MainActor.assumeIsolated { TerminalModel.shared.style(v, host: self.tab.host.saved) }
         var sniffer = PortSniffer()
         let tab = self.tab
         v.onOutput = { text in

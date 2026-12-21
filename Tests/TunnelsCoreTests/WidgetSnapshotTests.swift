@@ -2,61 +2,78 @@ import XCTest
 @testable import TunnelsCore
 
 final class WidgetSnapshotTests: XCTestCase {
-    private func tunnel(_ name: String, share: Bool = false, stopsAt: Date? = nil) -> Tunnel {
-        Tunnel(name: name, host: "h", user: "u", keyPath: "/k",
-               forwards: [share ? .remote(8080, 3000) : .local(5432, 5432)],
-               stopsAt: stopsAt, shareRelay: share ? "localhost.run" : nil)
-    }
+    let now = Date(timeIntervalSince1970: 1_800_000_000)
 
-    func testRowsAndCountsMatchTheMockup() {
-        let now = Date(timeIntervalSince1970: 100_000)
-        let db = tunnel("Staging DB"), share = tunnel("Share :3000", share: true, stopsAt: now.addingTimeInterval(48 * 60))
-        let web = tunnel("Cloud web"), broken = tunnel("Broken"), waiting = tunnel("Later")
-        let states: [UUID: TunnelState] = [
-            db.id: .up(since: now.addingTimeInterval(-12 * 60)),
-            share.id: .up(since: now.addingTimeInterval(-60)),
-            web.id: .paused,
-            broken.id: .failed(message: "The server refused the key."),
-            waiting.id: .offline,
-        ]
-        let s = WidgetSnapshot.make([web, db, waiting, share, broken], state: { states[$0]! },
-                                    shareURL: { _ in "https://abc.lhr.life" }, now: now)
-        XCTAssertEqual(s.rows.map(\.name), ["Broken", "Share :3000", "Staging DB", "Later", "Cloud web"])
-        XCTAssertEqual(s.rows[1].status, "48 min left")
-        XCTAssertEqual(s.rows[1].action, "Copy link")
-        XCTAssertEqual(s.rows[1].link, "tunnels://copy-link/Share%20:3000")
-        XCTAssertEqual(s.rows[2].status, "Up · 12 min")
-        XCTAssertEqual(s.rows[2].action, "Pause")
-        XCTAssertEqual(s.rows[2].link, "tunnels://pause/Staging%20DB")
-        XCTAssertEqual(s.rows[4].action, "Resume")
-        XCTAssertEqual(s.rows[0].action, "Reconnect")
-        XCTAssertNil(s.rows[3].action)
-        XCTAssertEqual(s.rows[3].status, "Waiting for the network")
-        XCTAssertEqual([s.up, s.shared, s.paused, s.failed], [1, 1, 1, 1])
-        XCTAssertEqual(s.headline.label, "! failed")
-        XCTAssertEqual(s.detail, "✓ 2 up · ❙❙ 1 paused · ↗ 1 shared")
-    }
-
-    func testSmallWidgetLineWithoutProblems() {
-        let a = tunnel("a"), b = tunnel("b"), c = tunnel("c"), p = tunnel("p"), sh = tunnel("s", share: true)
-        let now = Date()
-        let st: [UUID: TunnelState] = [a.id: .up(since: now), b.id: .up(since: now), c.id: .up(since: now),
-                                       p.id: .paused, sh.id: .up(since: now)]
-        let s = WidgetSnapshot.make([a, b, c, p, sh], state: { st[$0]! }, shareURL: { _ in nil }, now: now)
-        XCTAssertEqual(s.headline.count, 4)
-        XCTAssertEqual(s.headline.label, "✓ up")
-        XCTAssertEqual(s.detail, "❙❙ 1 paused · ↗ 1 shared")
-        // A share whose address isn't known yet offers Pause, not Copy link.
-        XCTAssertEqual(s.rows.first { $0.name == "s" }?.action, "Pause")
-        XCTAssertEqual(WidgetSnapshot.make([], state: { _ in .paused }, shareURL: { _ in nil }).detail, "No tunnels yet")
-    }
-
-    func testEveryMarkHasASymbolAndTheFileRoundTrips() throws {
-        for m in [WidgetSnapshot.Mark.up, .shared, .paused, .failed, .waiting] { XCTAssertFalse(m.symbol.isEmpty) }
-        let t = tunnel("x/y?z")
-        let s = WidgetSnapshot.make([t], state: { _ in .paused }, shareURL: { _ in nil }, now: Date(timeIntervalSince1970: 5))
-        XCTAssertEqual(s.rows[0].link, "tunnels://resume/x%2Fy%3Fz")
+    func testRichRowsSharesAndTotals() throws {
+        let db = Tunnel(name: "Staging DB", host: "db", user: "u", keyPath: "/k", forwards: [.local(5433, 5432)])
+        var share = Tunnel(name: "Share 3000", host: "relay", user: "u", keyPath: "/k",
+                           forwards: [Forward(kind: .remote, listenPort: 80, targetHost: "localhost", targetPort: 3000)])
+        share.shareRelay = "localhost.run"
+        share.stopsAt = now.addingTimeInterval(72 * 60)
+        var paused = Tunnel(name: "Cloud web", host: "c", user: "u", keyPath: "/k", forwards: [.local(8080, 80)])
+        paused.paused = true
+        var x = WidgetSnapshot.Extras()
+        x.live[db.id] = (3, 1_100_000, 20_000)
+        x.live[share.id] = (1, 1_300_000, 160_000)
+        x.history[db.id] = [1, 2, 3]
+        x.requests[share.id] = 42
+        x.openTitle[db.id] = "Open psql"
+        x.shells = [.init(name: "staging", tabs: 2, link: "tunnels://terminal")]
+        x.events = (0..<9).map { .init(at: now, text: "e\($0)") }
+        let states: [UUID: TunnelState] = [db.id: .up(since: now.addingTimeInterval(-7200)),
+                                           share.id: .up(since: now), paused.id: .paused]
+        let s = WidgetSnapshot.make([db, share, paused], state: { states[$0]! },
+                                    shareURL: { _ in "https://4f2a9c.lhr.life" }, now: now, extras: x)
+        XCTAssertEqual(s.rows.map(\.name), ["Share 3000", "Staging DB", "Cloud web"])
+        let r = s.rows[1]
+        XCTAssertEqual(r.detail, "localhost:5433 → localhost:5432")
+        XCTAssertEqual(r.connectionsText, "3 conn")
+        XCTAssertEqual(r.open?.title, "Open psql")
+        XCTAssertEqual(r.open?.url, "tunnels://open-forward/Staging%20DB")
+        XCTAssertEqual(r.shell?.url, "tunnels://shell/Staging%20DB")
+        XCTAssertEqual(r.traffic, [1, 2, 3])
+        XCTAssertNil(s.rows[2].open, "a paused tunnel has nothing to open")
+        XCTAssertEqual(s.rows[0].detail, "4f2a9c.lhr.life")
+        XCTAssertEqual(s.rows[0].status, "42 req · 1 h 12 min left")
+        XCTAssertNil(s.rows[0].shell)
+        XCTAssertEqual(s.shares.count, 1)
+        XCTAssertEqual(s.shares[0].name, "localhost:3000")
+        XCTAssertEqual(s.shares[0].requests, 42)
+        XCTAssertEqual(s.down, 2_400_000)
+        XCTAssertEqual(s.upload, 180_000)
+        XCTAssertEqual(s.total, 2)
+        XCTAssertEqual(s.events.count, 6)
+        // Round trip, and an old file still reads.
         XCTAssertEqual(WidgetSnapshot.decode(try s.encoded()), s)
-        XCTAssertNil(WidgetSnapshot.decode(Data("{}".utf8)))
+        let old = #"{"rows":[],"up":1,"paused":0,"shared":0,"failed":0,"at":"2027-01-15T08:00:00Z"}"#
+        XCTAssertEqual(WidgetSnapshot.decode(Data(old.utf8))?.up, 1)
+        XCTAssertEqual(WidgetSnapshot.decode(Data(old.utf8))?.history, [])
+    }
+
+    func testFormatting() {
+        XCTAssertEqual(WidgetSnapshot.speed(2_400_000), "2.4 MB/s")
+        XCTAssertEqual(WidgetSnapshot.speed(180_000), "180 KB/s")
+        XCTAssertEqual(WidgetSnapshot.speed(12), "12 B/s")
+        XCTAssertEqual(WidgetSnapshot.left(now.addingTimeInterval(72 * 60), now: now), "1 h 12 min")
+        XCTAssertEqual(WidgetSnapshot.left(now.addingTimeInterval(30), now: now), "under a minute")
+        XCTAssertEqual(WidgetSnapshot.normalized([]).count, 20)
+        let n = WidgetSnapshot.normalized(Array(repeating: 0, count: 30) + Array(repeating: 10, count: 30))
+        XCTAssertEqual(n.count, 20)
+        XCTAssertEqual(n.last, 1)
+        XCTAssertEqual(n.first, 0.05)
+    }
+
+    func testMinuteHistory() {
+        var h = MinuteHistory(minutes: 60)
+        let id = UUID()
+        let base = Date(timeIntervalSince1970: 60 * 1000)
+        h.add(id, 10, at: base)
+        h.add(id, 30, at: base.addingTimeInterval(20))
+        h.add(id, 5, at: base.addingTimeInterval(180))
+        XCTAssertEqual(h.values(id, at: base.addingTimeInterval(180)), [20, 0, 0, 5])
+        h.add(id, 1, at: base.addingTimeInterval(3600 * 2))
+        XCTAssertEqual(h.values(id, at: base.addingTimeInterval(3600 * 2)), [1], "older than an hour is gone")
+        h.forget(except: [])
+        XCTAssertEqual(h.values(id, at: base), [])
     }
 }

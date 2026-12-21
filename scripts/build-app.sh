@@ -141,6 +141,36 @@ for a in $ARCHS; do
   wbins+=("build/TunnelsWidgets-$a")
 done
 lipo -create "${wbins[@]}" -output "$WEX/Contents/MacOS/TunnelsWidgets"
+# The "One tunnel" widget is picked in Edit Widget through an App Intent,
+# which macOS reads from the extension's Metadata.appintents (as above).
+WIDGET_SOURCES=(Widgets/TunnelsWidgets.swift Sources/TunnelsCore/WidgetSnapshot.swift)
+mkdir -p "$WEX/Contents/Resources"
+if xcrun swiftc -typecheck -wmo -parse-as-library -application-extension -module-name TunnelsWidgets \
+     -target "$FIRST_ARCH-apple-macos14.0" -sdk "$SDK" \
+     -emit-const-values-path "$INTENTS_TMP/TunnelsWidgets.swiftconstvalues" \
+     -Xfrontend -const-gather-protocols-file -Xfrontend "$INTENTS_TMP/protocols.json" \
+     "${WIDGET_SOURCES[@]}" 2> "$INTENTS_TMP/widgets-typecheck.log" \
+   && [ -s "$INTENTS_TMP/TunnelsWidgets.swiftconstvalues" ]; then
+  wsrc_args=(); for f in "${WIDGET_SOURCES[@]}"; do wsrc_args+=(--source-files "$f"); done
+  if xcrun appintentsmetadataprocessor \
+       --toolchain-dir "$TOOLCHAIN" --sdk-root "$SDK" --module-name TunnelsWidgets \
+       --deployment-target 14.0 --target-triple "$FIRST_ARCH-apple-macos14.0" \
+       --output "$WEX/Contents/Resources" --binary-file "$WEX/Contents/MacOS/TunnelsWidgets" \
+       --compile-time-extraction "${wsrc_args[@]}" \
+       --swift-const-vals "$INTENTS_TMP/TunnelsWidgets.swiftconstvalues" \
+       --xcode-version "$(xcodebuild -version | awk 'NR==2{print $3}')" > "$INTENTS_TMP/widgets-metadata.log" 2>&1 \
+     && [ -d "$WEX/Contents/Resources/Metadata.appintents" ]; then
+    echo "Widgets: Edit Widget metadata written"
+  else
+    echo "warning: the One tunnel widget can't be configured: appintentsmetadataprocessor failed:" >&2
+    tail -20 "$INTENTS_TMP/widgets-metadata.log" >&2
+    [ "$SIGN_IDENTITY" = "-" ] || exit 1
+  fi
+else
+  echo "warning: the One tunnel widget can't be configured: its constant values could not be listed:" >&2
+  tail -20 "$INTENTS_TMP/widgets-typecheck.log" >&2
+  [ "$SIGN_IDENTITY" = "-" ] || exit 1
+fi
 sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD_NUMBER/" \
     -e "s/__APP_GROUP__/$APP_GROUP/" Widgets/Info.plist > "$WEX/Contents/Info.plist"
 plutil -lint "$WEX/Contents/Info.plist" >/dev/null

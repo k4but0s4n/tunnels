@@ -156,6 +156,9 @@ enum PanelOpener {
 ///     tunnels://pause-all             tunnels://resume-all
 ///     tunnels://open                  (the panel)
 ///     tunnels://copy-link/NAME        (a share's public address)
+///     tunnels://open-forward/NAME     (the first forward, in its app)
+///     tunnels://shell/NAME            (a terminal tab on its server)
+///     tunnels://terminal              tunnels://quick-share
 ///
 /// Each goes through the same control requests as the `tunnels` command, so
 /// the login limit and every other rule still apply.
@@ -173,6 +176,19 @@ enum TunnelsURL {
         case "pause-all", "resume-all":
             report(model.manager.handle(ControlRequest(command: action)), model: model)
             return
+        case "terminal":
+            model.show(.terminal(nil))
+            return
+        case "quick-share":
+            model.show(.quickShare)
+            return
+        case "open-forward", "shell":
+            guard let t = try? model.manager.find(name) else { model.showToast("Tunnels has no tunnel called \(name)"); return }
+            if action == "shell" { model.show(.terminal(t.id)); return }
+            guard model.state(t.id).isUp, let f = t.forwards.first(where: { $0.kind == .local }) else {
+                model.showToast("\(t.name) isn't up, so there's nothing to open"); return
+            }
+            model.openInApp(f)
         case "copy-link":
             guard let t = try? model.manager.find(name) else { model.showToast("Tunnels has no tunnel called \(name)"); return }
             guard let address = model.shareAddress(t) else { model.showToast("\(t.name) has no public address right now"); return }
