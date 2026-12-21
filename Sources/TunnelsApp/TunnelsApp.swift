@@ -21,7 +21,20 @@ struct TrustTarget: Codable, Hashable {
     var tunnelID: UUID?
 }
 
+/// Tunnels is also ssh's askpass helper for terminal hosts that log in with
+/// a password: ssh starts this same program with TUNNELS_ASKPASS_ACCOUNT
+/// set, and it prints that one Keychain item, then exits, without starting
+/// the app.
 @main
+enum Main {
+    static func main() {
+        if let account = ProcessInfo.processInfo.environment[SSHCommandBuilder.askpassAccountVariable] {
+            exit(Askpass.run(account: account))
+        }
+        TunnelsApp.main()
+    }
+}
+
 struct TunnelsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared

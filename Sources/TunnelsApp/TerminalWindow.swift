@@ -130,7 +130,9 @@ final class TerminalModel: ObservableObject {
         let config = SSHConfig.load()
         let fromConfig = config.hostAliases.map { config.tunnel(from: $0).0 }
         let up = Set(app.tunnels.filter { app.state($0.id).isUp }.map(\.id))
-        return HostList.make(tunnels: app.tunnels, config: fromConfig, up: up, recents: recents.load())
+        let hosts = HostsModel.shared
+        return HostList.make(tunnels: app.tunnels, config: fromConfig, up: up, recents: recents.load(),
+                             saved: hosts.hosts.map { $0.resolved(hosts.identities) })
     }
 
     /// Opens `host` in a new tab, or as a split of the current tab.
@@ -168,14 +170,22 @@ final class TerminalModel: ObservableObject {
     /// The ssh arguments for one terminal of `tab`, or nil (with the reason
     /// on the tab) when it can't connect now.
     func plan(for tab: TerminalTab) -> [String]? {
+        let saved = tab.host.saved
+        // A saved host's own session choice wins over the window's.
+        let reattach = saved.map(\.reattachMode).flatMap { $0 == .off ? nil : $0 } ?? self.reattach
         let command = reattach.command
-        switch AppModel.shared.supervisor.terminalPlan(for: tab.host.server, command: command) {
+        if let h = saved, h.auth == .password, !TerminalKeychain.has(h.keychainAccount) {
+            tab.phase = .refused("No password saved for \(h.name). Edit the host and type it: it goes to your Mac's Keychain.")
+            return nil
+        }
+        switch AppModel.shared.supervisor.terminalPlan(for: tab.host.server, command: command, saved: saved) {
         case .reuse(let args, let via, let cp):
             tab.note = reattach.note + "reused " + via
             tab.controlPath = cp
             return args
         case .login(let args, let cp):
-            tab.note = reattach.note + "one login (counts toward 3 in 10 min)"
+            tab.note = reattach.note + (saved?.auth == .password ? "one password login, one try (counts toward 3 in 10 min)"
+                                                                  : "one login (counts toward 3 in 10 min)")
             tab.controlPath = cp
             return args
         case .refused(let why):
@@ -227,20 +237,39 @@ final class TerminalModel: ObservableObject {
         }).sorted()
     }
 
-    var font: NSFont {
-        let size = CGFloat(TerminalFont.clamp(fontSize))
-        if !fontName.isEmpty, let f = NSFont(name: fontName, size: size) { return f }
+    var font: NSFont { font(for: nil) }
+
+    func font(for host: SavedHost?) -> NSFont {
+        let size = CGFloat(TerminalFont.clamp(host?.fontSize ?? fontSize))
+        let name = host?.font ?? fontName
+        if !name.isEmpty, let f = NSFont(name: name, size: size) { return f }
         return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
     }
 
-    /// Puts the chosen theme and font on a terminal.
-    func style(_ v: TunnelsTerminalView) {
-        let theme = TerminalTheme.named(themeName)
+    /// A saved host's startup snippet, once its shell is up.
+    func startup(_ tab: TerminalTab, pane: TunnelsTerminalView) {
+        guard let id = tab.host.saved?.startupSnippet, let s = snippets.first(where: { $0.id == id }) else { return }
+        if s.asksFirst {
+            let alert = NSAlert()
+            alert.messageText = "Run \u{201C}\(s.name)\u{201D} on \(tab.host.name)?"
+            alert.informativeText = s.command + "\n\nThis host's startup snippet."
+            alert.addButton(withTitle: "Run")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        pane.send(txt: s.typed)
+    }
+
+    /// Puts the chosen theme and font on a terminal: the host's own, when
+    /// it was saved with one, else the window's.
+    func style(_ v: TunnelsTerminalView, host: SavedHost? = nil) {
+        let theme = TerminalTheme.named(host?.theme ?? themeName)
         func ns(_ h: String) -> NSColor {
             let c = TerminalTheme.rgb(h) ?? (0, 0, 0)
             return NSColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
         }
-        v.font = font
+        v.font = font(for: host)
+        v.backspaceSendsControlH = host?.backspace == .controlH
         v.nativeBackgroundColor = ns(theme.background)
         v.nativeForegroundColor = ns(theme.foreground)
         v.caretColor = ns(theme.cursor)
@@ -251,7 +280,7 @@ final class TerminalModel: ObservableObject {
     }
 
     private func restyle() {
-        for t in tabs { for p in t.panes { style(p) } }
+        for t in tabs { for p in t.panes { style(p, host: t.host.saved) } }
         objectWillChange.send()
     }
 
@@ -300,13 +329,19 @@ struct TerminalPane: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TunnelsTerminalView {
         let v = TunnelsTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
-        MainActor.assumeIsolated { TerminalModel.shared.style(v) }
+        MainActor.assumeIsolated { TerminalModel.shared.style(v, host: tab.host.saved) }
         var sniffer = PortSniffer()
         let tab = self.tab
         v.onOutput = { text in
             MainActor.assumeIsolated {
                 if tab.phase == .connecting {
                     tab.phase = .connected
+                    if !tab.everConnected && index == 0 {
+                        // Let the prompt appear first.
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                            MainActor.assumeIsolated { TerminalModel.shared.startup(tab, pane: v) }
+                        }
+                    }
                     tab.everConnected = true
                     tab.tries = 0
                     if tab.filesWhenConnected, tab.controlPath != nil {
@@ -325,6 +360,10 @@ struct TerminalPane: NSViewRepresentable {
                 var env = ProcessInfo.processInfo.environment
                 env["TERM"] = "xterm-256color"
                 env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+                if let h = tab.host.saved {
+                    if h.charset != "UTF-8" { env["LANG"] = "en_US." + h.charset; env["LC_CTYPE"] = "en_US." + h.charset }
+                    for (k, val) in SSHCommandBuilder.askpassEnvironment(for: h, helper: Bundle.main.executablePath ?? "") { env[k] = val }
+                }
                 v.startProcess(executable: SSHCommandBuilder.systemSSH, args: args,
                                environment: env.map { "\($0.key)=\($0.value)" }, execName: "ssh")
             }
@@ -341,25 +380,23 @@ struct TerminalPane: NSViewRepresentable {
 
 struct TerminalWindow: View {
     @ObservedObject private var model = TerminalModel.shared
+    @ObservedObject private var hosts = HostsModel.shared
     @EnvironmentObject private var app: AppModel
     @State private var search = ""
 
     var body: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 230)
-        } detail: {
-            VStack(spacing: 0) {
-                tabBar
-                if let tab = model.current {
-                    TabContent(tab: tab).id(tab.id)
-                } else {
-                    ContentUnavailableView("Pick a host", systemImage: "terminal",
-                                           description: Text("Or press ⌘K to connect to one by name."))
-                }
+        VStack(spacing: 0) {
+            pageBar
+            Divider()
+            switch hosts.page {
+            case .hosts: terminals
+            case .keychain: KeychainPage()
+            case .snippets: SnippetsView(embedded: true)
+            case .knownHosts: KnownHostsPage().environmentObject(app)
             }
         }
         .frame(minWidth: 820, minHeight: 480)
+        .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .sheet(isPresented: $model.quickConnect) { QuickConnectView().environmentObject(app) }
         .sheet(isPresented: $model.showSnippets) { SnippetsView() }
         .sheet(item: $model.filesFor) { tab in
@@ -370,6 +407,59 @@ struct TerminalWindow: View {
         )
     }
 
+    /// "Hosts · Keychain · Snippets · Known hosts", as in the mockup.
+    private var pageBar: some View {
+        HStack {
+            Picker("", selection: $hosts.page) {
+                ForEach(HostsModel.Page.allCases) { Text($0.rawValue).tag($0) }
+            }
+            .pickerStyle(.segmented)
+            .labelsHidden()
+            .fixedSize()
+            Spacer()
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 6)
+    }
+
+    private var terminals: some View {
+        NavigationSplitView {
+            sidebar
+                .navigationSplitViewColumnWidth(min: 200, ideal: 240)
+        } detail: {
+            VStack(spacing: 0) {
+                tabBar
+                if let tab = model.current {
+                    TabContent(tab: tab).id(tab.id)
+                } else {
+                    ContentUnavailableView("Pick a host", systemImage: "terminal",
+                                           description: Text("Or press ⌘K to connect to one by name, or + Host to save one with every option."))
+                }
+            }
+            .inspector(isPresented: Binding(get: { hosts.draft != nil }, set: { if !$0 { hosts.cancel() } })) {
+                if hosts.draft != nil {
+                    HostEditorPanel(host: Binding(get: { hosts.draft ?? SavedHost(host: "", user: "") },
+                                                  set: { hosts.draft = $0 }),
+                                    onConnect: { saved in
+                                        if let h = model.hostList().all.first(where: { $0.saved?.id == saved.id }) { model.open(h) }
+                                    })
+                    .inspectorColumnWidth(min: 380, ideal: 420, max: 520)
+                }
+            }
+        }
+    }
+
+    /// A host that isn't saved yet (a tunnel's server, ~/.ssh/config) as a
+    /// new saved host, ready to edit.
+    private func saveAsHost(_ h: HostList.Host) {
+        let t = h.server
+        var s = SavedHost(label: h.name, host: t.host, port: t.port, user: t.user, group: t.group,
+                          auth: t.agent != nil ? .agent : .key, identity: t.keyPath, agent: t.agent, jumps: t.jumpChain)
+        if t.keyPath.hasSuffix("_sk") { s.auth = .securityKey }
+        hosts.draft = s
+        hosts.draftIsNew = true
+    }
+
     private var sidebar: some View {
         let list = model.hostList()
         let shown = search.isEmpty ? list.sections : [HostList.Section(title: "Matches", hosts: list.search(search))]
@@ -378,8 +468,12 @@ struct TerminalWindow: View {
                 HStack { Text("Quick connect"); Spacer(); Text("⌘K").foregroundStyle(.secondary) }
             }
             .buttonStyle(.bordered)
-            TextField("Search hosts", text: $search)
-                .textFieldStyle(.roundedBorder)
+            HStack(spacing: 6) {
+                TextField("Search hosts", text: $search)
+                    .textFieldStyle(.roundedBorder)
+                Button("+ Host") { hosts.newHost() }
+                    .help("Save a host with its login, jump hosts, proxy and more")
+            }
             List {
                 ForEach(shown, id: \.title) { section in
                     Section(section.title.uppercased()) {
@@ -387,7 +481,8 @@ struct TerminalWindow: View {
                             Button { model.open(h) } label: {
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(h.name).fontWeight(.medium)
-                                    Text(h.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                    Text(h.detail + (h.saved?.auth == .password ? " · password" : ""))
+                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
                                 .frame(maxWidth: .infinity, alignment: .leading)
                                 .contentShape(Rectangle())
@@ -396,6 +491,15 @@ struct TerminalWindow: View {
                             .contextMenu {
                                 Button("Open in a new tab") { model.open(h) }
                                 Button("Open as a split") { model.open(h, split: true) }
+                                Divider()
+                                if let s = h.saved, let own = hosts.host(s.id) {
+                                    Button("Edit host…") { hosts.edit(own) }
+                                    Button("Duplicate") { hosts.duplicate(own) }
+                                    if s.auth == .password { Button("Set up a key…") { hosts.keySetup = own } }
+                                    Button("Delete", role: .destructive) { hosts.delete(own) }
+                                } else {
+                                    Button("Save as a host…") { saveAsHost(h) }
+                                }
                             }
                         }
                     }
@@ -492,6 +596,16 @@ private struct TabContent: View {
         }
     }
 
+    private var loginText: String {
+        let s = tab.host.server
+        switch tab.host.saved?.auth {
+        case .password?: return "Password · in Keychain"
+        case .securityKey?: return "Security key: \(URL(fileURLWithPath: s.keyPath).lastPathComponent)"
+        case .agent?: return "Key: \(s.keyDescription)"
+        default: return s.agent != nil ? "Key: \(s.keyDescription)" : "Key: \(URL(fileURLWithPath: s.keyPath).lastPathComponent)"
+        }
+    }
+
     private var statusLine: some View {
         let s = tab.host.server
         let via = s.jumpChain.isEmpty ? "" : " via " + s.jumpChain.map(\.host).joined(separator: ", ")
@@ -505,7 +619,7 @@ private struct TabContent: View {
         return HStack(spacing: 14) {
             Text(state).fontWeight(.medium)
             Text("\(s.user)@\(s.host)\(via)")
-            Text("Key: \(URL(fileURLWithPath: s.keyPath).lastPathComponent)")
+            Text(loginText)
             Spacer()
             if case .ended = tab.phase {
                 Button("Reconnect") { model.reconnect(tab, byHand: true) }
@@ -575,7 +689,7 @@ struct QuickConnectView: View {
                     .background(RoundedRectangle(cornerRadius: 6).fill(i == selection ? Color.accentColor.opacity(0.25) : .clear))
             }
             if list.isEmpty {
-                Text("New host from **user@host**: uses one key you pick, checks the host key first.")
+                Text("New host from **user@host**: opens the host editor, after checking the host key.")
                     .font(.caption).foregroundStyle(.secondary)
             }
         }
@@ -594,7 +708,7 @@ struct QuickConnectView: View {
             line(split ? "\(h.name) (new tab, split)" : h.name, h.detail, split ? "⌘↵" : "↵ open")
         case .new(let q):
             line("New host \(q.user)@\(q.host)" + (q.port == 22 ? "" : ":\(q.port)"),
-                 "uses one key you pick, checks the host key first", "↵")
+                 "save it with a key, password or agent; checks the host key first", "↵")
         case .snippet(let s):
             line("Snippet: \(s.name)", s.command + (s.project.map { " · from \($0)" } ?? "") + (s.asksFirst ? " · asks first" : ""), "")
         }
@@ -631,18 +745,15 @@ struct QuickConnectView: View {
             app.show(.trust(TrustTarget(kind: .unknown, host: q.host, port: q.port, tunnelID: nil)))
             return
         }
-        let panel = NSOpenPanel()
-        panel.message = "Pick the one key to log in to \(q.host) with"
-        panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".ssh")
-        panel.showsHiddenFiles = true
-        guard panel.runModal() == .OK, let key = panel.url else { return }
-        let t = Tunnel(name: q.host, host: q.host, port: q.port, user: q.user, keyPath: key.path, forwards: [])
-        model.open(HostList.Host(id: "quick:\(q.user)@\(q.host):\(q.port)", name: q.host,
-                                 detail: "\(q.user)@\(q.host)", tunnelUp: nil, server: t))
+        // The host editor, filled in: pick a key, a password or an agent.
+        HostsModel.shared.page = .hosts
+        HostsModel.shared.newHost(from: q)
     }
 }
 
 struct SnippetsView: View {
+    /// Shown as the window's Snippets page rather than a sheet.
+    var embedded = false
     @ObservedObject private var model = TerminalModel.shared
     @Environment(\.dismiss) private var dismiss
     @State private var name = ""
@@ -660,7 +771,7 @@ struct SnippetsView: View {
                         }
                         Spacer()
                         if s.asksFirst { Text("asks first").font(.caption).foregroundStyle(.secondary) }
-                        Button("Run") { dismiss(); model.send(s) }
+                        Button("Run") { if embedded { HostsModel.shared.page = .hosts } else { dismiss() }; model.send(s) }
                     }
                 }
                 .onDelete { model.snippets.remove(atOffsets: $0); model.saveSnippets() }
@@ -675,7 +786,7 @@ struct SnippetsView: View {
                                 }
                                 Spacer()
                                 Text(s.project ?? "").font(.caption).foregroundStyle(.secondary)
-                                Button("Run") { dismiss(); model.send(s) }
+                                Button("Run") { if embedded { HostsModel.shared.page = .hosts } else { dismiss() }; model.send(s) }
                             }
                         }
                     }
@@ -692,10 +803,10 @@ struct SnippetsView: View {
                 }
                 .disabled(name.isEmpty || command.isEmpty)
             }
-            HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) }
+            if !embedded { HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction) } }
         }
         .padding(14)
-        .frame(width: 520)
+        .frame(minWidth: 520, maxWidth: embedded ? .infinity : 520, maxHeight: embedded ? .infinity : nil)
     }
 }
 
