@@ -19,8 +19,16 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     /// For "forward": the port on the server, and the local port (nil: chosen).
     public var port: Int?
     public var localPort: Int?
+    /// For "agent-ask": the agent ("Claude Code") and the folder it works in.
+    public var client: String?
+    public var directory: String?
+    /// For "agent-answer": once, always or deny.
+    public var answer: String?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
-                port: Int? = nil, localPort: Int? = nil) {
+                port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil) {
+        self.client = client
+        self.directory = directory
+        self.answer = answer
         self.command = command
         self.name = name
         self.tunnel = tunnel
@@ -72,10 +80,17 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var serverPorts: ServerPorts.Listing?
     /// For "share-check": what the server allows for sharing.
     public var shareCheck: Share.Check?
+    /// For "agent-ask" (the question's id) and "agent-status"
+    /// (waiting, allowed, denied or expired).
+    public var agentRequest: String?
+    public var agentStatus: String?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
                 overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,
-                serverPorts: ServerPorts.Listing? = nil, shareCheck: Share.Check? = nil) {
+                serverPorts: ServerPorts.Listing? = nil, shareCheck: Share.Check? = nil,
+                agentRequest: String? = nil, agentStatus: String? = nil) {
+        self.agentRequest = agentRequest
+        self.agentStatus = agentStatus
         self.ok = ok
         self.message = message
         self.tunnels = tunnels

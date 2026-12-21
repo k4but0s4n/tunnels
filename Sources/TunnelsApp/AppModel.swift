@@ -75,6 +75,13 @@ final class AppModel: ObservableObject {
         manager.onListChange = { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }
+        manager.agents.onAsk = { [weak self] _ in
+            Task { @MainActor in
+                self?.agentQuestions = self?.manager.agents.waiting ?? []
+                NSSound.beep()
+                self?.show(.agentApproval)
+            }
+        }
         healthMonitor.onChange = { [weak self] in
             guard let self else { return }
             self.health = self.healthMonitor.results
@@ -148,6 +155,7 @@ final class AppModel: ObservableObject {
         case relayShare
         case inspector(UUID)
         case quickShare
+        case agentApproval
         case trust(TrustTarget)
     }
 
@@ -166,6 +174,7 @@ final class AppModel: ObservableObject {
         case .relayShare: openWindow(id: "relay-share")
         case .inspector(let id): openWindow(id: "inspector", value: id)
         case .quickShare: openWindow(id: "quick-share")
+        case .agentApproval: openWindow(id: "agent-approval")
         case .trust(let t): openWindow(id: "trust", value: t)
         }
     }
@@ -266,6 +275,17 @@ final class AppModel: ObservableObject {
         refresh()
         return r
     }
+
+    /// AI agents' questions waiting for an answer, oldest first.
+    @Published var agentQuestions: [AgentGate.Request] = []
+
+    func answerAgent(_ id: String, _ a: AgentGate.Answer) {
+        manager.agents.answer(id, a)
+        agentQuestions = manager.agents.waiting
+        refresh()
+    }
+
+    func refreshAgentQuestions() { agentQuestions = manager.agents.waiting }
 
     /// Whether a share is up right now.
     var sharing: Bool { tunnels.contains { $0.isShare && state($0.id).isUp } }

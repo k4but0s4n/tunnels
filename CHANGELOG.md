@@ -44,6 +44,12 @@ Tunnels and how a release is made.
   and keys always come from your own computer. See
   [Project tunnels](docs/projects.md).
 
+- **AI agents (MCP).** `tunnels mcp` lets Claude Code, Cursor and other
+  agents list tunnels, and ask to start one or share a port. Tunnels asks
+  you first (Allow once, Always allow in this project, Deny); sharing to the
+  internet asks every time, and agents never see keys. See
+  [AI agents](docs/agents.md).
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

@@ -51,6 +51,9 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels run [--] COMMAND      Start this project's tunnels (.tunnels.toml), set
                                     their variables, run COMMAND, then pause them
       tunnels project               Review this project's .tunnels.toml and add its tunnels
+      tunnels mcp                   MCP server for AI agents (claude mcp add tunnels -- tunnels mcp)
+      tunnels agents [allow|always|deny ID | forget]
+                                    AI agents waiting for your answer
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -760,6 +763,26 @@ case "trust":
 
 case "run":
     runInProject(args)
+
+case "mcp":
+    // For AI agents: claude mcp add tunnels -- tunnels mcp
+    MCPServer.run()
+
+case "agents":
+    // tunnels agents [allow|always|deny ID]: AI agents waiting for an answer.
+    if args.count == 2, ["allow", "once", "always", "deny"].contains(args[0]) {
+        let answer = args[0] == "allow" ? "once" : args[0]
+        guard let r = ask(ControlRequest(command: "agent-answer", name: args[1], answer: answer)) else { requireRunning("an answer") }
+        finish(r)
+    }
+    if args.first == "forget" {
+        guard let r = ask(ControlRequest(command: "agent-forget")) else { requireRunning("this") }
+        finish(r)
+    }
+    guard let r = ask(ControlRequest(command: "agents")) else { requireRunning("the list") }
+    print(r.message ?? "")
+    if r.message?.contains("wants to") == true { print("\nAnswer with: tunnels agents allow|always|deny ID") }
+    exit(0)
 
 case "project":
     // Review and approve the project file, and add its tunnels (paused).

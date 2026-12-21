@@ -24,7 +24,7 @@ final class OrganiseTests: XCTestCase {
 
     func tunnel(_ name: String, group: String? = nil, paused: Bool = true) -> Tunnel {
         Tunnel(name: name, host: "localhost", port: 2200, user: "me", keyPath: fake.makeKey(),
-               forwards: [.local(Int.random(in: 40000...50000), 9443)], paused: paused, group: group)
+               forwards: [.local(DemandRelay.freeInnerPort()!, 9443)], paused: paused, group: group)
     }
 
     func start(_ list: [Tunnel]) throws {

@@ -30,7 +30,7 @@ final class ServiceTests: XCTestCase {
 
     func tunnel(_ name: String, paused: Bool = false) -> Tunnel {
         Tunnel(name: name, host: "localhost", port: 2200, user: "me", keyPath: fake.makeKey(),
-               forwards: [.local(Int.random(in: 40000...50000), 9443)], paused: paused)
+               forwards: [.local(DemandRelay.freeInnerPort()!, 9443)], paused: paused)
     }
 
     func start(_ list: [Tunnel]) throws {

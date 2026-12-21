@@ -93,13 +93,42 @@ public final class TunnelManager {
     /// Called after the list changes (any thread).
     public var onListChange: (() -> Void)?
 
-    public init(store: TunnelStore = TunnelStore(), supervisor: Supervisor) {
+    /// What AI agents may do through `tunnels mcp`.
+    public let agents: AgentGate
+
+    public init(store: TunnelStore = TunnelStore(), supervisor: Supervisor,
+                agents: AgentGate = AgentGate()) {
+        self.agents = agents
         self.store = store
         self.supervisor = supervisor
         self.removedStore = RemovedStore(url: store.url.deletingLastPathComponent().appendingPathComponent("removed.json"))
         let loaded = store.load()
         list = loaded.tunnels
         loadWarning = loaded.warning
+        agents.perform = { [weak self] r in self?.performAgent(r) ?? (false, "Tunnels stopped.") }
+    }
+
+    /// Runs what the person allowed an agent to do.
+    func performAgent(_ r: AgentGate.Request) -> (ok: Bool, message: String) {
+        switch r.action {
+        case .start(let name):
+            guard let t = try? find(name) else { return (false, "No tunnel is called \"\(name)\".") }
+            setPaused(t.id, false)
+            let ports = t.forwards.filter { $0.kind != .remote }.map { "localhost:\($0.listenPort)" }
+            return (true, "Starting \(t.name)." + (ports.isEmpty ? "" : " It will reach \(ports.joined(separator: ", ")).")
+                + " Check list_tunnels for when it's up.")
+        case .share(let port):
+            let key: String
+            do { key = try ShareRelay.ensureKey() } catch { return (false, "\(error)") }
+            var name = "Share :\(port)"
+            var n = 2
+            while tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(port) (\(n))"; n += 1 }
+            let t = Share.make(relay: .defaultRelay, localPort: port, keyPath: key, stopsAt: Date().addingTimeInterval(3600), name: name)
+            let problems = TunnelValidator.validate(t, others: tunnels).filter { !$0.isWarning }
+            if let p = problems.first { return (false, p.message) }
+            upsert(t)
+            return (true, "Sharing port \(port) as \"\(name)\" for 1 hour through \(ShareRelay.defaultRelay.name). Its address shows in list_tunnels once it's up.")
+        }
     }
 
     /// Starts every tunnel that is not paused.
@@ -516,6 +545,42 @@ public final class TunnelManager {
             return ControlResponse(ok: true)
         case let c where extraCommands[c] != nil:
             return extraCommands[c]!(req)
+        case "agent-ask":
+            let action: AgentGate.Action
+            if let p = req.port {
+                guard (1...65535).contains(p) else { return ControlResponse(ok: false, message: "Port \(p) isn't a port.") }
+                action = .share(p)
+            } else if let name = req.name {
+                guard let t = try? find(name) else { return ControlResponse(ok: false, message: "No tunnel is called \"\(name)\".") }
+                if !t.paused && supervisor.info(t.id)?.state.isUp == true {
+                    return ControlResponse(ok: true, message: "\(t.name) is already up.", agentStatus: "allowed")
+                }
+                action = .start(t.name)
+            } else {
+                return ControlResponse(ok: false, message: "Say which tunnel or port.")
+            }
+            let id = agents.ask(client: req.client ?? "", action: action, directory: req.directory ?? "")
+            let (st, m) = agents.status(id)
+            return ControlResponse(ok: true, message: m, agentRequest: id, agentStatus: st.word)
+        case "agent-status":
+            guard let id = req.name else { return ControlResponse(ok: false, message: "Say which request.") }
+            let (st, m) = agents.status(id)
+            return ControlResponse(ok: st != .denied && st != .expired, message: m, agentRequest: id, agentStatus: st.word)
+        case "agent-answer":
+            guard let id = req.name, let a = req.answer.flatMap(AgentGate.Answer.init(rawValue:)) else {
+                return ControlResponse(ok: false, message: "Say which request, and once, always or deny.")
+            }
+            guard agents.answer(id, a) else { return ControlResponse(ok: false, message: "That request isn't waiting any more.") }
+            return ControlResponse(ok: true, message: a == .deny ? "Denied." : a == .always ? "Allowed, and always in that project." : "Allowed once.")
+        case "agent-forget":
+            agents.forgetAllowances()
+            return ControlResponse(ok: true, message: "AI agents now ask again before starting any tunnel.")
+        case "agents":
+            let w = agents.waiting
+            if w.isEmpty { return ControlResponse(ok: true, message: "No AI agent is waiting for an answer.") }
+            return ControlResponse(ok: true, message: w.map { r in
+                "\(r.id.prefix(8))  \(r.client) wants to \(r.what)\n          from \(r.directory)"
+            }.joined(separator: "\n"))
         case "requests":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which share.") }
             let t: Tunnel
