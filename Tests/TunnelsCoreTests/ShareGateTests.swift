@@ -338,4 +338,25 @@ final class ShareGateTests: XCTestCase {
         let back = try? JSONDecoder().decode(Tunnel.self, from: JSONEncoder().encode(a))
         XCTAssertEqual(back?.sharePassword, "first-password")
     }
+
+    func testTurningInspectionOffNeitherRestartsNorIsLost() {
+        let a = Share.make(relay: .localhostRun, localPort: 3000, keyPath: "/k")
+        var b = a
+        b.shareInspect = false
+        XCTAssertEqual(a.configurationOnly, b.configurationOnly, "the inspector is the gate's, not ssh's")
+        let back = try? JSONDecoder().decode(Tunnel.self, from: JSONEncoder().encode(b))
+        XCTAssertEqual(back?.shareInspect, false)
+        XCTAssertNil(try? JSONDecoder().decode(Tunnel.self, from: JSONEncoder().encode(a)).shareInspect, "on unless turned off")
+        var edited = b
+        edited.shareInspect = nil
+        XCTAssertEqual(edited.keepingHiddenFields(of: b).shareInspect, false)
+    }
+
+    func testAPausedInspectorRecordsNothing() {
+        let i = ShareInspector()
+        i.paused = true
+        _ = i.record(.init(time: Date(), method: "GET", path: "/", requestHeaders: [], requestBody: Data(),
+                           status: 200, responseHeaders: [], responseBody: Data(), duration: 0.01))
+        XCTAssertTrue(i.exchanges.isEmpty)
+    }
 }

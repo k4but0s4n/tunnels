@@ -10,6 +10,7 @@ struct SettingsView: View {
             SharingSettings().tabItem { Label("Sharing", systemImage: "globe") }
             OpenWithSettings().tabItem { Label("Open with", systemImage: "arrow.up.forward.app") }
             KeysSettings().tabItem { Label("Keys", systemImage: "key") }
+            AgentSettings().tabItem { Label("AI agents", systemImage: "sparkles") }
             AboutSettings().tabItem { Label("About", systemImage: "info.circle") }
         }
         .frame(width: 600)

@@ -115,46 +115,32 @@ struct OpenWithSettings: View {
     @State private var adding = false
 
     var body: some View {
-        Form {
-            Section {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
                 Text("When you open a forward, Tunnels picks the app from what is listening on the server.")
-                    .foregroundStyle(.secondary)
-                Toggle(isOn: $model.watchPorts) {
-                    Text("Offer new ports on the server")
-                    Text("Every 30 s over a connected tunnel's own connection, so no extra login")
-                }
-            }
-            Section {
-                Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 10) {
-                    GridRow {
-                        Text("Service").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        Text("Found by").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                        Text("Opens in").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    }
+                    .font(.body)
+                // The table, as in the Open with mockup: one row per service,
+                // its menu on the right, then your own rules.
+                VStack(spacing: 0) {
+                    row(header: true, title: Text("Service"), found: Text("Found by"), opens: AnyView(Text("Opens in")))
                     ForEach(OpenWith.Service.allCases, id: \.self) { s in
-                        GridRow {
-                            Text(s.title)
-                            Text(s.foundBy).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            HStack(spacing: 6) {
-                                Picker("Opens in", selection: binding(for: s)) {
-                                    ForEach(OpenWith.choices(for: s), id: \.self) { a in
-                                        Text(a.title + (AppModel.installed(a) ? "" : " (not installed)")).tag(a)
-                                    }
-                                }
-                                .labelsHidden()
-                                .frame(maxWidth: 240)
-                                if model.openWith.app(for: s) == OpenWith.defaultApp(for: s) {
-                                    Text("default").font(.caption).foregroundStyle(.secondary)
+                        Divider()
+                        row(title: Text(s.title), found: Text(s.foundBy), opens: AnyView(
+                            Picker("Opens in", selection: binding(for: s)) {
+                                ForEach(OpenWith.choices(for: s), id: \.self) { a in
+                                    Text(a.title + (AppModel.installed(a) ? "" : " (not installed)")).tag(a)
                                 }
                             }
-                        }
+                            .labelsHidden()
+                            .pickerStyle(.menu)
+                            .frame(width: 260)
+                            .accessibilityLabel("\(s.title) opens in")))
                     }
                     ForEach(model.openWith.rules) { r in
-                        GridRow {
-                            Text(r.process ?? "Port \(r.port ?? 0)")
-                            Text(r.foundBy).font(.caption.monospaced()).foregroundStyle(.secondary)
-                            HStack(spacing: 6) {
-                                Text(r.app.title)
+                        Divider()
+                        row(title: Text(r.process ?? "Port \(String(r.port ?? 0))"), found: Text(r.foundBy), opens: AnyView(
+                            HStack(spacing: 8) {
+                                Text(r.app.title).frame(width: 226, alignment: .leading)
                                 Button {
                                     model.openWith.rules.removeAll { $0.id == r.id }
                                     model.saveOpenWith()
@@ -162,19 +148,47 @@ struct OpenWithSettings: View {
                                     .buttonStyle(.borderless)
                                     .help("Remove this rule")
                                     .accessibilityLabel("Remove the rule for \(r.foundBy)")
-                            }
-                        }
+                            }))
+                    }
+                    Divider()
+                    HStack {
+                        Button("+ Add a rule") { adding = true }
+                        Spacer()
+                    }
+                    .padding(.horizontal, 16).padding(.vertical, 12)
+                }
+                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
+                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1)))
+
+                Toggle(isOn: $model.watchPorts) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Offer new ports on the server")
+                        Text("Every 30 s over a connected tunnel's own connection, so no extra login")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                 }
-                Button("+ Add a rule") { adding = true }
-                    .buttonStyle(.link)
+                .toggleStyle(.switch)
             }
+            .padding(20)
         }
-        .formStyle(.grouped)
         .sheet(isPresented: $adding) { AddOpenWithRule { r in
             model.openWith.rules.append(r)
             model.saveOpenWith()
         } }
+    }
+
+    private func row(header: Bool = false, title: Text, found: Text, opens: AnyView) -> some View {
+        HStack(spacing: 14) {
+            title.font(header ? .callout : .body.weight(.semibold))
+                .foregroundStyle(header ? .secondary : .primary)
+                .frame(width: 150, alignment: .leading)
+            found.font(header ? .callout : .callout).foregroundStyle(.secondary)
+                .frame(width: 150, alignment: .leading)
+                .lineLimit(1)
+            opens.font(header ? .callout : .body).foregroundStyle(header ? .secondary : .primary)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 16).padding(.vertical, header ? 10 : 8)
     }
 
     private func binding(for s: OpenWith.Service) -> Binding<OpenWith.App> {

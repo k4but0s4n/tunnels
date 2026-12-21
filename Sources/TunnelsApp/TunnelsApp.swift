@@ -135,8 +135,8 @@ struct TunnelsApp: App {
         }
         .windowResizability(.contentSize)
 
-        Window("Share through a free relay", id: "relay-share") {
-            RelayShareView()
+        Window("Share a port from this Mac", id: "relay-share") {
+            SharePortView()
                 .opensInFront()
                 .environmentObject(model)
         }

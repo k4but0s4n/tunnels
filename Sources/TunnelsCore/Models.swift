@@ -343,6 +343,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// Optional: people opening a share must type this password first
     /// (`ShareGate`). Readable on purpose: it is made to be passed on.
     public var sharePassword: String?
+    /// "Inspect requests": false keeps the webhook inspector from recording
+    /// this share's requests. nil (the default) records them.
+    public var shareInspect: Bool?
     /// The folder of the project whose `.tunnels.toml` this tunnel comes
     /// from. Shown under "This project" in the panel.
     public var project: String?
@@ -382,6 +385,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
         case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project, ignoredPorts, viaJumps
+        case shareInspect
     }
 
     public init(from decoder: Decoder) throws {
@@ -404,6 +408,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         stopsAt = try c.decodeIfPresent(Date.self, forKey: .stopsAt)
         shareRelay = try c.decodeIfPresent(String.self, forKey: .shareRelay)
         sharePassword = try c.decodeIfPresent(String.self, forKey: .sharePassword)
+        shareInspect = try c.decodeIfPresent(Bool.self, forKey: .shareInspect)
         project = try c.decodeIfPresent(String.self, forKey: .project)
         ignoredPorts = try c.decodeIfPresent([Int].self, forKey: .ignoredPorts)
         viaJumps = try c.decodeIfPresent([JumpHost].self, forKey: .viaJumps)
@@ -459,6 +464,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.project = nil
         // The share's gate takes a new password (or none) at once.
         t.sharePassword = nil
+        t.shareInspect = nil
         t.ignoredPorts = nil
         for i in t.forwards.indices {
             t.forwards[i].web = nil
@@ -481,6 +487,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.stopsAt = old.stopsAt
         t.shareRelay = old.shareRelay
         t.sharePassword = old.sharePassword
+        t.shareInspect = old.shareInspect
         t.project = old.project
         t.ignoredPorts = old.ignoredPorts
         if t.jump != nil && t.viaJumps == nil { t.viaJumps = old.viaJumps }

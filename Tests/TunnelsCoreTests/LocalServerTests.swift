@@ -62,4 +62,16 @@ final class LocalServerTests: XCTestCase {
         XCTAssertFalse(t.paused)
         XCTAssertEqual(Share.reusable([share, base, Share.make(relay: .localhostRun, localPort: 1, keyPath: "/k")]).map(\.id), [share.id])
     }
+
+    func testHighPortsOnlyForDevServers() {
+        let all = [
+            LocalServer(port: 7443, pid: 1, program: "bun", command: "bun run dev"),
+            LocalServer(port: 47812, pid: 2, program: "ownlightd", command: "/Applications/Ownlight.app/ownlightd"),
+            LocalServer(port: 64011, pid: 3, program: "app_inkwell", command: "app_inkwell"),
+            LocalServer(port: 58500, pid: 4, program: "python3.14", command: "python3.14 -m hermes_cli.main"),
+            LocalServer(port: 24678, pid: 5, program: "node", command: "node node_modules/.bin/vite"),
+        ]
+        XCTAssertEqual(LocalServer.filter(all).map(\.port), [7443, 24678, 58500],
+                       "a helper app's high port isn't a dev server; node and python are")
+    }
 }

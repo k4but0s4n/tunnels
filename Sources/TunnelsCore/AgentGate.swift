@@ -38,6 +38,14 @@ public final class AgentGate: @unchecked Sendable {
         }
 
         public var canAlwaysAllow: Bool { if case .start = action { return true }; return false }
+
+        public init(id: String = UUID().uuidString, client: String, action: Action, directory: String, created: Date = Date()) {
+            self.id = id
+            self.client = client
+            self.action = action
+            self.directory = directory
+            self.created = created
+        }
     }
 
     public enum Answer: String, Codable, Sendable { case once, always, deny }

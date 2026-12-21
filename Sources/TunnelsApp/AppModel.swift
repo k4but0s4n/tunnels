@@ -417,6 +417,17 @@ final class AppModel: ObservableObject {
     /// A relay share's address, once the relay has given it.
     func relayURL(_ id: UUID) -> String? { info[id]?.publicURL }
 
+    /// A share's own settings from the Share window: when it stops, its
+    /// password and whether requests are recorded for the inspector.
+    func adjustShare(_ id: UUID, stopsAt: Date?, password: String?, inspect: Bool) {
+        guard var t = manager.tunnel(id) else { return }
+        t.stopsAt = stopsAt
+        t.sharePassword = password
+        t.shareInspect = inspect ? nil : false
+        manager.upsert(t)
+        refresh()
+    }
+
     /// Adds a share tunnel (Share a port from this Mac).
     func addShare(_ t: Tunnel) -> String? {
         let problems = TunnelValidator.validate(t, others: tunnels).filter { !$0.isWarning }

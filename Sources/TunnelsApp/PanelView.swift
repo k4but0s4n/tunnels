@@ -158,7 +158,7 @@ struct PanelView: View {
                 Button("Terminal…") { model.show(.terminal(nil)) }
                 Button("New tunnel from an ssh command…") { model.show(.editor(EditorTarget(pasteCommand: true))) }
                 Button("Quick share a dev server…  ⌃⌥S") { model.show(.quickShare) }
-                Button("Share a port through a free relay…") { model.show(.relayShare) }
+                Button("Share a port…") { model.show(.relayShare) }
                 Button("Log and history") { model.show(.log(model.expanded)) }
                 Button("Copy diagnostics") { model.copyDiagnostics() }
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
@@ -685,6 +685,9 @@ struct TunnelCard: View {
         Button("Open a terminal on this server") { model.show(.terminal(tunnel.id)) }
         Button("Test connection…") { model.show(.test(tunnel.id)) }
         Button("What's on this server…") { model.show(.ports(tunnel.id)) }
+        Button("Forward a Docker container…") {
+            model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: UUID(), newContainer: true)))
+        }
         Button("Share a port from this Mac…") { model.show(.share(tunnel.id)) }
         if tunnel.isShare {
             Button("Requests to this share…") { model.show(.inspector(tunnel.id)) }

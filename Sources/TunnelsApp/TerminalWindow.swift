@@ -353,6 +353,8 @@ struct TerminalPane: NSViewRepresentable {
             MainActor.assumeIsolated {
                 if tab.phase == .connecting {
                     tab.phase = .connected
+                    // The host's settings were open to connect: close them.
+                    HostsModel.shared.closeIfUnchanged(for: tab.host.id)
                     if !tab.everConnected && index == 0 {
                         // Let the prompt appear first.
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {

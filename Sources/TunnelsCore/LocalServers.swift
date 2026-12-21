@@ -73,6 +73,21 @@ public struct LocalServer: Equatable, Sendable, Identifiable {
         return parts.joined(separator: " · ")
     }
 
+    /// Language runtimes dev servers run on.
+    static let runtimes: Set<String> = [
+        "node", "bun", "deno", "python", "python3", "ruby", "php", "java", "go", "dotnet",
+        "beam.smp", "elixir", "cargo", "uvicorn", "gunicorn", "hugo", "caddy",
+    ]
+
+    /// A known dev server, or a program on a language runtime. Apps that
+    /// listen on a high port for themselves (helpers, menu bar apps) are not.
+    public var looksLikeDevServer: Bool {
+        let c = command.lowercased()
+        if Self.knownNames.contains(where: { c.contains($0.match.lowercased()) }) { return true }
+        let p = program.lowercased()
+        return Self.runtimes.contains(p) || p.hasPrefix("python")
+    }
+
     // MARK: Finding them
 
     /// Programs that listen but aren't anyone's dev server.
@@ -89,6 +104,7 @@ public struct LocalServer: Equatable, Sendable, Identifiable {
         var seen = Set<Int>()
         return all.filter { s in
             s.port >= 1024 && !excluding.contains(s.port)
+                && (s.port < 10000 || s.looksLikeDevServer)
                 && !notDevServers.contains(s.program.lowercased())
                 && !s.program.lowercased().hasPrefix("com.apple")
                 && seen.insert(s.port).inserted

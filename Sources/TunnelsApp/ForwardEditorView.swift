@@ -6,6 +6,9 @@ import TunnelsCore
 struct ForwardTarget: Codable, Hashable {
     var tunnelID: UUID
     var forwardID: UUID
+    /// A new forward to a Docker container ("Forward a Docker container…"):
+    /// not in the tunnel until saved.
+    var newContainer: Bool?
 }
 
 struct ForwardEditorWindow: View {
@@ -16,9 +19,21 @@ struct ForwardEditorWindow: View {
         if let t = model.tunnels.first(where: { $0.id == target.tunnelID }),
            let f = t.forwards.first(where: { $0.id == target.forwardID }) {
             ForwardEditorView(tunnel: t, forward: f)
+        } else if target.newContainer == true, let new = newContainerForward() {
+            ForwardEditorView(tunnel: new.0, forward: new.1, startWith: .container)
         } else {
             Text("This forward was removed.").padding(40)
         }
+    }
+
+    /// The tunnel with a new forward on a free port, for picking a container.
+    private func newContainerForward() -> (Tunnel, Forward)? {
+        guard var t = model.tunnels.first(where: { $0.id == target.tunnelID }) else { return nil }
+        let used = Set(model.tunnels.flatMap { $0.forwards.map(\.listenPort) })
+        var f = Forward.local((8081...8999).first { !used.contains($0) } ?? 8081, 80)
+        f.id = target.forwardID
+        t.forwards.append(f)
+        return (t, f)
     }
 }
 
@@ -60,10 +75,10 @@ struct ForwardEditorView: View {
                                       user: user.trimmingCharacters(in: .whitespaces), keyPath: key) }
     }
 
-    init(tunnel: Tunnel, forward f: Forward) {
+    init(tunnel: Tunnel, forward f: Forward, startWith: Reach? = nil) {
         self.tunnel = tunnel
         original = f
-        _reach = State(initialValue: f.targetSocket != nil ? .socket : (f.container != nil ? .container : .port))
+        _reach = State(initialValue: startWith ?? (f.targetSocket != nil ? .socket : (f.container != nil ? .container : .port)))
         _targetHost = State(initialValue: f.targetHost)
         _targetPort = State(initialValue: f.targetSocket == nil ? String(f.targetPort) : "")
         _container = State(initialValue: f.container)
@@ -185,7 +200,7 @@ struct ForwardEditorView: View {
                             Text(c.container ?? "").font(.callout.weight(.medium))
                             Text(c.image ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
                             Spacer()
-                            Text(":\(c.port)").font(.callout.monospacedDigit())
+                            Text(verbatim: ":\(c.port)").font(.callout.monospacedDigit())
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)

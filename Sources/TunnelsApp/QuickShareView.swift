@@ -39,7 +39,10 @@ struct QuickShareView: View {
             }
         }
         .frame(width: 400)
-        .onAppear(perform: rescan)
+        .onAppear {
+            if through == nil { through = reusable.first?.id }
+            rescan()
+        }
         .onReceive(tick) { _ in watch() }
     }
 
@@ -56,30 +59,34 @@ struct QuickShareView: View {
             }
             .frame(maxWidth: .infinity).padding(30)
         } else {
-            VStack(spacing: 0) {
+            VStack(spacing: 4) {
                 ForEach(servers) { s in
                     let on = s.port == (selected ?? servers.first?.port)
-                    HStack(spacing: 12) {
-                        Text(":\(s.port)").font(.title3.monospaced().weight(.semibold)).frame(width: 64, alignment: .leading)
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(s.name).fontWeight(.medium).lineLimit(1)
+                    HStack(spacing: 10) {
+                        // verbatim: a port is never "7,443"
+                        Text(verbatim: ":\(s.port)")
+                            .font(.system(.body, design: .monospaced).weight(.semibold))
+                            .frame(minWidth: 58, alignment: .leading)
+                            .fixedSize()
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(s.name).fontWeight(.semibold).lineLimit(1)
                             Text(s.detail(now: model.now)).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                         }
-                        Spacer()
-                        if on {
-                            Button("Share") { share(s.port) }
-                                .buttonStyle(.borderedProminent)
-                                .keyboardShortcut(.defaultAction)
-                        }
+                        Spacer(minLength: 8)
+                        Button("Share") { selected = s.port; share(s.port) }
+                            .buttonStyle(.borderedProminent)
+                            .controlSize(.small)
+                            .keyboardShortcut(on ? .defaultAction : nil)
                     }
-                    .padding(.horizontal, 16).padding(.vertical, 10)
-                    .background(on ? Color.accentColor.opacity(0.12) : .clear)
+                    .padding(.horizontal, 10).padding(.vertical, 8)
+                    .background(on ? Color.accentColor.opacity(0.12) : .clear, in: RoundedRectangle(cornerRadius: 9))
                     .contentShape(Rectangle())
                     .onTapGesture { selected = s.port }
-                    .accessibilityElement(children: .combine)
+                    .accessibilityElement(children: .contain)
                     .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .padding(.horizontal, 10).padding(.vertical, 8)
         }
     }
 
@@ -87,20 +94,28 @@ struct QuickShareView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 Text("Through").foregroundStyle(.secondary)
-                Picker("", selection: $through) {
+                Spacer()
+                // A menu, as in the mockup: your own servers that can share,
+                // then the free relay.
+                Picker("Through", selection: $through) {
                     ForEach(reusable) { t in
-                        Text("\(t.host) · \(Share.domain(of: t.publicURL ?? "") ?? t.name)").tag(Optional(t.id))
+                        Text("\(t.name) · \(Share.domain(of: t.publicURL ?? "") ?? t.host)").tag(Optional(t.id))
                     }
-                    Text("Free relay").tag(UUID?.none)
+                    if !reusable.isEmpty { Divider() }
+                    Text("Free relay · \(ShareRelay.defaultRelay.name)").tag(UUID?.none)
                 }
                 .labelsHidden()
-                .pickerStyle(.segmented)
+                .pickerStyle(.menu)
+                .fixedSize()
             }
+            .font(.callout)
             Text("Link copied and QR code shown as soon as it's up. Stops after 1 hour.")
                 .font(.caption).foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
             if through == nil {
                 Text("The free relay is \(ShareRelay.defaultRelay.name): traffic passes through their servers.")
                     .font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
                 Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(.red)

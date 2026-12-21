@@ -536,14 +536,51 @@ struct TunnelsWidgetView: View {
     }
 }
 
+// One widget per size, so each has its own name and description in the
+// widget gallery. "TunnelsStatus" was the all-sizes kind: it stays the
+// small one, so widgets already placed at that size keep working.
+
 struct TunnelsWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "TunnelsStatus", provider: Provider()) { entry in
             TunnelsWidgetView(entry: entry)
         }
-        .configurationDisplayName("Tunnels")
-        .description("Which tunnels are up, their traffic, and a button for each. Large sizes add shares, shells and what happened lately.")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge])
+        .configurationDisplayName("Tunnels at a glance")
+        .description("How many tunnels are up, paused or shared, with this hour's traffic.")
+        .supportedFamilies([.systemSmall])
+    }
+}
+
+struct TunnelsListWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "TunnelsList", provider: Provider()) { entry in
+            TunnelsWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Tunnels list")
+        .description("Your busiest tunnels with live traffic, and Open or Copy for each.")
+        .supportedFamilies([.systemMedium])
+    }
+}
+
+struct TunnelsDashboardWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "TunnelsDashboard", provider: Provider()) { entry in
+            TunnelsWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Tunnels dashboard")
+        .description("Every tunnel with its traffic graph and connections, plus Quick share, Terminal and Pause all.")
+        .supportedFamilies([.systemLarge])
+    }
+}
+
+struct TunnelsOverviewWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "TunnelsOverview", provider: Provider()) { entry in
+            TunnelsWidgetView(entry: entry)
+        }
+        .configurationDisplayName("Tunnels overview")
+        .description("The dashboard with your shares and their requests, open shells, and what happened lately.")
+        .supportedFamilies([.systemExtraLarge])
     }
 }
 
@@ -725,6 +762,9 @@ struct OneTunnelWidget: Widget {
 struct TunnelsWidgets: WidgetBundle {
     var body: some Widget {
         TunnelsWidget()
+        TunnelsListWidget()
+        TunnelsDashboardWidget()
+        TunnelsOverviewWidget()
         OneTunnelWidget()
         SharedWidget()
     }

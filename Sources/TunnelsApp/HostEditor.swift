@@ -158,6 +158,17 @@ final class HostsModel: ObservableObject {
         draftPassword = ""
     }
 
+    /// The settings panel shows `hostID` and nothing in it was changed: it
+    /// can close by itself once that host connects.
+    func closeIfUnchanged(for hostID: String) {
+        guard let d = draft, draftSource?.id == hostID, draftPassword.isEmpty else { return }
+        // A saved host closes only if its settings weren't touched. A host
+        // from a tunnel or ~/.ssh/config isn't saved yet: there is nothing
+        // of it to keep.
+        let unchanged = draftIsNew || host(d.id) == d
+        if unchanged { cancel() }
+    }
+
     /// Whether `h`'s password (its own or its identity's) is in the Keychain.
     func hasPassword(_ h: SavedHost) -> Bool { TerminalKeychain.has(h.resolved(identities).keychainAccount) }
 

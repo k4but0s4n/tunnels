@@ -152,6 +152,7 @@ public final class Supervisor {
                     r.tunnel = t
                     r.watch.refilter(t)
                     r.gate?.password = t.sharePassword.flatMap { $0.isEmpty ? nil : $0 }
+                    r.gate?.inspector.paused = t.shareInspect == false
                     if t.paused && !old.paused {
                         pauseRunner(r)
                     } else if !t.paused && old.paused {
@@ -585,6 +586,7 @@ public final class Supervisor {
             if r.gate == nil {
                 let g = ShareGate(password: r.tunnel.sharePassword, targetPort: f.targetPort, now: now)
                 do { try g.start() } catch { fail(r, "\(error)"); return }
+                g.inspector.paused = r.tunnel.shareInspect == false
                 r.gate = g
             }
         } else {
