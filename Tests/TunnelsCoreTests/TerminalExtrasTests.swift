@@ -141,3 +141,36 @@ final class TerminalThemeTests: XCTestCase {
         XCTAssertEqual(TerminalFont.clamp(40), 28)
     }
 }
+
+final class ShellListTests: XCTestCase {
+    func host(_ id: String) -> HostList.Host {
+        HostList.Host(id: id, name: id, detail: "me@\(id)", tunnelUp: nil,
+                      server: Tunnel(name: id, host: id, user: "me", keyPath: "/k", forwards: []))
+    }
+
+    func testOpenTabsFirstThenRecentWithWhen() {
+        let now = Date(timeIntervalSince1970: 1_000_000)
+        let hosts = ["staging", "home-lab", "cloud-01", "old"].map(host)
+        let recents = [TerminalRecents.Entry(id: "home-lab", at: now.addingTimeInterval(-600)),
+                       TerminalRecents.Entry(id: "staging", at: now.addingTimeInterval(-60)),
+                       TerminalRecents.Entry(id: "gone", at: now),
+                       TerminalRecents.Entry(id: "cloud-01", at: now.addingTimeInterval(-2 * 86_400)),
+                       TerminalRecents.Entry(id: "old", at: nil)]
+        let rows = ShellList.make(hosts: hosts, openTabs: ["staging", "staging"], recents: recents, now: now)
+        XCTAssertEqual(rows.map(\.id), ["staging", "home-lab", "cloud-01"], "a host no longer known is left out")
+        XCTAssertEqual(rows.map(\.note), ["2 tabs open", "10 min ago", "2 d ago"])
+        XCTAssertEqual(ShellList.make(hosts: hosts, openTabs: ["old"], recents: [], now: now).map(\.note), ["1 tab open"])
+        XCTAssertEqual(ShellList.make(hosts: hosts, openTabs: [], recents: recents, limit: 5, now: now).last?.note, "")
+    }
+
+    func testRecentsKeepTimesAndReadTheOldFile() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try JSONEncoder().encode(["a", "b"]).write(to: url)
+        let r = TerminalRecents(url: url)
+        XCTAssertEqual(r.load(), ["a", "b"])
+        let at = Date(timeIntervalSince1970: 5000)
+        r.add("b", at: at)
+        XCTAssertEqual(r.entries(), [TerminalRecents.Entry(id: "b", at: at), TerminalRecents.Entry(id: "a", at: nil)])
+    }
+}

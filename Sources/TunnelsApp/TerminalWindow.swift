@@ -28,6 +28,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     var everConnected = false
     var tries = 0
     var waitingForNetwork = false
+    /// Opened from a card's Files button: show Files once connected.
+    var filesWhenConnected = false
 
     init(host: HostList.Host) { self.host = host }
 
@@ -141,6 +143,16 @@ final class TerminalModel: ObservableObject {
         let tab = TerminalTab(host: host)
         tabs.append(tab)
         selected = tab.id
+    }
+
+    /// The panel's Shells list: hosts with tabs open, then recent ones.
+    func shellRows(limit: Int = 3) -> [ShellList.Row] {
+        ShellList.make(hosts: hostList().all, openTabs: tabs.map(\.host.id), recents: recents.entries(), limit: limit)
+    }
+
+    /// From the panel or the Dock: the host's open tab if it has one, else a new tab.
+    func reopen(_ host: HostList.Host) {
+        if let t = tabs.first(where: { $0.host.id == host.id }) { selected = t.id } else { open(host) }
     }
 
     func close(_ tab: TerminalTab) {
@@ -293,6 +305,10 @@ struct TerminalPane: NSViewRepresentable {
                     tab.phase = .connected
                     tab.everConnected = true
                     tab.tries = 0
+                    if tab.filesWhenConnected, tab.controlPath != nil {
+                        tab.filesWhenConnected = false
+                        TerminalModel.shared.filesFor = tab
+                    }
                 }
                 let isTunnel = AppModel.shared.tunnels.contains { $0.id == tab.host.server.id }
                 for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }

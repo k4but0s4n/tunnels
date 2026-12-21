@@ -101,6 +101,12 @@ Tunnels and how a release is made.
   NAME [--tmux|--zellij]` on Linux and in the tray, over the tunnel's own
   login when it's up. Themes, any fixed-width font and size, and ⌘F
   search through the scrollback.
+- **The terminal, one click away.** A Terminal button at the top of the
+  panel, Shell and Files on each tunnel's card, a Shells list of open and
+  recent hosts, Quick connect ⌘K next to New tunnel, ⌃⌥K from any app, and
+  the shells in the Dock icon's menu.
+- **Widgets show up in the gallery.** The widget extension is now linked
+  like Xcode links one, so macOS can start it.
 - **`tunnels ui`: S shares a port** through a free relay, and **c** opens a
   shell on the selected tunnel's server.
 - **Remote files** (Mac): browse, upload (drag from Finder), download, and

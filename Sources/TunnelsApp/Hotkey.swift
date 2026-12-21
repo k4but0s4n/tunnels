@@ -50,8 +50,13 @@ final class PanelHotkey: ObservableObject {
     @AppStorage("quickShareHotkeyOn") var quickShareOn = true { didSet { applyQuickShare() } }
     @Published private(set) var quickShareRegistered = false
 
+    /// ⌃⌥K: the terminal with Quick connect, from any app.
+    @AppStorage("terminalHotkeyOn") var terminalOn = true { didSet { applyTerminal() } }
+    @Published private(set) var terminalRegistered = false
+
     private var ref: EventHotKeyRef?
     private var quickRef: EventHotKeyRef?
+    private var terminalRef: EventHotKeyRef?
     private var handler: EventHandlerRef?
 
     func start() {
@@ -64,13 +69,31 @@ final class PanelHotkey: ObservableObject {
             let which = hk.id
             DispatchQueue.main.async {
                 MainActor.assumeIsolated {
-                    if which == 2 { AppModel.shared.show(.quickShare) } else { PanelOpener.toggle() }
+                    switch which {
+                    case 2: AppModel.shared.show(.quickShare)
+                    case 3: AppModel.shared.show(.quickConnect)
+                    default: PanelOpener.toggle()
+                    }
                 }
             }
             return noErr
         }, 1, &spec, nil, &handler)
         apply()
         applyQuickShare()
+        applyTerminal()
+    }
+
+    private func applyTerminal() {
+        if let terminalRef { UnregisterEventHotKey(terminalRef); self.terminalRef = nil }
+        terminalRegistered = false
+        guard terminalOn else { return }
+        let id = EventHotKeyID(signature: OSType(0x544E_4C53), id: 3)
+        var newRef: EventHotKeyRef?
+        let status = RegisterEventHotKey(UInt32(kVK_ANSI_K), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &newRef)
+        if status == noErr, let newRef {
+            terminalRef = newRef
+            terminalRegistered = true
+        }
     }
 
     private func applyQuickShare() {

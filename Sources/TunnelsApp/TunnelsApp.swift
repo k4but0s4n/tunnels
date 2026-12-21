@@ -184,6 +184,53 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
+
+    /// Right-click on the Dock icon (shown while a window is open): the
+    /// shells, a new tab, Quick connect, and the panel.
+    func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
+        MainActor.assumeIsolated { DockMenu.make() }
+    }
+}
+
+@MainActor
+enum DockMenu {
+    private final class Action: NSObject {
+        let run: () -> Void
+        init(_ run: @escaping () -> Void) { self.run = run }
+        @objc func fire() { run() }
+    }
+    private static var actions: [Action] = []
+
+    private static func item(_ title: String, key: String = "", _ run: @escaping () -> Void) -> NSMenuItem {
+        let a = Action(run)
+        actions.append(a)
+        let i = NSMenuItem(title: title, action: #selector(Action.fire), keyEquivalent: key)
+        i.target = a
+        return i
+    }
+
+    static func make() -> NSMenu {
+        actions = []
+        let menu = NSMenu()
+        let model = AppModel.shared
+        let rows = TerminalModel.shared.shellRows(limit: 5)
+        if !rows.isEmpty {
+            let title = NSMenuItem(title: "Shells", action: nil, keyEquivalent: "")
+            title.isEnabled = false
+            menu.addItem(title)
+            for r in rows {
+                let i = item(r.host.name + (r.note.isEmpty ? "" : " · " + r.note)) { model.show(.shell(r.host)) }
+                i.state = r.openTabs > 0 ? .on : .off
+                menu.addItem(i)
+            }
+            menu.addItem(.separator())
+        }
+        menu.addItem(item("New tab…") { model.show(.quickConnect) })
+        menu.addItem(item("Quick connect…") { model.show(.quickConnect) })
+        menu.addItem(.separator())
+        menu.addItem(item("Show tunnels") { PanelOpener.toggle() })
+        return menu
+    }
 }
 
 extension IconStatus {
