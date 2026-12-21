@@ -132,7 +132,7 @@ struct ServerPortsView: View {
     }
 
     private func forward(_ p: ServerPorts.Port) {
-        let r = model.addForward(tunnel, remote: p.port)
+        let r = model.addForward(tunnel, remote: p.port, service: p.process, container: p.container)
         if r.ok { note = r.message; problem = nil } else { problem = r.message }
     }
 }

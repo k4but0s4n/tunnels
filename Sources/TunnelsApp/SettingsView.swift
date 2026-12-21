@@ -7,10 +7,28 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             GeneralSettings().tabItem { Label("General", systemImage: "gearshape") }
+            SharingSettings().tabItem { Label("Sharing", systemImage: "globe") }
+            OpenWithSettings().tabItem { Label("Open with", systemImage: "arrow.up.forward.app") }
             KeysSettings().tabItem { Label("Keys", systemImage: "key") }
             AboutSettings().tabItem { Label("About", systemImage: "info.circle") }
         }
         .frame(width: 600)
+    }
+}
+
+struct SharingSettings: View {
+    @EnvironmentObject private var model: AppModel
+
+    var body: some View {
+        Form {
+            Section {
+                Toggle(isOn: $model.keepAwakeWhileSharing) {
+                    Text("Keep the Mac awake while sharing")
+                    Text("It won't go to sleep by itself while a share is up. The screen can still turn off.")
+                }
+            }
+        }
+        .formStyle(.grouped)
     }
 }
 
@@ -59,12 +77,6 @@ struct GeneralSettings: View {
             }
             if Updates.shared.isOn {
                 UpdatesSection()
-            }
-            Section("Sharing") {
-                Toggle(isOn: $model.keepAwakeWhileSharing) {
-                    Text("Keep the Mac awake while sharing")
-                    Text("It won't go to sleep by itself while a share is up. The screen can still turn off.")
-                }
             }
             Section("Notifications") {
                 Toggle(isOn: $model.notifyStops) {

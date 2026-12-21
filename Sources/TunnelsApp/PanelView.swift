@@ -412,6 +412,12 @@ struct TunnelCard: View {
                          onRequests: { model.show(.inspector(tunnel.id)) })
             }
 
+            if state.isUp {
+                ForEach(model.newPorts(tunnel.id), id: \.port) { p in
+                    NewPortRow(tunnel: tunnel, port: p)
+                }
+            }
+
             if case .failed(let message) = state {
                 failure(message)
             }
@@ -504,12 +510,20 @@ struct TunnelCard: View {
                             .font(.callout)
                             .fixedSize(horizontal: false, vertical: true)
                         Spacer(minLength: 4)
-                        if model.state(tunnel.id).isUp, let url = f.localURL {
-                            Button("Open ↗") { model.open(f) }
+                        if model.state(tunnel.id).isUp, f.kind == .local {
+                            let app = model.openApp(f)
+                            Button(OpenWith.buttonTitle(for: f, app: app) + " ↗") { model.openInApp(f) }
                                 .buttonStyle(.link)
-                                .help("Opens \(url.absoluteString) in your browser")
+                                .help(app == .copyAddress ? "Copies \(OpenWith.address(for: f))"
+                                      : "Opens localhost:\(f.listenPort) in \(app.title) (Settings › Open with)")
                         }
                     }
+                }
+                if model.watchPorts, model.state(tunnel.id).isUp {
+                    Text(Wording.portWatchNote)
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
                 if let j = tunnel.jump {
                     Text("Through the jump host \(j.host)")

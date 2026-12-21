@@ -11,6 +11,9 @@ public enum Wording {
     public static func describe(_ f: Forward) -> String {
         switch f.kind {
         case .local:
+            if let c = f.container, isLoopback(f.targetHost) {
+                return "Forward local port \(f.listenPort) to the container \(c) (port \(f.targetPort) on the server)"
+            }
             if isLoopback(f.targetHost) {
                 return "Forward local port \(f.listenPort) to the server's port \(f.targetPort)"
             }
@@ -325,4 +328,23 @@ extension Wording {
     public static func overOpenConnection(_ t: Tunnel) -> String {
         "Used \(t.name)'s open connection: no new login."
     }
+
+    /// "New on Cloud: 3000".
+    public static func newPortTitle(_ p: SeenPort, tunnel t: Tunnel) -> String {
+        "New on \(t.name): \(p.port)"
+    }
+
+    /// "node · seen 20 s ago".
+    public static func newPortDetail(_ p: SeenPort, now: Date = Date()) -> String {
+        let ago = max(0, now.timeIntervalSince(p.since))
+        let when = ago < 60 ? "\(Int(ago)) s ago" : duration(ago) + " ago"
+        return [p.label, "seen " + when, p.localOnly ? nil : "open on the server's network"].compactMap { $0 }.joined(separator: " · ")
+    }
+
+    public static func portIgnored(_ port: Int, tunnel t: Tunnel) -> String {
+        "Tunnels won't offer port \(port) on \(t.name) again."
+    }
+
+    /// Under the forwards: how new ports are found.
+    public static let portWatchNote = "Ports are checked every 30 s over the tunnel's own connection, so no extra login. Containers are followed by name when they restart."
 }

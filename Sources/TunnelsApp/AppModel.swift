@@ -39,6 +39,11 @@ final class AppModel: ObservableObject {
     @AppStorage("notifyBack") var notifyBack = true
     @AppStorage("didOnboard") var didOnboard = false
     @AppStorage("keepAwakeWhileSharing") var keepAwakeWhileSharing = true { didSet { refreshAwake() } }
+    /// Which app each kind of forward opens in (Settings › Open with).
+    @Published var openWith = OpenWith.Settings.load()
+    /// New ports on the server are offered (listed over the tunnel's own
+    /// connection every 30 s).
+    @AppStorage("watchPorts") var watchPorts = true { didSet { supervisor.watchPorts = watchPorts } }
     /// Held while a share is up, so the Mac doesn't fall asleep under it.
     private var awake: NSObjectProtocol?
 
@@ -65,6 +70,7 @@ final class AppModel: ObservableObject {
         tunnels = manager.tunnels
         recentlyRemoved = manager.recentlyRemoved()
         openAtLogin = SMAppService.mainApp.status == .enabled
+        supervisor.watchPorts = watchPorts
 
         supervisor.onChange = { [weak self] _ in
             Task { @MainActor in self?.scheduleRefresh() }
@@ -270,8 +276,8 @@ final class AppModel: ObservableObject {
     func pauseAll() { manager.setAllPaused(true) }
     func resumeAll() { manager.setAllPaused(false) }
     /// Adds a forward to `remote` on the tunnel's server (What's on this server?).
-    func addForward(_ t: Tunnel, remote: Int) -> ControlResponse {
-        let r = manager.addForward(t, remote: remote, local: nil)
+    func addForward(_ t: Tunnel, remote: Int, service: String? = nil, container: String? = nil) -> ControlResponse {
+        let r = manager.addForward(t, remote: remote, local: nil, service: service, container: container)
         refresh()
         return r
     }

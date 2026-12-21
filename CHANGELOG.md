@@ -67,6 +67,19 @@ Tunnels and how a release is made.
   connection has just closed, they log in as before. See
   [One login, reused](docs/staying-unbanned.md#one-login-reused).
 
+- **New ports show up by themselves.** Start a dev server on the server and
+  the tunnel's card offers it within 30 seconds: "New on Cloud: 3000 · node",
+  with **Forward** and **Ignore**. It is checked over the tunnel's own
+  connection, so it never costs a login (Settings › Open with turns it off;
+  `tunnels list` shows them, `tunnels ignore NAME PORT`).
+- **Docker by name.** A forward made from a container keeps its name, and
+  follows the container when it comes back on another port.
+- **Open with.** A forward opens in the app that fits: Postgres and MySQL in
+  TablePlus (or Postico, psql), Redis in redis-cli, MongoDB in mongosh, a web
+  app in the browser at a saved path such as `/d/home`. Change it per
+  service or add a rule in **Settings › Open with**; `tunnels open NAME`
+  does the same from a terminal.
+
 ### Fixed
 
 - Linux: while one tunnel was connected, another tunnel dropping, or a port

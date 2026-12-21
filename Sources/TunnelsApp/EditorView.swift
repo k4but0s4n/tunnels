@@ -13,6 +13,11 @@ struct ForwardDraft: Identifiable, Hashable {
     var targetPort = ""
     /// Local forwards: how it opens in the browser; nil = guessed from the port.
     var web: WebScheme?
+    /// Kept as they were: what listens there and its container (from the
+    /// server's port list), and the path the browser opens.
+    var service: String?
+    var container: String?
+    var openPath = ""
 
     init(kind: ForwardKind = .local, listen: Int? = nil, target: Int? = nil) {
         self.kind = kind
@@ -28,6 +33,9 @@ struct ForwardDraft: Identifiable, Hashable {
         targetHost = f.targetHost
         targetPort = f.kind == .dynamic ? "" : String(f.targetPort)
         web = f.web
+        service = f.service
+        container = f.container
+        openPath = f.openPath ?? ""
     }
 
     var forward: Forward {
@@ -36,7 +44,10 @@ struct ForwardDraft: Identifiable, Hashable {
                     ? bindAddress.trimmingCharacters(in: .whitespaces) : nil,
                 targetHost: kind == .dynamic ? "" : targetHost.trimmingCharacters(in: .whitespaces),
                 targetPort: kind == .dynamic ? 0 : Int(targetPort.trimmingCharacters(in: .whitespaces)) ?? 0,
-                web: kind == .local ? web : nil)
+                web: kind == .local ? web : nil,
+                service: kind == .local ? service : nil,
+                container: kind == .local ? container : nil,
+                openPath: kind == .local && !Forward.cleanPath(openPath).isEmpty ? Forward.cleanPath(openPath) : nil)
     }
 
     /// Ports typed in full: worth describing and drawing.
@@ -1063,6 +1074,13 @@ struct ForwardRow: View {
                     .controlSize(.small)
                     .fixedSize()
                     .help("How “Open” on the tunnel's card opens this port")
+                    if (f.web ?? Forward.guessWeb(port: Int(f.listenPort) ?? 0, targetPort: Int(f.targetPort) ?? 0)) != .none {
+                        TextField("", text: $f.openPath, prompt: Text("/path"))
+                            .textFieldStyle(.roundedBorder)
+                            .controlSize(.small)
+                            .frame(width: 120)
+                            .help("The page Open goes to, such as /d/home")
+                    }
                 }
             }
 

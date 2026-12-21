@@ -28,6 +28,11 @@ public struct Policy: Sendable {
     public var idleMinute: TimeInterval = 60
     /// On demand: how often to look for an idle tunnel.
     public var idleCheckEvery: TimeInterval = 15
+    /// While up: how often the server's ports are listed over the tunnel's
+    /// own connection (never a new login), and the first time after it
+    /// comes up.
+    public var portWatchEvery: TimeInterval = 30
+    public var portWatchFirst: TimeInterval = 3
 
     public init() {}
     public static let standard = Policy()
@@ -63,6 +68,9 @@ public final class Supervisor {
         var relayURL: String?
         /// A share with a password: the gate the forward points at.
         var gate: ShareGate?
+        /// New ports on the server since it came up.
+        var watch = PortWatch()
+        var watchGen = 0
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -93,6 +101,16 @@ public final class Supervisor {
     public var onChange: ((UUID) -> Void)?
     /// A notification worth showing. Called on the supervisor's queue.
     public var onNotice: ((Notice) -> Void)?
+    /// A listing of a tunnel's server came back from the port watch (for
+    /// `DockerFollow`). Called on the supervisor's queue.
+    public var onPortsSeen: ((UUID, ServerPorts.Listing) -> Void)?
+    /// Lists the ports of up tunnels' servers every 30 s, over their own
+    /// connection. Off: nothing is listed by itself.
+    public var watchPorts: Bool {
+        get { sync { watchOn } }
+        set { sync { watchOn = newValue; if newValue { for r in runners.values where r.state.isUp { startWatch(r) } } } }
+    }
+    private var watchOn = true
 
     public init(policy: Policy = .standard,
                 builder: SSHCommandBuilder = SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory),
@@ -132,6 +150,7 @@ public final class Supervisor {
                 if let r = runners[t.id] {
                     let old = r.tunnel
                     r.tunnel = t
+                    r.watch.refilter(t)
                     r.gate?.password = t.sharePassword.flatMap { $0.isEmpty ? nil : $0 }
                     if t.paused && !old.paused {
                         pauseRunner(r)
@@ -219,7 +238,7 @@ public final class Supervisor {
             guard let r = runners[id] else { return nil }
             return RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
                                events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections,
-                               publicURL: r.relayURL)
+                               publicURL: r.relayURL, newPorts: r.watch.fresh)
         }
     }
 
@@ -229,7 +248,7 @@ public final class Supervisor {
             for (id, r) in runners {
                 out[id] = RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
                                       events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections,
-                               publicURL: r.relayURL)
+                                      publicURL: r.relayURL, newPorts: r.watch.fresh)
             }
             return out
         }
@@ -610,10 +629,46 @@ public final class Supervisor {
         event(r, r.everUp ? .reconnected : .connected, nil)
         r.everUp = true
         set(r, .up(since: t))
+        startWatch(r)
+    }
+
+    // MARK: Port watch (on the queue)
+
+    /// Starts listing the server's ports over this connection. A new
+    /// connection starts a new baseline.
+    private func startWatch(_ r: Runner) {
+        r.watchGen += 1
+        r.watch = PortWatch()
+        let g = r.watchGen
+        queue.asyncAfter(deadline: .now() + policy.portWatchFirst) { [weak self] in self?.watchTick(r, g) }
+    }
+
+    private func stopWatch(_ r: Runner) { r.watchGen += 1 }
+
+    private func watchTick(_ r: Runner, _ g: Int) {
+        guard g == r.watchGen, watchOn, !shutDown, r.state.isUp else { return }
+        let again = { [weak self] in
+            guard let self else { return }
+            self.queue.asyncAfter(deadline: .now() + self.policy.portWatchEvery) { [weak self] in self?.watchTick(r, g) }
+        }
+        // Only over the open connection: the watch never logs in.
+        guard let t = openConnection(for: r.tunnel) else { again(); return }
+        overConnection(t, command: ServerPorts.command, timeout: 20) { [weak self] o in
+            guard let self, g == r.watchGen else { return }
+            if let o, o.ok {
+                let l = ServerPorts.parse(o.lines)
+                let before = r.watch.fresh
+                r.watch.update(l, tunnel: r.tunnel, now: self.now())
+                if r.watch.fresh != before { self.changed(r) }
+                self.onPortsSeen?(r.tunnel.id, l)
+            }
+            again()
+        }
     }
 
     private func exited(_ r: Runner, _ gen: Int, _ code: Int32) {
         guard gen == r.gen else { return }
+        stopWatch(r)
         r.child = nil
         r.relayURL = nil
         r.relay?.dropConnections()
@@ -777,6 +832,7 @@ public final class Supervisor {
 
     private func stopChild(_ r: Runner) {
         r.gen += 1 // ignore its exit
+        stopWatch(r)
         r.relayURL = nil
         guard let c = r.child else { return }
         r.child = nil
