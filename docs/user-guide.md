@@ -252,6 +252,27 @@ Change the app per service, or add a rule for a program name or a port, in
 the editor next to **In the browser**. From a terminal, `tunnels open NAME
 [PORT]` runs `psql`, `redis-cli`… right there, or opens the address.
 
+## Editing a forward
+
+The pencil next to a forward opens its editor:
+
+- **Reach**: a port on the server (or on a host it can reach), a Docker
+  container from the list Tunnels reads from the server, or a Unix socket on
+  the server, such as `/var/run/docker.sock` or
+  `/var/run/postgresql/.s.PGSQL.5432`. A forward to a container follows it
+  by name when it restarts on another port.
+- **Label**: the name on the card, such as "Grafana".
+- **Open on this Mac at**: `grafana.localhost` instead of `localhost:8081`.
+  Browsers send every `.localhost` name to this computer. On a Mac, Tunnels
+  also answers on port 80 of this computer only, and passes each request to
+  the forward with that name, so no port is needed. Where port 80 can't be
+  used (most Linux systems), the name opens with its port. An https forward
+  always opens with its port.
+- **Open at path**: the page **Open** goes to.
+- **Through jump hosts**: every hop between this computer and the server,
+  in order. Each hop has its own key, offered alone like any other, and
+  counts toward its own limit of 3 logins in 10 minutes.
+
 ## Sharing a port
 
 **Share a port from this Mac…** in a tunnel's **⋯** menu gives a port on

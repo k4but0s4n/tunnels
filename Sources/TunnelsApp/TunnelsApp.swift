@@ -86,6 +86,15 @@ struct TunnelsApp: App {
         }
         .windowResizability(.contentSize)
 
+        WindowGroup("Edit forward", id: "forward-editor", for: ForwardTarget.self) { $target in
+            if let target {
+                ForwardEditorWindow(target: target)
+                    .opensInFront()
+                    .environmentObject(model)
+            }
+        }
+        .windowResizability(.contentSize)
+
         WindowGroup("Requests", id: "inspector", for: UUID.self) { $id in
             if let id {
                 InspectorWindow(tunnelID: id)

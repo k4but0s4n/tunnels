@@ -275,4 +275,29 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(s.loginAttempts(for: ServerKey(host: "127.0.0.1", port: port)), 1, "the watch never logs in")
         XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1)
     }
+
+    /// Two jump hosts before the server (all the test sshd), and a forward
+    /// to a Unix socket on the server.
+    func testJumpChainAndSocketForward() throws {
+        let sockPath = dir.appendingPathComponent("svc.sock").path
+        let script = dir.appendingPathComponent("svc.py")
+        try "import socket, sys\ns = socket.socket(socket.AF_UNIX)\ns.bind(sys.argv[1])\ns.listen(1)\nc, _ = s.accept()\nc.sendall(b'SOCKOK')\nc.close()\n"
+            .write(to: script, atomically: true, encoding: .utf8)
+        try sh("python3 \(script.path) \(sockPath) >/dev/null 2>&1 &")
+        waitUntil(5, "socket") { FileManager.default.fileExists(atPath: sockPath) }
+        let s = makeSupervisor()
+        var f = Forward.local(18087, 0)
+        f.targetSocket = sockPath
+        var t = tunnel(key: "good", forwards: [f])
+        let hop = JumpHost(host: "127.0.0.1", port: port, user: NSUserName(), keyPath: dir.appendingPathComponent("good").path)
+        t.viaJumps = [hop]
+        t.jump = hop
+        s.apply([t])
+        waitUntil(15, "up") { s.info(t.id)?.state.isUp == true }
+        if s.info(t.id)?.state.isUp != true { print(s.info(t.id)?.log.joined(separator: "\n") ?? "") }
+        XCTAssertEqual(banner(18087), "SOCKOK", "the socket on the server answers through two hops")
+        // Three logins on the server: two hops and the tunnel itself.
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 3, sshdLog)
+        XCTAssertEqual(sshdLog.components(separatedBy: "Failed publickey").count - 1, 0)
+    }
 }

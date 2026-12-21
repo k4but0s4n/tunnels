@@ -80,8 +80,24 @@ Tunnels and how a release is made.
   service or add a rule in **Settings › Open with**; `tunnels open NAME`
   does the same from a terminal.
 
+- **Forward editor** (the pencil on a forward): reach a port, a Docker
+  container picked from a list (followed by name), or a Unix socket on the
+  server such as `/var/run/docker.sock`; give the forward a label; open it
+  at `grafana.localhost` instead of `localhost:8081`; and set its path.
+- **Friendly local names.** `NAME.localhost` opens the forward in any
+  browser. On a Mac, Tunnels also answers on port 80 of this computer, so
+  the name needs no port; elsewhere it's `NAME.localhost:PORT`.
+- **Chains of jump hosts.** This Mac → bastion → 10.0.2.14 → the server,
+  each hop with its own single key and its own login limit (**+ Add hop**
+  in the forward editor; `ssh -J a,b` commands keep every hop).
+
 ### Fixed
 
+- **Jump hosts didn't connect.** The jump host's command started with a
+  second `exec`, which the shell refused. Tested now against a real ssh
+  server, through two hops.
+- Saving a share or a project tunnel in the editor dropped its share
+  settings (password, end time, address) and its project.
 - Linux: while one tunnel was connected, another tunnel dropping, or a port
   list finishing, could go unnoticed until the first tunnel stopped.
 

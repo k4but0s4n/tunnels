@@ -66,6 +66,7 @@ final class AppModel: ObservableObject {
         Supervisor.killLeftovers(pidFile: AppPaths.pidFile)
         supervisor = Supervisor(pidFile: AppPaths.pidFile)
         manager = TunnelManager(supervisor: supervisor)
+        manager.localNames = LocalNames.shared
         notice = manager.loadWarning
         tunnels = manager.tunnels
         recentlyRemoved = manager.recentlyRemoved()
@@ -163,6 +164,7 @@ final class AppModel: ObservableObject {
         case quickShare
         case agentApproval
         case trust(TrustTarget)
+        case forwardEditor(ForwardTarget)
     }
 
     func show(_ d: Destination) {
@@ -182,6 +184,7 @@ final class AppModel: ObservableObject {
         case .quickShare: openWindow(id: "quick-share")
         case .agentApproval: openWindow(id: "agent-approval")
         case .trust(let t): openWindow(id: "trust", value: t)
+        case .forwardEditor(let t): openWindow(id: "forward-editor", value: t)
         }
     }
 
@@ -484,7 +487,7 @@ final class AppModel: ObservableObject {
 
     /// Opens a local forward in the browser (https or http, as set or guessed).
     func open(_ f: Forward) {
-        if let url = f.localURL { NSWorkspace.shared.open(url) }
+        if let url = LocalNames.shared.url(for: f) ?? f.localURL { NSWorkspace.shared.open(url) }
     }
 
     /// The forward a tunnel's "Open" button opens: the first web page on this Mac.
@@ -493,7 +496,7 @@ final class AppModel: ObservableObject {
     }
 
     func copyAddress(_ f: Forward) {
-        let text = f.localURL?.absoluteString ?? "localhost:\(f.listenPort)"
+        let text = OpenWith.address(for: f)
         copy(text, toast: "Copied \(text)")
     }
 

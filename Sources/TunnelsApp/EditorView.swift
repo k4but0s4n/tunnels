@@ -18,6 +18,9 @@ struct ForwardDraft: Identifiable, Hashable {
     var service: String?
     var container: String?
     var openPath = ""
+    var label: String?
+    var localName: String?
+    var targetSocket: String?
 
     init(kind: ForwardKind = .local, listen: Int? = nil, target: Int? = nil) {
         self.kind = kind
@@ -36,6 +39,9 @@ struct ForwardDraft: Identifiable, Hashable {
         service = f.service
         container = f.container
         openPath = f.openPath ?? ""
+        label = f.label
+        localName = f.localName
+        targetSocket = f.targetSocket
     }
 
     var forward: Forward {
@@ -47,7 +53,10 @@ struct ForwardDraft: Identifiable, Hashable {
                 web: kind == .local ? web : nil,
                 service: kind == .local ? service : nil,
                 container: kind == .local ? container : nil,
-                openPath: kind == .local && !Forward.cleanPath(openPath).isEmpty ? Forward.cleanPath(openPath) : nil)
+                openPath: kind == .local && !Forward.cleanPath(openPath).isEmpty ? Forward.cleanPath(openPath) : nil,
+                label: label,
+                localName: kind == .local ? localName : nil,
+                targetSocket: kind == .local ? targetSocket : nil)
     }
 
     /// Ports typed in full: worth describing and drawing.
@@ -948,6 +957,7 @@ struct EditorView: View {
 
     private func save() {
         var t = s.tunnel
+        if let old = model.manager.tunnel(t.id) { t = t.keepingHiddenFields(of: old) }
         if s.isNew { t.paused = false }
         let others = model.tunnels
         // Ports this tunnel already holds while running are not "in use".

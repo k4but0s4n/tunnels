@@ -53,6 +53,7 @@ public enum SSHCommandParser {
         var key: String?
         var forwards: [Forward] = []
         var jump: JumpHost?
+        var viaJumps: [JumpHost] = []
         var notes: [String] = []
         var ignored: [String] = []
         var agentSocket: String?
@@ -104,11 +105,11 @@ public enum SSHCommandParser {
                         chars = ""
                     case "J":
                         guard let v = value(opt, attached: chars) else { return .failure(.missingValue(opt)) }
-                        let hops = v.split(separator: ",").map(String.init)
-                        if hops.count > 1 { notes.append("Tunnels uses one jump host; the command has \(hops.count). It kept the first, \(hops[0]).") }
-                        if let h = hops.first, let d = destination(h) {
-                            jump = JumpHost(host: d.host, port: d.port ?? 22, user: d.user ?? "", keyPath: "")
-                        }
+                        // -J a,b: through a, then b, then the server.
+                        let chain = v.split(separator: ",").map(String.init).compactMap(destination)
+                            .map { JumpHost(host: $0.host, port: $0.port ?? 22, user: $0.user ?? "", keyPath: "") }
+                        jump = chain.last
+                        viaJumps = Array(chain.dropLast())
                         chars = ""
                     case "o":
                         guard let v = value(opt, attached: chars) else { return .failure(.missingValue(opt)) }
@@ -168,12 +169,13 @@ public enum SSHCommandParser {
         if forwards.isEmpty {
             notes.append("The command has no -L, -R or -D forward. Add one below.")
         }
-        if let j = jump, !j.user.isEmpty || !j.host.isEmpty, j.keyPath.isEmpty {
+        for j in viaJumps + [jump].compactMap({ $0 }) where (!j.user.isEmpty || !j.host.isEmpty) && j.keyPath.isEmpty {
             notes.append("Choose the key for the jump host \(j.host).")
         }
 
-        let t = Tunnel(name: name ?? defaultName(host: h, forwards: forwards), host: h, port: port ?? 22,
+        var t = Tunnel(name: name ?? defaultName(host: h, forwards: forwards), host: h, port: port ?? 22,
                        user: user ?? "", keyPath: agent == nil ? (key.map(AgentKey.expand) ?? "") : "", forwards: forwards, jump: jump, agent: agent)
+        if jump != nil && !viaJumps.isEmpty { t.viaJumps = viaJumps }
         return .success(Result(tunnel: t, notes: notes))
     }
 
