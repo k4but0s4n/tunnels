@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **The panel lists only shells that are still connected.** A host whose
+  tabs closed or dropped no longer stays under the tunnels; recent hosts
+  are in Quick connect (⌘K) and the Dock menu instead.
+
 ## [2.0.0] - 2026-12-20
 
 The first release since 1.2.0: it also brings everything listed under 1.3.0,

@@ -146,8 +146,12 @@ final class TerminalModel: ObservableObject {
     }
 
     /// The panel's Shells list: hosts with tabs open, then recent ones.
-    func shellRows(limit: Int = 3) -> [ShellList.Row] {
-        ShellList.make(hosts: hostList().all, openTabs: tabs.map(\.host.id), recents: recents.entries(), limit: limit)
+    /// Only tabs still connected (or connecting) count as open.
+    func shellRows(limit: Int = 3, recent: Bool = false) -> [ShellList.Row] {
+        let live = tabs.filter { $0.phase == .connected || $0.phase == .connecting }
+        if !recent && live.isEmpty { return [] }
+        return ShellList.make(hosts: hostList().all, openTabs: live.map(\.host.id), recents: recents.entries(),
+                              limit: limit, recent: recent)
     }
 
     /// From the panel or the Dock: the host's open tab if it has one, else a new tab.

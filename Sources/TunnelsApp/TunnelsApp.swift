@@ -213,7 +213,7 @@ enum DockMenu {
         actions = []
         let menu = NSMenu()
         let model = AppModel.shared
-        let rows = TerminalModel.shared.shellRows(limit: 5)
+        let rows = TerminalModel.shared.shellRows(limit: 5, recent: true)
         if !rows.isEmpty {
             let title = NSMenuItem(title: "Shells", action: nil, keyEquivalent: "")
             title.isEnabled = false

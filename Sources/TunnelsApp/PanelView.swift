@@ -79,7 +79,7 @@ struct PanelView: View {
                     .transition(.opacity)
             }
 
-            ShellsSection(rows: terminal.shellRows())
+            ShellsSection(rows: terminal.shellRows(limit: 6))
                 .padding(.horizontal, 12)
                 .padding(.top, 8)
 
@@ -886,7 +886,7 @@ struct ShellsSection: View {
         if !rows.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    SectionTitle("Shells")
+                    SectionTitle("Open shells")
                     Spacer()
                     Text("⌃⌥K from any app").font(.caption).foregroundStyle(.secondary)
                 }

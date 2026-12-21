@@ -271,8 +271,8 @@ counted.
 **Terminal** at the top of the panel opens the terminal window, and
 **⌃⌥K** opens its Quick connect from any app. Each tunnel's card has
 **Shell** (over the tunnel's own connection when it's up, so no new login)
-and **Files**; under the tunnels, **Shells** lists hosts with tabs open and
-the ones you used last, one click each. While the terminal is open, Tunnels
+and **Files**; under the tunnels, **Open shells** lists the hosts with a tab still
+connected, one click each (recent hosts are in ⌘K and the Dock menu). While the terminal is open, Tunnels
 is in the Dock and ⌘Tab, and right-clicking its Dock icon lists your shells. On the left are your servers: those of your
 tunnels by group, then hosts that are only in `~/.ssh/config`, recent ones
 first. Click one to open a tab; right-click for a split. **⌘K** (Quick

@@ -174,3 +174,14 @@ final class ShellListTests: XCTestCase {
         XCTAssertEqual(r.entries(), [TerminalRecents.Entry(id: "b", at: at), TerminalRecents.Entry(id: "a", at: nil)])
     }
 }
+
+final class ShellListPanelTests: XCTestCase {
+    func testThePanelListsOnlyConnectedHosts() {
+        let h = { (id: String) in HostList.Host(id: id, name: id, detail: "", tunnelUp: nil,
+                                                server: Tunnel(name: id, host: id, user: "me", keyPath: "/k", forwards: [])) }
+        let recents = [TerminalRecents.Entry(id: "b", at: Date()), TerminalRecents.Entry(id: "c", at: Date())]
+        XCTAssertEqual(ShellList.make(hosts: [h("a"), h("b"), h("c")], openTabs: ["a"], recents: recents, recent: false).map(\.id), ["a"])
+        XCTAssertEqual(ShellList.make(hosts: [h("a"), h("b"), h("c")], openTabs: [], recents: recents, recent: false), [])
+        XCTAssertEqual(ShellList.make(hosts: [h("a"), h("b"), h("c")], openTabs: ["a"], recents: recents).map(\.id), ["a", "b", "c"])
+    }
+}

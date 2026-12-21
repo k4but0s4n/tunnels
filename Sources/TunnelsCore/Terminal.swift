@@ -313,15 +313,17 @@ public enum ShellList {
         public var id: String { host.id }
     }
 
+    /// `recent` false: only hosts with a tab still connected (the panel);
+    /// true: those, then recent ones (the Dock menu).
     public static func make(hosts: [HostList.Host], openTabs: [String], recents: [TerminalRecents.Entry],
-                            limit: Int = 3, now: Date = Date()) -> [Row] {
+                            limit: Int = 3, recent: Bool = true, now: Date = Date()) -> [Row] {
         var counts: [String: Int] = [:]
         var order: [String] = []
         for id in openTabs {
             if counts[id] == nil { order.append(id) }
             counts[id, default: 0] += 1
         }
-        for r in recents where counts[r.id] == nil && !order.contains(r.id) { order.append(r.id) }
+        if recent { for r in recents where counts[r.id] == nil && !order.contains(r.id) { order.append(r.id) } }
         let when = Dictionary(recents.map { ($0.id, $0.at) }, uniquingKeysWith: { a, _ in a })
         var rows: [Row] = []
         for id in order {
