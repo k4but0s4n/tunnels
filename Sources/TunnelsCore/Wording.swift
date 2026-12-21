@@ -14,6 +14,9 @@ public enum Wording {
             if let c = f.container, isLoopback(f.targetHost) {
                 return "Forward local port \(f.listenPort) to the container \(c) (port \(f.targetPort) on the server)"
             }
+            if let s = f.targetSocket {
+                return "Forward local port \(f.listenPort) to the socket \(s) on the server"
+            }
             if isLoopback(f.targetHost) {
                 return "Forward local port \(f.listenPort) to the server's port \(f.targetPort)"
             }
@@ -34,7 +37,7 @@ public enum Wording {
 
     public static func describe(_ t: Tunnel) -> String {
         let fw = t.forwards.map(describe).joined(separator: "; ")
-        let via = t.jump.map { " via \($0.host)" } ?? ""
+        let via = t.jumpChain.isEmpty ? "" : " via " + t.jumpChain.map(\.host).joined(separator: " → ")
         return "\(t.user.isEmpty ? "" : t.user + "@")\(t.host)\(via): \(fw)"
     }
 
@@ -246,7 +249,7 @@ extension Wording {
             s = "Web proxy on \(thisComputer.lowercased()) :\(f.listenPort)"
         }
         if t.forwards.count > 1 { s += "  + \(t.forwards.count - 1) more" }
-        if let j = t.jump { s += " via \(shortHost(j.host))" }
+        if !t.jumpChain.isEmpty { s += " via " + t.jumpChain.map { shortHost($0.host) }.joined(separator: " → ") }
         return s
     }
 
@@ -347,4 +350,29 @@ extension Wording {
 
     /// Under the forwards: how new ports are found.
     public static let portWatchNote = "Ports are checked every 30 s over the tunnel's own connection, so no extra login. Containers are followed by name when they restart."
+
+    /// The local-name page for a name no forward has.
+    public static func noLocalName(_ host: String) -> String {
+        "No forward is called \(host) in Tunnels. Give one this name in its forward editor (Open on this Mac at)."
+    }
+
+    public static func localNameDown(_ name: String, port: Int) -> String {
+        "\(name).localhost goes to localhost:\(port), and nothing answers there. Is the tunnel connected?"
+    }
+
+    /// The forward editor's note on a container forward.
+    public static func followsContainer(_ name: String) -> String {
+        "Follows “\(name)” by name: when the container restarts or changes its port, the forward moves with it."
+    }
+
+    public static let jumpChainNote = "One key per hop, never a second; each hop has its own login limit."
+
+    /// Under a forward's label: "grafana.localhost", "localhost:5432",
+    /// "api.localhost · container api".
+    public static func forwardRoute(_ f: Forward) -> String {
+        let here = f.localName.map { "\($0).localhost" } ?? "localhost:\(f.listenPort)"
+        if let c = f.container { return here + " · container " + c }
+        if let s = f.targetSocket { return here + " · " + s }
+        return here
+    }
 }

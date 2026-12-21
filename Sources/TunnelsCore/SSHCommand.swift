@@ -118,7 +118,7 @@ public struct SSHCommandBuilder: Sendable {
         if mode == .tunnel {
             for f in t.forwards { a += Self.forwardArgument(f) }
         }
-        if let j = t.jump, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(for: j)] }
+        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain)] }
         a.append("--")
         a.append(t.host)
         if mode == .test { a.append("true") }
@@ -134,6 +134,7 @@ public struct SSHCommandBuilder: Sendable {
     public static func forwardArgument(_ f: Forward) -> [String] {
         switch f.kind {
         case .local:
+            if let s = f.targetSocket { return ["-L", "\(f.listenPort):\(s)"] }
             return ["-L", "\(f.listenPort):\(bracket(f.targetHost)):\(f.targetPort)"]
         case .remote:
             var spec = "\(f.listenPort):\(bracket(f.targetHost)):\(f.targetPort)"
@@ -148,16 +149,28 @@ public struct SSHCommandBuilder: Sendable {
 
     /// The jump host gets the same rules and its own single key. Built by
     /// hand instead of `-J`, which would read the ssh config for the jump.
-    public func proxyCommand(for j: JumpHost) -> String {
+    public func proxyCommand(for j: JumpHost) -> String { proxyCommand(chain: [j]) }
+
+    /// A chain of jump hosts: the last hop's ssh reaches its host through a
+    /// ProxyCommand for the hops before it. ssh expands `%` once per level,
+    /// so the inner command's `%` are doubled once more for each level out.
+    public func proxyCommand(chain: [JumpHost]) -> String {
+        guard let j = chain.last else { return "" }
         var parts = [sshPath, "-F", "none"]
         let opts = Self.requiredOptions.filter { !$0.hasPrefix("LogLevel=") && !$0.hasPrefix("ExitOnForwardFailure=") }
         for o in opts { parts += ["-o", o] }
         if appleKeychain { parts += ["-o", "UseKeychain=yes"] }
         parts += ["-i", j.keyPath, "-p", String(j.port)]
         if !j.user.isEmpty { parts += ["-l", j.user] }
+        if chain.count > 1 {
+            let inner = proxyCommand(chain: Array(chain.dropLast()))
+            parts += ["-o", "ProxyCommand=" + inner]
+        }
         // `%` is a token character in ProxyCommand; escape literal ones.
         let quoted = parts.map { shellQuote($0).replacingOccurrences(of: "%", with: "%%") }
-        return "exec " + quoted.joined(separator: " ") + " -W '[%h]:%p' -- " + shellQuote(j.host).replacingOccurrences(of: "%", with: "%%")
+        // No "exec" in front: ssh runs a ProxyCommand as "exec COMMAND"
+        // itself, and "exec exec …" fails in the shell.
+        return quoted.joined(separator: " ") + " -W '[%h]:%p' -- " + shellQuote(j.host).replacingOccurrences(of: "%", with: "%%")
     }
 
     /// ssh splits an -o value at spaces unless it is in double quotes

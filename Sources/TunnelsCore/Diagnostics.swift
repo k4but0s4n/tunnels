@@ -113,7 +113,7 @@ public enum Diagnostics {
                 let enc = exists && KeyInspector.isEncrypted(path: t.keyPath)
                 out.append("Key: file \(mask(t.keyPath)), \(exists ? "readable" : "missing or unreadable")\(enc ? ", has a passphrase" : "")")
             }
-            if let j = t.jump {
+            for j in t.jumpChain {
                 out.append("Jump host: \(mask(j.user.isEmpty ? j.host : j.user + "@" + j.host)), port \(j.port)")
             }
             for f in t.forwards {
@@ -156,9 +156,10 @@ public enum Diagnostics {
                     p.append((k.identityFile.path, "agent-key-\(n).pub"))
                     if !k.comment.isEmpty { p.append((k.comment, "agent-key-\(n)")) }
                 }
-                if let j = t.jump {
-                    p.append((j.keyPath, "jump-key-file-\(n)"))
-                    if !showNames { p.append((j.host, "jump-\(n)")); p.append((j.user, "jump-user-\(n)")) }
+                for (h, j) in t.jumpChain.enumerated() {
+                    let tag = h == 0 ? "\(n)" : "\(n)-\(h + 1)"
+                    p.append((j.keyPath, "jump-key-file-\(tag)"))
+                    if !showNames { p.append((j.host, "jump-\(tag)")); p.append((j.user, "jump-user-\(tag)")) }
                 }
                 if !showNames {
                     p.append((t.name, "Tunnel \(n)"))

@@ -45,10 +45,19 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
     public var container: String?
     /// Web forwards: the path opened in the browser, such as "/d/home".
     public var openPath: String?
+    /// A name for the forward on its card ("Grafana").
+    public var label: String?
+    /// Local forwards: opened at `NAME.localhost` instead of
+    /// localhost:PORT (see `LocalNames`).
+    public var localName: String?
+    /// Local forwards: a Unix socket on the server instead of a host and
+    /// port, such as /var/run/docker.sock.
+    public var targetSocket: String?
 
     public init(id: UUID = UUID(), kind: ForwardKind, listenPort: Int, bindAddress: String? = nil,
                 targetHost: String = "localhost", targetPort: Int = 0, web: WebScheme? = nil, publicURL: String? = nil,
-                service: String? = nil, container: String? = nil, openPath: String? = nil) {
+                service: String? = nil, container: String? = nil, openPath: String? = nil,
+                label: String? = nil, localName: String? = nil, targetSocket: String? = nil) {
         self.id = id
         self.kind = kind
         self.listenPort = listenPort
@@ -60,6 +69,9 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         self.service = service
         self.container = container
         self.openPath = openPath
+        self.label = label
+        self.localName = localName
+        self.targetSocket = targetSocket
     }
 
     /// Ports that are almost never a web page.
@@ -116,6 +128,7 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, kind, listenPort, bindAddress, targetHost, targetPort, web, publicURL, service, container, openPath
+        case label, localName, targetSocket
     }
 
     public init(from decoder: Decoder) throws {
@@ -131,6 +144,22 @@ public struct Forward: Codable, Hashable, Identifiable, Sendable {
         service = try c.decodeIfPresent(String.self, forKey: .service)
         container = try c.decodeIfPresent(String.self, forKey: .container)
         openPath = try c.decodeIfPresent(String.self, forKey: .openPath)
+        label = try c.decodeIfPresent(String.self, forKey: .label)
+        localName = try c.decodeIfPresent(String.self, forKey: .localName)
+        targetSocket = try c.decodeIfPresent(String.self, forKey: .targetSocket)
+    }
+
+    /// A `localName` as it may be used: lowercase letters, digits and
+    /// hyphens, 1 to 63 of them, not starting or ending with a hyphen.
+    public static func isValidLocalName(_ n: String) -> Bool {
+        let ok = Set("abcdefghijklmnopqrstuvwxyz0123456789-")
+        return (1...63).contains(n.count) && n.allSatisfy(ok.contains) && !n.hasPrefix("-") && !n.hasSuffix("-")
+    }
+
+    /// A socket path ssh can take after `-L PORT:`: absolute, no ":" and no
+    /// spaces, short enough for a socket.
+    public static func isValidSocketPath(_ p: String) -> Bool {
+        p.hasPrefix("/") && p.count < 104 && !p.contains(":") && !p.contains(where: { $0.isWhitespace || $0 == "\0" })
     }
 }
 
@@ -317,6 +346,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// The folder of the project whose `.tunnels.toml` this tunnel comes
     /// from. Shown under "This project" in the panel.
     public var project: String?
+    /// Jump hosts before `jump`, from this computer on: This Mac → each of
+    /// these → `jump` → the server. Each has its own key and login limit.
+    public var viaJumps: [JumpHost]?
     /// Server ports the person chose to ignore when they appeared
     /// ("New on Cloud: 3000 · Ignore").
     public var ignoredPorts: [Int]?
@@ -349,7 +381,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
-        case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project, ignoredPorts
+        case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project, ignoredPorts, viaJumps
     }
 
     public init(from decoder: Decoder) throws {
@@ -374,6 +406,15 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         sharePassword = try c.decodeIfPresent(String.self, forKey: .sharePassword)
         project = try c.decodeIfPresent(String.self, forKey: .project)
         ignoredPorts = try c.decodeIfPresent([Int].self, forKey: .ignoredPorts)
+        viaJumps = try c.decodeIfPresent([JumpHost].self, forKey: .viaJumps)
+        if jump == nil { viaJumps = nil }
+    }
+
+    /// Every jump host in order from this computer, the last one next to
+    /// the server.
+    public var jumpChain: [JumpHost] {
+        guard let j = jump else { return [] }
+        return (viaJumps ?? []) + [j]
     }
 
     /// The public address of a share, if this tunnel is one.
@@ -426,6 +467,26 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
             t.forwards[i].service = nil
             t.forwards[i].container = nil
             t.forwards[i].openPath = nil
+            t.forwards[i].label = nil
+            t.forwards[i].localName = nil
+        }
+        return t
+    }
+
+    /// `self` as an editor made it, with what that editor doesn't show taken
+    /// from `old`: a share's settings, the project, ignored ports, the hops
+    /// before the jump host, and each forward's public address.
+    public func keepingHiddenFields(of old: Tunnel) -> Tunnel {
+        var t = self
+        t.stopsAt = old.stopsAt
+        t.shareRelay = old.shareRelay
+        t.sharePassword = old.sharePassword
+        t.project = old.project
+        t.ignoredPorts = old.ignoredPorts
+        if t.jump != nil && t.viaJumps == nil { t.viaJumps = old.viaJumps }
+        for i in t.forwards.indices {
+            guard let o = old.forwards.first(where: { $0.id == t.forwards[i].id }) else { continue }
+            if t.forwards[i].publicURL == nil { t.forwards[i].publicURL = o.publicURL }
         }
         return t
     }
@@ -434,7 +495,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// on each of them.
     public var servers: [ServerKey] {
         var s = [ServerKey(host: host, port: port)]
-        if let j = jump { s.append(ServerKey(host: j.host, port: j.port)) }
+        for j in jumpChain { s.append(ServerKey(host: j.host, port: j.port)) }
         return s
     }
 }

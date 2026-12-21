@@ -105,6 +105,23 @@ public enum TunnelValidator {
                 p.append(Problem("\(id) is not a relay Tunnels knows. Share through \(ShareRelay.defaultRelay.name) instead."))
             }
         }
+        for j in t.jumpChain where j.host.trimmingCharacters(in: .whitespaces).isEmpty {
+            p.append(Problem("Enter each jump host's address, or remove the empty hop."))
+            break
+        }
+        for f in t.forwards where f.kind == .local {
+            if let s = f.targetSocket, !Forward.isValidSocketPath(s) {
+                p.append(Problem("A socket on the server is a full path such as /var/run/docker.sock, without spaces or “:”."))
+            }
+            if let n = f.localName {
+                if !Forward.isValidLocalName(n) {
+                    p.append(Problem("“\(n).localhost”: use lowercase letters, digits and hyphens only."))
+                } else if others.flatMap({ $0.forwards }).contains(where: { $0.localName == n })
+                            || t.forwards.filter({ $0.localName == n }).count > 1 {
+                    p.append(Problem("\(n).localhost is already used by another forward."))
+                }
+            }
+        }
         if let rule = t.networkRule, rule.networks.isEmpty {
             p.append(Problem("Add at least one Wi-Fi name to the network rule, or turn the rule off."))
         }
@@ -118,11 +135,14 @@ public enum TunnelValidator {
                     p.append(Problem(AgentList.Failure.noSocket(name: k.agentName, path: k.socket).description))
                 }
             } else if let m = keyProblem(t.keyPath) { p.append(Problem(m)) }
-            if let j = t.jump {
-                if j.host.isEmpty { p.append(Problem("Enter the jump host's address, or remove the jump host.")) }
-                if let m = keyProblem(j.keyPath) { p.append(Problem("Jump host: " + m)) }
-                if !j.host.isEmpty && !resolves(j.host) {
-                    p.append(Problem("The jump host \(j.host) could not be found. Check the name and your network."))
+            if let first = t.jumpChain.first {
+                for j in t.jumpChain {
+                    if let m = keyProblem(j.keyPath) { p.append(Problem("Jump host \(j.host): " + m)) }
+                }
+                // Only the first hop is looked up here; each later one is
+                // reached from the hop before it.
+                if !first.host.isEmpty && !resolves(first.host) {
+                    p.append(Problem("The jump host \(first.host) could not be found. Check the name and your network."))
                 }
                 // The target is resolved by the jump host, not by this Mac.
             } else if !t.host.isEmpty && !resolves(t.host) {
@@ -222,7 +242,7 @@ public struct StandardPreflight: Preflight {
             if let m = k.writeIdentityFile() { return m }
             if let m = AgentList.check(k) { return m }
         } else if let m = keyCheck(t.keyPath) { return m }
-        if let j = t.jump, let m = keyCheck(j.keyPath) { return "Jump host: " + m }
+        for j in t.jumpChain { if let m = keyCheck(j.keyPath) { return "Jump host \(j.host): " + m } }
         return nil
     }
 

@@ -169,6 +169,13 @@ public enum OpenWith {
     /// What listens behind a forward, from the program name, the container's
     /// name, then the port.
     public static func service(of f: Forward) -> Service {
+        if let s = f.targetSocket?.lowercased() {
+            if s.contains(".s.pgsql") || s.contains("postgres") { return .postgres }
+            if s.contains("mysql") || s.contains("mariadb") { return .mysql }
+            if s.contains("redis") || s.contains("valkey") { return .redis }
+            if s.contains("mongo") { return .mongodb }
+            return .other
+        }
         for name in [f.service, f.container].compactMap({ $0?.lowercased() }) {
             for s in Service.allCases where s.names.contains(where: { name == $0 || name.hasPrefix($0 + "-") || name.hasPrefix($0 + "_") || name.hasPrefix($0 + ":") }) {
                 return s
@@ -189,7 +196,7 @@ public enum OpenWith {
         let port = f.listenPort
         switch app {
         case .browser:
-            return f.localURL ?? URL(string: "http://localhost:\(port)" + Forward.cleanPath(f.openPath))
+            return LocalNames.shared.url(for: f) ?? f.localURL ?? URL(string: "http://localhost:\(port)" + Forward.cleanPath(f.openPath))
         case .tablePlus, .postico:
             switch service(of: f) {
             case .postgres: return URL(string: "postgresql://localhost:\(port)")
@@ -225,7 +232,7 @@ public enum OpenWith {
 
     /// What to copy for "Copy address".
     public static func address(for f: Forward) -> String {
-        if let u = f.localURL { return u.absoluteString }
+        if let u = LocalNames.shared.url(for: f) ?? f.localURL { return u.absoluteString }
         return "localhost:\(f.listenPort)"
     }
 }

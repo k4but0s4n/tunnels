@@ -506,10 +506,22 @@ struct TunnelCard: View {
                 SectionTitle("Forwards")
                 ForEach(tunnel.forwards) { f in
                     HStack {
-                        Text(Wording.describe(f))
-                            .font(.callout)
-                            .fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            if let l = f.label {
+                                Text(l).font(.callout.weight(.medium))
+                            }
+                            Text(f.label == nil ? Wording.describe(f) : Wording.forwardRoute(f))
+                                .font(f.label == nil ? .callout : .caption)
+                                .foregroundStyle(f.label == nil ? .primary : .secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
                         Spacer(minLength: 4)
+                        Button {
+                            model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: f.id)))
+                        } label: { Image(systemName: "pencil") }
+                            .buttonStyle(.borderless)
+                            .help("Edit this forward: what it reaches, its name, the jump hosts")
+                            .accessibilityLabel("Edit forward")
                         if model.state(tunnel.id).isUp, f.kind == .local {
                             let app = model.openApp(f)
                             Button(OpenWith.buttonTitle(for: f, app: app) + " ↗") { model.openInApp(f) }
@@ -525,8 +537,8 @@ struct TunnelCard: View {
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
-                if let j = tunnel.jump {
-                    Text("Through the jump host \(j.host)")
+                if !tunnel.jumpChain.isEmpty {
+                    Text("Through " + tunnel.jumpChain.map(\.host).joined(separator: " → "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

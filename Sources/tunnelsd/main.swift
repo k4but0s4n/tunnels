@@ -41,6 +41,7 @@ setvbuf(stdout, nil, _IOLBF, 0)
 Supervisor.killLeftovers(pidFile: AppPaths.pidFile)
 let supervisor = Supervisor(pidFile: AppPaths.pidFile)
 let manager = TunnelManager(supervisor: supervisor)
+manager.localNames = LocalNames.shared
 if let w = manager.loadWarning { log(w) }
 
 let server = ControlServer(handler: { manager.handle($0) })

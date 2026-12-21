@@ -17,7 +17,7 @@ public enum ServerPorts {
     /// include (see `Share.checkCommand`).
     static let body: String = {
         let ports = "(ss -Hltnp 2>/dev/null || ss -Hltn 2>/dev/null || netstat -ltnp 2>/dev/null || netstat -ltn 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null)"
-        let docker = "(docker ps --format '{{.Names}}\\t{{.Ports}}' 2>/dev/null)"
+        let docker = "(docker ps --format '{{.Names}}\\t{{.Ports}}\\t{{.Image}}' 2>/dev/null)"
         return "echo '\(marker)begin'; \(ports) | sed 's/^/\(marker)L /'; \(docker) | sed 's/^/\(marker)D /'; echo '\(marker)end';"
     }()
 
@@ -33,12 +33,15 @@ public enum ServerPorts {
         public var process: String?
         /// The Docker container that publishes it.
         public var container: String?
+        /// That container's image ("acme/api:latest").
+        public var image: String?
 
-        public init(port: Int, addresses: [String], process: String? = nil, container: String? = nil) {
+        public init(port: Int, addresses: [String], process: String? = nil, container: String? = nil, image: String? = nil) {
             self.port = port
             self.addresses = addresses
             self.process = process
             self.container = container
+            self.image = image
         }
 
         /// Reachable only from the server itself: a tunnel is the only way in.
@@ -63,7 +66,7 @@ public enum ServerPorts {
     /// Reads the marked lines out of ssh's output.
     public static func parse(_ lines: [String]) -> Listing {
         var byPort: [Int: Port] = [:]
-        var containers: [(name: String, hostPort: Int)] = []
+        var containers: [(name: String, hostPort: Int, image: String?)] = []
         var docker = false, begun = false, ended = false
         for raw in lines {
             guard let r = raw.range(of: marker) else { continue }
@@ -78,14 +81,16 @@ public enum ServerPorts {
                 byPort[port] = p
             } else if body.hasPrefix("D ") {
                 docker = true
-                let parts = body.dropFirst(2).split(separator: "\t", maxSplits: 1).map(String.init)
+                let parts = body.dropFirst(2).split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
                 guard let name = parts.first, !name.isEmpty else { continue }
-                for hp in publishedPorts(parts.count > 1 ? parts[1] : "") { containers.append((name, hp)) }
+                let image = parts.count > 2 && !parts[2].isEmpty ? parts[2] : nil
+                for hp in publishedPorts(parts.count > 1 ? parts[1] : "") { containers.append((name, hp, image)) }
             }
         }
         for c in containers {
             var p = byPort[c.hostPort] ?? Port(port: c.hostPort, addresses: ["0.0.0.0"])
             p.container = c.name
+            p.image = c.image
             byPort[c.hostPort] = p
         }
         return Listing(ports: byPort.values.sorted { $0.port < $1.port }, docker: docker, complete: begun && ended)

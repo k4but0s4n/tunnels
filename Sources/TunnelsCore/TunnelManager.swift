@@ -169,8 +169,15 @@ public final class TunnelManager {
         }
     }
 
+    /// Serves forwards' `NAME.localhost` names (the app and the Linux
+    /// service set it; nil in tests and the command line).
+    public var localNames: LocalNames?
+
     /// Starts every tunnel that is not paused.
-    public func start() { supervisor.apply(tunnels) }
+    public func start() {
+        supervisor.apply(tunnels)
+        localNames?.update(LocalNames.routes(for: tunnels))
+    }
 
     public var tunnels: [Tunnel] {
         lock.lock(); defer { lock.unlock() }
@@ -186,6 +193,7 @@ public final class TunnelManager {
         lock.unlock()
         try? store.save(snapshot)
         supervisor.apply(snapshot)
+        localNames?.update(LocalNames.routes(for: snapshot))
         onListChange?()
     }
 
