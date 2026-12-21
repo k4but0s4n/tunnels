@@ -124,3 +124,20 @@ final class TerminalExtrasTests: XCTestCase {
         XCTAssertTrue(fourth.message!.contains("Not connecting now"), fourth.message!)
     }
 }
+
+final class TerminalThemeTests: XCTestCase {
+    func testThemesAreCompleteAndReadable() {
+        XCTAssertEqual(Set(TerminalTheme.all.map(\.name)).count, TerminalTheme.all.count)
+        for t in TerminalTheme.all {
+            XCTAssertEqual(t.ansi.count, 16, t.name)
+            for h in [t.background, t.foreground, t.cursor] + t.ansi { XCTAssertNotNil(TerminalTheme.rgb(h), "\(t.name) \(h)") }
+            XCTAssertGreaterThanOrEqual(TerminalTheme.contrast(t.foreground, t.background), 4.5, "\(t.name): text must be readable")
+        }
+        XCTAssertEqual(TerminalTheme.named("One Dark"), .oneDark)
+        XCTAssertEqual(TerminalTheme.named("gone"), .tunnels)
+        XCTAssertEqual(TerminalTheme.contrast("#000000", "#ffffff"), 21, accuracy: 0.01)
+        XCTAssertNil(TerminalTheme.rgb("#12345"))
+        XCTAssertEqual(TerminalFont.clamp(4), 9)
+        XCTAssertEqual(TerminalFont.clamp(40), 28)
+    }
+}

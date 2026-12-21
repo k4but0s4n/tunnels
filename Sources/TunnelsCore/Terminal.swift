@@ -339,3 +339,77 @@ public enum TabReconnect {
         return online ? .now : .whenOnline
     }
 }
+
+/// The terminal's colours. Each has a background, text, cursor and the 16
+/// ANSI colours, as "#rrggbb".
+public struct TerminalTheme: Equatable, Sendable, Identifiable {
+    public var name: String
+    public var background: String
+    public var foreground: String
+    public var cursor: String
+    public var ansi: [String]
+    public var id: String { name }
+
+    public init(name: String, background: String, foreground: String, cursor: String, ansi: [String]) {
+        self.name = name
+        self.background = background
+        self.foreground = foreground
+        self.cursor = cursor
+        self.ansi = ansi
+    }
+
+    public static let tunnels = TerminalTheme(
+        name: "Tunnels", background: "#1c1d20", foreground: "#e6e6ea", cursor: "#2f6fde",
+        ansi: ["#1c1d20", "#e5534b", "#57ab5a", "#c69026", "#539bf5", "#b083f0", "#39c5cf", "#c5c7cc",
+               "#6e7076", "#ff7b72", "#7ee787", "#e3b341", "#79c0ff", "#d2a8ff", "#56d4dd", "#ffffff"])
+    public static let solarizedDark = TerminalTheme(
+        name: "Solarized Dark", background: "#002b36", foreground: "#93a1a1", cursor: "#93a1a1",
+        ansi: ["#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+               "#586e75", "#cb4b16", "#93a1a1", "#839496", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3"])
+    public static let solarizedLight = TerminalTheme(
+        name: "Solarized Light", background: "#fdf6e3", foreground: "#586e75", cursor: "#586e75",
+        ansi: ["#073642", "#dc322f", "#859900", "#b58900", "#268bd2", "#d33682", "#2aa198", "#eee8d5",
+               "#002b36", "#cb4b16", "#586e75", "#657b83", "#839496", "#6c71c4", "#93a1a1", "#fdf6e3"])
+    public static let oneDark = TerminalTheme(
+        name: "One Dark", background: "#282c34", foreground: "#abb2bf", cursor: "#528bff",
+        ansi: ["#282c34", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
+               "#5c6370", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#ffffff"])
+    public static let light = TerminalTheme(
+        name: "Light", background: "#ffffff", foreground: "#1f2328", cursor: "#0969da",
+        ansi: ["#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
+               "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f"])
+
+    public static let all: [TerminalTheme] = [.tunnels, .oneDark, .solarizedDark, .solarizedLight, .light]
+
+    /// The theme called `name`, else Tunnels' own.
+    public static func named(_ name: String) -> TerminalTheme { all.first { $0.name == name } ?? .tunnels }
+
+    /// "#1c1d20" → (0x1c, 0x1d, 0x20).
+    public static func rgb(_ hex: String) -> (r: UInt8, g: UInt8, b: UInt8)? {
+        var s = hex
+        if s.hasPrefix("#") { s.removeFirst() }
+        guard s.count == 6, let v = UInt32(s, radix: 16) else { return nil }
+        return (UInt8(v >> 16 & 0xff), UInt8(v >> 8 & 0xff), UInt8(v & 0xff))
+    }
+
+    /// WCAG contrast ratio between two colours (1…21).
+    public static func contrast(_ a: String, _ b: String) -> Double {
+        func lum(_ h: String) -> Double {
+            guard let c = rgb(h) else { return 0 }
+            func ch(_ v: UInt8) -> Double {
+                let x = Double(v) / 255
+                return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+            }
+            return 0.2126 * ch(c.r) + 0.7152 * ch(c.g) + 0.0722 * ch(c.b)
+        }
+        let (x, y) = (lum(a), lum(b))
+        return (max(x, y) + 0.05) / (min(x, y) + 0.05)
+    }
+}
+
+/// The terminal's font size, kept within what stays readable.
+public enum TerminalFont {
+    public static let defaultSize = 13.0
+    public static let sizes = 9.0...28.0
+    public static func clamp(_ size: Double) -> Double { min(max(size, sizes.lowerBound), sizes.upperBound) }
+}

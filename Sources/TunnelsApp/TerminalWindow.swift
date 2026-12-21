@@ -46,6 +46,11 @@ final class TerminalModel: ObservableObject {
     @Published var filesFor: TerminalTab?
     @AppStorage("terminalReattach") var reattach: Reattach = UserDefaults.standard.bool(forKey: "terminalTmux") ? .tmux : .off
 
+    @AppStorage("terminalTheme") var themeName = TerminalTheme.tunnels.name { didSet { restyle() } }
+    @AppStorage("terminalFont") var fontName = "" { didSet { restyle() } }
+    @AppStorage("terminalFontSize") var fontSize = TerminalFont.defaultSize { didSet { restyle() } }
+    @Published var showAppearance = false
+
     private let recents = TerminalRecents()
     private var monitor: NWPathMonitor?
     private var online = true
@@ -196,6 +201,54 @@ final class TerminalModel: ObservableObject {
 
     func saveSnippets() { try? SnippetStore().save(snippets) }
 
+    // MARK: Look
+
+    /// Fixed-width fonts installed here, for the font menu.
+    var monospacedFonts: [String] {
+        (NSFontManager.shared.availableFontFamilies.filter { family in
+            guard let f = NSFont(name: family, size: 13) else { return false }
+            return f.isFixedPitch || NSFontManager.shared.traits(of: f).contains(.fixedPitchFontMask)
+        }).sorted()
+    }
+
+    var font: NSFont {
+        let size = CGFloat(TerminalFont.clamp(fontSize))
+        if !fontName.isEmpty, let f = NSFont(name: fontName, size: size) { return f }
+        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// Puts the chosen theme and font on a terminal.
+    func style(_ v: TunnelsTerminalView) {
+        let theme = TerminalTheme.named(themeName)
+        func ns(_ h: String) -> NSColor {
+            let c = TerminalTheme.rgb(h) ?? (0, 0, 0)
+            return NSColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
+        }
+        v.font = font
+        v.nativeBackgroundColor = ns(theme.background)
+        v.nativeForegroundColor = ns(theme.foreground)
+        v.caretColor = ns(theme.cursor)
+        v.installColors(theme.ansi.map { h in
+            let c = TerminalTheme.rgb(h) ?? (0, 0, 0)
+            return SwiftTerm.Color(red: UInt16(c.r) * 257, green: UInt16(c.g) * 257, blue: UInt16(c.b) * 257)
+        })
+    }
+
+    private func restyle() {
+        for t in tabs { for p in t.panes { style(p) } }
+        objectWillChange.send()
+    }
+
+    /// ⌘F: SwiftTerm's own find bar on the current terminal, which searches
+    /// the scrollback too.
+    func find() {
+        guard let pane = current?.panes.first else { return }
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        pane.window?.makeFirstResponder(pane)
+        pane.performTextFinderAction(item)
+    }
+
     /// Snippets from the `.tunnels.toml` of projects added here.
     var projectSnippets: [Snippet] { AppModel.shared.projects.compactMap(\.file).flatMap(\.snippets) }
 
@@ -231,9 +284,7 @@ struct TerminalPane: NSViewRepresentable {
 
     func makeNSView(context: Context) -> TunnelsTerminalView {
         let v = TunnelsTerminalView(frame: NSRect(x: 0, y: 0, width: 640, height: 400))
-        v.font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-        v.nativeBackgroundColor = NSColor(calibratedRed: 0.11, green: 0.12, blue: 0.14, alpha: 1)
-        v.nativeForegroundColor = NSColor(calibratedWhite: 0.9, alpha: 1)
+        MainActor.assumeIsolated { TerminalModel.shared.style(v) }
         var sniffer = PortSniffer()
         let tab = self.tab
         v.onOutput = { text in
@@ -445,6 +496,14 @@ private struct TabContent: View {
                 .help(tab.controlPath == nil ? "Files need a shared connection, which this tab has none of" : "Browse, upload and edit files over this tab's login")
             Button("Snippets") { model.showSnippets = true }
                 .buttonStyle(.borderless)
+            Button("Find") { model.find() }
+                .buttonStyle(.borderless)
+                .keyboardShortcut("f")
+                .help("Search this terminal and its scrollback (⌘F)")
+            Button("Aa") { model.showAppearance = true }
+                .buttonStyle(.borderless)
+                .help("Theme and font")
+                .popover(isPresented: $model.showAppearance) { AppearanceView().padding(12) }
         }
         .font(.caption)
         .padding(.horizontal, 10)
@@ -617,5 +676,26 @@ struct SnippetsView: View {
         }
         .padding(14)
         .frame(width: 520)
+    }
+}
+
+/// Theme, font and size for every terminal.
+struct AppearanceView: View {
+    @ObservedObject private var model = TerminalModel.shared
+
+    var body: some View {
+        Form {
+            Picker("Theme", selection: $model.themeName) {
+                ForEach(TerminalTheme.all) { t in Text(t.name).tag(t.name) }
+            }
+            Picker("Font", selection: $model.fontName) {
+                Text("System monospaced").tag("")
+                ForEach(model.monospacedFonts, id: \.self) { Text($0).tag($0) }
+            }
+            Stepper(value: $model.fontSize, in: TerminalFont.sizes, step: 1) {
+                Text("Size \(Int(model.fontSize)) pt")
+            }
+        }
+        .frame(width: 300)
     }
 }

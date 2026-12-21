@@ -298,7 +298,9 @@ app); every save goes back to the server, and if the server's copy changed
 since you opened it, Tunnels asks before replacing it.
 **Snippets** are saved commands; one that looks risky (`sudo`, `rm`,
 `reboot`…) asks before it runs. A project's `.tunnels.toml` can add its own
-(see [Project tunnels](projects.md#terminal-snippets)); those always ask. The terminal is
+(see [Project tunnels](projects.md#terminal-snippets)); those always ask. **Find** (⌘F) searches the terminal and its scrollback. **Aa** picks the
+theme (Tunnels, One Dark, Solarized Dark and Light, Light), the font (any
+fixed-width font installed) and its size, for every tab. The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
 
 ## Shortcuts and widgets
