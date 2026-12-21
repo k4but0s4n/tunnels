@@ -42,6 +42,7 @@ private func trayAction(_ a: TrayMenu.Action) {
     case .resumeAll: _ = ask(ControlRequest(command: "resume-all"))
     case .openURL(let u):
         if let opener = Spawn.which("xdg-open") { detach(opener, [u]) }
+    case .shell(let id): inTerminal(selfPath() + " ssh " + id.uuidString + " || { printf 'Press Enter to close.'; read _; }")
     case .openUI: inTerminal(selfPath() + " ui")
     case .share:
         let me = selfPath()

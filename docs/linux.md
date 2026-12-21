@@ -187,7 +187,9 @@ interface, and the way to use Tunnels on GNOME, KDE and other desktops. **n** op
 pick the kind, fill in the server, key and ports, or paste the ssh command
 you'd type and the fields fill in. Checks run as you type, and saving a
 tunnel to a server this computer doesn't know yet shows its fingerprint
-first. **e** edits a tunnel in the same form. It draws with your terminal's 16 colours, so it follows the
+first. **e** edits a tunnel in the same form. **S** shares a port of this
+computer through a free relay (with a password if you want one), and **c**
+opens a shell on the selected tunnel's server, over its own login when it's up. It draws with your terminal's 16 colours, so it follows the
 Omarchy theme too. Press `?` there for every key.
 
 ```
@@ -198,6 +200,8 @@ tunnels pause NAME            Pause one (resume, reconnect work the same way)
 tunnels pause @GROUP          Pause every tunnel in a group (resume too)
 tunnels group NAME GROUP      Put a tunnel in a group (--none: no group)
 tunnels pause-all             Pause every tunnel (resume-all)
+tunnels ssh NAME [--tmux]     A shell on its server: over the tunnel's own
+                              login when it's up, else one login (--zellij too)
 tunnels test NAME             One test login, within the login limit
 tunnels trust NAME            Check and trust a server's identity, once
 tunnels edit NAME             Edit a tunnel as JSON in $EDITOR
@@ -234,7 +238,8 @@ be turned off in the panel's Settings, or in `~/.config/tunnels/settings.json`:
 
 On desktops other than Omarchy, `tunnels tray` shows Tunnels in the top
 bar: a line with what needs you ("2 up · 1 needs you"), each tunnel with its
-state and a submenu (Pause, Resume, Reconnect, Open its page), then **Share a
+state and a submenu (Pause, Resume, Reconnect, Open its page, Open a
+shell on the server), then **Share a
 port…**, **Pause all**, **Open Tunnels** (`tunnels ui` in your terminal) and
 **Quit**. Every state has a symbol as well as a colour: ✓ up, ❙❙ paused,
 ! failed, … waiting.

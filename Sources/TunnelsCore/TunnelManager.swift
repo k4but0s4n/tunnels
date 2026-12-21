@@ -571,6 +571,21 @@ public final class TunnelManager {
             // A port the watch found carries its program and container.
             let seen = supervisor.info(t.id)?.newPorts.first { $0.port == remote }
             return addForward(t, remote: remote, local: req.localPort, service: seen?.process, container: seen?.container)
+        case "terminal":
+            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel: tunnels ssh NAME") }
+            let t: Tunnel
+            do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            guard let reattach = Reattach(rawValue: req.reattach ?? "off") else {
+                return ControlResponse(ok: false, message: "Reattach to tmux or zellij, or leave it out.")
+            }
+            switch supervisor.terminalPlan(for: t, command: reattach.command) {
+            case .reuse(let args, let via, _):
+                return ControlResponse(ok: true, message: reattach.note + "reused " + via, arguments: args)
+            case .login(let args, _):
+                return ControlResponse(ok: true, message: reattach.note + "one login (counts toward 3 in 10 min)", arguments: args)
+            case .refused(let why):
+                return ControlResponse(ok: false, message: why)
+            }
         case "scan", "trust", "test":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
             let t: Tunnel

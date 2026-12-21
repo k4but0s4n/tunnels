@@ -284,8 +284,12 @@ which one key to use.
 
 When a dev server starts in a tab ("Local: http://localhost:3000"), the tab
 offers **Forward and open**: Tunnels adds the forward to that server's tunnel
-and opens it. **Reattach to tmux** makes each tab join the tmux session
-"tunnels" on the server (when tmux is there), so a closed tab loses nothing.
+and opens it. **Sessions** (under the hosts) makes each tab join the tmux or
+zellij session "tunnels" on the server (when it is there, else a plain
+shell), so a closed tab loses nothing. A tab whose connection dropped
+because the Mac slept or changed Wi-Fi opens again by itself when the
+network is back (twice at most, and within the login limit); a shell you
+exited stays closed.
 **Files** (at the bottom of a tab) browses the server's folders over the
 tab's own connection, so it costs no login. Upload with **Upload…** or by
 dropping files from Finder; **Download** saves one here. **Open in editor**
@@ -293,7 +297,10 @@ opens a copy in VS Code (or Cursor, Zed, Sublime Text, else the default
 app); every save goes back to the server, and if the server's copy changed
 since you opened it, Tunnels asks before replacing it.
 **Snippets** are saved commands; one that looks risky (`sudo`, `rm`,
-`reboot`…) asks before it runs. The terminal is
+`reboot`…) asks before it runs. A project's `.tunnels.toml` can add its own
+(see [Project tunnels](projects.md#terminal-snippets)); those always ask. **Find** (⌘F) searches the terminal and its scrollback. **Aa** picks the
+theme (Tunnels, One Dark, Solarized Dark and Light, Light), the font (any
+fixed-width font installed) and its size, for every tab. The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
 
 ## Shortcuts and widgets

@@ -95,6 +95,14 @@ Tunnels and how a release is made.
   tunnel's connection when there is one (no new login), and it offers to
   forward a dev server that starts in it. Tabs to the same server share one
   login.
+- **Terminal extras.** zellij as well as tmux for reattaching; tabs that
+  dropped when the Mac slept or changed Wi-Fi open again by themselves;
+  `[[snippet]]` in `.tunnels.toml` (always asks first); and `tunnels ssh
+  NAME [--tmux|--zellij]` on Linux and in the tray, over the tunnel's own
+  login when it's up. Themes, any fixed-width font and size, and ⌘F
+  search through the scrollback.
+- **`tunnels ui`: S shares a port** through a free relay, and **c** opens a
+  shell on the selected tunnel's server.
 - **Remote files** (Mac): browse, upload (drag from Finder), download, and
   edit in your editor with saves going back, over the tab's own login.
 - **Linux: a menu in the GNOME, KDE and Xfce top bar** (`tunnels tray`,

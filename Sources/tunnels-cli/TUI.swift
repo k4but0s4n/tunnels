@@ -371,6 +371,22 @@ final class TUI {
             }
         case .char("U"):
             suspended { _ = runAttached(selfPath, ["update"]); pause() }
+        case .char("S"):
+            // Share a port of this computer through a free relay (no server needed).
+            suspended {
+                print("Share which port on this computer? (Enter to cancel) ", terminator: "")
+                fflush(stdout)
+                guard let line = readLine()?.trimmingCharacters(in: .whitespaces), !line.isEmpty else { return }
+                guard let port = Int(line), (1...65535).contains(port) else { print("That isn't a port."); pause(); return }
+                print("A password on the link? (y/N) ", terminator: "")
+                fflush(stdout)
+                let pw = (readLine() ?? "").lowercased().hasPrefix("y")
+                _ = runAttached(selfPath, ["share", "--relay", String(port)] + (pw ? ["--password"] : []))
+                pause()
+            }
+        case .char("c"):
+            // A shell on the server, over the tunnel's own login when it's up.
+            if let t { suspended { if runAttached(selfPath, ["ssh", t.id.uuidString]) != 0 { pause() } } }
         case .char("?"): showHelp = true
         default: break
         }
@@ -634,7 +650,7 @@ final class TUI {
         else { screen.append("") }
         let keys: [(String, String)] = isUp
             ? [("j/k", "move"), ("↵", "pause/resume"), ("r", "reconnect"), ("o", "open"), ("n", "new"), ("e", "edit"),
-               ("t", "test"), ("f", "ports"), ("i", "trust"), ("l", "log"), ("d", "delete"), ("?", "help"), ("q", "quit")]
+               ("t", "test"), ("f", "ports"), ("c", "shell"), ("S", "share"), ("i", "trust"), ("l", "log"), ("d", "delete"), ("?", "help"), ("q", "quit")]
             : [("s", "start service"), ("n", "new"), ("e", "edit"), ("q", "quit")]
         screen.append(" " + keys.map { c("1", $0.0) + " " + c("90", $0.1) }.joined(separator: "  "))
 
@@ -701,6 +717,7 @@ final class TUI {
             "i         trust a new server l         history and ssh output",
             "I         import ~/.ssh/config  d     delete",
             "a         pause or resume the group  u  undo the last delete",
+            "c         a shell on its server  S  share a port here (free relay)",
             "U         update Tunnels     q esc     quit",
             "",
             "The anti-ban rules always apply: one key per tunnel, at most 3 logins",

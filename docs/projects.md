@@ -30,6 +30,21 @@ Each `[[tunnel]]` takes:
 | `env` | Variables `tunnels run` sets for your command. `{port}` is the tunnel's port on this computer. |
 | `key` | Optional: the path of the key file to use, such as `"~/.ssh/acme_ed25519"`, if each person has it. Never the key itself. |
 
+## Terminal snippets
+
+A project can also give the built-in terminal its commands:
+
+```toml
+[[snippet]]
+name = "Tail the app log"
+command = "journalctl -fu acme-web"
+server = "deploy@db.staging.example.net"   # optional: only in tabs on this server
+```
+
+They show under **Snippets** and in ⌘K with the project's name, once the
+project's tunnels are added. Because the repository wrote them and not you,
+they always show the command and ask before they run.
+
 ## Running
 
 ```sh
