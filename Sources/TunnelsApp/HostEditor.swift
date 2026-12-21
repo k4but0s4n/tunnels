@@ -571,9 +571,10 @@ struct HostEditorPanel: View {
             if let p = problem ?? resolved.problem.flatMap({ host.host.isEmpty ? nil : $0 }) {
                 Label(p, systemImage: "exclamationmark.circle").font(.caption).foregroundStyle(Look.red)
             }
+            // The hint sits on its own line so the buttons always get their full width.
+            Text("Checks the server's identity first").font(.system(size: 12)).foregroundStyle(Look.dim)
             HStack(spacing: 8) {
-                Text("Checks the server's identity first").font(.system(size: 12)).foregroundStyle(Look.dim)
-                Spacer()
+                Spacer(minLength: 0)
                 if let src = model.draftSource, src.saved == nil {
                     Button("Connect") { model.cancel(); TerminalModel.shared.open(src) }
                     Button("Save") { save(connect: false) }
@@ -591,6 +592,8 @@ struct HostEditorPanel: View {
                         .keyboardShortcut(.defaultAction)
                 }
             }
+            .fixedSize(horizontal: false, vertical: true)
+            .lineLimit(1)
         }
         .padding(.horizontal, 18)
         .padding(.vertical, 12)
