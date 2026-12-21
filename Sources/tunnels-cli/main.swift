@@ -48,6 +48,9 @@ func usage(_ code: Int32 = 2) -> Never {
                                     Share a port here through a free public relay (no server needed)
       tunnels requests NAME         Requests that reached a share (webhook inspector)
       tunnels servers               Dev servers listening on this computer
+      tunnels run [--] COMMAND      Start this project's tunnels (.tunnels.toml), set
+                                    their variables, run COMMAND, then pause them
+      tunnels project               Review this project's .tunnels.toml and add its tunnels
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -231,6 +234,81 @@ func shareThroughRelay(_ args: [String]) -> Never {
         usleep(500_000)
     }
     fail("\(relay.name) didn't give an address within 45 seconds. See: tunnels log \"\(share.name)\"")
+}
+
+/// The project file near this folder, approved by the person (asking once,
+/// and again when it changed). Exits when there is none or they say no.
+func approvedProject(askIfNeeded: Bool) -> ProjectFile {
+    let cwd = FileManager.default.currentDirectoryPath
+    guard let path = ProjectFile.find(from: cwd) else {
+        fail("No \(ProjectFile.fileName) in this folder or above it. See docs/projects.md for what to put in one.")
+    }
+    let project: ProjectFile
+    do { project = try ProjectFile.load(path) } catch { fail("\(error)") }
+    var approvals = ProjectApprovals.load()
+    if approvals.isApproved(project) { return project }
+    print("\(project.name) asks for these tunnels (\(path)):\n")
+    for line in project.summary { print("  • " + line) }
+    print("\nThey use your own keys. Nothing connects until you say yes; a change to the file asks again.")
+    guard askIfNeeded, isatty(0) == 1 else { fail("Not approved yet. Run tunnels project in a terminal to review it.") }
+    print("Add them? Type yes: ", terminator: "")
+    fflush(stdout)
+    guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was added."); exit(1) }
+    approvals.approve(project)
+    do { try approvals.save() } catch { fail("Could not save \(ProjectApprovals.file.path): \(error)") }
+    return project
+}
+
+/// Adds or updates the project's tunnels in the running service. Returns
+/// them, and the ids that were paused before.
+func syncProject(_ project: ProjectFile, resume: Bool) -> ([Tunnel], Set<UUID>) {
+    let saved = loadSaved()
+    var tunnels = project.tunnels(existing: saved) { ProjectFile.defaultKey(for: $0) }
+    let wasPaused = Set(tunnels.filter(\.paused).map(\.id))
+    for i in tunnels.indices {
+        if resume { tunnels[i].paused = false }
+        let exists = saved.contains { $0.id == tunnels[i].id }
+        guard let r = ask(ControlRequest(command: exists ? "update" : "add", tunnel: tunnels[i])) else {
+            requireRunning("project tunnels")
+        }
+        if !r.ok { fail("\(tunnels[i].name): \(r.message ?? "couldn't be saved.")") }
+    }
+    var approvals = ProjectApprovals.load()
+    approvals.lastUsed[project.directory] = Date()
+    try? approvals.save()
+    return (tunnels, wasPaused)
+}
+
+/// `tunnels run [--] COMMAND…`: the project's tunnels up, their variables
+/// set, then the command; the tunnels it started are paused again after.
+func runInProject(_ args: [String]) -> Never {
+    var command = args
+    if command.first == "--" { command.removeFirst() }
+    let project = approvedProject(askIfNeeded: true)
+    let (tunnels, wasPaused) = syncProject(project, resume: true)
+    let ids = Set(tunnels.map(\.id))
+    print("Starting \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s") for \(project.name)…")
+    let deadline = Date().addingTimeInterval(30)
+    var last: [TunnelSummary] = []
+    while Date() < deadline {
+        last = ask(ControlRequest(command: "status"))?.tunnels?.filter { ids.contains($0.id) } ?? []
+        if last.count == ids.count && last.allSatisfy({ $0.state == "up" }) { break }
+        if let bad = last.first(where: { $0.state == "failed" }) {
+            fail("\(bad.name): \(bad.problem ?? bad.status)\(bad.problem?.contains("identity") == true ? "\nTrust it with: tunnels trust \"\(bad.name)\"" : "")")
+        }
+        usleep(300_000)
+    }
+    for s in last where s.state != "up" { print("  \(s.name): \(s.status)") }
+    let env = project.environment
+    if command.isEmpty {
+        for k in env.keys.sorted() { print("export \(k)=\(shellQuote(env[k]!))") }
+        exit(0)
+    }
+    for (k, v) in env { setenv(k, v, 1) }
+    guard let exe = Spawn.which(command[0]) else { fail("\(command[0]): command not found.") }
+    let code = runAttached(exe, Array(command.dropFirst()))
+    for id in wasPaused { _ = ask(ControlRequest(command: "pause", name: id.uuidString)) }
+    exit(code < 0 ? 127 : code)
 }
 
 // MARK: Commands
@@ -679,6 +757,18 @@ case "trust":
     }
     guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
     finish(t)
+
+case "run":
+    runInProject(args)
+
+case "project":
+    // Review and approve the project file, and add its tunnels (paused).
+    let project = approvedProject(askIfNeeded: true)
+    let (tunnels, _) = syncProject(project, resume: false)
+    print("\(project.name): \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s"), in the group \(project.name).")
+    for line in project.summary { print("  • " + line) }
+    print("\nStart them with your command: tunnels run -- npm run dev")
+    exit(0)
 
 case "servers":
     // Dev servers listening on this computer, for tunnels share --relay PORT.

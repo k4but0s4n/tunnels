@@ -287,12 +287,15 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// Optional: people opening a share must type this password first
     /// (`ShareGate`). Readable on purpose: it is made to be passed on.
     public var sharePassword: String?
+    /// The folder of the project whose `.tunnels.toml` this tunnel comes
+    /// from. Shown under "This project" in the panel.
+    public var project: String?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
                 healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil,
                 networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil, stopsAt: Date? = nil,
-                shareRelay: String? = nil, sharePassword: String? = nil) {
+                shareRelay: String? = nil, sharePassword: String? = nil, project: String? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -311,11 +314,12 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.stopsAt = stopsAt
         self.shareRelay = shareRelay
         self.sharePassword = sharePassword
+        self.project = project
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
-        case networkRule, onDemand, stopsAt, shareRelay, sharePassword
+        case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project
     }
 
     public init(from decoder: Decoder) throws {
@@ -338,6 +342,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         stopsAt = try c.decodeIfPresent(Date.self, forKey: .stopsAt)
         shareRelay = try c.decodeIfPresent(String.self, forKey: .shareRelay)
         sharePassword = try c.decodeIfPresent(String.self, forKey: .sharePassword)
+        project = try c.decodeIfPresent(String.self, forKey: .project)
     }
 
     /// The public address of a share, if this tunnel is one.
@@ -379,6 +384,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         // Where it may run is the supervisor's call, not ssh's: no restart.
         t.networkRule = nil
         t.stopsAt = nil
+        t.project = nil
         // The share's gate takes a new password (or none) at once.
         t.sharePassword = nil
         for i in t.forwards.indices { t.forwards[i].web = nil; t.forwards[i].publicURL = nil }

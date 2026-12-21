@@ -37,7 +37,19 @@ struct PanelView: View {
             } else {
                 ScrollView {
                     VStack(spacing: 8) {
+                        let projects = model.projects
+                        ForEach(projects) { p in
+                            ProjectHeader(project: p, first: p.id == projects.first?.id)
+                            ForEach(p.tunnels) { t in
+                                TunnelCard(tunnel: t, envLine: p.envLine(t))
+                            }
+                            RunCommandRow(command: "tunnels run -- \(p.command)")
+                        }
                         let sections = model.sections
+                        if !projects.isEmpty && !sections.isEmpty {
+                            HStack { SectionTitle("Personal"); Spacer() }
+                                .padding(.horizontal, 4).padding(.top, 6)
+                        }
                         let grouped = sections.contains { $0.name != nil }
                         ForEach(sections, id: \.key) { section in
                             if grouped {
@@ -343,6 +355,8 @@ struct TunnelCard: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     let tunnel: Tunnel
+    /// A project tunnel: the variables `tunnels run` sets.
+    var envLine: String? = nil
     @State private var hovering = false
 
     private var isOpen: Bool { model.expanded == tunnel.id }
@@ -364,6 +378,12 @@ struct TunnelCard: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
+                        if let envLine {
+                            Text(envLine)
+                                .font(.caption2.monospaced())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 6)
                     VStack(alignment: .trailing, spacing: 4) {
@@ -670,5 +690,56 @@ enum EventWords {
     static func sentence(_ e: TunnelEvent) -> String {
         guard let d = e.detail, !d.isEmpty else { return label(e.kind) }
         return "\(label(e.kind)): \(d)"
+    }
+}
+
+/// "This project · acme-web  .tunnels.toml" above a project's tunnels.
+struct ProjectHeader: View {
+    @EnvironmentObject private var model: AppModel
+    let project: AppModel.ProjectSection
+    let first: Bool
+
+    var body: some View {
+        let up = project.tunnels.filter { model.state($0.id).isUp }.count
+        HStack(spacing: 6) {
+            Image(systemName: "folder").foregroundStyle(.secondary).accessibilityHidden(true)
+            Text(first ? "This project · \(project.name)" : project.name)
+                .font(.callout.weight(.semibold))
+                .lineLimit(1)
+            Text(ProjectFile.fileName)
+                .font(.caption2.monospaced())
+                .padding(.horizontal, 5).padding(.vertical, 1)
+                .background(RoundedRectangle(cornerRadius: 4).fill(Color.primary.opacity(0.07)))
+                .help(project.directory)
+            Text("\(up) of \(project.tunnels.count) up").font(.caption2).foregroundStyle(.secondary)
+            Spacer(minLength: 4)
+            let running = project.tunnels.contains { !$0.paused }
+            Button(running ? "Pause" : "Resume") {
+                for t in project.tunnels { running ? model.pause(t.id) : model.resume(t.id) }
+            }
+            .buttonStyle(.link).font(.caption)
+        }
+        .padding(.horizontal, 4)
+        .padding(.top, first ? 0 : 6)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "tunnels run -- npm run dev   Copy"
+struct RunCommandRow: View {
+    @EnvironmentObject private var model: AppModel
+    let command: String
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(command).font(.caption.monospaced()).lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled)
+            Spacer(minLength: 4)
+            Button("Copy") { model.copy(command, toast: "Copied \(command)") }
+                .buttonStyle(.link).font(.caption)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+        .help("Starts this project's tunnels, sets their variables for the command, and pauses them again after")
     }
 }

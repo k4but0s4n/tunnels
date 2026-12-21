@@ -375,7 +375,42 @@ final class AppModel: ObservableObject {
     var groups: [String] { TunnelManager.groups(in: tunnels) }
 
     /// Tunnels under their groups, as the panel shows them.
-    var sections: [GroupSection<Tunnel>] { GroupSections.make(tunnels, group: \.group) }
+    /// Tunnels that aren't from a project file, in their groups.
+    var sections: [GroupSection<Tunnel>] { GroupSections.make(tunnels.filter { $0.project == nil }, group: \.group) }
+
+    /// Projects with tunnels here, the one used last first.
+    var projects: [ProjectSection] {
+        let dirs = Set(tunnels.compactMap(\.project))
+        let used = ProjectApprovals.load().lastUsed
+        return dirs.sorted { (used[$0] ?? .distantPast, $1) > (used[$1] ?? .distantPast, $0) }.map { dir in
+            let file = projectFiles[dir] ?? loadProject(dir)
+            return ProjectSection(directory: dir, file: file, tunnels: tunnels.filter { $0.project == dir },
+                                  command: ProjectFile.suggestedCommand(in: dir))
+        }
+    }
+
+    struct ProjectSection: Identifiable {
+        let directory: String
+        let file: ProjectFile?
+        let tunnels: [Tunnel]
+        let command: String
+        var id: String { directory }
+        var name: String { (directory as NSString).lastPathComponent }
+        /// "DATABASE_URL set for tunnels run"
+        func envLine(_ t: Tunnel) -> String? {
+            guard let keys = file?.entries.first(where: { $0.name == t.name })?.env.keys.sorted(), !keys.isEmpty else { return nil }
+            return keys.joined(separator: ", ") + " set for tunnels run"
+        }
+    }
+
+    private var projectFiles: [String: ProjectFile] = [:]
+
+    private func loadProject(_ dir: String) -> ProjectFile? {
+        let path = (dir as NSString).appendingPathComponent(ProjectFile.fileName)
+        let f = try? ProjectFile.load(path)
+        if let f { projectFiles[dir] = f }
+        return f
+    }
 
     func members(of group: String) -> [Tunnel] { tunnels.filter { $0.isIn(group: group) } }
 
