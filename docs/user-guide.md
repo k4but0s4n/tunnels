@@ -286,7 +286,7 @@ login, and the 3-in-10-minutes limit applies (a fourth tab waits). A new
 host typed in Quick connect first shows its identity to check, then opens
 the host editor filled in.
 
-**+ Host** (next to the search field) saves a host with every option, in a
+**+** (next to the search field) saves a host with every option, in a
 panel on the right: the address (or paste an ssh command such as
 `ssh -J bastion deploy@db -p 2222`), a label, group and tags, and how to log
 in: **Key**, **Password**, **Agent** (1Password, Secretive…) or **Security
@@ -302,8 +302,12 @@ this host only (a red one for production, say), keep alive, what Backspace
 sends, and the charset. Right-click a host to edit, duplicate or delete it,
 or to save a tunnel's server or a `~/.ssh/config` host as one.
 
-At the top of the sidebar, **Hosts**, **Keychain**, **Snippets** and **Known
-hosts** switch the page (⌘1 to ⌘4). **Keychain** lists the keys in `~/.ssh` with
+The rail on the left switches between **Hosts**, **Keys**, **Snippets** and
+**Known** hosts (⌘1 to ⌘4), and **Files** opens the current tab's files.
+Tabs sit in the title bar. The strip on the right of the terminal has
+**Files**, **Snippets**, **Ports** (what's listening on a tunnel's server),
+**Split**, **Find** and **Info** (how this tab is connected). Clicking a host
+shows its settings; they close by themselves once it connects. **Keys** lists the keys in `~/.ssh` with
 their fingerprint, public key (**Copy public key**, **Install on a
 server…**) and what uses each one; **Generate key** makes an ed25519 key (or
 one on a security key). **Identities** are a user and a way to log in shared
@@ -319,7 +323,7 @@ shell), so a closed tab loses nothing. A tab whose connection dropped
 because the Mac slept or changed Wi-Fi opens again by itself when the
 network is back (twice at most, and within the login limit); a shell you
 exited stays closed.
-**Files** (at the bottom of a tab) browses the server's folders over the
+**Files** (on the rail or the right strip) browses the server's folders over the
 tab's own connection, so it costs no login. Upload with **Upload…** or by
 dropping files from Finder; **Download** saves one here. **Open in editor**
 opens a copy in VS Code (or Cursor, Zed, Sublime Text, else the default
@@ -327,7 +331,7 @@ app); every save goes back to the server, and if the server's copy changed
 since you opened it, Tunnels asks before replacing it.
 **Snippets** are saved commands; one that looks risky (`sudo`, `rm`,
 `reboot`…) asks before it runs. A project's `.tunnels.toml` can add its own
-(see [Project tunnels](projects.md#terminal-snippets)); those always ask. **Find** (⌘F) searches the terminal and its scrollback. **Aa** picks the
+(see [Project tunnels](projects.md#terminal-snippets)); those always ask. **Find** (⌘F) searches the terminal and its scrollback. The gear at the bottom of the rail picks the
 theme (Tunnels, One Dark, Solarized Dark and Light, Light), the font (any
 fixed-width font installed) and its size, for every tab. The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).

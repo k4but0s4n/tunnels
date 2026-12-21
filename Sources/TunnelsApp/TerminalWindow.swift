@@ -296,6 +296,12 @@ final class TerminalModel: ObservableObject {
         })
     }
 
+    /// The terminal's background, to pad around it in the same colour.
+    func background(for host: SavedHost?) -> Color {
+        let c = TerminalTheme.rgb(TerminalTheme.named(host?.theme ?? themeName).background) ?? (0, 0, 0)
+        return Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+    }
+
     private func restyle() {
         for t in tabs { for p in t.panes { style(p, host: t.host.saved) } }
         objectWillChange.send()
@@ -397,16 +403,34 @@ struct TerminalPane: NSViewRepresentable {
     }
 }
 
+/// The terminal window, version 2 of the redesign: an icon rail on the
+/// left (Hosts, Keys, Snippets, Files, Known hosts), the host list, tabs in
+/// the title bar, the terminal with room around its text, and a strip on
+/// the right with Files, Snippets, Ports, Split, Find and Info.
 struct TerminalWindow: View {
     @ObservedObject private var model = TerminalModel.shared
     @ObservedObject private var hosts = HostsModel.shared
     @EnvironmentObject private var app: AppModel
     @State private var search = ""
+    @State private var showInfo = false
 
     var body: some View {
-        terminals
-        .frame(minWidth: hosts.draft == nil ? 820 : 1180, minHeight: 560)
+        HStack(spacing: 0) {
+            rail
+            Divider()
+            page
+        }
+        .frame(minWidth: hosts.draft == nil ? 900 : 1260, minHeight: 560)
         // System, Light or Dark comes from Appearance.apply() (NSApp).
+        .toolbar {
+            ToolbarItem(placement: .navigation) { tabStrip }
+            ToolbarItem(placement: .primaryAction) {
+                Button { model.quickConnect = true } label: {
+                    Text("⌘K  Connect to…").foregroundStyle(.secondary).frame(minWidth: 140, alignment: .leading)
+                }
+                .help("Connect to a host by name, or run a snippet (⌘K)")
+            }
+        }
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .sheet(isPresented: $model.quickConnect) { QuickConnectView().environmentObject(app) }
         .sheet(isPresented: $model.showSnippets) { SnippetsView() }
@@ -418,98 +442,185 @@ struct TerminalWindow: View {
         )
     }
 
-    /// Hosts, Keychain, Snippets and Known hosts as the first rows of the
-    /// sidebar (page selector option C). ⌘1 to ⌘4 jump between them.
-    private var pageRows: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            Text("TERMINAL").font(.system(size: 11, weight: .semibold)).foregroundStyle(Look.dim)
-                .padding(.horizontal, 8).padding(.bottom, 3)
-            ForEach(Array(HostsModel.Page.allCases.enumerated()), id: \.element) { i, p in
-                let on = hosts.page == p
-                Button { hosts.page = p } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: Self.symbol(p))
-                            .foregroundStyle(on ? Look.text : Look.blue)
-                            .frame(width: 18)
-                        Text(p.rawValue).fontWeight(on ? .semibold : .regular)
-                        Spacer(minLength: 4)
-                        if let n = count(p) { Text("\(n)").font(.caption).foregroundStyle(Look.dim) }
-                    }
-                    .padding(.horizontal, 8).padding(.vertical, 5)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(on ? Look.selected : Color.clear, in: RoundedRectangle(cornerRadius: 6))
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
-                .accessibilityAddTraits(on ? .isSelected : [])
-                .help("\(p.rawValue) (⌘\(i + 1))")
+    // MARK: Rail
+
+    private enum RailItem: Hashable { case page(HostsModel.Page), files }
+
+    private var rail: some View {
+        VStack(spacing: 4) {
+            railButton(.page(.hosts), "Hosts", "server.rack", key: "1")
+            railButton(.page(.keychain), "Keys", "key", key: "2")
+            railButton(.page(.snippets), "Snippets", "chevron.left.forwardslash.chevron.right", key: "3")
+            railButton(.files, "Files", "folder", key: nil)
+            railButton(.page(.knownHosts), "Known", "checkmark.shield", key: "4")
+            Spacer()
+            Button { model.showAppearance = true } label: {
+                Image(systemName: "gearshape").font(.system(size: 15)).foregroundStyle(Look.dim)
+                    .frame(width: 44, height: 36).contentShape(Rectangle())
             }
-            Divider().padding(.top, 6)
+            .buttonStyle(.plain)
+            .help("Theme, font and appearance")
+            .accessibilityLabel("Theme, font and appearance")
+            .popover(isPresented: $model.showAppearance) { AppearanceView().padding(12) }
         }
+        .padding(.vertical, 10)
+        .frame(width: 64)
+        .background(Look.panel)
     }
 
-    private static func symbol(_ p: HostsModel.Page) -> String {
-        switch p {
-        case .hosts: return "server.rack"
-        case .keychain: return "key"
-        case .snippets: return "chevron.left.forwardslash.chevron.right"
-        case .knownHosts: return "checkmark.shield"
-        }
-    }
-
-    private func count(_ p: HostsModel.Page) -> Int? {
-        switch p {
-        case .hosts: return model.hostList().all.count
-        case .keychain: return hosts.keys.count
-        case .snippets: return model.snippets.count
-        case .knownHosts: return nil
-        }
-    }
-
-    private var terminals: some View {
-        NavigationSplitView {
-            sidebar
-                .navigationSplitViewColumnWidth(min: 200, ideal: 240)
-        } detail: {
-            switch hosts.page {
-            case .hosts: shells
-            case .keychain: KeychainPage()
-            case .snippets: SnippetsView(embedded: true)
-            case .knownHosts: KnownHostsPage().environmentObject(app)
+    private func railButton(_ item: RailItem, _ title: String, _ symbol: String, key: Character?) -> some View {
+        let on: Bool = { if case .page(let p) = item { return hosts.page == p }; return false }()
+        let disabled = item == .files && !filesAvailable
+        let b = Button {
+            switch item {
+            case .page(let p): hosts.page = p
+            case .files: if let t = model.current { hosts.page = .hosts; model.filesFor = t }
             }
+        } label: {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 16, weight: on ? .semibold : .regular))
+                Text(title).font(.system(size: 10, weight: on ? .semibold : .regular))
+            }
+            .foregroundStyle(on ? Look.blue : Look.dim)
+            .frame(width: 52, height: 46)
+            .background(on ? Look.selected : Color.clear, in: RoundedRectangle(cornerRadius: 9))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .opacity(disabled ? 0.45 : 1)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(on ? .isSelected : [])
+        .help(item == .files ? (filesAvailable ? "Files on this tab's server" : "Files: connect a tab first")
+                             : "\(title)" + (key.map { " (⌘\($0))" } ?? ""))
+        return Group {
+            if let key { b.keyboardShortcut(KeyEquivalent(key), modifiers: .command) } else { b }
+        }
+    }
+
+    private var filesAvailable: Bool {
+        guard let t = model.current else { return false }
+        return t.phase == .connected && t.controlPath != nil
+    }
+
+    // MARK: Pages
+
+    @ViewBuilder
+    private var page: some View {
+        switch hosts.page {
+        case .hosts:
+            HStack(spacing: 0) {
+                hostList.frame(width: 240)
+                Divider()
+                shells
+            }
+        case .keychain: KeychainPage()
+        case .snippets: SnippetsView(embedded: true)
+        case .knownHosts: KnownHostsPage().environmentObject(app)
         }
     }
 
     private var shells: some View {
-            VStack(spacing: 0) {
-                tabBar
+        HStack(spacing: 0) {
+            Group {
                 if let tab = model.current {
                     TabContent(tab: tab).id(tab.id)
                 } else {
                     ContentUnavailableView("Pick a host", systemImage: "terminal",
-                                           description: Text("Or press ⌘K to connect to one by name, or + Host to save one with every option."))
+                                           description: Text("Double-click a host to connect, click it for its settings, or press ⌘K."))
                 }
             }
             .frame(minWidth: 420, maxWidth: .infinity)
-            .safeAreaInset(edge: .trailing, spacing: 0) {
-                // The host's settings, on the right of the terminal, as in
-                // the mockup. A column of the window's own, so opening it
-                // never squeezes the host list.
-                if hosts.draft != nil {
-                    HStack(spacing: 0) {
-                        Divider()
-                        HostEditorPanel(host: Binding(get: { hosts.draft ?? SavedHost(host: "", user: "") },
-                                                      set: { hosts.draft = $0 }),
-                                        onConnect: { saved in
-                                            if let h = model.hostList().all.first(where: { $0.saved?.id == saved.id }) { model.open(h) }
-                                        })
-                        .frame(width: 440)
-                    }
-                    .transition(.move(edge: .trailing))
-                }
+            if hosts.draft != nil {
+                // The host's settings, between the terminal and the strip:
+                // a column of its own, so the host list never gets squeezed.
+                Divider()
+                HostEditorPanel(host: Binding(get: { hosts.draft ?? SavedHost(host: "", user: "") },
+                                              set: { hosts.draft = $0 }),
+                                onConnect: { saved in
+                                    if let h = model.hostList().all.first(where: { $0.saved?.id == saved.id }) { model.open(h) }
+                                })
+                .frame(width: 420)
+                .transition(.move(edge: .trailing))
             }
+            Divider()
+            actionStrip
+        }
     }
+
+    // MARK: Action strip
+
+    private var actionStrip: some View {
+        let tab = model.current
+        let connected = tab?.phase == .connected
+        return VStack(spacing: 4) {
+            stripButton("Files", "folder", enabled: filesAvailable,
+                        help: filesAvailable ? "Browse, upload and edit files over this tab's login" : "Files need a connected tab with a shared login") {
+                if let t = tab { model.filesFor = t }
+            }
+            stripButton("Snippets", "chevron.left.forwardslash.chevron.right", enabled: true,
+                        help: "Run a saved command in this tab") { model.showSnippets = true }
+            stripButton("Ports", "arrow.right.to.line", enabled: tab.map { t in app.tunnels.contains { $0.id == t.host.server.id } } ?? false,
+                        help: "What's listening on this server, to forward to this Mac") {
+                if let t = tab { app.show(.ports(t.host.server.id)) }
+            }
+            stripButton("Split", "rectangle.split.2x1", enabled: connected,
+                        help: "A second terminal on the same server, side by side") {
+                if let t = tab { t.split.toggle() }
+            }
+            stripButton("Find", "magnifyingglass", enabled: tab != nil, help: "Search this terminal and its scrollback (⌘F)") { model.find() }
+                .keyboardShortcut("f")
+            stripButton("Info", "info.circle", enabled: tab != nil, help: "This connection: login, route, logins left") { showInfo.toggle() }
+                .popover(isPresented: $showInfo, arrowEdge: .leading) {
+                    if let t = tab { ConnectionInfo(tab: t).padding(14).frame(width: 280) }
+                }
+            Spacer()
+        }
+        .padding(.vertical, 10)
+        .frame(width: 56)
+        .background(Look.panel)
+    }
+
+    private func stripButton(_ title: String, _ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 3) {
+                Image(systemName: symbol).font(.system(size: 15))
+                Text(title).font(.system(size: 9.5))
+            }
+            .foregroundStyle(Look.dim)
+            .frame(width: 48, height: 44)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.4)
+        .help(help)
+        .accessibilityLabel(title)
+    }
+
+    // MARK: Tabs (in the title bar)
+
+    private var tabStrip: some View {
+        HStack(spacing: 4) {
+            Button { hosts.page = .hosts } label: {
+                Label("Hosts", systemImage: "server.rack").labelStyle(.titleAndIcon)
+                    .foregroundStyle(hosts.page == .hosts && model.current == nil ? Look.text : Look.dim)
+            }
+            .buttonStyle(.plain)
+            .padding(.horizontal, 8)
+            ForEach(model.tabs) { tab in
+                TabButton(tab: tab, selected: tab.id == model.selected && hosts.page == .hosts,
+                          select: { model.selected = tab.id; hosts.page = .hosts }, close: { model.close(tab) })
+            }
+            Button { model.quickConnect = true } label: { Image(systemName: "plus") }
+                .buttonStyle(.borderless)
+                .padding(.horizontal, 6)
+                .help("New tab (⌘K)")
+                .accessibilityLabel("New tab")
+        }
+    }
+
+    // MARK: Host list
 
     /// The host whose settings are open, else the one in the current tab.
     private func isShown(_ h: HostList.Host) -> Bool {
@@ -536,63 +647,35 @@ struct TerminalWindow: View {
         hosts.draftSource = h
     }
 
-    private var sidebar: some View {
+    /// Whether `h` has a tab open, and how it's doing, for its dot.
+    private func liveState(_ h: HostList.Host) -> TerminalTab.Phase? {
+        model.tabs.first { $0.host.id == h.id }?.phase
+    }
+
+    private var hostList: some View {
         let list = model.hostList()
         let shown = search.isEmpty ? list.sections : [HostList.Section(title: "Matches", hosts: list.search(search))]
         return VStack(alignment: .leading, spacing: 8) {
-            pageRows
-            Button { model.quickConnect = true } label: {
-                HStack { Text("Quick connect"); Spacer(); Text("⌘K").foregroundStyle(.secondary) }
-            }
-            .buttonStyle(.bordered)
             HStack(spacing: 6) {
-                TextField("Search hosts", text: $search)
+                TextField("Search", text: $search)
                     .textFieldStyle(.roundedBorder)
-                Button("+ Host") { hosts.page = .hosts; hosts.newHost() }
+                Button { hosts.newHost() } label: { Image(systemName: "plus") }
                     .buttonStyle(.borderedProminent)
-                    .help("Save a host with its login, jump hosts, proxy and more")
+                    .help("New host: its login, jump hosts, proxy and more")
+                    .accessibilityLabel("New host")
             }
+            .padding(.horizontal, 10)
             List {
                 ForEach(shown, id: \.title) { section in
                     Section(section.title.uppercased()) {
                         ForEach(section.hosts) { h in
-                            Button { hosts.page = .hosts; showSettings(h) } label: {
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(h.name).fontWeight(.medium)
-                                    Text(h.detail + (h.saved?.auth == .password ? " · password" : ""))
-                                        .font(.caption).foregroundStyle(.secondary).lineLimit(1)
-                                }
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                                .contentShape(Rectangle())
-                            }
-                            .buttonStyle(.plain)
-                            .simultaneousGesture(TapGesture(count: 2).onEnded { hosts.page = .hosts; hosts.cancel(); model.open(h) })
-                            .help("Click for its settings, double-click to connect")
-                            .listRowBackground(
-                                isShown(h)
-                                    ? AnyView(HStack(spacing: 0) {
-                                        Rectangle().fill(Look.blue).frame(width: 3)
-                                        Rectangle().fill(Look.selected)
-                                    })
-                                    : AnyView(Color.clear))
-                            .contextMenu {
-                                Button("Open in a new tab") { model.open(h) }
-                                Button("Open as a split") { model.open(h, split: true) }
-                                Divider()
-                                if let s = h.saved, let own = hosts.host(s.id) {
-                                    Button("Edit host…") { hosts.edit(own) }
-                                    Button("Duplicate") { hosts.duplicate(own) }
-                                    if s.auth == .password { Button("Set up a key…") { hosts.keySetup = own } }
-                                    Button("Delete", role: .destructive) { hosts.delete(own) }
-                                } else {
-                                    Button("Save as a host…") { saveAsHost(h) }
-                                }
-                            }
+                            hostRow(h)
                         }
                     }
                 }
             }
             .listStyle(.sidebar)
+            .scrollContentBackground(.hidden)
             HStack(spacing: 6) {
                 Text("Sessions").foregroundStyle(Look.dim)
                 Picker("Sessions", selection: $model.reattach) {
@@ -601,26 +684,57 @@ struct TerminalWindow: View {
                 .labelsHidden()
             }
             .font(.caption)
+            .padding(.horizontal, 10)
             .help("Each tab attaches to (or starts) the session \"tunnels\" on the server, when tmux or zellij is there, so a closed tab loses nothing.")
         }
-        .padding(10)
+        .padding(.vertical, 10)
+        .background(Look.sidebar)
     }
 
-    private var tabBar: some View {
-        HStack(spacing: 2) {
-            ForEach(model.tabs) { tab in
-                TabButton(tab: tab, selected: tab.id == model.selected,
-                          select: { model.selected = tab.id }, close: { model.close(tab) })
+    private func hostRow(_ h: HostList.Host) -> some View {
+        let state = liveState(h)
+        return Button { showSettings(h) } label: {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(state == .connected ? Color.green : state == .connecting ? Color.orange : Color.secondary.opacity(0.5))
+                    .frame(width: 7, height: 7)
+                    .accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(h.name).fontWeight(.semibold).lineLimit(1)
+                    Text(h.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                if h.saved?.auth == .password {
+                    Text("pw").font(.caption2).foregroundStyle(.secondary)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(Color.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 4))
+                        .help("Logs in with a password")
+                }
             }
-            Button { model.quickConnect = true } label: { Image(systemName: "plus") }
-                .buttonStyle(.borderless)
-                .padding(.horizontal, 8)
-                .help("New tab (⌘K)")
-            Spacer()
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(Rectangle())
         }
-        .padding(.horizontal, 8)
-        .padding(.vertical, 5)
-        .background(.bar)
+        .buttonStyle(.plain)
+        .simultaneousGesture(TapGesture(count: 2).onEnded { hosts.cancel(); model.open(h) })
+        .help("Click for its settings, double-click to connect")
+        .accessibilityValue(state == .connected ? "connected" : state == .connecting ? "connecting" : "")
+        .listRowBackground(
+            isShown(h)
+                ? AnyView(RoundedRectangle(cornerRadius: 7).fill(Look.selected).padding(.horizontal, 6))
+                : AnyView(Color.clear))
+        .contextMenu {
+            Button("Open in a new tab") { model.open(h) }
+            Button("Open as a split") { model.open(h, split: true) }
+            Divider()
+            if let s = h.saved, let own = hosts.host(s.id) {
+                Button("Edit host…") { hosts.edit(own) }
+                Button("Duplicate") { hosts.duplicate(own) }
+                if s.auth == .password { Button("Set up a key…") { hosts.keySetup = own } }
+                Button("Delete", role: .destructive) { hosts.delete(own) }
+            } else {
+                Button("Save as a host…") { saveAsHost(h) }
+            }
+        }
     }
 }
 
@@ -631,23 +745,50 @@ private struct TabButton: View {
     let close: () -> Void
 
     var body: some View {
-        HStack(spacing: 5) {
-            Text(tab.phase == .connected ? "●" : tab.phase == .connecting ? "○" : "×")
-                .font(.caption2)
-                .foregroundStyle(tab.phase == .connected ? .green : .secondary)
+        HStack(spacing: 6) {
+            Circle()
+                .fill(tab.phase == .connected ? Color.green : tab.phase == .connecting ? Color.orange : Color.secondary)
+                .frame(width: 7, height: 7)
                 .accessibilityHidden(true)
-            Text(tab.title).lineLimit(1)
-            Button(action: close) { Image(systemName: "xmark").font(.caption2) }
+            Text(tab.title).lineLimit(1).fontWeight(selected ? .semibold : .regular)
+            Button(action: close) { Image(systemName: "xmark").font(.system(size: 9, weight: .semibold)) }
                 .buttonStyle(.borderless)
+                .foregroundStyle(.secondary)
                 .accessibilityLabel("Close \(tab.title)")
         }
         .padding(.horizontal, 10)
         .padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 6).fill(selected ? Color.primary.opacity(0.1) : .clear))
+        .background(RoundedRectangle(cornerRadius: 7).fill(selected ? Color.primary.opacity(0.1) : .clear))
         .contentShape(Rectangle())
         .onTapGesture(perform: select)
         .accessibilityElement(children: .combine)
+        .accessibilityValue(tab.phase == .connected ? "connected" : tab.phase == .connecting ? "connecting" : "ended")
         .accessibilityAddTraits(selected ? [.isSelected, .isButton] : .isButton)
+    }
+}
+
+/// Info on the right strip: how this tab is connected.
+private struct ConnectionInfo: View {
+    @ObservedObject var tab: TerminalTab
+
+    var body: some View {
+        let s = tab.host.server
+        VStack(alignment: .leading, spacing: 8) {
+            Text(tab.host.name).font(.headline)
+            row("Status", TabContent.stateText(tab.phase))
+            row("Login", "\(s.user)@\(s.host)" + (s.port == 22 ? "" : ":\(String(s.port))"))
+            if !s.jumpChain.isEmpty { row("Via", s.jumpChain.map(\.host).joined(separator: " → ")) }
+            row("Using", TabContent.loginText(tab))
+            if let note = tab.note { Text(note.prefix(1).uppercased() + note.dropFirst()).font(.caption).foregroundStyle(.secondary) }
+        }
+    }
+
+    private func row(_ k: String, _ v: String) -> some View {
+        HStack(alignment: .top) {
+            Text(k).foregroundStyle(.secondary).frame(width: 60, alignment: .leading)
+            Text(v).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .font(.callout)
     }
 }
 
@@ -657,25 +798,21 @@ private struct TabContent: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if let note = tab.note {
-                Text(note.prefix(1).uppercased() + note.dropFirst())
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 4)
-            }
             if case .refused(let why) = tab.phase {
                 ContentUnavailableView("Not connected", systemImage: "hourglass", description: Text(why))
             } else {
+                // The terminal with room around its text, in its own colour.
                 HSplitView {
                     TerminalPane(tab: tab, index: 0)
                     if tab.split { TerminalPane(tab: tab, index: 1) }
                 }
+                .padding(.horizontal, 18)
+                .padding(.vertical, 14)
+                .background(model.background(for: tab.host.saved))
             }
             ForEach(tab.offers, id: \.self) { port in
                 HStack {
-                    Text("Forward **localhost:\(port)** on \(tab.host.name) to this Mac?")
+                    Text("Forward **localhost:\(String(port))** on \(tab.host.name) to this Mac?")
                     Spacer()
                     Button("Forward and open") { model.forward(port, in: tab) }.buttonStyle(.borderedProminent)
                     Button("Not now") { tab.offers.removeAll { $0 == port } }
@@ -687,7 +824,7 @@ private struct TabContent: View {
         }
     }
 
-    private var loginText: String {
+    static func loginText(_ tab: TerminalTab) -> String {
         let s = tab.host.server
         switch tab.host.saved?.auth {
         case .password?: return "Password · in Keychain"
@@ -697,42 +834,37 @@ private struct TabContent: View {
         }
     }
 
+    static func stateText(_ phase: TerminalTab.Phase) -> String {
+        switch phase {
+        case .connecting: return "Connecting…"
+        case .connected: return "Connected"
+        case .ended(let code): return "Ended" + (code.map { $0 == 0 ? "" : " (\($0))" } ?? "")
+        case .refused: return "Not connected"
+        }
+    }
+
     private var statusLine: some View {
         let s = tab.host.server
         let via = s.jumpChain.isEmpty ? "" : " via " + s.jumpChain.map(\.host).joined(separator: ", ")
-        let state: String
-        switch tab.phase {
-        case .connecting: state = "○ Connecting…"
-        case .connected: state = "● Connected"
-        case .ended(let code): state = "× Ended" + (code.map { $0 == 0 ? "" : " (\($0))" } ?? "")
-        case .refused: state = "× Not connected"
-        }
         return HStack(spacing: 14) {
-            Text(state).fontWeight(.medium)
+            HStack(spacing: 5) {
+                Circle().fill(tab.phase == .connected ? Color.green : tab.phase == .connecting ? Color.orange : Color.secondary)
+                    .frame(width: 7, height: 7)
+                Text(Self.stateText(tab.phase)).fontWeight(.medium)
+            }
             Text("\(s.user)@\(s.host)\(via)")
-            Text(loginText)
+            Text(Self.loginText(tab))
+            if let note = tab.note {
+                Text(note.prefix(1).uppercased() + note.dropFirst()).foregroundStyle(.secondary).lineLimit(1)
+            }
             Spacer()
             if case .ended = tab.phase {
                 Button("Reconnect") { model.reconnect(tab, byHand: true) }
             }
-            Button("Files") { model.filesFor = tab }
-                .buttonStyle(.borderless)
-                .disabled(tab.phase != .connected || tab.controlPath == nil)
-                .help(tab.controlPath == nil ? "Files need a shared connection, which this tab has none of" : "Browse, upload and edit files over this tab's login")
-            Button("Snippets") { model.showSnippets = true }
-                .buttonStyle(.borderless)
-            Button("Find") { model.find() }
-                .buttonStyle(.borderless)
-                .keyboardShortcut("f")
-                .help("Search this terminal and its scrollback (⌘F)")
-            Button("Aa") { model.showAppearance = true }
-                .buttonStyle(.borderless)
-                .help("Theme and font")
-                .popover(isPresented: $model.showAppearance) { AppearanceView().padding(12) }
         }
         .font(.caption)
-        .padding(.horizontal, 10)
-        .padding(.vertical, 5)
+        .padding(.horizontal, 14)
+        .padding(.vertical, 6)
         .background(.bar)
     }
 }
