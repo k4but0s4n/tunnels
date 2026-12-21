@@ -130,6 +130,7 @@ struct PanelView: View {
             Spacer()
 
             Menu {
+                Button("Terminal…") { model.show(.terminal(nil)) }
                 Button("New tunnel from an ssh command…") { model.show(.editor(EditorTarget(pasteCommand: true))) }
                 Button("Quick share a dev server…  ⌃⌥S") { model.show(.quickShare) }
                 Button("Share a port through a free relay…") { model.show(.relayShare) }
@@ -643,6 +644,7 @@ struct TunnelCard: View {
             Button("Pause") { model.pause(tunnel.id) }
         }
         Button("Reconnect now") { model.reconnect(tunnel.id) }
+        Button("Open a terminal on this server") { model.show(.terminal(tunnel.id)) }
         Button("Test connection…") { model.show(.test(tunnel.id)) }
         Button("What's on this server…") { model.show(.ports(tunnel.id)) }
         Button("Share a port from this Mac…") { model.show(.share(tunnel.id)) }

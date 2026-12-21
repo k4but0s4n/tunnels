@@ -40,6 +40,7 @@ final class RealSSHDTests: XCTestCase {
         LogLevel VERBOSE
         AllowTcpForwarding yes
         MaxAuthTries 6
+        Subsystem sftp internal-sftp
         """.write(to: dir.appendingPathComponent("sshd_config"), atomically: true, encoding: .utf8)
         try startSSHD()
         // Trust the test server's host key.
@@ -243,6 +244,69 @@ final class RealSSHDTests: XCTestCase {
         }
         wait(for: [e2], timeout: 20)
         XCTAssertEqual(s.loginAttempts(for: server), 2)
+    }
+
+    /// The built-in terminal opens over the tunnel's connection (no login),
+    /// and once the tunnel is paused, each tab is a counted login, up to the
+    /// limit.
+    func testTerminalReusesTheTunnelsLogin() throws {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.5, 1])
+        p.killGrace = 0.5
+        let cm = dir.appendingPathComponent("cm").path
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true)
+        let s = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        let t = tunnel(key: "good", forwards: [.local(18086, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        let server = ServerKey(host: "127.0.0.1", port: port)
+
+        guard case .reuse(let args, let via, _) = s.terminalPlan(for: t, command: "echo terminal-$((40+2))") else {
+            return XCTFail("\(s.terminalPlan(for: t))")
+        }
+        XCTAssertTrue(via.contains(t.name), via)
+        let r = try XCTUnwrap(Spawn.run("/usr/bin/ssh", args))
+        XCTAssertTrue(r.stdout.contains("terminal-42"), r.stdout)
+        XCTAssertEqual(s.loginAttempts(for: server), 1, "no login counted")
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1, "no new login on the server")
+
+        var paused = t
+        paused.paused = true
+        s.apply([paused])
+        waitUntil(5, "socket gone") { !FileManager.default.fileExists(atPath: SSHCommandBuilder(controlDirectory: cm).controlPath(for: t)!) }
+
+        // A tab that logs in itself shares its connection with the next tab.
+        guard case .login(let first, let master?) = s.terminalPlan(for: paused, command: "sleep 4") else { return XCTFail() }
+        let tab = Process()
+        tab.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
+        tab.arguments = first
+        tab.standardInput = FileHandle.nullDevice
+        tab.standardOutput = FileHandle.nullDevice
+        tab.standardError = FileHandle.nullDevice
+        try tab.run()
+        defer { tab.terminate() }
+        waitUntil(5, "tab's shared connection") { Supervisor.isSocket(master) }
+        XCTAssertEqual(s.loginAttempts(for: server), 2)
+        guard case .reuse(let second, let via2, _) = s.terminalPlan(for: paused, command: "echo second-tab") else { return XCTFail() }
+        XCTAssertEqual(via2, "an open tab's login")
+        let r2 = try XCTUnwrap(Spawn.run("/usr/bin/ssh", second))
+        XCTAssertTrue(r2.stdout.contains("second-tab"), r2.stdout)
+        XCTAssertEqual(s.loginAttempts(for: server), 2, "the second tab costs no login")
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 2)
+
+        // Files go over the same connection.
+        let batch = dir.appendingPathComponent("batch").path
+        try "ls -la /etc\n".write(toFile: batch, atomically: true, encoding: .utf8)
+        let listing = try XCTUnwrap(Spawn.run("/usr/bin/sftp", SSHCommandBuilder(controlDirectory: cm).sftpArguments(for: paused, over: master, batchFile: batch)))
+        XCTAssertTrue(RemoteFiles.parseListing(listing.stdout).contains { $0.name == "passwd" }, listing.stdout)
+        XCTAssertEqual(s.loginAttempts(for: server), 2)
+
+        tab.waitUntilExit()
+        waitUntil(5, "tab ended") { !Supervisor.isSocket(master) }
+        guard case .login = s.terminalPlan(for: paused) else { return XCTFail() }
+        guard case .refused(let why) = s.terminalPlan(for: paused) else { return XCTFail("the 4th login in 10 min must wait") }
+        XCTAssertTrue(why.contains("Not connecting now"), why)
     }
 
     /// A server started on the server while the tunnel is up shows up by

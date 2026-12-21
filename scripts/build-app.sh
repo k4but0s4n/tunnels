@@ -16,13 +16,21 @@ VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"   # the VERSION file is the
 BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"   # "-" = ad-hoc
 
-arch_flags=()
-for a in $ARCHS; do arch_flags+=(--arch "$a"); done
-
 echo "Building Tunnels $VERSION ($BUILD_NUMBER) for: $ARCHS"
-swift build -c "$CONFIG" "${arch_flags[@]}" --product Tunnels
-swift build -c "$CONFIG" "${arch_flags[@]}" --product tunnels-cli
-BIN="$(swift build -c "$CONFIG" "${arch_flags[@]}" --show-bin-path)"
+# One architecture at a time, then joined with lipo: a multi-arch
+# `swift build` switches to Xcode's build system, which can't run the
+# build-tool plugin of a package the app uses (SwiftTerm).
+bins=()
+for a in $ARCHS; do
+  swift build -c "$CONFIG" --arch "$a" --product Tunnels
+  swift build -c "$CONFIG" --arch "$a" --product tunnels-cli
+  bins+=("$(swift build -c "$CONFIG" --arch "$a" --show-bin-path)")
+done
+BIN="build/universal"
+rm -rf "$BIN"; mkdir -p "$BIN"
+for p in Tunnels tunnels-cli; do
+  lipo -create $(for b in "${bins[@]}"; do echo "$b/$p"; done) -output "$BIN/$p"
+done
 
 APP="build/Tunnels.app"
 rm -rf "$APP"
@@ -66,8 +74,8 @@ printf '%s' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum",
   > "$INTENTS_TMP/protocols.json"
 FIRST_ARCH="${ARCHS%% *}"
 # Where SwiftPM left TunnelsCore's module (it depends on how many archs).
-CORE_MODULE="$(find "$BIN" .build -name 'TunnelsCore.swiftmodule' -not -path '*/checkouts/*' 2>/dev/null | head -1)"
-MODULES="$(dirname "${CORE_MODULE:-$BIN/Modules/x}")"
+CORE_MODULE="$(find "${bins[0]}" -name 'TunnelsCore.swiftmodule' 2>/dev/null | head -1)"
+MODULES="$(dirname "${CORE_MODULE:-${bins[0]}/Modules/x}")"
 echo "Intents: TunnelsCore module in $MODULES"
 APP_SOURCES=(Sources/TunnelsApp/*.swift)
 printf '%s\n' "${APP_SOURCES[@]}" > "$INTENTS_TMP/sources.txt"

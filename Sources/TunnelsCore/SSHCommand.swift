@@ -126,6 +126,65 @@ public struct SSHCommandBuilder: Sendable {
         return a
     }
 
+    /// The shared connection a terminal tab opens when it logs in itself,
+    /// one per server (user, host, port), so more tabs and the file browser
+    /// on that server go over it instead of logging in again.
+    public func terminalControlPath(for t: Tunnel) -> String? {
+        guard let dir = controlDirectory else { return nil }
+        var h: UInt64 = 0xcbf29ce484222325
+        for b in "\(t.user)@\(t.host.lowercased()):\(t.port)".utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        return dir + "/t" + String(String(h, radix: 16).suffix(11))
+    }
+
+    /// An interactive session for the built-in terminal: the same single
+    /// key and host-key rules, but quiet (no "Authenticated to" lines in the
+    /// terminal) and with a terminal. With `reuse`, it goes over that shared
+    /// connection and never logs in; otherwise it logs in once and, with
+    /// `master`, shares its connection for as long as it lasts. `command` is
+    /// a fixed command of Tunnels' own, such as attaching to tmux.
+    public func interactiveArguments(for t: Tunnel, reuse: String?, master: String? = nil, command: String? = nil) -> [String] {
+        var a: [String] = ["-F", "none"]
+        a += sessionOptions(for: t, reuse: reuse)
+        if reuse == nil, let m = master {
+            a += ["-o", "ControlMaster=auto", "-o", Self.controlPathOption(m), "-o", "ControlPersist=no"]
+        }
+        a += ["-p", String(t.port)]
+        if !t.user.isEmpty { a += ["-l", t.user] }
+        if command != nil { a.append("-t") }
+        a += ["--", t.host]
+        if let command { a.append(command) }
+        return a
+    }
+
+    /// sftp in batch mode over a shared connection only: it never logs in
+    /// (ProxyCommand=false when the connection is gone).
+    public func sftpArguments(for t: Tunnel, over controlPath: String, batchFile: String) -> [String] {
+        var a: [String] = ["-b", batchFile, "-F", "none"]
+        a += sessionOptions(for: t, reuse: controlPath)
+        a += ["-P", String(t.port)]
+        a.append((t.user.isEmpty ? "" : t.user + "@") + (t.host.contains(":") ? "[\(t.host)]" : t.host))
+        return a
+    }
+
+    private func sessionOptions(for t: Tunnel, reuse: String?) -> [String] {
+        var a: [String] = []
+        for o in Self.requiredOptions where !o.hasPrefix("LogLevel=") && !o.hasPrefix("ExitOnForwardFailure=") {
+            a += ["-o", o]
+        }
+        a += ["-o", "LogLevel=ERROR"]
+        if let cp = reuse {
+            a += ["-o", "ControlMaster=no", "-o", Self.controlPathOption(cp), "-o", "ProxyCommand=false"]
+        }
+        if let k = t.agent {
+            a += ["-o", "IdentityAgent=" + Self.quoteOption(k.socketPath), "-i", k.identityFile.path]
+        } else {
+            if appleKeychain { a += ["-o", "UseKeychain=yes", "-o", "AddKeysToAgent=yes"] }
+            a += ["-i", t.keyPath]
+        }
+        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain)] }
+        return a
+    }
+
     /// The command as one line a person can paste in Terminal.
     public func commandLine(for t: Tunnel, mode: SSHMode = .tunnel) -> String {
         ([sshPath] + arguments(for: t, mode: mode)).map(shellQuote).joined(separator: " ")

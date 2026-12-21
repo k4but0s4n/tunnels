@@ -171,6 +171,7 @@ final class AppModel: ObservableObject {
         case agentApproval
         case trust(TrustTarget)
         case forwardEditor(ForwardTarget)
+        case terminal(UUID?)
     }
 
     func show(_ d: Destination) {
@@ -191,6 +192,14 @@ final class AppModel: ObservableObject {
         case .agentApproval: openWindow(id: "agent-approval")
         case .trust(let t): openWindow(id: "trust", value: t)
         case .forwardEditor(let t): openWindow(id: "forward-editor", value: t)
+        case .terminal(let id):
+            openWindow(id: "terminal")
+            if let id, let t = tunnels.first(where: { $0.id == id }) {
+                let list = TerminalModel.shared.hostList().all
+                let h = list.first { $0.server.host == t.host && $0.server.port == t.port && $0.server.user == t.user }
+                    ?? HostList.Host(id: t.id.uuidString, name: t.name, detail: "\(t.user)@\(t.host)", tunnelUp: nil, server: t)
+                TerminalModel.shared.open(h)
+            }
         }
     }
 

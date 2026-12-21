@@ -90,6 +90,13 @@ Tunnels and how a release is made.
 - **Chains of jump hosts.** This Mac → bastion → 10.0.2.14 → the server,
   each hop with its own single key and its own login limit (**+ Add hop**
   in the forward editor; `ssh -J a,b` commands keep every hop).
+- **Built-in terminal** (Mac): your servers on the left, tabs and splits,
+  ⌘K quick connect, snippets, and tmux reattach. A tab goes over a running
+  tunnel's connection when there is one (no new login), and it offers to
+  forward a dev server that starts in it. Tabs to the same server share one
+  login.
+- **Remote files** (Mac): browse, upload (drag from Finder), download, and
+  edit in your editor with saves going back, over the tab's own login.
 - **Linux: a menu in the GNOME, KDE and Xfce top bar** (`tunnels tray`,
   started at login by the installer and the packages): what needs you, each
   tunnel with Pause, Resume and Reconnect, Share a port…, Pause all and Open

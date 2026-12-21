@@ -32,9 +32,12 @@ targets.append(.executableTarget(name: "tunnelsd", dependencies: ["TunnelsCore"]
 // Sparkle 2 (MIT): signed automatic updates for the menu bar app only. The
 // core and the `tunnels` command have no dependencies.
 dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"))
+// SwiftTerm (MIT): the built-in terminal's emulator, in the app only.
+dependencies.append(.package(url: "https://github.com/migueldeicaza/SwiftTerm", .upToNextMinor(from: "1.21.0")))
 products.append(.executable(name: "Tunnels", targets: ["Tunnels"]))
 targets.append(.executableTarget(name: "Tunnels",
-                                 dependencies: ["TunnelsCore", .product(name: "Sparkle", package: "Sparkle")],
+                                 dependencies: ["TunnelsCore", .product(name: "Sparkle", package: "Sparkle"),
+                                                .product(name: "SwiftTerm", package: "SwiftTerm")],
                                  path: "Sources/TunnelsApp",
                                  linkerSettings: [.unsafeFlags(["-Xlinker", "-rpath", "-Xlinker", "@executable_path/../Frameworks"])]))
 #endif

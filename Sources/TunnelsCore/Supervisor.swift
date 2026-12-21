@@ -319,6 +319,37 @@ public final class Supervisor {
 
     /// The running tunnel to the same server and account whose shared
     /// connection is there to use. On the queue.
+    /// How the built-in terminal reaches `t`'s server: over a running
+    /// tunnel's connection to the same server and user (no login), or with
+    /// one new login that counts toward the limit (recorded here), or not
+    /// now.
+    public func terminalPlan(for t: Tunnel, command: String? = nil) -> TerminalPlan {
+        sync {
+            if let pre = preflight.check(t) { return .refused(pre) }
+            if let open = runners.values.map(\.tunnel).first(where: { $0.host == t.host && $0.port == t.port && $0.user == t.user }),
+               let via = openConnection(for: open), let cp = builder.controlPath(for: via) {
+                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: cp, command: command),
+                              via: "the \(via.name) tunnel's login", controlPath: cp)
+            }
+            let master = builder.terminalControlPath(for: t)
+            if let m = master, Self.isSocket(m) {
+                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: m, command: command),
+                              via: "an open tab's login", controlPath: m)
+            }
+            let servers = t.servers
+            let at = now()
+            let next = limiter.nextAllowed(servers, now: at)
+            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
+            limiter.record(servers, at: at)
+            return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, master: master, command: command), controlPath: master)
+        }
+    }
+
+    static func isSocket(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFSOCK
+    }
+
     private func openConnection(for t: Tunnel) -> Tunnel? {
         guard let r = runners[t.id], r.state.isUp, r.child != nil,
               r.tunnel.host == t.host, r.tunnel.port == t.port, r.tunnel.user == t.user,
