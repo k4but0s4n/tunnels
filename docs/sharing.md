@@ -70,8 +70,8 @@ can open. Use it for a quick test only.
 - Anyone with the address can open the shared port while the share is up.
   Share a dev server, not your computer's admin pages.
 - Pick an end time; a share pauses itself when it's reached.
-- To require a password, add `basic_auth` to the Caddy settings (see
-  Caddy's documentation).
+- To require a password, turn on **Ask for a password** (or add
+  `--password` to `tunnels share`). See below.
 - The share counts toward the same login limit as every tunnel: one login
   when it starts.
 
@@ -100,3 +100,23 @@ What to know:
   relay's identity is checked (the first time, you trust it as for a new
   server, with `tunnels trust NAME` on the command line), and starting the
   share is one login within the limit of 3 in 10 minutes.
+
+## A password on a share
+
+Any share, through your own server or a free relay, can ask for a password.
+Turn on **Ask for a password** when you share (Tunnels suggests one, such as
+`k3fp-x2mq-7hpa`, and you can type your own), or add `--password` to
+`tunnels share` and it prints one. The share's card shows the password with
+a Copy button.
+
+- Visitors' browsers show their own password box first. Any user name works;
+  only the password counts.
+- Tunnels checks it on this computer, before anything reaches your port, and
+  takes it out of the request, so your app never sees it.
+- After 20 wrong passwords in a minute, every visitor waits a minute.
+- A webhook sender can put it in the address:
+  `https://any:PASSWORD@4f2a9c.lhr.life/hook`.
+- Changing the password applies to the next visitor at once. The share stays
+  up, and a relay share keeps its address.
+- The password is saved with the share in Tunnels' settings file, in plain
+  text: it's made to be handed out, so don't reuse a real password.

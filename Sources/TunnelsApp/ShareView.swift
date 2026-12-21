@@ -6,12 +6,35 @@ import TunnelsCore
 /// A share's public address on its card: Copy, a QR code, and when it stops.
 struct ShareRow: View {
     let url: String
+    var password: String? = nil
     let stopsAt: Date?
     let live: Bool
     let now: Date
     @State private var showQR = false
 
     var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            addressRow
+            if let pw = password {
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
+                    Image(systemName: "lock.fill").foregroundStyle(.secondary)
+                        .accessibilityHidden(true)
+                    Text("Password").font(.caption).foregroundStyle(.secondary)
+                    Text(pw).font(.callout.monospaced()).textSelection(.enabled)
+                    Spacer(minLength: 4)
+                    Button {
+                        NSPasteboard.general.clearContents()
+                        NSPasteboard.general.setString(pw, forType: .string)
+                    } label: { Image(systemName: "doc.on.doc") }
+                        .buttonStyle(.borderless)
+                        .help("Copy the password")
+                        .accessibilityLabel("Copy the password")
+                }
+            }
+        }
+    }
+
+    private var addressRow: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: "globe").foregroundStyle(live ? .green : .secondary)
             VStack(alignment: .leading, spacing: 2) {
@@ -98,6 +121,8 @@ struct ShareView: View {
     @State private var domain = ""
     @State private var serverPort = ""
     @State private var lasts: Lasts = .eight
+    @State private var usePassword = false
+    @State private var password = ShareGate.newPassword()
     @State private var checking = false
     @State private var check: Share.Check?
     @State private var checkMessage: String?
@@ -151,6 +176,7 @@ struct ShareView: View {
                     Picker("", selection: $lasts) { ForEach(Lasts.allCases) { Text($0.rawValue).tag($0) } }
                         .labelsHidden().frame(width: 180)
                 }
+                PasswordRow(on: $usePassword, password: $password)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -246,8 +272,9 @@ struct ShareView: View {
 
     private func create() {
         guard let lp = Int(localPort), let p = port else { return }
-        let t = Share.make(from: base, localPort: lp, serverPort: p, mode: mode, publicURL: publicURL,
+        var t = Share.make(from: base, localPort: lp, serverPort: p, mode: mode, publicURL: publicURL,
                            stopsAt: lasts.seconds.map { Date().addingTimeInterval($0) })
+        if usePassword { t.sharePassword = password.trimmingCharacters(in: .whitespaces) }
         if let e = model.addShare(t) { error = e } else { dismiss() }
     }
 }
@@ -260,6 +287,8 @@ struct RelayShareView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var localPort = ""
     @State private var lasts: ShareView.Lasts = .hour
+    @State private var usePassword = false
+    @State private var password = ShareGate.newPassword()
     @State private var error: String?
     private let relay = ShareRelay.defaultRelay
 
@@ -286,6 +315,7 @@ struct RelayShareView: View {
                     Picker("", selection: $lasts) { ForEach(ShareView.Lasts.allCases) { Text($0.rawValue).tag($0) } }
                         .labelsHidden().frame(width: 180)
                 }
+                PasswordRow(on: $usePassword, password: $password)
             }
 
             Label("Traffic to the address passes through \(relay.name)'s servers, which Tunnels doesn't run. \(relay.note) For something private, share through your own server instead.",
@@ -320,12 +350,44 @@ struct RelayShareView: View {
         var name = "Share :\(lp)"
         var n = 2
         while model.tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(lp) (\(n))"; n += 1 }
-        let t = Share.make(relay: relay, localPort: lp, keyPath: key,
+        var t = Share.make(relay: relay, localPort: lp, keyPath: key,
                            stopsAt: lasts.seconds.map { Date().addingTimeInterval($0) }, name: name)
+        if usePassword { t.sharePassword = password.trimmingCharacters(in: .whitespaces) }
         if let e = model.addShare(t) { error = e; return }
         if HostKeys.knownFingerprints(host: relay.host, port: relay.port).isEmpty {
             model.show(.trust(TrustTarget(kind: .unknown, host: relay.host, port: relay.port, tunnelID: t.id)))
         }
         dismiss()
+    }
+}
+
+/// "Ask for a password", with a made-up one people can change.
+struct PasswordRow: View {
+    @Binding var on: Bool
+    @Binding var password: String
+
+    var body: some View {
+        GridRow {
+            Text("Password").foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack {
+                    Toggle("Ask for a password", isOn: $on)
+                    if on {
+                        TextField("", text: $password).textFieldStyle(.roundedBorder)
+                            .font(.body.monospaced()).frame(width: 170)
+                            .accessibilityLabel("The share's password")
+                        Button { password = ShareGate.newPassword() } label: { Image(systemName: "arrow.clockwise") }
+                            .buttonStyle(.borderless)
+                            .help("Make a new password")
+                            .accessibilityLabel("Make a new password")
+                    }
+                }
+                if on {
+                    Text("The browser asks for it before anything opens; any user name works. Webhook senders need it in the address.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
     }
 }

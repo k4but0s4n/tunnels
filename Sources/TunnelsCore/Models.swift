@@ -284,12 +284,15 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// (`ShareRelay.id`). The relay prints the share's address in the ssh
     /// session, so such a tunnel keeps a session open instead of `-N`.
     public var shareRelay: String?
+    /// Optional: people opening a share must type this password first
+    /// (`ShareGate`). Readable on purpose: it is made to be passed on.
+    public var sharePassword: String?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
                 healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil,
                 networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil, stopsAt: Date? = nil,
-                shareRelay: String? = nil) {
+                shareRelay: String? = nil, sharePassword: String? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -307,11 +310,12 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.onDemand = onDemand
         self.stopsAt = stopsAt
         self.shareRelay = shareRelay
+        self.sharePassword = sharePassword
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
-        case networkRule, onDemand, stopsAt, shareRelay
+        case networkRule, onDemand, stopsAt, shareRelay, sharePassword
     }
 
     public init(from decoder: Decoder) throws {
@@ -333,6 +337,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         onDemand = try c.decodeIfPresent(OnDemand.self, forKey: .onDemand)
         stopsAt = try c.decodeIfPresent(Date.self, forKey: .stopsAt)
         shareRelay = try c.decodeIfPresent(String.self, forKey: .shareRelay)
+        sharePassword = try c.decodeIfPresent(String.self, forKey: .sharePassword)
     }
 
     /// The public address of a share, if this tunnel is one.
@@ -366,6 +371,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         // Where it may run is the supervisor's call, not ssh's: no restart.
         t.networkRule = nil
         t.stopsAt = nil
+        // A new password applies to the next visitor without a restart;
+        // turning it on or off changes where the forward points, so that does.
+        if t.sharePassword != nil { t.sharePassword = "" }
         for i in t.forwards.indices { t.forwards[i].web = nil; t.forwards[i].publicURL = nil }
         return t
     }

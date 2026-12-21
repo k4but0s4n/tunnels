@@ -61,6 +61,8 @@ public final class Supervisor {
         var idleGen = 0
         /// A relay share: the address the relay printed for this connection.
         var relayURL: String?
+        /// A share with a password: the gate the forward points at.
+        var gate: ShareGate?
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -122,7 +124,7 @@ public final class Supervisor {
             guard !shutDown else { return }
             let ids = Set(tunnels.map(\.id))
             for id in order where !ids.contains(id) {
-                if let r = runners[id] { cancelTimer(r); stopChild(r); stopRelay(r) }
+                if let r = runners[id] { cancelTimer(r); stopChild(r); stopRelay(r); stopGate(r) }
                 runners[id] = nil
             }
             order = tunnels.map(\.id)
@@ -130,6 +132,7 @@ public final class Supervisor {
                 if let r = runners[t.id] {
                     let old = r.tunnel
                     r.tunnel = t
+                    if let pw = t.sharePassword, !pw.isEmpty { r.gate?.password = pw }
                     if t.paused && !old.paused {
                         pauseRunner(r)
                     } else if !t.paused && old.paused {
@@ -138,6 +141,7 @@ public final class Supervisor {
                         // Edited while running: start over with the new settings.
                         stopChild(r)
                         stopRelay(r)
+                        stopGate(r)
                         r.failures.reset()
                         r.retries = 0
                         start(r)
@@ -245,6 +249,7 @@ public final class Supervisor {
             for r in runners.values {
                 cancelTimer(r)
                 stopRelay(r)
+                stopGate(r)
                 r.gen += 1
                 if let c = r.child { list.append(c) }
                 r.child = nil
@@ -376,11 +381,12 @@ public final class Supervisor {
     private func start(_ r: Runner) {
         cancelTimer(r)
         guard !shutDown else { return }
-        if r.tunnel.paused { stopRelay(r); set(r, .paused); return }
+        if r.tunnel.paused { stopRelay(r); stopGate(r); set(r, .paused); return }
         if let rule = r.tunnel.networkRule, !rule.allows(networkName) {
             // Held on this network: nothing listens, nothing logs in.
             stopChild(r)
             stopRelay(r)
+            stopGate(r)
             r.lastProblem = nil
             if r.state != .standby(.network) { event(r, .paused, Wording.heldByNetwork(rule, current: networkName)) }
             set(r, .standby(.network))
@@ -408,6 +414,15 @@ public final class Supervisor {
             }
         } else {
             stopRelay(r)
+        }
+        if let pw = r.tunnel.sharePassword, let f = r.tunnel.forwards.first(where: { $0.kind == .remote }) {
+            if r.gate == nil {
+                let g = ShareGate(password: pw, targetPort: f.targetPort, now: now)
+                do { try g.start() } catch { fail(r, "\(error)"); return }
+                r.gate = g
+            }
+        } else {
+            stopGate(r)
         }
         guard online && !sleeping else { set(r, .offline); return }
         if let m = preflight.check(r.tunnel) {
@@ -443,6 +458,11 @@ public final class Supervisor {
                 launched.forwards[i].listenPort = inner
             }
             relay.setInner(maps)
+        }
+        if let g = r.gate, let i = launched.forwards.firstIndex(where: { $0.kind == .remote }) {
+            // Visitors reach the password gate, and only it reaches the port.
+            launched.forwards[i].targetHost = "127.0.0.1"
+            launched.forwards[i].targetPort = g.port
         }
         do {
             r.child = try launcher.launch(
@@ -563,6 +583,7 @@ public final class Supervisor {
         cancelTimer(r)
         stopChild(r)
         stopRelay(r)
+        stopGate(r)
         r.upSince = nil
         r.downSince = nil
         r.lastProblem = nil
@@ -633,6 +654,12 @@ public final class Supervisor {
         } else {
             scheduleIdleCheck(r)
         }
+    }
+
+    private func stopGate(_ r: Runner) {
+        guard let g = r.gate else { return }
+        r.gate = nil
+        g.stop()
     }
 
     private func stopRelay(_ r: Runner) {
