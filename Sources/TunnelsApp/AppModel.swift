@@ -172,6 +172,12 @@ final class AppModel: ObservableObject {
         case trust(TrustTarget)
         case forwardEditor(ForwardTarget)
         case terminal(UUID?)
+        /// A tunnel's server, with Files open as soon as the tab connects.
+        case terminalFiles(UUID)
+        /// The terminal window with Quick connect (⌘K) open.
+        case quickConnect
+        /// A host from the Shells list.
+        case shell(HostList.Host)
     }
 
     func show(_ d: Destination) {
@@ -194,13 +200,27 @@ final class AppModel: ObservableObject {
         case .forwardEditor(let t): openWindow(id: "forward-editor", value: t)
         case .terminal(let id):
             openWindow(id: "terminal")
-            if let id, let t = tunnels.first(where: { $0.id == id }) {
-                let list = TerminalModel.shared.hostList().all
-                let h = list.first { $0.server.host == t.host && $0.server.port == t.port && $0.server.user == t.user }
-                    ?? HostList.Host(id: t.id.uuidString, name: t.name, detail: "\(t.user)@\(t.host)", tunnelUp: nil, server: t)
-                TerminalModel.shared.open(h)
-            }
+            if let id { openShell(id) }
+        case .terminalFiles(let id):
+            openWindow(id: "terminal")
+            openShell(id)
+            TerminalModel.shared.current?.filesWhenConnected = true
+        case .quickConnect:
+            openWindow(id: "terminal")
+            TerminalModel.shared.quickConnect = true
+        case .shell(let h):
+            openWindow(id: "terminal")
+            TerminalModel.shared.reopen(h)
         }
+    }
+
+    /// A new tab on a tunnel's server (over the tunnel's login when it's up).
+    private func openShell(_ id: UUID) {
+        guard let t = tunnels.first(where: { $0.id == id }) else { return }
+        let list = TerminalModel.shared.hostList().all
+        let h = list.first { $0.server.host == t.host && $0.server.port == t.port && $0.server.user == t.user }
+            ?? HostList.Host(id: t.id.uuidString, name: t.name, detail: "\(t.user)@\(t.host)", tunnelUp: nil, server: t)
+        TerminalModel.shared.open(h)
     }
 
     // MARK: Reading state

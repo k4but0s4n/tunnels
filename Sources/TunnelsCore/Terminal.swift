@@ -269,18 +269,72 @@ public struct SnippetStore: Sendable {
     }
 }
 
-/// Recently opened hosts, newest first (terminal-recents.json).
+/// Recently opened hosts, newest first (terminal-recents.json), with when.
 public struct TerminalRecents: Sendable {
+    public struct Entry: Codable, Equatable, Sendable {
+        public var id: String
+        public var at: Date?
+        public init(id: String, at: Date?) { self.id = id; self.at = at }
+    }
     public let url: URL
     public init(url: URL = AppPaths.directory.appendingPathComponent("terminal-recents.json")) { self.url = url }
-    public func load() -> [String] {
+
+    /// Newest first. A file from before times were kept still reads.
+    public func entries() -> [Entry] {
         guard let d = try? Data(contentsOf: url) else { return [] }
-        return (try? JSONDecoder().decode([String].self, from: d)) ?? []
+        if let list = try? JSONDecoder().decode([Entry].self, from: d) { return list }
+        return ((try? JSONDecoder().decode([String].self, from: d)) ?? []).map { Entry(id: $0, at: nil) }
     }
-    public func add(_ id: String) {
-        let list = [id] + load().filter { $0 != id }
+    public func load() -> [String] { entries().map(\.id) }
+    public func add(_ id: String, at: Date = Date()) {
+        let list = [Entry(id: id, at: at)] + entries().filter { $0.id != id }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(Array(list.prefix(20))).write(to: url, options: .atomic)
+    }
+}
+
+extension Wording {
+    /// "just now", "5 min ago", "3 d ago".
+    public static func ago(_ date: Date, now: Date) -> String {
+        let s = now.timeIntervalSince(date)
+        if s < 60 { return "just now" }
+        if s < 86_400 { return duration(s) + " ago" }
+        return "\(Int(s / 86_400)) d ago"
+    }
+}
+
+/// The panel's "Shells" list: hosts with open tabs first, then the most
+/// recent others, each saying how many tabs it has or when it was last used.
+public enum ShellList {
+    public struct Row: Equatable, Sendable, Identifiable {
+        public var host: HostList.Host
+        public var openTabs: Int
+        public var note: String
+        public var id: String { host.id }
+    }
+
+    public static func make(hosts: [HostList.Host], openTabs: [String], recents: [TerminalRecents.Entry],
+                            limit: Int = 3, now: Date = Date()) -> [Row] {
+        var counts: [String: Int] = [:]
+        var order: [String] = []
+        for id in openTabs {
+            if counts[id] == nil { order.append(id) }
+            counts[id, default: 0] += 1
+        }
+        for r in recents where counts[r.id] == nil && !order.contains(r.id) { order.append(r.id) }
+        let when = Dictionary(recents.map { ($0.id, $0.at) }, uniquingKeysWith: { a, _ in a })
+        var rows: [Row] = []
+        for id in order {
+            guard let h = hosts.first(where: { $0.id == id }) else { continue }
+            let n = counts[id] ?? 0
+            let note: String
+            if n > 0 { note = n == 1 ? "1 tab open" : "\(n) tabs open" }
+            else if let at = when[id] ?? nil { note = Wording.ago(at, now: now) }
+            else { note = "" }
+            rows.append(Row(host: h, openTabs: n, note: note))
+            if rows.count == limit { break }
+        }
+        return rows
     }
 }
 

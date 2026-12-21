@@ -4,6 +4,7 @@ import TunnelsCore
 /// The glass panel under the menu bar icon.
 struct PanelView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var terminal = TerminalModel.shared
     @Environment(\.openSettings) private var openSettings
 
     private func openSettingsInFront() {
@@ -78,6 +79,10 @@ struct PanelView: View {
                     .transition(.opacity)
             }
 
+            ShellsSection(rows: terminal.shellRows())
+                .padding(.horizontal, 12)
+                .padding(.top, 8)
+
             footer
                 .padding(12)
         }
@@ -107,6 +112,14 @@ struct PanelView: View {
                     .foregroundStyle(.secondary)
             }
             Spacer()
+            Button {
+                model.show(.terminal(nil))
+            } label: {
+                Label("Terminal", systemImage: "terminal")
+            }
+            .prominentButton()
+            .controlSize(.small)
+            .help("Open the terminal: your servers, tabs and splits")
             if !model.tunnels.isEmpty {
                 if model.anyRunning {
                     Button("Pause all") { model.pauseAll() }.softButton().controlSize(.small)
@@ -126,6 +139,18 @@ struct PanelView: View {
             }
             .prominentButton()
             .keyboardShortcut("n")
+
+            Button {
+                model.show(.quickConnect)
+            } label: {
+                HStack(spacing: 4) {
+                    Text("Quick connect")
+                    Text("⌘K").foregroundStyle(.secondary)
+                }
+            }
+            .softButton()
+            .keyboardShortcut("k")
+            .help("Connect to any host by typing its name or user@host")
 
             Spacer()
 
@@ -232,12 +257,7 @@ struct UndoBanner: View {
 
 enum RemovedWords {
     /// "just now", "5 min ago", "3 d ago".
-    static func ago(_ date: Date, now: Date) -> String {
-        let s = now.timeIntervalSince(date)
-        if s < 60 { return "just now" }
-        if s < 86_400 { return Wording.duration(s) + " ago" }
-        return "\(Int(s / 86_400)) d ago"
-    }
+    static func ago(_ date: Date, now: Date) -> String { Wording.ago(date, now: now) }
 }
 
 /// A group's name, how many of it are up, a Pause/Resume for the whole
@@ -397,8 +417,13 @@ struct TunnelCard: View {
             .buttonStyle(.plain)
             .accessibilityHint(isOpen ? "Closes the details" : "Shows the details")
 
-            if state.isUp, tunnel.healthCheck != nil || model.webForward(tunnel) != nil {
-                quickRow
+            if state.isUp, tunnel.healthCheck != nil {
+                serviceLine
+            }
+            if tunnel.shareRelay == nil {
+                quickRow(up: state.isUp)
+            } else if state.isUp, model.webForward(tunnel) != nil {
+                quickRow(up: true, shell: false)
             }
             if let relay = ShareRelay.named(tunnel.shareRelay) {
                 if let u = model.relayURL(tunnel.id) {
@@ -437,14 +462,27 @@ struct TunnelCard: View {
         .contextMenu { actionsMenu(state) }
     }
 
-    /// Open in the browser, and the service check, right on the card.
-    private var quickRow: some View {
+    /// A shell and Files on the tunnel's server, and Open in the browser,
+    /// right on the card (Terminal mockup: one click away).
+    private func quickRow(up: Bool, shell: Bool = true) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            if tunnel.healthCheck != nil {
-                serviceLine
+            if shell {
+                Button {
+                    model.show(.terminal(tunnel.id))
+                } label: {
+                    Label(up ? "Shell · no new login" : "Shell", systemImage: "terminal")
+                }
+                .softButton()
+                .controlSize(.small)
+                .help(up ? "A shell on \(tunnel.host) over this tunnel's connection: no new login"
+                         : "A shell on \(tunnel.host): one login, within the limit of 3 in 10 minutes")
+                Button("Files") { model.show(.terminalFiles(tunnel.id)) }
+                    .softButton()
+                    .controlSize(.small)
+                    .help("Browse, upload and edit files on \(tunnel.host)")
             }
             Spacer(minLength: 4)
-            if let f = model.webForward(tunnel), let url = f.localURL {
+            if up, let f = model.webForward(tunnel), let url = f.localURL {
                 Button {
                     model.open(f)
                 } label: {
@@ -834,6 +872,55 @@ struct Sparkline: View {
                     points.dropFirst().forEach { p.addLine(to: $0) }
                 }
                 .stroke(Color.accentColor, lineWidth: 1.6)
+            }
+        }
+    }
+}
+
+/// Under the tunnels: hosts with terminal tabs open, then recent ones.
+struct ShellsSection: View {
+    @EnvironmentObject private var model: AppModel
+    let rows: [ShellList.Row]
+
+    var body: some View {
+        if !rows.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    SectionTitle("Shells")
+                    Spacer()
+                    Text("⌃⌥K from any app").font(.caption).foregroundStyle(.secondary)
+                }
+                .padding(.horizontal, 4)
+                VStack(spacing: 0) {
+                    ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+                        if i > 0 { Divider() }
+                        Button { model.show(.shell(r.host)) } label: {
+                            HStack(spacing: 10) {
+                                Image(systemName: "terminal").foregroundStyle(.secondary)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(r.host.name).fontWeight(.semibold).lineLimit(1)
+                                    Text(r.host.detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                                Spacer(minLength: 6)
+                                if r.openTabs > 0 {
+                                    Label(r.note, systemImage: "circle.fill")
+                                        .labelStyle(.titleAndIcon)
+                                        .font(.caption.weight(.semibold))
+                                        .foregroundStyle(.green)
+                                        .imageScale(.small)
+                                } else {
+                                    Text(r.note).font(.caption).foregroundStyle(.secondary)
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 7)
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(r.openTabs > 0 ? "Go to its tab" : "Open a tab on \(r.host.name)")
+                    }
+                }
+                .card(highlighted: false)
             }
         }
     }

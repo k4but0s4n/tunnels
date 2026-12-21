@@ -124,6 +124,10 @@ fi
 
 # The widgets: an app extension, built straight with swiftc (SwiftPM can't
 # make one). It holds only the widget's views and the snapshot it reads.
+# Like Xcode, link it with _NSExtensionMain as its entry point: it sets up the
+# extension before calling the WidgetBundle's main. Without it the extension
+# traps at launch (in ExtensionFoundation), chronod gets no widgets from it,
+# and Tunnels never shows in the widget gallery.
 WEX="$APP/Contents/PlugIns/TunnelsWidgets.appex"
 mkdir -p "$WEX/Contents/MacOS"
 wbins=()
@@ -132,6 +136,7 @@ for a in $ARCHS; do
     -target "$a-apple-macos14.0" -sdk "$SDK" \
     Widgets/TunnelsWidgets.swift Sources/TunnelsCore/WidgetSnapshot.swift \
     -Xlinker -rpath -Xlinker @executable_path/../../../../Frameworks \
+    -Xlinker -e -Xlinker _NSExtensionMain \
     -o "build/TunnelsWidgets-$a"
   wbins+=("build/TunnelsWidgets-$a")
 done

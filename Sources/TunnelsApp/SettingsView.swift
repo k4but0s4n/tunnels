@@ -66,6 +66,14 @@ struct GeneralSettings: View {
                         Text("Pick a dev server on this Mac and get a public link")
                     }
                 }
+                Toggle(isOn: $hotkey.terminalOn) {
+                    Text("Terminal with ⌃⌥K")
+                    if hotkey.terminalOn && !hotkey.terminalRegistered {
+                        Text("Another app already uses ⌃⌥K.").foregroundStyle(.orange)
+                    } else {
+                        Text("Open the terminal's Quick connect from any app")
+                    }
+                }
                 LabeledContent {
                     Button("Copy example") {
                         model.copy("tunnels://toggle/@Work", toast: "Copied tunnels://toggle/@Work")
