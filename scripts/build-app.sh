@@ -16,15 +16,30 @@ VERSION="${VERSION:-$(tr -d '[:space:]' < VERSION)}"   # the VERSION file is the
 BUILD_NUMBER="${BUILD_NUMBER:-$(git rev-list --count HEAD 2>/dev/null || echo 1)}"
 SIGN_IDENTITY="${SIGN_IDENTITY:--}"   # "-" = ad-hoc
 
+# The Shortcuts metadata step needs Xcode's tools. When xcode-select points
+# at the Command Line Tools but Xcode is installed, use Xcode for this build
+# (the system setting is left alone).
+if [ -z "${DEVELOPER_DIR:-}" ] && [[ "$(xcode-select -p 2>/dev/null)" == *CommandLineTools* ]]; then
+  for x in /Applications/Xcode.app /Applications/Xcode-beta.app; do
+    if [ -d "$x/Contents/Developer" ]; then export DEVELOPER_DIR="$x/Contents/Developer"; break; fi
+  done
+fi
+[ -n "${DEVELOPER_DIR:-}" ] && echo "Developer tools: $DEVELOPER_DIR"
+
 echo "Building Tunnels $VERSION ($BUILD_NUMBER) for: $ARCHS"
-# One architecture at a time, then joined with lipo: a multi-arch
-# `swift build` switches to Xcode's build system, which can't run the
-# build-tool plugin of a package the app uses (SwiftTerm).
+# One architecture at a time, then joined with lipo, with SwiftPM's own
+# (native) build system: Xcode's build system, which a multi-arch build and
+# Swift 6.4's default use, can't run SwiftTerm's build-tool plugin and wants
+# the separately downloaded Metal toolchain for its shaders.
+SPM_FLAGS=()
+if swift build --help 2>/dev/null | grep -q -- '--build-system'; then
+  SPM_FLAGS=(--build-system native)
+fi
 bins=()
 for a in $ARCHS; do
-  swift build -c "$CONFIG" --arch "$a" --product Tunnels
-  swift build -c "$CONFIG" --arch "$a" --product tunnels-cli
-  bins+=("$(swift build -c "$CONFIG" --arch "$a" --show-bin-path)")
+  swift build ${SPM_FLAGS[@]+"${SPM_FLAGS[@]}"} -c "$CONFIG" --arch "$a" --product Tunnels
+  swift build ${SPM_FLAGS[@]+"${SPM_FLAGS[@]}"} -c "$CONFIG" --arch "$a" --product tunnels-cli
+  bins+=("$(swift build ${SPM_FLAGS[@]+"${SPM_FLAGS[@]}"} -c "$CONFIG" --arch "$a" --show-bin-path)")
 done
 BIN="build/universal"
 rm -rf "$BIN"; mkdir -p "$BIN"
