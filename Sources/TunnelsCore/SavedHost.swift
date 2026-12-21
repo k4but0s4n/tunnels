@@ -78,6 +78,9 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// The key file, for `.key` and `.securityKey`.
     public var identity: String
     public var agent: AgentKey?
+    /// A shared identity (`SavedIdentity`) whose user and login this host
+    /// uses instead of its own; see `resolved(_:)`.
+    public var identityID: UUID?
     /// From this Mac on: each jump host in order, the last next to the server.
     public var jumps: [JumpHost]
     public var proxy: Proxy?
@@ -129,7 +132,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case id, label, host, port, user, group, tags, auth, identity, agent, jumps, proxy, agentForwarding
+        case id, label, host, port, user, group, tags, auth, identity, agent, identityID, jumps, proxy, agentForwarding
         case startupSnippet, reattach, environment, theme, font, fontSize, keepAlive, backspace, charset
     }
 
@@ -145,6 +148,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         auth = try c.decodeIfPresent(Auth.self, forKey: .auth) ?? .key
         identity = try c.decodeIfPresent(String.self, forKey: .identity) ?? ""
         agent = try c.decodeIfPresent(AgentKey.self, forKey: .agent)
+        identityID = try c.decodeIfPresent(UUID.self, forKey: .identityID)
         jumps = try c.decodeIfPresent([JumpHost].self, forKey: .jumps) ?? []
         proxy = try c.decodeIfPresent(Proxy.self, forKey: .proxy)
         agentForwarding = try c.decodeIfPresent(Bool.self, forKey: .agentForwarding) ?? false
@@ -172,8 +176,9 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         (user.isEmpty ? "" : user + "@") + host + (port == 22 ? "" : ":\(port)")
     }
 
-    /// Where its password is kept in the Keychain (service `keychainService`).
-    public var keychainAccount: String { id.uuidString }
+    /// Where its password is kept in the Keychain (service `keychainService`):
+    /// under its identity when it uses one, else under the host itself.
+    public var keychainAccount: String { (identityID ?? id).uuidString }
     public static let keychainService = "Tunnels terminal password"
 
     /// The server as a `Tunnel` with no forwards, for the login limiter, the

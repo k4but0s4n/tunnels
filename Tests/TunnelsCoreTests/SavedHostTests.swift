@@ -153,3 +153,75 @@ final class SavedHostTests: XCTestCase {
         XCTAssertEqual(hosts.first?.reattachMode, .off)
     }
 }
+
+final class SSHKeysTests: XCTestCase {
+    let pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3mZr8b0bW2y1n5u6PZb6t1yJ8m0kR4j3cN2s7x9QwA work@macbook"
+
+    func testInstallCommandQuotesTheKeyAndKeepsOthers() {
+        let c = SSHKeys.installCommand(publicKey: pub)!
+        XCTAssertTrue(c.contains("grep -qxF '\(pub)' ~/.ssh/authorized_keys"))
+        XCTAssertTrue(c.contains(">> ~/.ssh/authorized_keys"))
+        XCTAssertFalse(c.contains("> ~/.ssh/authorized_keys &&"), "never overwrites")
+        XCTAssertNil(SSHKeys.installCommand(publicKey: "not a key"))
+        XCTAssertNil(SSHKeys.installCommand(publicKey: pub + "\nrm -rf ~"))
+        XCTAssertNil(SSHKeys.installCommand(publicKey: "ssh-ed25519 AAAA'; rm -rf ~; echo '"))
+    }
+
+    func testListAndUses() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        try "PRIVATE".write(toFile: dir + "/work_ed25519", atomically: true, encoding: .utf8)
+        try (pub + "\n").write(toFile: dir + "/work_ed25519.pub", atomically: true, encoding: .utf8)
+        try pub.write(toFile: dir + "/orphan.pub", atomically: true, encoding: .utf8)
+        let keys = SSHKeys.list(in: dir)
+        XCTAssertEqual(keys.map(\.name), ["work_ed25519"])
+        XCTAssertEqual(keys.first?.shortType, "ed25519")
+        XCTAssertEqual(SSHKeys.nameProblem("work_ed25519", in: dir), "There is already a key called work_ed25519.")
+        XCTAssertNotNil(SSHKeys.nameProblem("a b", in: dir))
+        XCTAssertNil(SSHKeys.nameProblem("new_key", in: dir))
+
+        let path = dir + "/work_ed25519"
+        let t = Tunnel(name: "staging", host: "db", user: "deploy", keyPath: path, forwards: [],
+                       jump: JumpHost(host: "bastion", user: "u", keyPath: path))
+        let work = SavedIdentity(name: "Work", user: "deploy", identity: path)
+        var h1 = SavedHost(label: "staging", host: "db", user: "x", identity: path)
+        h1.identityID = nil
+        var h2 = SavedHost(label: "prod-web", host: "web-1", user: "x", jumps: [JumpHost(host: "bastion", user: "u", keyPath: path)])
+        h2.identityID = work.id
+        let uses = SSHKeys.uses(of: path, tunnels: [t], hosts: [h1, h2], identities: [work])
+        XCTAssertEqual(uses.map(\.name), ["staging", "prod-web", "bastion", "Work"])
+        XCTAssertEqual(uses.first?.kind, "tunnel and terminal")
+        XCTAssertEqual(uses[1].kind, "terminal, via bastion")
+        XCTAssertEqual(uses[2].kind, "jump host")
+    }
+
+    func testIdentityResolves() {
+        let id = SavedIdentity(name: "cloud root", user: "root", auth: .password)
+        var h = SavedHost(host: "cloud-01", user: "me", identity: "/k")
+        h.identityID = id.id
+        let r = h.resolved([id])
+        XCTAssertEqual(r.user, "root")
+        XCTAssertEqual(r.auth, .password)
+        XCTAssertEqual(r.keychainAccount, id.id.uuidString)
+        XCTAssertEqual(h.resolved([]).identityID, nil, "a deleted identity leaves the host's own login")
+        XCTAssertEqual(id.summary, "root · password in Keychain")
+    }
+
+    func testKnownHostsParsing() {
+        let out = """
+        256 SHA256:7mQ2abcdefghijklmnopqrstuvwxyzkP0c db.staging.example.net (ED25519)
+        256 SHA256:Lx9aabcdefghijklmnopqrstuvwxyz3vQe [pi.local]:2222,10.0.0.5 (ECDSA)
+        3072 SHA256:hashhashhashhashhashhashhashhash |1|abc=|def= (RSA)
+        garbage
+        """
+        let e = KnownHostEntry.parse(fingerprints: out)
+        XCTAssertEqual(e.count, 3)
+        XCTAssertEqual(e[0].host, "db.staging.example.net")
+        XCTAssertEqual(e[0].type, "ed25519")
+        XCTAssertEqual(e[0].shortFingerprint, "SHA256:7mQ2…kP0c")
+        XCTAssertTrue(e[1].matches(host: "pi.local", port: 2222))
+        XCTAssertFalse(e[1].matches(host: "pi.local", port: 22))
+        XCTAssertEqual(e[2].host, "hashed")
+        XCTAssertEqual(e[2].line, 3)
+    }
+}

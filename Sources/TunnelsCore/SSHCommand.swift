@@ -143,7 +143,7 @@ public struct SSHCommandBuilder: Sendable {
     /// `master`, shares its connection for as long as it lasts. `command` is
     /// a fixed command of Tunnels' own, such as attaching to tmux.
     public func interactiveArguments(for t: Tunnel, reuse: String?, master: String? = nil, command: String? = nil,
-                                     saved: SavedHost? = nil) -> [String] {
+                                     saved: SavedHost? = nil, tty: Bool = true) -> [String] {
         var a: [String] = ["-F", "none"]
         a += sessionOptions(for: t, reuse: reuse, saved: saved)
         if reuse == nil, let m = master {
@@ -151,7 +151,7 @@ public struct SSHCommandBuilder: Sendable {
         }
         a += ["-p", String(t.port)]
         if !t.user.isEmpty { a += ["-l", t.user] }
-        if command != nil { a.append("-t") }
+        if command != nil { a.append(tty ? "-t" : "-T") }
         a += ["--", t.host]
         if let command { a.append(command) }
         return a

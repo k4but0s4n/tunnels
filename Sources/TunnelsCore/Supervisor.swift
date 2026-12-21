@@ -345,6 +345,28 @@ public final class Supervisor {
         }
     }
 
+    /// One login of its own that runs `command` (no terminal) and ends,
+    /// never over a shared connection: setting up a key uses it to check the
+    /// new key really works. Counted toward the login limit like any other.
+    public func singleLogin(for t: Tunnel, command: String, saved: SavedHost? = nil) -> TerminalPlan {
+        sync {
+            if let pre = terminalPreflight(t, saved: saved) { return .refused(pre) }
+            let servers = t.servers
+            let at = now()
+            let next = limiter.nextAllowed(servers, now: at)
+            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
+            limiter.record(servers, at: at)
+            return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, command: command, saved: saved, tty: false),
+                          controlPath: nil)
+        }
+    }
+
+    /// Logins left on a server now, out of the limit (for "Logins this
+    /// needs: 2 of your 3 in 10 min").
+    public func loginsLeft(_ t: Tunnel) -> Int {
+        sync { let at = now(); return t.servers.map { limiter.maxAttempts - limiter.count(for: $0, now: at) }.min().map { max(0, $0) } ?? 0 }
+    }
+
     /// A password host has no key of its own to check, only its jump hosts'.
     private func terminalPreflight(_ t: Tunnel, saved: SavedHost?) -> String? {
         guard saved?.auth == .password else { return preflight.check(t) }
