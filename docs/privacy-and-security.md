@@ -13,8 +13,16 @@ host, and whether the tunnel is paused. See [Files](files.md).
 ## What Tunnels never stores or asks for
 
 - Private keys. Only their paths.
-- Passphrases or passwords. Tunnels never asks for one. Keys with a
-  passphrase are unlocked by macOS (`ssh-add --apple-use-keychain`).
+- Passphrases. Keys with a passphrase are unlocked by macOS
+  (`ssh-add --apple-use-keychain`); you type the passphrase in Terminal, never
+  in Tunnels.
+- Passwords for tunnels. A tunnel only ever logs in with a key.
+- A terminal host's password in a file. If you choose **Password** for a
+  saved terminal host, it goes to your Mac's Keychain (item "Tunnels terminal
+  password") and nowhere else. ssh gets it from Tunnels itself acting as its
+  askpass helper, which answers only a password prompt, only for an ssh that
+  Tunnels started, and only with that host's item. Each such login gets one
+  try (`NumberOfPasswordPrompts=1`) and counts toward the login limit.
 - Anything about the traffic that goes through a tunnel.
 
 ## What Tunnels runs
@@ -29,8 +37,12 @@ host, and whether the tunnel is paused. See [Files](files.md).
 - `/usr/sbin/lsof`, to name the program that holds a port that you typed in
   the editor. This is local only.
 
-None of them can ask for a password: ssh runs in batch mode, and the key
-checks run with `SSH_ASKPASS` removed.
+- `/usr/bin/ssh-keygen` to make a key (**Keychain › Generate key**) and
+  `-R` to forget a server in **Known hosts**.
+
+Tunnels' own connections can't ask for a password: ssh runs in batch mode,
+and the key checks run with `SSH_ASKPASS` removed. The only exception is a
+terminal host you saved with **Password**, as described above.
 
 ## How the app is built
 

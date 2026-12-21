@@ -283,8 +283,32 @@ Each tab uses the same rules as a tunnel: one key, the server's identity
 checked, no password tries. When a tunnel to the same server is up, the tab
 goes over its connection and no new login is counted; otherwise it is one
 login, and the 3-in-10-minutes limit applies (a fourth tab waits). A new
-host typed in Quick connect first shows its identity to check, then asks
-which one key to use.
+host typed in Quick connect first shows its identity to check, then opens
+the host editor filled in.
+
+**+ Host** (next to the search field) saves a host with every option, in a
+panel on the right: the address (or paste an ssh command such as
+`ssh -J bastion deploy@db -p 2222`), a label, group and tags, and how to log
+in: **Key**, **Password**, **Agent** (1Password, Secretive…) or **Security
+key**. A password is kept in your Mac's Keychain, for terminal hosts only;
+tunnels never use one. Each password login gets one try and counts toward
+the limit, and **Set up a key** switches the host to a key: Tunnels logs in
+once with the password, adds the key to `~/.ssh/authorized_keys` (keeping the
+others), checks the key with a fresh login, then forgets the password. The
+rows below set jump hosts or a proxy (SOCKS5, HTTP or your own command),
+agent forwarding (off, with a warning), a snippet typed once the shell is
+up, tmux or zellij sessions, environment variables, the theme and font for
+this host only (a red one for production, say), keep alive, what Backspace
+sends, and the charset. Right-click a host to edit, duplicate or delete it,
+or to save a tunnel's server or a `~/.ssh/config` host as one.
+
+At the top of the window, **Keychain** lists the keys in `~/.ssh` with
+their fingerprint, public key (**Copy public key**, **Install on a
+server…**) and what uses each one; **Generate key** makes an ed25519 key (or
+one on a security key). **Identities** are a user and a way to log in shared
+by several hosts: change one and they all follow. **Known hosts** lists
+`~/.ssh/known_hosts` with fingerprints, flags a server whose identity
+changed, and can forget one.
 
 When a dev server starts in a tab ("Local: http://localhost:3000"), the tab
 offers **Forward and open**: Tunnels adds the forward to that server's tunnel
@@ -317,13 +341,24 @@ Tunnels**. Pick the tunnel from the list in each action. They go through the
 same rules as the panel, so the login limit still applies. The older
 `tunnels://` links keep working too.
 
-**Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. The
-small one shows how many tunnels are up, and how many are paused or shared.
-The medium and large ones list your tunnels with a button each: **Pause**,
-**Resume**, **Reconnect**, or **Copy link** for a share. Every row has a
-symbol (✓ up, ↗ shared, ❙❙ paused, ! failed) as well as its colour. The
-widgets only read what the app writes for them; they never connect to
-anything. Builds signed by a developer account have them; a build you make
+**Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. There
+are three:
+
+- **Tunnels**, in four sizes. Small: a ring with how many tunnels are up,
+  the last hour of traffic, and the speed down and up. Medium: three tunnels
+  with their traffic and a button each (**Open**, **Pause**, **Resume**,
+  **Reconnect**, **Copy**). Large: counts, an hour of traffic for all
+  tunnels, four tunnels with what they connect and their connections, and
+  **Quick share**, **Terminal** and **Pause all**. Extra large: all that,
+  plus your shares, open shells and what happened lately.
+- **Shared**: your share's address as a QR code, its requests so far, the
+  time left, and **Copy**.
+- **One tunnel**: pick it in **Edit Widget**. Its traffic, connections, and
+  **Open** (in its app, such as psql) and **Shell**.
+
+Every row has a symbol (✓ up, ↗ shared, ❙❙ paused, ! failed) as well as its
+colour. The widgets only read what the app writes for them; they never
+connect to anything. Builds signed by a developer account have them; a build you make
 yourself without one shows only a placeholder.
 
 ## Editing a forward

@@ -60,6 +60,10 @@ tunnels://toggle/NAME            tunnels://reconnect/NAME
 tunnels://pause-all              tunnels://resume-all
 tunnels://open                   opens the panel
 tunnels://copy-link/NAME         copies a share's public address
+tunnels://open-forward/NAME      opens the first forward in its app
+tunnels://shell/NAME             opens a terminal tab on its server
+tunnels://terminal               opens the terminal window
+tunnels://quick-share            opens Quick share
 ```
 
 The Shortcuts app also has Tunnels' own actions (Start Tunnel, Share a

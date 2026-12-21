@@ -9,6 +9,33 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Saved terminal hosts with every option.** **+ Host** in the terminal
+  opens an editor: address (or paste an ssh command), label, group, tags,
+  and log in with a key, a password, an ssh agent or a security key. Jump
+  hosts or a proxy, agent forwarding, a startup snippet, tmux or zellij
+  sessions, environment variables, a theme and font per host, keep alive,
+  Backspace and charset.
+
+- **Passwords for terminal hosts, in the Keychain.** One try per login,
+  counted toward the login limit, and never used by tunnels. **Set up a
+  key** adds a key to the server with one password login, checks it, and
+  then forgets the password.
+
+- **Keychain, identities and known hosts.** The terminal window lists your
+  keys (generate, import, copy the public key, install on a server, see what
+  uses each), identities shared by several hosts, and `known_hosts` with
+  fingerprints and changed identities.
+
+- **New widgets.** A traffic ring, a Shared widget with a QR code, a One
+  tunnel widget you pick in Edit Widget, a large widget with an hour of
+  traffic and Quick share / Terminal / Pause all, and an extra large
+  dashboard with shares, open shells and recent events.
+
+- **More `tunnels://` links:** `open-forward/NAME`, `shell/NAME`,
+  `terminal` and `quick-share`.
+
 ### Fixed
 
 - **The panel lists only shells that are still connected.** A host whose
