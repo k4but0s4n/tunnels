@@ -101,6 +101,8 @@ Tunnels and how a release is made.
   NAME [--tmux|--zellij]` on Linux and in the tray, over the tunnel's own
   login when it's up. Themes, any fixed-width font and size, and ⌘F
   search through the scrollback.
+- **`tunnels ui`: S shares a port** through a free relay, and **c** opens a
+  shell on the selected tunnel's server.
 - **Remote files** (Mac): browse, upload (drag from Finder), download, and
   edit in your editor with saves going back, over the tab's own login.
 - **Linux: a menu in the GNOME, KDE and Xfce top bar** (`tunnels tray`,
