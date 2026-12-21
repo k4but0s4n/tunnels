@@ -38,6 +38,7 @@ final class TerminalModel: ObservableObject {
     @Published var quickConnect = false
     @Published var snippets: [Snippet] = SnippetStore().load()
     @Published var showSnippets = false
+    @Published var filesFor: TerminalTab?
     @AppStorage("terminalTmux") var tmux = false
 
     private let recents = TerminalRecents()
@@ -203,6 +204,9 @@ struct TerminalWindow: View {
         .frame(minWidth: 820, minHeight: 480)
         .sheet(isPresented: $model.quickConnect) { QuickConnectView().environmentObject(app) }
         .sheet(isPresented: $model.showSnippets) { SnippetsView() }
+        .sheet(item: $model.filesFor) { tab in
+            if let m = FilesModel(tab: tab) { FilesView(model: m) } else { Text("Files need the tab to be connected.").padding() }
+        }
         .background(
             Button("") { model.quickConnect = true }.keyboardShortcut("k").hidden()
         )
@@ -351,6 +355,10 @@ private struct TabContent: View {
                     model.open(tab.host)
                 }
             }
+            Button("Files") { model.filesFor = tab }
+                .buttonStyle(.borderless)
+                .disabled(tab.phase != .connected || tab.controlPath == nil)
+                .help(tab.controlPath == nil ? "Files need a shared connection, which this tab has none of" : "Browse, upload and edit files over this tab's login")
             Button("Snippets") { model.showSnippets = true }
                 .buttonStyle(.borderless)
         }

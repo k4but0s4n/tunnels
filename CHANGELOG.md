@@ -93,7 +93,10 @@ Tunnels and how a release is made.
 - **Built-in terminal** (Mac): your servers on the left, tabs and splits,
   ⌘K quick connect, snippets, and tmux reattach. A tab goes over a running
   tunnel's connection when there is one (no new login), and it offers to
-  forward a dev server that starts in it.
+  forward a dev server that starts in it. Tabs to the same server share one
+  login.
+- **Remote files** (Mac): browse, upload (drag from Finder), download, and
+  edit in your editor with saves going back, over the tab's own login.
 - **Linux: a menu in the GNOME, KDE and Xfce top bar** (`tunnels tray`,
   started at login by the installer and the packages): what needs you, each
   tunnel with Pause, Resume and Reconnect, Share a port…, Pause all and Open

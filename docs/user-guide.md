@@ -286,6 +286,12 @@ When a dev server starts in a tab ("Local: http://localhost:3000"), the tab
 offers **Forward and open**: Tunnels adds the forward to that server's tunnel
 and opens it. **Reattach to tmux** makes each tab join the tmux session
 "tunnels" on the server (when tmux is there), so a closed tab loses nothing.
+**Files** (at the bottom of a tab) browses the server's folders over the
+tab's own connection, so it costs no login. Upload with **Upload…** or by
+dropping files from Finder; **Download** saves one here. **Open in editor**
+opens a copy in VS Code (or Cursor, Zed, Sublime Text, else the default
+app); every save goes back to the server, and if the server's copy changed
+since you opened it, Tunnels asks before replacing it.
 **Snippets** are saved commands; one that looks risky (`sudo`, `rm`,
 `reboot`…) asks before it runs. The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
