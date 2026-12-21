@@ -30,6 +30,13 @@ Tunnels and how a release is made.
   or copy it as `curl` (the list button on a share's card,
   `tunnels requests NAME`). In memory only; secrets are masked.
 
+- **Quick share (⌃⌥S).** From any app: pick one of the dev servers running
+  on this Mac (found by itself, with its name and project), share it through
+  the free relay or your own server for an hour, and get the link copied and
+  a QR code for your phone. `tunnels servers` lists them too.
+
+- **Keep the Mac awake while sharing**, on by default in Settings.
+
 ## [1.3.0] - 2026-12-13
 
 ### Added

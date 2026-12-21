@@ -40,6 +40,14 @@ struct GeneralSettings: View {
                         ForEach(PanelHotkey.Choice.allCases) { Text($0.label).tag($0.rawValue) }
                     }
                 }
+                Toggle(isOn: $hotkey.quickShareOn) {
+                    Text("Quick share with ⌃⌥S")
+                    if hotkey.quickShareOn && !hotkey.quickShareRegistered {
+                        Text("Another app already uses ⌃⌥S.").foregroundStyle(.orange)
+                    } else {
+                        Text("Pick a dev server on this Mac and get a public link")
+                    }
+                }
                 LabeledContent {
                     Button("Copy example") {
                         model.copy("tunnels://toggle/@Work", toast: "Copied tunnels://toggle/@Work")
@@ -51,6 +59,12 @@ struct GeneralSettings: View {
             }
             if Updates.shared.isOn {
                 UpdatesSection()
+            }
+            Section("Sharing") {
+                Toggle(isOn: $model.keepAwakeWhileSharing) {
+                    Text("Keep the Mac awake while sharing")
+                    Text("It won't go to sleep by itself while a share is up. The screen can still turn off.")
+                }
             }
             Section("Notifications") {
                 Toggle(isOn: $model.notifyStops) {
