@@ -91,10 +91,12 @@ if xcrun swiftc -typecheck -wmo -module-name Tunnels -parse-as-library \
   else
     echo "warning: Shortcuts actions left out: appintentsmetadataprocessor failed:" >&2
     tail -20 "$INTENTS_TMP/metadata.log" >&2
+    [ "$SIGN_IDENTITY" = "-" ] || exit 1   # a release must have them
   fi
 else
   echo "warning: Shortcuts actions left out: the intents' constant values could not be listed:" >&2
   tail -20 "$INTENTS_TMP/typecheck.log" >&2
+  [ "$SIGN_IDENTITY" = "-" ] || exit 1   # a release must have them
 fi
 
 # The widgets: an app extension, built straight with swiftc (SwiftPM can't
