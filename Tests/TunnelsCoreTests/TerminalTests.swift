@@ -9,22 +9,29 @@ final class TerminalTests: XCTestCase {
     func testInteractiveArgumentsKeepTheRulesAndStayQuiet() {
         let b = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: "/tmp/cm")
         let tun = t("Staging DB", host: "staging.acme.dev")
-        let a = b.interactiveArguments(for: tun, overConnection: false)
+        let a = b.interactiveArguments(for: tun, reuse: nil, master: b.terminalControlPath(for: tun))
         XCTAssertEqual(Array(a.prefix(2)), ["-F", "none"])
         for o in ["IdentitiesOnly=yes", "StrictHostKeyChecking=yes", "PasswordAuthentication=no", "LogLevel=ERROR", "BatchMode=yes"] {
             XCTAssertTrue(a.contains(o), o)
         }
         XCTAssertFalse(a.contains("LogLevel=VERBOSE"))
         XCTAssertFalse(a.contains("-N"))
-        XCTAssertFalse(a.contains { $0.hasPrefix("ControlMaster") })
+        XCTAssertTrue(a.contains("ControlMaster=auto"), "a tab that logs in shares its connection")
+        XCTAssertTrue(a.contains("ControlPersist=no"))
+        XCTAssertEqual(b.terminalControlPath(for: tun), b.terminalControlPath(for: t("other name", host: "STAGING.acme.dev")), "one per server")
         XCTAssertEqual(a.filter { $0 == "-i" }.count, 1)
         XCTAssertEqual(Array(a.suffix(2)), ["--", "staging.acme.dev"])
 
-        let reuse = b.interactiveArguments(for: tun, overConnection: true, command: "tmux new -A -s dev")
+        let reuse = b.interactiveArguments(for: tun, reuse: "/tmp/cm/abc", command: "tmux new -A -s dev")
         XCTAssertTrue(reuse.contains("ControlMaster=no"))
         XCTAssertTrue(reuse.contains("ProxyCommand=false"))
         XCTAssertTrue(reuse.contains("-t"))
         XCTAssertFalse(reuse.contains("-n"), "a terminal needs its input")
+        XCTAssertFalse(reuse.contains("ControlMaster=auto"))
+        let sftp = b.sftpArguments(for: tun, over: "/tmp/cm/abc", batchFile: "/tmp/b")
+        XCTAssertEqual(Array(sftp.prefix(2)), ["-b", "/tmp/b"])
+        XCTAssertTrue(sftp.contains("ProxyCommand=false"), "files never log in")
+        XCTAssertEqual(sftp.last, "deploy@staging.acme.dev")
         XCTAssertEqual(reuse.last, "tmux new -A -s dev")
     }
 
@@ -83,5 +90,45 @@ final class TerminalTests: XCTestCase {
         let r = TerminalRecents(url: dir.appendingPathComponent("r.json"))
         r.add("a"); r.add("b"); r.add("a")
         XCTAssertEqual(r.load(), ["a", "b"])
+    }
+}
+
+final class RemoteFilesTests: XCTestCase {
+    func testParsesSftpListing() {
+        let text = """
+        sftp> ls -la "/home/deploy/acme-web"
+        drwxr-xr-x    5 deploy   deploy       4096 Dec 21 11:42 .
+        drwxr-xr-x    9 deploy   deploy       4096 Dec 12 09:00 ..
+        -rw-------    1 deploy   deploy       1234 Dec 21 12:01 .env.production
+        drwxr-xr-x    4 deploy   deploy       4096 Dec 21 11:42 app
+        -rw-r--r--    1 deploy   deploy       2400 Dec 18 10:02 docker compose.yml
+        lrwxrwxrwx    1 deploy   deploy         12 Dec 10  2025 current -> releases/42
+        -rw-r--r--    1 deploy   deploy   48000000 Dec 21 12:04 /home/deploy/acme-web/app.log
+        """
+        let files = RemoteFiles.parseListing(text)
+        XCTAssertEqual(files.map(\.name), ["app", ".env.production", "app.log", "current", "docker compose.yml"])
+        XCTAssertTrue(files[0].isDirectory)
+        XCTAssertEqual(files[1].size, 1234)
+        XCTAssertEqual(files[1].modified, "Dec 21 12:01")
+        XCTAssertTrue(files[3].isLink)
+        XCTAssertEqual(files[3].modified, "Dec 10 2025")
+    }
+
+    func testPathsAndQuoting() {
+        XCTAssertEqual(RemoteFiles.quote("/a b/\"c\""), "\"/a b/\\\"c\\\"\"")
+        XCTAssertEqual(RemoteFiles.join("/home", "x"), "/home/x")
+        XCTAssertEqual(RemoteFiles.join("/", "x"), "/x")
+        XCTAssertEqual(RemoteFiles.parent("/home/deploy"), "/home")
+        XCTAssertEqual(RemoteFiles.parent("/home"), "/")
+        XCTAssertEqual(RemoteFiles.parent("/"), "/")
+        XCTAssertEqual(Wording.fileSize(840), "840 B")
+        XCTAssertEqual(Wording.fileSize(1200), "1.2 KB")
+        XCTAssertEqual(Wording.fileSize(48_000_000), "48 MB")
+    }
+
+    func testNoConnectionMeansNoLogin() {
+        let t = Tunnel(name: "x", host: "h", user: "u", keyPath: "/k", forwards: [])
+        let f = RemoteFiles(tunnel: t, controlPath: "/nonexistent/sock")
+        if case .failure(let e) = f.list("/") { XCTAssertEqual(e, .connectionGone) } else { XCTFail() }
     }
 }

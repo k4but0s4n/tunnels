@@ -326,17 +326,28 @@ public final class Supervisor {
     public func terminalPlan(for t: Tunnel, command: String? = nil) -> TerminalPlan {
         sync {
             if let pre = preflight.check(t) { return .refused(pre) }
-            if let open = runners.values.map(\.tunnel).first(where: { $0.id == t.id ? true : ($0.host == t.host && $0.port == t.port && $0.user == t.user) }),
-               let via = openConnection(for: open) {
-                return .reuse(arguments: builder.interactiveArguments(for: via, overConnection: true, command: command), tunnel: via.name)
+            if let open = runners.values.map(\.tunnel).first(where: { $0.host == t.host && $0.port == t.port && $0.user == t.user }),
+               let via = openConnection(for: open), let cp = builder.controlPath(for: via) {
+                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: cp, command: command),
+                              via: "the \(via.name) tunnel's login", controlPath: cp)
+            }
+            let master = builder.terminalControlPath(for: t)
+            if let m = master, Self.isSocket(m) {
+                return .reuse(arguments: builder.interactiveArguments(for: t, reuse: m, command: command),
+                              via: "an open tab's login", controlPath: m)
             }
             let servers = t.servers
             let at = now()
             let next = limiter.nextAllowed(servers, now: at)
             if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
             limiter.record(servers, at: at)
-            return .login(arguments: builder.interactiveArguments(for: t, overConnection: false, command: command))
+            return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, master: master, command: command), controlPath: master)
         }
+    }
+
+    static func isSocket(_ path: String) -> Bool {
+        var st = stat()
+        return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFSOCK
     }
 
     private func openConnection(for t: Tunnel) -> Tunnel? {

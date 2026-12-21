@@ -21,6 +21,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     @Published var offers: [Int] = []
     @Published var split = false
     var panes: [TunnelsTerminalView] = []
+    /// The shared connection this tab goes over (for Files).
+    @Published var controlPath: String?
 
     init(host: HostList.Host) { self.host = host }
 
@@ -73,11 +75,13 @@ final class TerminalModel: ObservableObject {
     func plan(for tab: TerminalTab) -> [String]? {
         let command = tmux ? "command -v tmux >/dev/null 2>&1 && exec tmux new -A -s tunnels || exec \"$SHELL\" -l" : nil
         switch AppModel.shared.supervisor.terminalPlan(for: tab.host.server, command: command) {
-        case .reuse(let args, let via):
-            tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "reused the \(via) tunnel's login"
+        case .reuse(let args, let via, let cp):
+            tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "reused " + via
+            tab.controlPath = cp
             return args
-        case .login(let args):
+        case .login(let args, let cp):
             tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "one login (counts toward 3 in 10 min)"
+            tab.controlPath = cp
             return args
         case .refused(let why):
             tab.phase = .refused(why)

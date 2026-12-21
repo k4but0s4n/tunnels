@@ -2,10 +2,12 @@ import Foundation
 
 /// How a terminal tab reaches its server (see `Supervisor.terminalPlan`).
 public enum TerminalPlan: Equatable, Sendable {
-    /// Over a running tunnel's connection: no new login.
-    case reuse(arguments: [String], tunnel: String)
-    /// One new login, already counted toward the limit.
-    case login(arguments: [String])
+    /// Over an open connection (a tunnel's, or another tab's): no new login.
+    /// `via` says whose, in words.
+    case reuse(arguments: [String], via: String, controlPath: String)
+    /// One new login, already counted toward the limit. Its connection is
+    /// shared at `controlPath` while it lasts.
+    case login(arguments: [String], controlPath: String?)
     /// Not now, in words (login limit, missing key…).
     case refused(String)
 }
