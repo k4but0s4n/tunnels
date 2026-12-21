@@ -22,11 +22,24 @@ public struct HostList: Equatable, Sendable {
         /// A tunnel to the same server that is up, so a tab costs no login.
         public var tunnelUp: String?
         public var server: Tunnel
+
+        public init(id: String, name: String, detail: String, tunnelUp: String?, server: Tunnel) {
+            self.id = id
+            self.name = name
+            self.detail = detail
+            self.tunnelUp = tunnelUp
+            self.server = server
+        }
     }
 
     public struct Section: Equatable, Sendable {
         public var title: String
         public var hosts: [Host]
+
+        public init(title: String, hosts: [Host]) {
+            self.title = title
+            self.hosts = hosts
+        }
     }
 
     public var sections: [Section]
@@ -79,6 +92,12 @@ public struct QuickHost: Equatable, Sendable {
     public var user: String
     public var host: String
     public var port: Int
+
+    public init(user: String, host: String, port: Int) {
+        self.user = user
+        self.host = host
+        self.port = port
+    }
 
     public static func parse(_ s: String, defaultUser: String = NSUserName()) -> QuickHost? {
         var rest = s.trimmingCharacters(in: .whitespaces)
