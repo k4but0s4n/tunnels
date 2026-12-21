@@ -83,6 +83,63 @@ final class TerminalExtrasTests: XCTestCase {
         XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 2, online: true), .no, "stops after 2 tries")
     }
 
+    func testADropReopensOnceWhenTheNetworkAndWakeBothFire() {
+        var book = TabRetryBook()
+        let tab = UUID()
+        XCTAssertNil(book.dropped(tab: tab, decision: .whenOnline))
+        XCTAssertEqual(book.networkBack(open: [tab]), [tab], "the network monitor reopens it")
+        XCTAssertEqual(book.networkBack(open: [tab]), [], "the wake a moment later finds nothing to do")
+    }
+
+    func testAPauseCutBySleepWaitsForTheNetworkInsteadOfSpendingALogin() {
+        var book = TabRetryBook()
+        let tab = UUID()
+        let attempt = try! XCTUnwrap(book.dropped(tab: tab, decision: .now))
+        book.willSleep()
+        XCTAssertFalse(book.pauseOver(tab: tab, attempt: attempt), "the timer that ends right after wake does nothing")
+        XCTAssertTrue(book.isWaitingForNetwork(tab))
+        XCTAssertEqual(book.networkBack(open: [tab]), [tab], "one reopen, once the network is back")
+        XCTAssertEqual(book.networkBack(open: [tab]), [])
+    }
+
+    func testAPauseWithoutSleepReopensOnceAndWakeLeavesItAlone() {
+        var book = TabRetryBook()
+        let tab = UUID()
+        let attempt = try! XCTUnwrap(book.dropped(tab: tab, decision: .now))
+        XCTAssertEqual(book.networkBack(open: [tab]), [], "a wake during the pause doesn't open a second connection")
+        XCTAssertTrue(book.pauseOver(tab: tab, attempt: attempt))
+        XCTAssertFalse(book.pauseOver(tab: tab, attempt: attempt), "a second timer for the same attempt does nothing")
+    }
+
+    func testAClosedTabIsNeverReopened() {
+        var book = TabRetryBook()
+        let paused = UUID(), waiting = UUID()
+        let attempt = try! XCTUnwrap(book.dropped(tab: paused, decision: .now))
+        _ = book.dropped(tab: waiting, decision: .whenOnline)
+        book.forget(tab: paused)
+        XCTAssertFalse(book.pauseOver(tab: paused, attempt: attempt))
+        XCTAssertEqual(book.networkBack(open: []), [], "the waiting tab was closed too: it isn't in the window")
+        XCTAssertTrue(book.pending.isEmpty, "a closed tab leaves nothing behind")
+    }
+
+    func testOneDropSchedulesOneReopenEvenWhenBothPanesEnd() {
+        var book = TabRetryBook()
+        let tab = UUID()
+        let first = try! XCTUnwrap(book.dropped(tab: tab, decision: .now))
+        XCTAssertNil(book.dropped(tab: tab, decision: .now), "the second pane ending adds nothing")
+        XCTAssertTrue(book.pauseOver(tab: tab, attempt: first))
+    }
+
+    func testALateTimerCannotActOnTheReplacementTab() {
+        var book = TabRetryBook()
+        let old = UUID(), replacement = UUID()
+        let attempt = try! XCTUnwrap(book.dropped(tab: old, decision: .now))
+        book.forget(tab: old)                         // reopened by hand
+        let second = try! XCTUnwrap(book.dropped(tab: replacement, decision: .now))
+        XCTAssertFalse(book.pauseOver(tab: replacement, attempt: attempt), "the old attempt doesn't fit the new tab")
+        XCTAssertTrue(book.pauseOver(tab: replacement, attempt: second))
+    }
+
     // MARK: tunnels ssh NAME
 
     var fake: FakeSSH!

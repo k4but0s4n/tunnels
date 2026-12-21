@@ -27,7 +27,6 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
-    var waitingForNetwork = false
     /// Opened from a card's Files button: show Files once connected.
     var filesWhenConnected = false
 
@@ -56,6 +55,8 @@ final class TerminalModel: ObservableObject {
     private let recents = TerminalRecents()
     private var monitor: NWPathMonitor?
     private var online = true
+    /// Pending automatic reopens, each tied to one tab and attempt.
+    private var retries = TabRetryBook()
 
     private init() { watchNetworkAndSleep() }
 
@@ -74,6 +75,17 @@ final class TerminalModel: ObservableObject {
         }
         m.start(queue: DispatchQueue(label: "tunnels.terminal.network"))
         monitor = m
+        // A pause that is cut by sleep would end before Wi-Fi is back and
+        // spend a login for nothing: wait for the network instead.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let m = TerminalModel.shared
+                m.retries.willSleep()
+                for t in m.tabs where m.retries.isWaitingForNetwork(t.id) {
+                    t.note = "Connection lost · opens again when the network is back"
+                }
+            }
+        }
         NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
             // Give Wi-Fi a moment to join after waking.
             DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
@@ -84,28 +96,31 @@ final class TerminalModel: ObservableObject {
 
     private func networkBack() {
         guard online else { return }
-        for t in tabs where t.waitingForNetwork {
-            t.waitingForNetwork = false
-            reconnect(t)
-        }
+        let due = Set(retries.networkBack(open: tabs.map(\.id)))
+        for t in tabs where due.contains(t.id) { reconnect(t) }
     }
 
     /// A tab's terminal ended: open it again by itself when the connection
     /// was lost, rather than the shell exiting.
     func ended(_ tab: TerminalTab, code: Int32?) {
         tab.phase = .ended(code)
-        switch TabReconnect.decide(exitCode: code, wasConnected: tab.everConnected, tries: tab.tries, online: online) {
-        case .no:
-            break
-        case .whenOnline:
-            tab.waitingForNetwork = true
+        // Only a tab still in the window: a pane of a tab that was closed or
+        // replaced ending late schedules nothing.
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        let decision = TabReconnect.decide(exitCode: code, wasConnected: tab.everConnected, tries: tab.tries, online: online)
+        let attempt = retries.dropped(tab: tab.id, decision: decision)
+        if retries.isWaitingForNetwork(tab.id) {
             tab.note = "Connection lost · opens again when the network is back"
-        case .now:
+        } else if let attempt {
             tab.note = "Connection lost · opening again…"
+            let id = tab.id
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 MainActor.assumeIsolated {
-                    guard case .ended = tab.phase, self.tabs.contains(where: { $0 === tab }) else { return }
-                    self.reconnect(tab)
+                    // Tied to this tab and this attempt: does nothing if the
+                    // tab was closed, reopened, or the Mac slept meanwhile.
+                    guard self.retries.pauseOver(tab: id, attempt: attempt),
+                          let t = self.tabs.first(where: { $0.id == id }), case .ended = t.phase else { return }
+                    self.reconnect(t)
                 }
             }
         }
@@ -114,6 +129,7 @@ final class TerminalModel: ObservableObject {
     /// Opens `tab` again in the same place. `byHand` starts the count afresh.
     func reconnect(_ tab: TerminalTab, byHand: Bool = false) {
         guard let i = tabs.firstIndex(where: { $0 === tab }) else { return }
+        retries.forget(tab: tab.id)
         for p in tab.panes { p.terminate() }
         let fresh = TerminalTab(host: tab.host)
         fresh.split = tab.split
@@ -162,6 +178,7 @@ final class TerminalModel: ObservableObject {
     }
 
     func close(_ tab: TerminalTab) {
+        retries.forget(tab: tab.id)
         for p in tab.panes { p.terminate() }
         tabs.removeAll { $0.id == tab.id }
         if selected == tab.id { selected = tabs.last?.id }

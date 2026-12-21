@@ -41,6 +41,13 @@ Tunnels and how a release is made.
 - **The panel lists only shells that are still connected.** A host whose
   tabs closed or dropped no longer stays under the tunnels; recent hosts
   are in Quick connect (⌘K) and the Dock menu instead.
+- **A dropped terminal tab reopens once, even across sleep.** If the Mac
+  slept while a tab was about to reopen, it tried right after waking, before
+  Wi-Fi was back, and could spend a second login of the 3 in 10 minutes.
+  It now waits for the network instead. Each automatic reopen is tied to
+  its tab and attempt, so a closed or replaced tab is never reopened.
+- **The terminal's pages are at the top of the sidebar** (⌘1 to ⌘4), and
+  **Save and connect** is no longer cut off in the host settings.
 
 ## [2.0.0] - 2026-12-20
 

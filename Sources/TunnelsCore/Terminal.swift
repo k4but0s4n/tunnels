@@ -414,6 +414,77 @@ public enum TabReconnect {
     }
 }
 
+/// Which dropped tabs reopen by themselves, and when. Each pending reopen
+/// is tied to one tab (a reopened tab gets a new id) and, for the short
+/// pause, to one attempt, so a late timer or wake can never act on a tab
+/// that was closed or already replaced. A drop schedules at most one reopen,
+/// so it costs at most one login.
+public struct TabRetryBook: Equatable, Sendable {
+    public enum Pending: Equatable, Sendable {
+        /// The short pause after a drop while online; `attempt` names it.
+        case pause(attempt: UUID)
+        /// Waiting for the network or the Mac to wake.
+        case network
+    }
+
+    public private(set) var pending: [UUID: Pending] = [:]
+
+    public init() {}
+
+    /// A tab's connection ended with `decision`. Returns the attempt to
+    /// pass back to `pauseOver` when a short pause starts, else nil. A tab
+    /// that already has a reopen pending (its second pane ending too) keeps
+    /// the one it has.
+    public mutating func dropped(tab: UUID, decision: TabReconnect.Decision) -> UUID? {
+        guard pending[tab] == nil else { return nil }
+        switch decision {
+        case .no:
+            return nil
+        case .whenOnline:
+            pending[tab] = .network
+            return nil
+        case .now:
+            let attempt = UUID()
+            pending[tab] = .pause(attempt: attempt)
+            return attempt
+        }
+    }
+
+    /// The pause for `attempt` is over: true when the tab should reopen now.
+    /// False when the tab was closed, already reopened, or the Mac slept in
+    /// between (it then waits for the network instead).
+    public mutating func pauseOver(tab: UUID, attempt: UUID) -> Bool {
+        guard pending[tab] == .pause(attempt: attempt) else { return false }
+        pending[tab] = nil
+        return true
+    }
+
+    /// The Mac is going to sleep: a pause would end before Wi-Fi is back
+    /// and spend a login on a connection that can't work, so every pending
+    /// pause waits for the network instead.
+    public mutating func willSleep() {
+        for (tab, p) in pending where p != .network { pending[tab] = .network }
+    }
+
+    /// The network is back (or the Mac woke with it): the tabs to reopen
+    /// now, each once. `open` is the tabs still in the window.
+    public mutating func networkBack(open: [UUID]) -> [UUID] {
+        let due = open.filter { pending[$0] == .network }
+        for t in due { pending[t] = nil }
+        // A tab no longer in the window can't come back: drop what's left of it.
+        let still = Set(open)
+        for t in pending.keys where !still.contains(t) { pending[t] = nil }
+        return due
+    }
+
+    /// The tab was closed or reopened by hand: nothing reopens it later.
+    public mutating func forget(tab: UUID) {
+        pending[tab] = nil
+    }
+
+    public func isWaitingForNetwork(_ tab: UUID) -> Bool { pending[tab] == .network }
+}
+
 /// The terminal's colours. Each has a background, text, cursor and the 16
 /// ANSI colours, as "#rrggbb".
 public struct TerminalTheme: Equatable, Sendable, Identifiable {
