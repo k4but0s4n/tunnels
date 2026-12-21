@@ -302,7 +302,8 @@ this host only (a red one for production, say), keep alive, what Backspace
 sends, and the charset. Right-click a host to edit, duplicate or delete it,
 or to save a tunnel's server or a `~/.ssh/config` host as one.
 
-At the top of the window, **Keychain** lists the keys in `~/.ssh` with
+At the top of the sidebar, **Hosts**, **Keychain**, **Snippets** and **Known
+hosts** switch the page (⌘1 to ⌘4). **Keychain** lists the keys in `~/.ssh` with
 their fingerprint, public key (**Copy public key**, **Install on a
 server…**) and what uses each one; **Generate key** makes an ed25519 key (or
 one on a security key). **Identities** are a user and a way to log in shared

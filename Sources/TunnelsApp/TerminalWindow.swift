@@ -388,9 +388,6 @@ struct TerminalWindow: View {
         terminals
         .frame(minWidth: hosts.draft == nil ? 820 : 1180, minHeight: 560)
         // System, Light or Dark comes from Appearance.apply() (NSApp).
-        .toolbar {
-            ToolbarItem(placement: .primaryAction) { pageLinks }
-        }
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .sheet(isPresented: $model.quickConnect) { QuickConnectView().environmentObject(app) }
         .sheet(isPresented: $model.showSnippets) { SnippetsView() }
@@ -402,20 +399,53 @@ struct TerminalWindow: View {
         )
     }
 
-    /// "Hosts · Keychain · Snippets · Known hosts" on the right of the title
-    /// bar, as in the mockup; the page you're on is in white.
-    private var pageLinks: some View {
-        HStack(spacing: 4) {
+    /// Hosts, Keychain, Snippets and Known hosts as the first rows of the
+    /// sidebar (page selector option C). ⌘1 to ⌘4 jump between them.
+    private var pageRows: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text("TERMINAL").font(.system(size: 11, weight: .semibold)).foregroundStyle(Look.dim)
+                .padding(.horizontal, 8).padding(.bottom, 3)
             ForEach(Array(HostsModel.Page.allCases.enumerated()), id: \.element) { i, p in
-                if i > 0 { Text("·").foregroundStyle(Look.dim) }
-                Button(p.rawValue) { hosts.page = p }
-                    .buttonStyle(.plain)
-                    .foregroundStyle(hosts.page == p ? Look.text : Look.dim)
-                    .fontWeight(hosts.page == p ? .semibold : .regular)
-                    .accessibilityAddTraits(hosts.page == p ? .isSelected : [])
+                let on = hosts.page == p
+                Button { hosts.page = p } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: Self.symbol(p))
+                            .foregroundStyle(on ? Look.text : Look.blue)
+                            .frame(width: 18)
+                        Text(p.rawValue).fontWeight(on ? .semibold : .regular)
+                        Spacer(minLength: 4)
+                        if let n = count(p) { Text("\(n)").font(.caption).foregroundStyle(Look.dim) }
+                    }
+                    .padding(.horizontal, 8).padding(.vertical, 5)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(on ? Look.selected : Color.clear, in: RoundedRectangle(cornerRadius: 6))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .command)
+                .accessibilityAddTraits(on ? .isSelected : [])
+                .help("\(p.rawValue) (⌘\(i + 1))")
             }
+            Divider().padding(.top, 6)
         }
-        .padding(.horizontal, 8)
+    }
+
+    private static func symbol(_ p: HostsModel.Page) -> String {
+        switch p {
+        case .hosts: return "server.rack"
+        case .keychain: return "key"
+        case .snippets: return "chevron.left.forwardslash.chevron.right"
+        case .knownHosts: return "checkmark.shield"
+        }
+    }
+
+    private func count(_ p: HostsModel.Page) -> Int? {
+        switch p {
+        case .hosts: return model.hostList().all.count
+        case .keychain: return hosts.keys.count
+        case .snippets: return model.snippets.count
+        case .knownHosts: return nil
+        }
     }
 
     private var terminals: some View {
@@ -491,6 +521,7 @@ struct TerminalWindow: View {
         let list = model.hostList()
         let shown = search.isEmpty ? list.sections : [HostList.Section(title: "Matches", hosts: list.search(search))]
         return VStack(alignment: .leading, spacing: 8) {
+            pageRows
             Button { model.quickConnect = true } label: {
                 HStack { Text("Quick connect"); Spacer(); Text("⌘K").foregroundStyle(.secondary) }
             }
@@ -543,8 +574,12 @@ struct TerminalWindow: View {
                 }
             }
             .listStyle(.sidebar)
-            Picker("Sessions", selection: $model.reattach) {
-                ForEach(Reattach.allCases, id: \.self) { Text($0.title).tag($0) }
+            HStack(spacing: 6) {
+                Text("Sessions").foregroundStyle(Look.dim)
+                Picker("Sessions", selection: $model.reattach) {
+                    ForEach(Reattach.allCases, id: \.self) { Text($0.title).tag($0) }
+                }
+                .labelsHidden()
             }
             .font(.caption)
             .help("Each tab attaches to (or starts) the session \"tunnels\" on the server, when tmux or zellij is there, so a closed tab loses nothing.")
