@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [2.0.0] - 2026-12-20
+
+The first release since 1.2.0: it also brings everything listed under 1.3.0,
+which was never released on its own.
+
 ### Added
 
 - **Share without a server.** A port on this computer gets a public HTTPS
@@ -523,8 +528,9 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v1.3.0...HEAD
-[1.3.0]: https://github.com/k4but0s4n/tunnels/compare/v1.2.0...v1.3.0
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v2.0.0...HEAD
+[2.0.0]: https://github.com/k4but0s4n/tunnels/compare/v1.2.0...v2.0.0
+[1.3.0]: https://github.com/k4but0s4n/tunnels/compare/v1.2.0...v2.0.0
 [1.2.0]: https://github.com/k4but0s4n/tunnels/compare/v1.1.0...v1.2.0
 [1.1.0]: https://github.com/k4but0s4n/tunnels/compare/v1.0.1...v1.1.0
 [1.0.1]: https://github.com/k4but0s4n/tunnels/compare/v1.0.0...v1.0.1
