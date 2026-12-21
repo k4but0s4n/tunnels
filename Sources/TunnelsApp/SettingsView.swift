@@ -72,7 +72,7 @@ struct GeneralSettings: View {
                     }
                 } label: {
                     Text("Shortcuts and links")
-                    Text("In Shortcuts, Open URLs with tunnels://pause/NAME, resume, toggle or reconnect. @GROUP works for a whole group.")
+                    Text("The Shortcuts app lists Tunnels' actions (Start Tunnel, Share a Port…). Links work too: tunnels://pause/NAME, resume, toggle, reconnect or copy-link. @GROUP works for a whole group.")
                 }
             }
             if Updates.shared.isOn {

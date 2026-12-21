@@ -65,8 +65,10 @@ rm -rf "$INTENTS_TMP"; mkdir -p "$INTENTS_TMP"
 printf '%s' '["AppIntent","EntityQuery","AppEntity","TransientEntity","AppEnum","AppShortcutProviding","AppShortcutsProvider","AnyResolverProviding","AppIntentsPackage","DynamicOptionsProvider"]' \
   > "$INTENTS_TMP/protocols.json"
 FIRST_ARCH="${ARCHS%% *}"
-MODULES="$(dirname "$BIN")/$FIRST_ARCH-apple-macosx/$CONFIG/Modules"
-[ -d "$MODULES" ] || MODULES="$BIN/Modules"
+# Where SwiftPM left TunnelsCore's module (it depends on how many archs).
+CORE_MODULE="$(find "$BIN" .build -name 'TunnelsCore.swiftmodule' -not -path '*/checkouts/*' 2>/dev/null | head -1)"
+MODULES="$(dirname "${CORE_MODULE:-$BIN/Modules/x}")"
+echo "Intents: TunnelsCore module in $MODULES"
 APP_SOURCES=(Sources/TunnelsApp/*.swift)
 printf '%s\n' "${APP_SOURCES[@]}" > "$INTENTS_TMP/sources.txt"
 if xcrun swiftc -typecheck -wmo -module-name Tunnels -parse-as-library \
