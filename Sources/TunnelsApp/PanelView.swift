@@ -119,6 +119,7 @@ struct PanelView: View {
 
             Menu {
                 Button("New tunnel from an ssh command…") { model.show(.editor(EditorTarget(pasteCommand: true))) }
+                Button("Share a port through a free relay…") { model.show(.relayShare) }
                 Button("Log and history") { model.show(.log(model.expanded)) }
                 Button("Copy diagnostics") { model.copyDiagnostics() }
                 Button("Add servers from ~/.ssh/config…") { model.show(.onboarding) }
@@ -377,7 +378,14 @@ struct TunnelCard: View {
             if state.isUp, tunnel.healthCheck != nil || model.webForward(tunnel) != nil {
                 quickRow
             }
-            if let u = tunnel.publicURL {
+            if let relay = ShareRelay.named(tunnel.shareRelay) {
+                if let u = model.relayURL(tunnel.id) {
+                    ShareRow(url: u, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
+                } else if state.isUp || state == .connecting {
+                    Label("Waiting for the address from \(relay.name)…", systemImage: "globe")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            } else if let u = tunnel.publicURL {
                 ShareRow(url: u, stopsAt: tunnel.stopsAt, live: state.isUp, now: model.now)
             }
 

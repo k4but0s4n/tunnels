@@ -59,6 +59,8 @@ public final class Supervisor {
         var relay: DemandRelay?
         var demanded = false
         var idleGen = 0
+        /// A relay share: the address the relay printed for this connection.
+        var relayURL: String?
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -212,7 +214,8 @@ public final class Supervisor {
         sync {
             guard let r = runners[id] else { return nil }
             return RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
-                               events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections)
+                               events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections,
+                               publicURL: r.relayURL)
         }
     }
 
@@ -221,7 +224,8 @@ public final class Supervisor {
             var out: [UUID: RuntimeInfo] = [:]
             for (id, r) in runners {
                 out[id] = RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
-                                      events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections)
+                                      events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections,
+                               publicURL: r.relayURL)
             }
             return out
         }
@@ -427,6 +431,7 @@ public final class Supervisor {
         let gen = r.gen
         r.launchLines = []
         r.authenticated = false
+        r.relayURL = nil
         event(r, .started, nil)
         var launched = r.tunnel
         if let relay = r.relay {
@@ -463,6 +468,16 @@ public final class Supervisor {
         r.log.append("\(stamp) \(line)")
         r.launchLines.append(line)
         if r.launchLines.count > 200 { r.launchLines.removeFirst() }
+        // The relay may hand out a new address during the session; the
+        // newest one wins.
+        if let url = ShareRelay.named(r.tunnel.shareRelay)?.url(in: line), url != r.relayURL {
+            r.relayURL = url
+            if !r.authenticated { markUp(r) }
+            onNotice?(Notice(tunnelID: r.tunnel.id, title: "\(r.tunnel.name) is shared",
+                             body: url))
+            changed(r)
+            return
+        }
         if !r.authenticated && FailureClassifier.isAuthenticatedLine(line) {
             markUp(r)
         } else {
@@ -489,6 +504,7 @@ public final class Supervisor {
     private func exited(_ r: Runner, _ gen: Int, _ code: Int32) {
         guard gen == r.gen else { return }
         r.child = nil
+        r.relayURL = nil
         r.relay?.dropConnections()
         writePIDs()
         let t = now()
@@ -643,6 +659,7 @@ public final class Supervisor {
 
     private func stopChild(_ r: Runner) {
         r.gen += 1 // ignore its exit
+        r.relayURL = nil
         guard let c = r.child else { return }
         r.child = nil
         r.upSince = nil

@@ -50,6 +50,30 @@ final class SupervisorIntegrationTests: XCTestCase {
         XCTAssertTrue(sup.info(t.id)!.events.map(\.kind).contains(.connected))
     }
 
+    func testRelayShareGetsItsAddress() {
+        sup = makeSupervisor()
+        fake.setMode("relay")
+        let t = Share.make(relay: .localhostRun, localPort: 3000, keyPath: fake.makeKey())
+        sup.apply([t])
+        waitUntil(5, "address") { sup.info(t.id)?.publicURL == "https://4f2a9c.lhr.life" }
+        XCTAssertEqual(state(t.id)?.isUp, true)
+        let call = fake.calls[0]
+        XCTAssertTrue(call.contains("-T "))
+        XCTAssertFalse(call.contains("-N "))
+        XCTAssertTrue(call.contains("-R 80:localhost:3000"))
+        // ssh's input stays open, so the relay session does not end.
+        Thread.sleep(forTimeInterval: 1)
+        XCTAssertEqual(state(t.id)?.isUp, true)
+        XCTAssertEqual(fake.calls.count, 1)
+        lock.lock(); let n = notices; lock.unlock()
+        XCTAssertTrue(n.contains { $0.tunnelID == t.id && $0.body == "https://4f2a9c.lhr.life" })
+        var paused = t
+        paused.paused = true
+        sup.apply([paused])
+        waitUntil(5, "paused") { state(t.id) == .paused }
+        XCTAssertNil(sup.info(t.id)?.publicURL, "an old address is never shown")
+    }
+
     func testDropAndReconnect() {
         sup = makeSupervisor()
         fake.setMode("drop")

@@ -44,6 +44,8 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels share-check NAME      What the server allows for sharing (one login)
       tunnels share NAME PORT --url URL | --direct  [--for 2h]
                                     Share a port here at a public address, via NAME's server
+      tunnels share --relay PORT [--for 2h]
+                                    Share a port here through a free public relay (no server needed)
       tunnels trust NAME            Check and trust a new server's identity
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
@@ -167,6 +169,63 @@ func runAttached(_ path: String, _ arguments: [String]) -> Int32 {
     var status: Int32 = 0
     while waitpid(pid, &status, 0) == -1 { if errno != EINTR { return -1 } }
     return (status >> 8) & 0xff
+}
+
+/// `tunnels share --relay PORT`: a share through a free public relay, for
+/// people without a server. Waits for the relay to give the address.
+func shareThroughRelay(_ args: [String]) -> Never {
+    var words: [String] = []
+    var lasts: TimeInterval?, shareName: String?
+    var i = 0
+    while i < args.count {
+        let a = args[i]
+        func value() -> String { i += 1; guard i < args.count else { fail("\(a) needs a value.", code: 2) }; return args[i] }
+        switch a {
+        case "--relay": break
+        case "--for": guard let d = Wording.parseDuration(value()) else { fail("Write the time as 30m, 2h or 1d.", code: 2) }; lasts = d
+        case "--as": shareName = value()
+        default: words.append(a)
+        }
+        i += 1
+    }
+    guard words.count == 1, let localPort = Int(words[0]), (1...65535).contains(localPort) else {
+        fail("tunnels share --relay LOCAL-PORT [--for 2h] [--as NAME]", code: 2)
+    }
+    let relay = ShareRelay.defaultRelay
+    let key: String
+    do { key = try ShareRelay.ensureKey() } catch { fail("\(error)") }
+    let share = Share.make(relay: relay, localPort: localPort, keyPath: key,
+                           stopsAt: lasts.map { Date().addingTimeInterval($0) }, name: shareName)
+    print("Sharing port \(localPort) through \(relay.name). Traffic to the address passes through their servers. \(relay.note)")
+    guard let added = ask(ControlRequest(command: "add", tunnel: share)) else {
+        requireRunning("a relay share (the address only exists while it runs)")
+    }
+    guard added.ok else { finish(added) }
+    if HostKeys.knownFingerprints(host: relay.host, port: relay.port).isEmpty {
+        print("""
+
+        \(relay.host) is new to this computer, so the share waits until you trust it:
+          tunnels trust "\(share.name)"
+        Then run: tunnels list   to see the address.
+        """)
+        exit(0)
+    }
+    print("Waiting for the address…")
+    let deadline = Date().addingTimeInterval(45)
+    while Date() < deadline {
+        if let r = ask(ControlRequest(command: "status")),
+           let s = r.tunnels?.first(where: { $0.id == share.id }) {
+            if let u = s.url, relay.url(in: u) != nil {
+                print("\nPublic address: \(u)")
+                if let q = Spawn.which("qrencode") { _ = runAttached(q, ["-t", "ANSIUTF8", u]) }
+                print("Stop sharing: tunnels remove \"\(share.name)\"")
+                exit(0)
+            }
+            if let p = s.problem, s.state == "failed" { fail(p) }
+        }
+        usleep(500_000)
+    }
+    fail("\(relay.name) didn't give an address within 45 seconds. See: tunnels log \"\(share.name)\"")
 }
 
 // MARK: Commands
@@ -306,6 +365,10 @@ case "share-check":
     }
     print("\nFree port on the server for a share: \(port)")
     exit(0)
+
+case "share" where args.contains("--relay"):
+    // tunnels share --relay LOCAL-PORT [--for 2h] [--as NAME]
+    shareThroughRelay(args)
 
 case "share":
     // tunnels share NAME LOCAL-PORT (--url https://share.example.net | --direct) [--server-port N] [--for 2h] [--as NAME]

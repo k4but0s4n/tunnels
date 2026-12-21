@@ -16,7 +16,8 @@ public protocol ChildProcess: AnyObject {
 }
 
 public protocol ProcessLauncher {
-    /// Starts `path`. `onLine` gets each stderr line; `onExit` is called once,
+    /// Starts `path`. `onLine` gets each stderr and stdout line (a share
+    /// relay prints its address on stdout); `onExit` is called once,
     /// after the last line (or after a short grace if a grandchild keeps
     /// stderr open). Callbacks come on any thread.
     func launch(path: String, arguments: [String],
@@ -26,7 +27,10 @@ public protocol ProcessLauncher {
 
 final class SystemChild: ChildProcess {
     let process: Process
-    init(_ p: Process) { process = p }
+    /// Held open for the child's life: a relay share's session ends when its
+    /// input does, so ssh must not read end-of-file from /dev/null.
+    let input: Pipe?
+    init(_ p: Process, input: Pipe? = nil) { process = p; self.input = input }
     var pid: Int32 { process.processIdentifier }
     var isRunning: Bool { process.isRunning }
     func terminate() { if process.isRunning { process.terminate() } }
@@ -105,8 +109,9 @@ public struct SystemLauncher: ProcessLauncher {
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
         p.arguments = arguments
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
+        // Nothing is ever written here; the pipe only stays open.
+        let input = Pipe()
+        p.standardInput = input
         var env = ProcessInfo.processInfo.environment
         // Never let ssh pop up a passphrase dialog either.
         env["SSH_ASKPASS_REQUIRE"] = "never"
@@ -124,8 +129,25 @@ public struct SystemLauncher: ProcessLauncher {
                 joiner.feed(d)
             }
         }
-        p.terminationHandler = { proc in joiner.exited(proc.terminationStatus) }
+        // stdout gets its own line splitter feeding the same `onLine`; only
+        // stderr decides when the output is over.
+        let out = Pipe()
+        p.standardOutput = out
+        let outJoiner = OutputJoiner(onLine: onLine, onExit: { _ in })
+        out.fileHandleForReading.readabilityHandler = { h in
+            let d = h.availableData
+            if d.isEmpty {
+                h.readabilityHandler = nil
+                outJoiner.endOfOutput()
+            } else {
+                outJoiner.feed(d)
+            }
+        }
+        p.terminationHandler = { proc in
+            joiner.exited(proc.terminationStatus)
+            try? input.fileHandleForWriting.close()
+        }
         try p.run()
-        return SystemChild(p)
+        return SystemChild(p, input: input)
     }
 }

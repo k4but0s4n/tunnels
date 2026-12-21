@@ -48,6 +48,8 @@ final class ControlLikeListener {
 ///   hostkey     the server's host key changed
 ///   unreachable the connection is refused before any login
 ///   test        exits 0 (a successful `ssh … true`)
+///   relay       logs in, prints a share address on stdout as
+///               localhost.run does, then holds on until its input closes
 final class FakeSSH {
     let dir: URL
     var path: String { dir.appendingPathComponent("ssh").path }
@@ -68,6 +70,11 @@ final class FakeSSH {
           hostkey) echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2; echo "Host key verification failed." >&2; exit 255 ;;
           unreachable) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
           test) exit 0 ;;
+          relay)
+            echo "Authenticated to $host ([127.0.0.1]:22) using \"publickey\"." >&2
+            echo "Connect to http://localhost:3000 or https://admin.localhost.run/ for an account"
+            echo "4f2a9c.lhr.life tunneled with tls termination, https://4f2a9c.lhr.life"
+            cat > /dev/null; exit 0 ;;
           run)
             # Runs the remote command here, with fake ss and docker from
             # "$d/bin" first in PATH (see ServerPortsTests).

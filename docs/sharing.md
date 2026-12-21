@@ -74,3 +74,29 @@ can open. Use it for a quick test only.
   Caddy's documentation).
 - The share counts toward the same login limit as every tunnel: one login
   when it starts.
+
+## No server? Share through a free relay
+
+Without a server of your own, Tunnels can share through
+[localhost.run](https://localhost.run), a free public relay that needs no
+account. It gives an HTTPS address such as `https://4f2a9c.lhr.life`, and
+the address shows on the share's card (and in `tunnels list`) as soon as the
+relay gives it.
+
+- On the Mac: **⋯ › Share a port through a free relay…**, or the link in
+  **Share a port from this Mac…**.
+- From the command line: `tunnels share --relay 3000 [--for 2h] [--as NAME]`.
+  It waits for the address and prints it, with a QR code if `qrencode` is
+  installed. Stop with `tunnels remove NAME`.
+
+What to know:
+
+- **Traffic passes through localhost.run's servers**, which Tunnels doesn't
+  run. Share a dev server or a demo, nothing private.
+- The address changes after a few hours, and each time you share again.
+- Tunnels makes a key just for relays (`relay_ed25519` in its folder), so the
+  relay never sees a key that opens your own servers.
+- The rules are the same as for any server: one key, no password tries, the
+  relay's identity is checked (the first time, you trust it as for a new
+  server, with `tunnels trust NAME` on the command line), and starting the
+  share is one login within the limit of 3 in 10 minutes.

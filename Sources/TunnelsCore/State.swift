@@ -58,15 +58,18 @@ public struct RuntimeInfo: Sendable {
     public var pid: Int32?
     /// On demand: connections open through it right now.
     public var connections: Int?
+    /// A relay share: the address the relay gave this time.
+    public var publicURL: String?
 
     public init(state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent], pid: Int32?,
-                connections: Int? = nil) {
+                connections: Int? = nil, publicURL: String? = nil) {
         self.state = state
         self.lastProblem = lastProblem
         self.log = log
         self.events = events
         self.pid = pid
         self.connections = connections
+        self.publicURL = publicURL
     }
 }
 

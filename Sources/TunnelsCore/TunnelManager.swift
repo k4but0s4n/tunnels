@@ -271,7 +271,7 @@ public final class TunnelManager {
                                   status: Wording.statusLine(state, now: now), description: Wording.describe(t),
                                   state: state.key, route: Wording.route(t), kind: Wording.kind(t),
                                   service: state.isUp ? serviceStatus?(t.id) : nil,
-                                  url: t.publicURL ?? t.forwards.lazy.compactMap(\.localURL).first?.absoluteString)
+                                  url: info[t.id]?.publicURL ?? t.publicURL ?? t.forwards.lazy.compactMap(\.localURL).first?.absoluteString)
             switch state {
             case .up(let since): s.upSince = since.timeIntervalSince1970
             case .waiting(let until, let reason):

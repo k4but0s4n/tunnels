@@ -57,7 +57,12 @@ public struct SSHCommandBuilder: Sendable {
 
     public func arguments(for t: Tunnel, mode: SSHMode = .tunnel) -> [String] {
         var a: [String] = []
-        if mode == .tunnel { a.append("-N") }
+        if mode == .tunnel {
+            // A relay share keeps a session without a shell or terminal (-T):
+            // the relay writes the share's address there. Everything else
+            // runs no command at all (-N).
+            a.append(t.shareRelay == nil ? "-N" : "-T")
+        }
         // Read no ssh config file: an `IdentityFile` there would add a second
         // key to the one chosen here. Values from ~/.ssh/config are read by
         // the app when the tunnel is created instead.

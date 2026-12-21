@@ -280,11 +280,16 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     public var onDemand: OnDemand?
     /// Optional: pause the tunnel at this time (a share that should end).
     public var stopsAt: Date?
+    /// Set when this tunnel is a share through a public relay
+    /// (`ShareRelay.id`). The relay prints the share's address in the ssh
+    /// session, so such a tunnel keeps a session open instead of `-N`.
+    public var shareRelay: String?
 
     public init(id: UUID = UUID(), name: String, host: String, port: Int = 22, user: String, keyPath: String,
                 forwards: [Forward], jump: JumpHost? = nil, sshConfigHost: String? = nil, paused: Bool = false,
                 healthCheck: HealthCheck? = nil, agent: AgentKey? = nil, group: String? = nil,
-                networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil, stopsAt: Date? = nil) {
+                networkRule: NetworkRule? = nil, onDemand: OnDemand? = nil, stopsAt: Date? = nil,
+                shareRelay: String? = nil) {
         self.id = id
         self.name = name
         self.host = host
@@ -301,11 +306,12 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.networkRule = networkRule
         self.onDemand = onDemand
         self.stopsAt = stopsAt
+        self.shareRelay = shareRelay
     }
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
-        case networkRule, onDemand, stopsAt
+        case networkRule, onDemand, stopsAt, shareRelay
     }
 
     public init(from decoder: Decoder) throws {
@@ -326,6 +332,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         networkRule = try c.decodeIfPresent(NetworkRule.self, forKey: .networkRule)
         onDemand = try c.decodeIfPresent(OnDemand.self, forKey: .onDemand)
         stopsAt = try c.decodeIfPresent(Date.self, forKey: .stopsAt)
+        shareRelay = try c.decodeIfPresent(String.self, forKey: .shareRelay)
     }
 
     /// The public address of a share, if this tunnel is one.

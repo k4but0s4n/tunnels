@@ -9,6 +9,16 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Share without a server.** A port on this computer gets a public HTTPS
+  address through [localhost.run](https://localhost.run), a free relay with
+  no account. The address shows on the share's card once the relay gives it,
+  with Copy and a QR code. Tunnels uses a key made for relays only, checks
+  the relay's identity like any server's, and says plainly that traffic
+  passes through the relay (**⋯ › Share a port through a free relay…**,
+  `tunnels share --relay PORT`). See [Sharing](docs/sharing.md).
+
 ## [1.3.0] - 2026-12-13
 
 ### Added
