@@ -383,13 +383,11 @@ struct TerminalWindow: View {
     @ObservedObject private var hosts = HostsModel.shared
     @EnvironmentObject private var app: AppModel
     @State private var search = ""
-    @AppStorage(Appearance.key) private var appearance: Appearance = .system
 
     var body: some View {
         terminals
         .frame(minWidth: hosts.draft == nil ? 820 : 1180, minHeight: 560)
-        // System, Light or Dark, as chosen in Settings or under Aa.
-        .preferredColorScheme(appearance.scheme)
+        // System, Light or Dark comes from Appearance.apply() (NSApp).
         .toolbar {
             ToolbarItem(placement: .primaryAction) { pageLinks }
         }
