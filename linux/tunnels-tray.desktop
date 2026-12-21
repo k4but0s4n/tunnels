@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Tunnels tray
+Comment=Your SSH tunnels in the top bar
+Exec=tunnels tray --quiet
+Icon=network-vpn
+Terminal=false
+NoDisplay=true
+X-GNOME-Autostart-enabled=true

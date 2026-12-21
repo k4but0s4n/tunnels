@@ -14,7 +14,8 @@ Tunnels on Linux is three small pieces:
 It runs on any x86_64 or arm64 distribution with systemd and OpenSSH:
 Debian 11, Ubuntu 20.04, Fedora, RHEL 9, openSUSE, Arch and newer. The bar
 plugin needs Omarchy 4.6 or later (the Quickshell bar); on other desktops
-(GNOME, KDE, …) use `tunnels ui` and the desktop notifications.
+(GNOME, KDE, Xfce, Cinnamon…) Tunnels puts a menu in the top bar instead
+(see [The tray menu](#the-tray-menu-gnome-kde-xfce)).
 
 ## Install
 
@@ -228,6 +229,26 @@ be turned off in the panel's Settings, or in `~/.config/tunnels/settings.json`:
 ```json
 { "checkUpdates" : true, "notifyBack" : true, "notifyStops" : true }
 ```
+
+## The tray menu (GNOME, KDE, Xfce…)
+
+On desktops other than Omarchy, `tunnels tray` shows Tunnels in the top
+bar: a line with what needs you ("2 up · 1 needs you"), each tunnel with its
+state and a submenu (Pause, Resume, Reconnect, Open its page), then **Share a
+port…**, **Pause all**, **Open Tunnels** (`tunnels ui` in your terminal) and
+**Quit**. Every state has a symbol as well as a colour: ✓ up, ❙❙ paused,
+! failed, … waiting.
+
+`install.sh` and the .deb/.rpm packages start it at each login (an entry in
+`~/.config/autostart` or `/etc/xdg/autostart`). It only shows what the
+service knows and sends it the same requests as `tunnels`, so quitting the
+menu stops no tunnel.
+
+KDE, Xfce, Cinnamon, MATE and Budgie show it as is. GNOME needs the
+**AppIndicator and KStatusNotifierItem Support** extension; Ubuntu ships it,
+and elsewhere it's in your distribution's packages (often
+`gnome-shell-extension-appindicator`). Without a tray, `tunnels tray` says so
+and stops.
 
 ## Updates
 

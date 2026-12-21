@@ -18,6 +18,7 @@ set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 bindir="${TUNNELS_BINDIR:-$HOME/.local/bin}"
 unitdir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
+autostart="${XDG_CONFIG_HOME:-$HOME/.config}/autostart/tunnels-tray.desktop"
 plugin_id="k4but0s4n.tunnels"
 plugindir="${XDG_CONFIG_HOME:-$HOME/.config}/omarchy/plugins/$plugin_id"
 hyprdir="${XDG_CONFIG_HOME:-$HOME/.config}/hypr"
@@ -82,7 +83,8 @@ if [[ $action == uninstall ]]; then
   if have systemctl; then
     systemctl --user disable --now tunnels.service 2>/dev/null || true
   fi
-  rm -f "$unitdir/tunnels.service" "$bindir/tunnels" "$bindir/tunnelsd"
+  pkill -f "$bindir/tunnels tray" 2>/dev/null || true
+  rm -f "$unitdir/tunnels.service" "$bindir/tunnels" "$bindir/tunnelsd" "$autostart"
   have systemctl && systemctl --user daemon-reload 2>/dev/null || true
   if [[ -d $plugindir ]]; then
     have omarchy && omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
@@ -149,7 +151,20 @@ if [[ $only_omarchy == no ]]; then
   fi
 fi
 
-# 3. Omarchy: the bar plugin, a key for its panel, a floating window for the TUI.
+# 3. Other desktops (GNOME, KDE, Xfce, Cinnamon…): the tray menu, started
+# at each login. Omarchy has its own bar panel instead.
+if [[ $only_omarchy == no && $omarchy != yes && -n ${XDG_CURRENT_DESKTOP:-} && -f $here/tunnels-tray.desktop ]]; then
+  say "Adding the Tunnels menu to the top bar (starts at login)"
+  mkdir -p "$(dirname "$autostart")"
+  sed "s|^Exec=tunnels|Exec=$bindir/tunnels|" "$here/tunnels-tray.desktop" >"$autostart"
+  pkill -f "$bindir/tunnels tray" 2>/dev/null || true
+  if ! (setsid "$bindir/tunnels" tray --quiet >/dev/null 2>&1 &); then :; fi
+  case ${XDG_CURRENT_DESKTOP,,} in
+  *gnome*) echo "On GNOME the menu needs the \"AppIndicator and KStatusNotifierItem Support\" extension (Ubuntu has it)." ;;
+  esac
+fi
+
+# 4. Omarchy: the bar plugin, a key for its panel, a floating window for the TUI.
 if [[ $omarchy == yes ]]; then
   say "Adding the Tunnels plugin to the Omarchy bar"
   if have omarchy-plugin-validate && ! omarchy-plugin-validate "$here/omarchy-plugin"; then
