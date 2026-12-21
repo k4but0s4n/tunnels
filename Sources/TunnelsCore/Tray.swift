@@ -6,7 +6,7 @@ import Foundation
 /// Tunnels and Quit. Built from the same summaries as `tunnels list`.
 public struct TrayMenu: Equatable, Sendable {
     public enum Action: Equatable, Sendable {
-        case pause(UUID), resume(UUID), reconnect(UUID)
+        case pause(UUID), resume(UUID), reconnect(UUID), shell(UUID)
         case openURL(String)
         case pauseAll, resumeAll
         case share, openUI, startService, quit
@@ -89,6 +89,8 @@ public struct TrayMenu: Equatable, Sendable {
                 sub.append(item("Pause", .pause(t.id)))
             }
             if t.state == "up", let u = t.url { sub.append(item("Open \(u)", .openURL(u))) }
+            // Over the tunnel's own login, so no new one is counted.
+            if t.state == "up" { sub.append(item("Open a shell on the server", .shell(t.id))) }
             let problem = t.state == "failed" ? (t.problem.map { ": " + Wording.shortFailure($0) } ?? "") : ""
             let status = t.state == "failed" ? "Failed" + problem : t.status
             items.append(item("\(mark(t.state))  \(t.name) — \(status)", nil, children: sub))

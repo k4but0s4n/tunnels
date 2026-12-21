@@ -200,12 +200,44 @@ public struct Snippet: Codable, Equatable, Sendable, Identifiable {
     public var command: String
     /// Asks before sending, for anything that changes the server.
     public var asksFirst: Bool
+    /// Only offered on this server (its host name), when set.
+    public var host: String?
+    /// The project whose `.tunnels.toml` it came from; nil for the person's own.
+    public var project: String?
 
-    public init(id: UUID = UUID(), name: String, command: String, asksFirst: Bool? = nil) {
+    public init(id: UUID = UUID(), name: String, command: String, asksFirst: Bool? = nil,
+                host: String? = nil, project: String? = nil) {
         self.id = id
         self.name = name
         self.command = command
         self.asksFirst = asksFirst ?? Snippet.looksRisky(command)
+        self.host = host
+        self.project = project
+    }
+
+    /// The same id every time the same file is read, so a reread changes nothing.
+    public static func stableID(_ key: String) -> UUID {
+        func h(_ seed: UInt64) -> UInt64 {
+            var v = seed
+            for b in key.utf8 { v = (v ^ UInt64(b)) &* 0x100000001b3 }
+            return v
+        }
+        let a = h(0xcbf29ce484222325), b = h(0x84222325cbf29ce4)
+        var bytes = [UInt8](repeating: 0, count: 16)
+        for i in 0..<8 { bytes[i] = UInt8(truncatingIfNeeded: a >> (8 * UInt64(i))); bytes[8 + i] = UInt8(truncatingIfNeeded: b >> (8 * UInt64(i))) }
+        return UUID(uuid: (bytes[0], bytes[1], bytes[2], bytes[3], bytes[4], bytes[5], bytes[6], bytes[7],
+                           bytes[8], bytes[9], bytes[10], bytes[11], bytes[12], bytes[13], bytes[14], bytes[15]))
+    }
+
+    /// Whether it belongs in a tab on `host`.
+    public func applies(to host: String) -> Bool {
+        guard let h = self.host else { return true }
+        return h.caseInsensitiveCompare(host) == .orderedSame
+    }
+
+    /// The person's own first, then project ones, each only where it applies.
+    public static func offered(own: [Snippet], projects: [Snippet], host: String) -> [Snippet] {
+        (own + projects).filter { $0.applies(to: host) }
     }
 
     /// sudo, rm, reboot, shutdown, kill, drop, docker rm/stop… ask first by default.
@@ -249,5 +281,61 @@ public struct TerminalRecents: Sendable {
         let list = [id] + load().filter { $0 != id }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         try? JSONEncoder().encode(Array(list.prefix(20))).write(to: url, options: .atomic)
+    }
+}
+
+/// Keeping a shell alive on the server across closed tabs and lost Wi-Fi:
+/// each tab joins the session "tunnels", or starts it, when the multiplexer
+/// is installed there; otherwise it is a plain login shell.
+public enum Reattach: String, CaseIterable, Sendable {
+    case off, tmux, zellij
+
+    public static let sessionName = "tunnels"
+
+    /// The command run on the server, or nil for a plain shell.
+    public var command: String? {
+        switch self {
+        case .off: return nil
+        case .tmux:
+            return "command -v tmux >/dev/null 2>&1 && exec tmux new -A -s \(Self.sessionName) || exec \"$SHELL\" -l"
+        case .zellij:
+            return "command -v zellij >/dev/null 2>&1 && exec zellij attach -c \(Self.sessionName) || exec \"$SHELL\" -l"
+        }
+    }
+
+    /// "tmux session "tunnels" · "
+    public var note: String {
+        self == .off ? "" : "\(rawValue) session \"\(Self.sessionName)\" · "
+    }
+
+    public var title: String {
+        switch self {
+        case .off: return "Don't reattach"
+        case .tmux: return "Reattach to tmux"
+        case .zellij: return "Reattach to zellij"
+        }
+    }
+}
+
+/// When a tab whose connection dropped (sleep, Wi-Fi change, a server
+/// restart) is opened again by itself. Only a tab that was connected and
+/// ended with ssh's own error (255, not the shell's exit), at most twice in a
+/// row without getting back in, and only while there is a network; the
+/// login limit still applies to every try.
+public enum TabReconnect {
+    public static let maxTries = 2
+
+    public enum Decision: Equatable, Sendable {
+        /// Leave the tab as it ended.
+        case no
+        /// Wait for the network or the Mac to wake.
+        case whenOnline
+        /// Try again after a short pause.
+        case now
+    }
+
+    public static func decide(exitCode: Int32?, wasConnected: Bool, tries: Int, online: Bool) -> Decision {
+        guard exitCode == 255, wasConnected, tries < maxTries else { return .no }
+        return online ? .now : .whenOnline
     }
 }

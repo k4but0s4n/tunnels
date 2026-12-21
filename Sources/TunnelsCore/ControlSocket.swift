@@ -24,8 +24,12 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var directory: String?
     /// For "agent-answer": once, always or deny.
     public var answer: String?
+    /// For "terminal": off, tmux or zellij (Reattach).
+    public var reattach: String?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
-                port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil) {
+                port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
+                reattach: String? = nil) {
+        self.reattach = reattach
         self.client = client
         self.directory = directory
         self.answer = answer
@@ -84,11 +88,14 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     /// (waiting, allowed, denied or expired).
     public var agentRequest: String?
     public var agentStatus: String?
+    /// For "terminal": the arguments for /usr/bin/ssh.
+    public var arguments: [String]?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
                 overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,
                 serverPorts: ServerPorts.Listing? = nil, shareCheck: Share.Check? = nil,
-                agentRequest: String? = nil, agentStatus: String? = nil) {
+                agentRequest: String? = nil, agentStatus: String? = nil, arguments: [String]? = nil) {
+        self.arguments = arguments
         self.agentRequest = agentRequest
         self.agentStatus = agentStatus
         self.ok = ok

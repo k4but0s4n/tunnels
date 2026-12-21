@@ -10,6 +10,11 @@ import Foundation
 ///     forward = "5433:localhost:5432"             # like ssh -L
 ///     env = { DATABASE_URL = "postgres://app@localhost:5433/app" }
 ///
+///     [[snippet]]                                 # for the built-in terminal
+///     name = "Tail the app log"
+///     command = "journalctl -fu acme-web"
+///     server = "deploy@db.staging.example.net"   # optional: only on this server
+///
 /// A project file can never make Tunnels connect on its own: the person
 /// approves it once (and again whenever it changes), the key always comes
 /// from their own computer (never from the file), and only forwards *to*
@@ -36,6 +41,9 @@ public struct ProjectFile: Equatable, Sendable {
     public var directory: String
     public var text: String
     public var entries: [Entry]
+    /// `[[snippet]]`: commands for the built-in terminal. They always ask
+    /// before sending, because the repository wrote them, not the person.
+    public var snippets: [Snippet] = []
 
     /// The folder's name: "acme-web".
     public var name: String { (directory as NSString).lastPathComponent }
@@ -43,10 +51,12 @@ public struct ProjectFile: Equatable, Sendable {
     public enum ParseError: Error, Equatable, CustomStringConvertible {
         case toml(line: Int, String)
         case entry(Int, String)
+        case snippet(Int, String)
         public var description: String {
             switch self {
             case .toml(let l, let m): return "\(ProjectFile.fileName), line \(l): \(m)"
             case .entry(let i, let m): return "\(ProjectFile.fileName), tunnel \(i): \(m)"
+            case .snippet(let i, let m): return "\(ProjectFile.fileName), snippet \(i): \(m)"
             }
         }
     }
@@ -125,7 +135,31 @@ public struct ProjectFile: Equatable, Sendable {
             entries.append(Entry(name: name, host: host, user: user, port: port, forwards: forwards, env: env, sshConfigHost: alias, key: key))
         }
         if entries.isEmpty { throw ParseError.toml(line: 1, "no [[tunnel]] in the file.") }
-        return ProjectFile(directory: directory, text: text, entries: entries)
+        var snippets: [Snippet] = []
+        for (i, t) in (doc.arrays["snippet"] ?? []).enumerated() {
+            let n = i + 1
+            for k in t.keys where !["name", "command", "server"].contains(k) {
+                throw ParseError.snippet(n, "\(k) isn't something Tunnels reads here.")
+            }
+            func text(_ k: String) throws -> String? {
+                guard let v = t[k] else { return nil }
+                guard case .string(let s) = v else { throw ParseError.snippet(n, "\(k) must be text in quotes.") }
+                return s.trimmingCharacters(in: .whitespaces)
+            }
+            guard let command = try text("command"), !command.isEmpty else {
+                throw ParseError.snippet(n, "say what to run: command = \"journalctl -fu app\".")
+            }
+            let name = try text("name").flatMap { $0.isEmpty ? nil : $0 } ?? command
+            var host: String?
+            if let server = try text("server"), !server.isEmpty {
+                var h = server
+                if let at = h.lastIndex(of: "@") { h = String(h[h.index(after: at)...]) }
+                if let c = h.lastIndex(of: ":"), !h.contains("]"), Int(h[h.index(after: c)...]) != nil { h = String(h[..<c]) }
+                host = sshHosts(h)?.host ?? h
+            }
+            snippets.append(Snippet(id: Snippet.stableID("\(directory)\n\(n)\n\(name)\n\(command)\n\(host ?? "")"), name: name, command: command, asksFirst: true, host: host, project: (directory as NSString).lastPathComponent))
+        }
+        return ProjectFile(directory: directory, text: text, entries: entries, snippets: snippets)
     }
 
     /// "5433:localhost:5432" or "5433:db:5432". Only toward this computer.

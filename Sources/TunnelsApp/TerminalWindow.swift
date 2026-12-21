@@ -1,4 +1,5 @@
 import AppKit
+import Network
 import SwiftTerm
 import SwiftUI
 import TunnelsCore
@@ -23,6 +24,10 @@ final class TerminalTab: ObservableObject, Identifiable {
     var panes: [TunnelsTerminalView] = []
     /// The shared connection this tab goes over (for Files).
     @Published var controlPath: String?
+    /// For reopening by itself after a dropped connection (TabReconnect).
+    var everConnected = false
+    var tries = 0
+    var waitingForNetwork = false
 
     init(host: HostList.Host) { self.host = host }
 
@@ -39,9 +44,77 @@ final class TerminalModel: ObservableObject {
     @Published var snippets: [Snippet] = SnippetStore().load()
     @Published var showSnippets = false
     @Published var filesFor: TerminalTab?
-    @AppStorage("terminalTmux") var tmux = false
+    @AppStorage("terminalReattach") var reattach: Reattach = UserDefaults.standard.bool(forKey: "terminalTmux") ? .tmux : .off
 
     private let recents = TerminalRecents()
+    private var monitor: NWPathMonitor?
+    private var online = true
+
+    private init() { watchNetworkAndSleep() }
+
+    /// Tabs dropped by sleep or a network change come back when it does.
+    private func watchNetworkAndSleep() {
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { path in
+            let up = path.status == .satisfied
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let cameBack = up && !TerminalModel.shared.online
+                    TerminalModel.shared.online = up
+                    if cameBack { TerminalModel.shared.networkBack() }
+                }
+            }
+        }
+        m.start(queue: DispatchQueue(label: "tunnels.terminal.network"))
+        monitor = m
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            // Give Wi-Fi a moment to join after waking.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                MainActor.assumeIsolated { TerminalModel.shared.networkBack() }
+            }
+        }
+    }
+
+    private func networkBack() {
+        guard online else { return }
+        for t in tabs where t.waitingForNetwork {
+            t.waitingForNetwork = false
+            reconnect(t)
+        }
+    }
+
+    /// A tab's terminal ended: open it again by itself when the connection
+    /// was lost, rather than the shell exiting.
+    func ended(_ tab: TerminalTab, code: Int32?) {
+        tab.phase = .ended(code)
+        switch TabReconnect.decide(exitCode: code, wasConnected: tab.everConnected, tries: tab.tries, online: online) {
+        case .no:
+            break
+        case .whenOnline:
+            tab.waitingForNetwork = true
+            tab.note = "Connection lost · opens again when the network is back"
+        case .now:
+            tab.note = "Connection lost · opening again…"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated {
+                    guard case .ended = tab.phase, self.tabs.contains(where: { $0 === tab }) else { return }
+                    self.reconnect(tab)
+                }
+            }
+        }
+    }
+
+    /// Opens `tab` again in the same place. `byHand` starts the count afresh.
+    func reconnect(_ tab: TerminalTab, byHand: Bool = false) {
+        guard let i = tabs.firstIndex(where: { $0 === tab }) else { return }
+        for p in tab.panes { p.terminate() }
+        let fresh = TerminalTab(host: tab.host)
+        fresh.split = tab.split
+        fresh.everConnected = tab.everConnected
+        fresh.tries = byHand ? 0 : tab.tries + 1
+        tabs[i] = fresh
+        if selected == tab.id { selected = fresh.id }
+    }
 
     var current: TerminalTab? { tabs.first { $0.id == selected } }
 
@@ -74,14 +147,14 @@ final class TerminalModel: ObservableObject {
     /// The ssh arguments for one terminal of `tab`, or nil (with the reason
     /// on the tab) when it can't connect now.
     func plan(for tab: TerminalTab) -> [String]? {
-        let command = tmux ? "command -v tmux >/dev/null 2>&1 && exec tmux new -A -s tunnels || exec \"$SHELL\" -l" : nil
+        let command = reattach.command
         switch AppModel.shared.supervisor.terminalPlan(for: tab.host.server, command: command) {
         case .reuse(let args, let via, let cp):
-            tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "reused " + via
+            tab.note = reattach.note + "reused " + via
             tab.controlPath = cp
             return args
         case .login(let args, let cp):
-            tab.note = (tmux ? "tmux session \"tunnels\" · " : "") + "one login (counts toward 3 in 10 min)"
+            tab.note = reattach.note + "one login (counts toward 3 in 10 min)"
             tab.controlPath = cp
             return args
         case .refused(let why):
@@ -113,7 +186,7 @@ final class TerminalModel: ObservableObject {
         if snippet.asksFirst {
             let alert = NSAlert()
             alert.messageText = "Run \u{201C}\(snippet.name)\u{201D} on \(current?.host.name ?? "the server")?"
-            alert.informativeText = snippet.command
+            alert.informativeText = snippet.command + (snippet.project.map { "\n\nFrom \($0)'s \(ProjectFile.fileName), not written by you." } ?? "")
             alert.addButton(withTitle: "Run")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -122,6 +195,16 @@ final class TerminalModel: ObservableObject {
     }
 
     func saveSnippets() { try? SnippetStore().save(snippets) }
+
+    /// Snippets from the `.tunnels.toml` of projects added here.
+    var projectSnippets: [Snippet] { AppModel.shared.projects.compactMap(\.file).flatMap(\.snippets) }
+
+    /// What the current tab offers: the person's own, then its projects'
+    /// ones meant for this server (or any server).
+    var offeredSnippets: [Snippet] {
+        guard let host = current?.host.server.host else { return snippets }
+        return Snippet.offered(own: snippets, projects: projectSnippets, host: host)
+    }
 }
 
 /// SwiftTerm's local-process terminal, running ssh, watching its output
@@ -155,12 +238,16 @@ struct TerminalPane: NSViewRepresentable {
         let tab = self.tab
         v.onOutput = { text in
             MainActor.assumeIsolated {
-                if tab.phase == .connecting { tab.phase = .connected }
+                if tab.phase == .connecting {
+                    tab.phase = .connected
+                    tab.everConnected = true
+                    tab.tries = 0
+                }
                 let isTunnel = AppModel.shared.tunnels.contains { $0.id == tab.host.server.id }
                 for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
             }
         }
-        v.onEnd = { code in MainActor.assumeIsolated { tab.phase = .ended(code) } }
+        v.onEnd = { code in MainActor.assumeIsolated { TerminalModel.shared.ended(tab, code: code) } }
         MainActor.assumeIsolated {
             if tab.panes.count <= index { tab.panes.append(v) } else { tab.panes[index] = v }
             if let args = TerminalModel.shared.plan(for: tab) {
@@ -244,9 +331,11 @@ struct TerminalWindow: View {
                 }
             }
             .listStyle(.sidebar)
-            Toggle("Reattach to tmux", isOn: $model.tmux)
-                .font(.caption)
-                .help("Each tab attaches to (or starts) the tmux session \"tunnels\" on the server, when tmux is there.")
+            Picker("Sessions", selection: $model.reattach) {
+                ForEach(Reattach.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+            .font(.caption)
+            .help("Each tab attaches to (or starts) the session \"tunnels\" on the server, when tmux or zellij is there, so a closed tab loses nothing.")
         }
         .padding(10)
     }
@@ -348,12 +437,7 @@ private struct TabContent: View {
             Text("Key: \(URL(fileURLWithPath: s.keyPath).lastPathComponent)")
             Spacer()
             if case .ended = tab.phase {
-                Button("Reconnect") {
-                    tab.phase = .connecting
-                    tab.split = false
-                    model.close(tab)
-                    model.open(tab.host)
-                }
+                Button("Reconnect") { model.reconnect(tab, byHand: true) }
             }
             Button("Files") { model.filesFor = tab }
                 .buttonStyle(.borderless)
@@ -388,7 +472,7 @@ struct QuickConnectView: View {
         }
         if !query.isEmpty, hosts.isEmpty, let q = QuickHost.parse(query) { out.append(.new(q)) }
         let words = query.lowercased()
-        out += model.snippets.filter { words.isEmpty || ($0.name + " " + $0.command).lowercased().contains(words) }
+        out += model.offeredSnippets.filter { words.isEmpty || ($0.name + " " + $0.command).lowercased().contains(words) }
             .prefix(4).map { .snippet($0) }
         return out
     }
@@ -433,7 +517,7 @@ struct QuickConnectView: View {
             line("New host \(q.user)@\(q.host)" + (q.port == 22 ? "" : ":\(q.port)"),
                  "uses one key you pick, checks the host key first", "↵")
         case .snippet(let s):
-            line("Snippet: \(s.name)", s.command + (s.asksFirst ? " · asks first" : ""), "")
+            line("Snippet: \(s.name)", s.command + (s.project.map { " · from \($0)" } ?? "") + (s.asksFirst ? " · asks first" : ""), "")
         }
     }
 
@@ -501,6 +585,22 @@ struct SnippetsView: View {
                     }
                 }
                 .onDelete { model.snippets.remove(atOffsets: $0); model.saveSnippets() }
+                let fromProjects = model.offeredSnippets.filter { $0.project != nil }
+                if !fromProjects.isEmpty {
+                    Section("From .tunnels.toml") {
+                        ForEach(fromProjects) { s in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(s.name).fontWeight(.medium)
+                                    Text(s.command).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Text(s.project ?? "").font(.caption).foregroundStyle(.secondary)
+                                Button("Run") { dismiss(); model.send(s) }
+                            }
+                        }
+                    }
+                }
             }
             .frame(minHeight: 160)
             HStack {

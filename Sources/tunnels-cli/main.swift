@@ -38,6 +38,8 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels networks NAME only|not WIFI[,WIFI…] | any
                                     Run only on, or never on, some Wi-Fi networks
       tunnels wifi                  The Wi-Fi name this computer is on
+      tunnels ssh NAME [--tmux|--zellij]
+                                    A shell on NAME's server, over its tunnel's login when it's up
       tunnels test NAME             One test login (counts toward the limit)
       tunnels ports NAME            What listens on the server (no login if it's up; --json)
       tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
@@ -554,6 +556,17 @@ case "share":
     if let q = Spawn.which("qrencode") { _ = runAttached(q, ["-t", "ANSIUTF8", publicURL]) }
     if let pw = password { print("Password: \(pw)   (any user name works)") }
     upsert(share, adding: true)
+
+case "ssh", "shell":
+    let name = nameArg(args.filter { !$0.hasPrefix("--") })
+    let reattach = args.contains("--tmux") ? "tmux" : args.contains("--zellij") ? "zellij" : "off"
+    guard let r = ask(ControlRequest(command: "terminal", name: name, reattach: reattach)) else { requireRunning("a shell") }
+    guard r.ok, let sshArgs = r.arguments else { fail(r.message ?? "Couldn't open a shell.") }
+    if let m = r.message { FileHandle.standardError.write(Data("\(m)\n".utf8)) }
+    // Become ssh, so the terminal, signals and exit code are its own.
+    let argv = ([SSHCommandBuilder.systemSSH] + sshArgs).map { strdup($0) } + [nil]
+    execv(SSHCommandBuilder.systemSSH, argv)
+    fail("Couldn't start \(SSHCommandBuilder.systemSSH): \(String(cString: strerror(errno)))")
 
 case "reconnect", "test":
     let name = nameArg()

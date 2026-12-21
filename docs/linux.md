@@ -198,6 +198,8 @@ tunnels pause NAME            Pause one (resume, reconnect work the same way)
 tunnels pause @GROUP          Pause every tunnel in a group (resume too)
 tunnels group NAME GROUP      Put a tunnel in a group (--none: no group)
 tunnels pause-all             Pause every tunnel (resume-all)
+tunnels ssh NAME [--tmux]     A shell on its server: over the tunnel's own
+                              login when it's up, else one login (--zellij too)
 tunnels test NAME             One test login, within the login limit
 tunnels trust NAME            Check and trust a server's identity, once
 tunnels edit NAME             Edit a tunnel as JSON in $EDITOR
@@ -234,7 +236,8 @@ be turned off in the panel's Settings, or in `~/.config/tunnels/settings.json`:
 
 On desktops other than Omarchy, `tunnels tray` shows Tunnels in the top
 bar: a line with what needs you ("2 up · 1 needs you"), each tunnel with its
-state and a submenu (Pause, Resume, Reconnect, Open its page), then **Share a
+state and a submenu (Pause, Resume, Reconnect, Open its page, Open a
+shell on the server), then **Share a
 port…**, **Pause all**, **Open Tunnels** (`tunnels ui` in your terminal) and
 **Quit**. Every state has a symbol as well as a colour: ✓ up, ❙❙ paused,
 ! failed, … waiting.

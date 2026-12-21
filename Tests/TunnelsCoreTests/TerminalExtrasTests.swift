@@ -1,0 +1,126 @@
+import XCTest
+@testable import TunnelsCore
+
+/// Project snippets, tmux/zellij, tabs that come back after sleep, and
+/// `tunnels ssh NAME`.
+final class TerminalExtrasTests: XCTestCase {
+    let base = """
+    [[tunnel]]
+    name = "Staging DB"
+    server = "deploy@db.staging.example.net"
+    forward = "5433:localhost:5432"
+
+    """
+
+    func testProjectSnippetsAlwaysAskAndCanBeForOneServer() throws {
+        let text = base + """
+        [[snippet]]
+        name = "Tail the app log"
+        command = "journalctl -fu acme-web"
+        server = "deploy@db.staging.example.net:2222"
+
+        [[snippet]]
+        command = "uptime"
+        """
+        let f = try ProjectFile.parse(text, directory: "/src/acme-web")
+        XCTAssertEqual(f.snippets.map(\.name), ["Tail the app log", "uptime"])
+        XCTAssertEqual(f.snippets.map(\.host), ["db.staging.example.net", nil])
+        XCTAssertTrue(f.snippets.allSatisfy(\.asksFirst), "a repository wrote them, so they ask first")
+        XCTAssertEqual(f.snippets.map(\.project), ["acme-web", "acme-web"])
+        // Read again: the same ids, so nothing looks changed.
+        XCTAssertEqual(try ProjectFile.parse(text, directory: "/src/acme-web").snippets, f.snippets)
+
+        let own = [Snippet(name: "disk", command: "df -h")]
+        XCTAssertEqual(Snippet.offered(own: own, projects: f.snippets, host: "DB.staging.example.net").map(\.name),
+                       ["disk", "Tail the app log", "uptime"])
+        XCTAssertEqual(Snippet.offered(own: own, projects: f.snippets, host: "other.example.net").map(\.name),
+                       ["disk", "uptime"])
+    }
+
+    func testSnippetServerCanBeAnSSHConfigHost() throws {
+        let text = base + "[[snippet]]\ncommand = \"uptime\"\nserver = \"staging\"\n"
+        let f = try ProjectFile.parse(text, directory: "/p") { $0 == "staging" ? ("10.0.0.5", "deploy", 22) : nil }
+        XCTAssertEqual(f.snippets.first?.host, "10.0.0.5")
+    }
+
+    func testBadSnippetsSayWhatsWrong() {
+        XCTAssertThrowsError(try ProjectFile.parse(base + "[[snippet]]\nname = \"x\"\n", directory: "/p")) {
+            XCTAssertTrue("\($0)".contains("snippet 1: say what to run"), "\($0)")
+        }
+        XCTAssertThrowsError(try ProjectFile.parse(base + "[[snippet]]\ncommand = \"ls\"\nsudo = true\n", directory: "/p")) {
+            XCTAssertTrue("\($0)".contains("sudo isn't something Tunnels reads here"), "\($0)")
+        }
+        XCTAssertThrowsError(try ProjectFile.parse("[[snippet]]\ncommand = \"ls\"\n", directory: "/p"),
+                             "snippets alone are not a project file")
+    }
+
+    func testOwnSnippetsSavedBeforeStillLoad() throws {
+        let old = #"[{"id":"6F1A6B0E-3D2B-4C51-9C55-0A4B7B0C8A11","name":"disk","command":"df -h","asksFirst":false}]"#
+        let list = try JSONDecoder().decode([Snippet].self, from: Data(old.utf8))
+        XCTAssertNil(list[0].host)
+        XCTAssertNil(list[0].project)
+    }
+
+    func testReattachCommands() {
+        XCTAssertNil(Reattach.off.command)
+        XCTAssertEqual(Reattach.off.note, "")
+        XCTAssertTrue(Reattach.tmux.command!.contains("tmux new -A -s tunnels"))
+        XCTAssertTrue(Reattach.zellij.command!.contains("zellij attach -c tunnels"))
+        for r in [Reattach.tmux, .zellij] {
+            XCTAssertTrue(r.command!.hasSuffix("|| exec \"$SHELL\" -l"), "a plain shell when it isn't installed")
+        }
+        XCTAssertEqual(Reattach.zellij.note, "zellij session \"tunnels\" · ")
+    }
+
+    func testTabsComeBackOnlyAfterALostConnection() {
+        typealias R = TabReconnect
+        XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 0, online: true), .now)
+        XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 0, online: false), .whenOnline)
+        XCTAssertEqual(R.decide(exitCode: 0, wasConnected: true, tries: 0, online: true), .no, "the person typed exit")
+        XCTAssertEqual(R.decide(exitCode: 1, wasConnected: true, tries: 0, online: true), .no)
+        XCTAssertEqual(R.decide(exitCode: 255, wasConnected: false, tries: 0, online: true), .no, "never got in: not a drop")
+        XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 1, online: true), .now)
+        XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 2, online: true), .no, "stops after 2 tries")
+    }
+
+    // MARK: tunnels ssh NAME
+
+    var fake: FakeSSH!
+    var sup: Supervisor!
+
+    override func tearDown() {
+        sup?.shutdown()
+        sup = nil
+    }
+
+    func testShellRequestGivesSSHArgumentsWithTheRules() throws {
+        fake = try FakeSSH()
+        let cm = fake.dir.appendingPathComponent("cm").path
+        sup = Supervisor(builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: cm))
+        let store = TunnelStore(url: fake.dir.appendingPathComponent("home/tunnels.json"))
+        let t = Tunnel(name: "Staging", host: "localhost", port: 2200, user: "me", keyPath: fake.makeKey(),
+                       forwards: [.local(5433, 5432)], paused: true)
+        try store.save([t])
+        let m = TunnelManager(store: store, supervisor: sup)
+
+        let r = m.handle(ControlRequest(command: "terminal", name: "stag", reattach: "zellij"))
+        XCTAssertTrue(r.ok, r.message ?? "")
+        let args = try XCTUnwrap(r.arguments)
+        XCTAssertTrue(args.contains("-F") && args.contains("none"), "\(args)")
+        XCTAssertTrue(args.contains("IdentitiesOnly=yes"), "\(args)")
+        XCTAssertTrue(args.contains("StrictHostKeyChecking=yes"), "\(args)")
+        XCTAssertTrue(args.last!.contains("zellij attach -c tunnels"), "\(args)")
+        XCTAssertTrue(r.message!.contains("counts toward 3 in 10 min"), r.message!)
+        XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: "localhost", port: 2200)), 1)
+
+        XCTAssertFalse(m.handle(ControlRequest(command: "terminal", name: "stag", reattach: "screen")).ok)
+        XCTAssertFalse(m.handle(ControlRequest(command: "terminal", name: "nope")).ok)
+        // The 3-in-10-minutes rule holds for shells too.
+        _ = m.handle(ControlRequest(command: "terminal", name: "stag"))
+        _ = m.handle(ControlRequest(command: "terminal", name: "stag"))
+        let fourth = m.handle(ControlRequest(command: "terminal", name: "stag"))
+        XCTAssertFalse(fourth.ok)
+        XCTAssertNil(fourth.arguments)
+        XCTAssertTrue(fourth.message!.contains("Not connecting now"), fourth.message!)
+    }
+}

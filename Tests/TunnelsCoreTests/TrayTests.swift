@@ -77,7 +77,7 @@ final class TrayMenuTests: XCTestCase {
         XCTAssertEqual(labels[2], "✓  Staging DB — Up for 12 min")
         XCTAssertEqual(labels[4], "!  Cloud web — Failed: the server's identity changed")
         XCTAssertEqual(Array(labels.suffix(4)), ["Share a port…", "Pause all", "Open Tunnels (tunnels ui)", "Quit"])
-        XCTAssertEqual(m.items[2].children.map(\.label), ["Pause", "Open http://localhost:8080/"])
+        XCTAssertEqual(m.items[2].children.map(\.label), ["Pause", "Open http://localhost:8080/", "Open a shell on the server"])
         XCTAssertEqual(m.items[4].children.map(\.label), ["Reconnect", "Open Tunnels to fix it"])
         XCTAssertEqual(m.items[4].children[0].action, .reconnect(list[2].id))
         // Every id is different, so a click finds the right item.
