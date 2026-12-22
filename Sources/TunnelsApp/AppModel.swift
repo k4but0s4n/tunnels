@@ -103,10 +103,6 @@ final class AppModel: ObservableObject {
         }
     }
 
-    // TEMPORARY (DemoShots)
-    func demo(_ t: [Tunnel], _ i: [UUID: RuntimeInfo]) { tunnels = t; info = i; now = Date() }
-    func demo(state: TunnelState, for id: UUID) { info[id]?.state = state; now = Date() }
-
     func start() {
         guard !started else { return }
         started = true
@@ -126,7 +122,7 @@ final class AppModel: ObservableObject {
             notice = "The `tunnels` command will not work this session: the app could not open its control socket (\(error))."
         }
 
-        if ProcessInfo.processInfo.environment["TUNNELS_LIVE"] == nil { Notifier.shared.setUp() } // TEMPORARY
+        Notifier.shared.setUp()
         watchNetworkAndSleep()
         watchWiFi()
         manager.start()
