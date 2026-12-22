@@ -190,6 +190,7 @@ struct MenuBarLabel: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if DemoShots.on { MainActor.assumeIsolated { NSApp.setActivationPolicy(.regular); DemoShots.run() }; return } // TEMPORARY
         // Started at login, Tunnels stays in the menu bar.
         if let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication),
            e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) {
