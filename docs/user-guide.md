@@ -214,7 +214,8 @@ check, the name or **In the browser** does not restart the tunnel.
 Choose **What's on this server…** in a tunnel's **⋯** menu. Tunnels logs
 in once with that tunnel's key and lists the ports listening on the server:
 the port, the program when the server says (it only tells about your own
-user's programs), Docker containers by name, and whether the port is open
+user's programs), Docker containers by name (or start from **⋯ › Forward a
+Docker container…**, which opens the forward editor on a container), and whether the port is open
 on the server's network or only reachable on the server itself (so a tunnel
 is the only way in). **Forward** adds a forward from this Mac to that port,
 on the same number when it is free here (ports below 1024 move up by 8000,
@@ -222,7 +223,8 @@ so 80 becomes 8080), and the tunnel reconnects to use it.
 
 When the tunnel is connected, the listing goes over its open connection: no
 new login, nothing counted. Otherwise it is one ordinary login, so it counts
-as one of the 3 logins allowed per server in 10 minutes. The command it runs only reads: `ss`
+as one of the 3 logins allowed per server in 10 minutes (10 on your own
+network). The command it runs only reads: `ss`
 (or `netstat`, or `lsof`) and `docker ps`.
 
 ## New ports and Open with
@@ -347,16 +349,18 @@ Tunnels**. Pick the tunnel from the list in each action. They go through the
 same rules as the panel, so the login limit still applies. The older
 `tunnels://` links keep working too.
 
-**Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. There
-are three:
+**Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. Each
+has its own name and description:
 
-- **Tunnels**, in four sizes. Small: a ring with how many tunnels are up,
-  the last hour of traffic, and the speed down and up. Medium: three tunnels
-  with their traffic and a button each (**Open**, **Pause**, **Resume**,
-  **Reconnect**, **Copy**). Large: counts, an hour of traffic for all
-  tunnels, four tunnels with what they connect and their connections, and
-  **Quick share**, **Terminal** and **Pause all**. Extra large: all that,
-  plus your shares, open shells and what happened lately.
+- **Tunnels at a glance** (small): a ring with how many tunnels are up, the
+  last hour of traffic, and the speed down and up.
+- **Tunnels list** (medium): three tunnels with their traffic and a button
+  each (**Open**, **Pause**, **Resume**, **Reconnect**, **Copy**).
+- **Tunnels dashboard** (large): counts, an hour of traffic for all tunnels,
+  four tunnels with what they connect and their connections, and **Quick
+  share**, **Terminal** and **Pause all**.
+- **Tunnels overview** (extra large): all that, plus your shares, open
+  shells and what happened lately.
 - **Shared**: your share's address as a QR code, its requests so far, the
   time left, and **Copy**.
 - **One tunnel**: pick it in **Edit Widget**. Its traffic, connections, and

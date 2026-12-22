@@ -21,6 +21,20 @@ phone.
 
 ## On the Mac
 
+**⋯ › Share a port…** opens one window for every way to share:
+
+- **Port**: the port on this Mac. Tunnels fills in a dev server it finds
+  running ("3000 (node), found running").
+- **Through**: **Your server** (one of your shares through a web server) or
+  **Free relay** (no server needed, see below).
+- **Options**: **Inspect requests** (the webhook inspector below; turn it off
+  and nothing is recorded, without restarting the share), **Password** (at
+  least 8 characters), **Keep this Mac awake**, and **Stop sharing after**.
+- Once it's up: a QR code for your phone, the address with **Copy link**,
+  **Open inspector**, and **Stop sharing**.
+
+To set up a new share through your own server:
+
 1. In a tunnel's **⋯** menu, choose **Share a port from this Mac…**
 2. Enter the port on this Mac (say 3000), the address people will open, and
    how long to share it.
@@ -83,8 +97,7 @@ account. It gives an HTTPS address such as `https://4f2a9c.lhr.life`, and
 the address shows on the share's card (and in `tunnels list`) as soon as the
 relay gives it.
 
-- On the Mac: **⋯ › Share a port through a free relay…**, or the link in
-  **Share a port from this Mac…**.
+- On the Mac: **⋯ › Share a port…**, then **Through: Free relay**.
 - From the command line: `tunnels share --relay 3000 [--for 2h] [--as NAME]`.
   It waits for the address and prints it, with a QR code if `qrencode` is
   installed. Stop with `tunnels remove NAME`.
@@ -125,8 +138,10 @@ a Copy button.
 ## Requests to a share (webhook inspector)
 
 Every share keeps a list of the requests that reached it and what your app
-answered: click the list button on the share's card, or **⋯ › Requests to
-this share…** (`tunnels requests NAME` on the command line).
+answered: click the list button on the share's card, **Open inspector** in
+the Share a port window, or **⋯ › Requests to this share…** (`tunnels
+requests NAME` on the command line). **Inspect requests** in the Share a
+port window turns the list on or off for that share without restarting it.
 
 - Pick a request to see its headers and body, and the answer from your port.
   JSON is shown indented.
@@ -148,10 +163,11 @@ this share…** (`tunnels requests NAME` on the command line).
 Press **⌃⌥S** from any app (or **⋯ › Quick share a dev server…**). Tunnels
 lists the dev servers running on this Mac, such as `:3000 next dev` or
 `:8000 python -m http.server`, with the program, the project folder and when
-it started. Pick one and press **Share**:
+it started; helper apps on high ports are left out unless they look like a
+dev server. Every row has its own **Share** button:
 
-- **Through** picks the free relay, or one of your own shares through a web
-  server (Tunnels points that share at the new port, keeping its address and
+- **Through** (at the bottom) picks one of your own shares through a web
+  server (the first one, when you have one), or the free relay (Tunnels points that share at the new port, keeping its address and
   server settings).
 - The link is copied as soon as it's up, and a QR code shows for your phone.
 - It stops after 1 hour.

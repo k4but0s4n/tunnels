@@ -11,6 +11,10 @@ claude mcp add tunnels -- tunnels mcp
 For Cursor or VS Code, add a server with the command `tunnels` and the argument
 `mcp` in their MCP settings.
 
+On the Mac, **Settings › AI agents** has the command with a **Copy** button,
+and **Show an example** shows what you'll see when an agent asks, such as
+Claude Code asking to start "Staging DB".
+
 ## What an agent can do
 
 | Tool | Asks you? |

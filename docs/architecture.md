@@ -124,7 +124,7 @@ only when its contents changed). That is what the bar plugin and
 | File | What it covers |
 | --- | --- |
 | `SSHCommandTests.swift` | The ssh arguments for each kind of tunnel: `IdentitiesOnly` always, exactly one key, no config file, and quoting. |
-| `LimitsTests.swift` | Backoff, and the login limiter simulated over an hour (never more than 3 in 10 minutes), plus the 2-refusal stop. |
+| `LimitsTests.swift` | Backoff, and the login limiter simulated over an hour (never more than 3 in 10 minutes, 10 for servers on your own network, which are told apart by address), plus the 2-refusal stop. |
 | `ParsingTests.swift` | `~/.ssh/config`, JSON versions 1 and 2, validation and wording. |
 | `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |
 | `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
