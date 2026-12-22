@@ -137,7 +137,7 @@ enum PanelOpener {
         guard Presence.shared.menuIcon, let button = statusButton() else { AppModel.shared.show(.main(nil)); return }
         asked = true
         NSApp.activate()
-        button.performClick(nil)
+        press(button)
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { asked = false } }
     }
 
@@ -159,8 +159,23 @@ enum PanelOpener {
     /// icon in another process), it closes again and the window opens.
     static func menuAppeared() {
         guard Presence.shared.click == .window, !asked, !NSEvent.modifierFlags.contains(.option) else { return }
-        statusButton()?.performClick(nil)
+        if let button = statusButton() { press(button) }
         AppModel.shared.show(.main(nil))
+    }
+
+    /// Opens the menu, or closes it when it is open. Since macOS 27 the icon's
+    /// button has no action: the menu is a session of the status item. AppKit
+    /// has public API to end one, but not to begin one.
+    static func press(_ button: NSStatusBarButton) {
+        let begin = NSSelectorFromString("_requestExpandedInterfaceSession"), session = NSSelectorFromString("expandedInterfaceSession")
+        guard let window = button.window, window.responds(to: NSSelectorFromString("statusItem")),
+              let item = window.value(forKey: "statusItem") as? NSStatusItem,
+              item.responds(to: begin), item.responds(to: session) else { button.performClick(nil); return }
+        if let open = item.value(forKey: "expandedInterfaceSession") as? NSObject {
+            open.perform(NSSelectorFromString("cancel"))
+        } else {
+            item.perform(begin)
+        }
     }
 
     static func statusButton() -> NSStatusBarButton? {
