@@ -70,8 +70,11 @@ where the tests can reach it.
   back, waiting tunnels start at once, still within the login limit.
 - **Stopping:** a child gets SIGTERM, then SIGKILL after 2 s. On quit the app
   waits until every child is gone. Child pids are written to
-  `children.pids`, so a crashed run's leftovers are cleaned up at the next
-  start.
+  `children.pids`. A small `/bin/sh` watcher (`OrphanGuard`) waits on a
+  pipe only the app holds; if the app is killed or crashes, the pipe closes
+  and the watcher stops each pid in that file that is still `ssh`. Anything
+  it missed is cleaned up at the next start. SIGTERM, SIGINT and SIGHUP quit
+  the Mac app like Quit does.
 
 All the numbers are in `Policy` (`Supervisor.swift`). The tests shrink them
 to run quickly, while the app always uses `Policy.standard`.
@@ -124,6 +127,7 @@ only when its contents changed). That is what the bar plugin and
 | File | What it covers |
 | --- | --- |
 | `SSHCommandTests.swift` | The ssh arguments for each kind of tunnel: `IdentitiesOnly` always, exactly one key, no config file, and quoting. |
+| `OrphanGuardTests.swift` | Killing the app stops its ssh children and leaves a reused pid alone. |
 | `LimitsTests.swift` | Backoff, and the login limiter simulated over an hour (never more than 3 in 10 minutes, 10 for servers on your own network, which are told apart by address), plus the 2-refusal stop. |
 | `ParsingTests.swift` | `~/.ssh/config`, JSON versions 1 and 2, validation and wording. |
 | `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |

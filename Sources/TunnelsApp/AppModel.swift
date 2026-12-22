@@ -65,9 +65,13 @@ final class AppModel: ObservableObject {
     private var toastTask: Task<Void, Never>?
     private var undoTask: Task<Void, Never>?
 
+    /// Ends this run's ssh children if the app is killed rather than quit.
+    private var orphanGuard: OrphanGuard?
+
     private init() {
         // A crash in an earlier run may have left ssh children behind.
         Supervisor.killLeftovers(pidFile: AppPaths.pidFile)
+        orphanGuard = OrphanGuard.start(pidFile: AppPaths.pidFile)
         supervisor = Supervisor(pidFile: AppPaths.pidFile)
         manager = TunnelManager(supervisor: supervisor)
         manager.localNames = LocalNames.shared

@@ -9,6 +9,14 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- A `tunnels://` link (such as `tunnels://open`) no longer opens an empty
+  New tunnel window as well.
+- Killing the app (Force Quit, `kill -9`, a crash) no longer leaves its ssh
+  tunnels running and holding their ports: a small watcher stops them at
+  once. `kill`, logout and Ctrl-C now quit cleanly, like Quit.
+
 ## [2.2.0] - 2026-12-21
 
 ### Changed
