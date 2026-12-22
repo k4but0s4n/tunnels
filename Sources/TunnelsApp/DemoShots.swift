@@ -36,7 +36,7 @@ enum DemoShots {
             check("on the session page", nav.place == .session)
             guard let tab = term.current else { print("no session"); NSApp.terminate(nil); return }
             check("no new login: \(tab.note ?? "-")", tab.note?.contains("reused") == true)
-            func text(_ i: Int) -> String { String(decoding: tab.panes[i].getTerminal().getBufferAsData(), as: UTF8.self) }
+            @MainActor func text(_ i: Int) -> String { String(decoding: tab.panes[i].getTerminal().getBufferAsData(), as: UTF8.self) }
             await wait(1); tab.panes[0].send(txt: "echo one-$((40+2))\n")
             check("typing works", await until(5) { text(0).contains("one-42") })
             nav.go(.tunnels); await wait(1); nav.go(.keys); await wait(0.5); nav.go(.session); await wait(0.5)
