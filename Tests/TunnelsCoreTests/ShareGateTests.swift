@@ -153,6 +153,9 @@ final class ShareGateTests: XCTestCase {
         XCTAssertEqual(HTTPHead.parse(Data("HTTP/1.1 200 OK".utf8))!.responseFraming(method: "GET"), .untilClose)
         XCTAssertEqual(HTTPHead.parse(Data("HTTP/1.1 304 Not Modified\r\nContent-Length: 50".utf8))!.responseFraming(method: "GET"), HTTPHead.Framing.none)
         XCTAssertNil(HTTPHead.parse(Data("POST / HTTP/1.1\r\nContent-Length: -1".utf8))!.requestFraming)
+        // An empty POST (Content-Length: 0) is HTTP with no body, not "not HTTP".
+        XCTAssertEqual(HTTPHead.parse(Data("POST /hook HTTP/1.1\r\nContent-Length: 0".utf8))!.requestFraming,
+                       HTTPHead.Framing.none)
     }
 
     func testCopyChunkedBodyKeepsItDecoded() throws {

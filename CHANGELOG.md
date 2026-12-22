@@ -16,6 +16,9 @@ Tunnels and how a release is made.
 - Killing the app (Force Quit, `kill -9`, a crash) no longer leaves its ssh
   tunnels running and holding their ports: a small watcher stops them at
   once. `kill`, logout and Ctrl-C now quit cleanly, like Quit.
+- A request with an empty body (`Content-Length: 0`, such as an empty
+  webhook POST) to a shared link was treated as "not HTTP": it skipped the
+  requests inspector, or with a password the connection was closed.
 
 ## [2.2.0] - 2026-12-21
 

@@ -83,7 +83,8 @@ public struct HTTPHead: Equatable, Sendable {
         if (value("transfer-encoding") ?? "").lowercased().contains("chunked") { return .chunked }
         if let l = value("content-length") {
             guard let n = Int(l), n >= 0 else { return nil }
-            return n == 0 ? .none : .length(n)
+            // Framing.none, not Optional.none: an empty body is still HTTP.
+            return n == 0 ? Framing.none : .length(n)
         }
         return Framing.none
     }
