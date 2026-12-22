@@ -1,9 +1,12 @@
 # User guide
 
-![The Tunnels panel](images/panel.png)
+![The Tunnels window](images/window.png)
 
 - [First run](#first-run)
-- [The panel](#the-panel)
+- [The window](#the-window)
+- [The menu](#the-menu)
+- [Find anything](#find-anything)
+- [Terminal](#terminal)
 - [Creating a tunnel](#creating-a-tunnel)
 - [The three kinds of forward](#the-three-kinds-of-forward)
 - [Jump hosts](#jump-hosts)
@@ -29,11 +32,60 @@ If you have no tunnels yet, and `~/.ssh/config` lists servers, Tunnels opens
 Tick the servers you want, then press **Continue**. An editor opens for each
 one, already filled in, so that you can choose what to forward. **Skip, I'll
 start from scratch** opens an empty editor instead. You can come back to this
-screen from the panel's **⋯** menu → **Add servers from ~/.ssh/config…**.
+screen from **File › Add Servers from ~/.ssh/config…**.
 
 Tunnels reads `~/.ssh/config`, but never writes to it.
 
-## The panel
+## The window
+
+Tunnels is one window with a sidebar:
+
+- **Tunnels**: your tunnels, by group.
+- **Terminal**: pick a host and work on it. Open sessions are listed under
+  it, each with its folder and what is running.
+- **Shared links**: the ports on this Mac that have a public address.
+- **Files**: a server's folders.
+- **Library**: **Keys**, **Snippets** and **Known servers**.
+- **Settings**, at the bottom, opens in the same window (⌘,). **Back to
+  Tunnels**, or esc, returns to where you were.
+
+⌘1 to ⌘4 switch between the first four, and ⌃⌘S hides the sidebar. Closing
+the window stops nothing: tunnels and sessions keep running, and the menu
+bar icon or the Dock icon opens it again.
+
+**Each tunnel is a row**: its name, its route such as "localhost:5432 →
+db-staging", its status in words, and a switch. On, Tunnels keeps it up;
+off, it is paused. Click a row to see it on the right:
+
+- **Open in TablePlus**, or whichever app fits the service; the arrow next
+  to it picks another app. Double-clicking the row does the same.
+- **Terminal**, **Files** and **Share**, over the tunnel's own connection.
+- Where it is on this Mac (with a copy button), its server, its login, the
+  jump hosts it goes through, and how many logins are left before the limit.
+- With several forwards, each one with its own button, connections and menu.
+- The traffic now, the service check with **Check now**, and the last 24
+  hours: a bar for each stretch of time, with the drops in words.
+- **Edit**, **Log**, and **Pause** or **Resume**. The **⋯** button and a
+  right-click hold the rest: **Reconnect now**, **Test connection…**,
+  **What's on this server…**, **Copy ssh command**, **Group**, **Remove** and
+  more.
+
+A tunnel that stopped says why there, with the one button that fixes it:
+**Choose a key**, **Check its identity** or **Edit tunnel**, then **Try
+again** and **See the log**.
+
+**Groups.** Give tunnels a **Group** in the editor (Work, Home lab…), or
+right-click a row → **Group**. Each group shows how many of it are up, with
+**Pause group** or **Resume group**; click its name to fold it.
+
+**Removing a tunnel** takes it off the list at once; **Undo** shows for a few
+seconds. For 30 days it also stays under **Tunnels › Recently removed** in the
+menus, where a click puts it back, paused.
+
+**Tunnels follows your Mac's light or dark look.** Pick one in **Settings ›
+Appearance**; the terminal's theme is separate and never changes the rest.
+
+## The menu
 
 Click the Tunnels icon in the menu bar: a line drawing of a hill with a
 tunnel at its foot. A small round badge at its top right tells you the
@@ -48,60 +100,33 @@ can read it without relying on colour:
 | Red, with "!" | A tunnel needs you. Red shows even when others are up. |
 | No badge | There are no tunnels yet. |
 
-At the top of the panel is a summary, such as "2 up · 1 reconnecting · 1
-needs you", and **Pause all** or **Resume all**.
+The menu is for a glance and a quick switch: how many tunnels are up,
+**Pause all**, the way into the window and into Terminal, and a row with a
+switch for each tunnel. Click a row for **Open**, **Terminal** and **Copy
+address**. Click a group's name to fold it to one line. A tunnel that stopped
+is at the top, with what to do. Servers with a session open are at the
+bottom; point at **Connected** there and it turns into **Disconnect**.
 
-Each tunnel is a card. A card shows:
+The gear has **Settings…**, **Check for Updates…**, **Open at login**,
+**Quick share**, **Log and history**, **Copy diagnostics** and **Quit
+Tunnels**. Quitting closes every tunnel that Tunnels started.
 
-- the tunnel's name;
-- its route, for example "This Mac :9443 → cloud-01 :9443";
-- a status label, such as "Up · 2 h 14 min";
-- the kind of tunnel: Forward, Reverse or SOCKS;
-- while it is up: **Open**, for a forward that is a web page, and the
-  service check's result, if the tunnel has one (see
-  [Checking the service](#checking-the-service)).
+**From any app:** **⌃⌥T** opens and closes the menu, **⌃⌥S** is Quick share
+and **⌃⌥K** opens the window ready to connect or find something. Change them
+in **Settings › Shortcuts**. Shortcuts, Raycast or a bookmark can use
+`tunnels://` links: see [Command line](command-line.md#links-for-shortcuts).
 
-While a tunnel waits to reconnect, a ring empties as the wait runs out. With
-**Reduce motion** turned on, the ring does not move.
+**Settings › Appearance** also decides where Tunnels shows up: the menu bar
+icon (on or off), the Dock icon (always, while a window is open, or never),
+and whether a click on the menu bar icon opens the menu or the window
+(⌥-click then opens the menu). One of the two icons is always there.
 
-**A stopped tunnel opens by itself.** It says why it stopped and what to do.
-It also has buttons: **Reconnect**, **Edit…** and **Show log**. When the
-problem is the server's identity, the first button is **Check its identity…**
-or **What changed…** instead.
+## Find anything
 
-**Click a card to open it.** An open card shows:
-
-- every forward, in words. A local forward that is up has **Open ↗**, which
-  opens it in your browser, as `https://localhost:PORT` or
-  `http://localhost:PORT` (see [Opening in the browser](#opening-in-the-browser)).
-- the service check, with **Check now**, if the tunnel has one.
-- **Recently**: the last three events.
-- A bar of the last 24 hours, with the percentage of time the tunnel was up.
-- Buttons: **Reconnect now** (or **Resume**), **Copy command**, **Log** and
-  **Edit…**. The **⋯** button holds the rest: **Pause**, **Test
-  connection…**, **Show log** and **Remove…**.
-
-Right-click a card for the same actions, plus **Open** and **Copy** the
-address of each port on this Mac (for example `https://localhost:9443`).
-
-**Groups.** Give tunnels a **Group** in the editor (Work, Home lab…), or
-right-click a card → **Group**. The panel then shows each group with how
-many of it are up, **Pause group** or **Resume group**, and a chevron that
-folds it shut. Tunnels in no group come last.
-
-**Removing a tunnel** takes it off the list at once; **Undo** (⌘Z) shows at
-the bottom of the panel for a few seconds. For 30 days it also stays in the
-**⋯** menu → **Recently removed**, where a click puts it back, paused.
-
-**From any app:** **⌃⌥T** opens and closes the panel. Change the keys, or
-turn this off, in Settings → General → Keyboard. Shortcuts, Raycast or a
-bookmark can use `tunnels://` links: see
-[Command line](command-line.md#links-for-shortcuts).
-
-At the bottom of the panel, **New tunnel** (⌘N) opens the editor. The **⋯**
-menu holds **New tunnel from an ssh command…**, **Log and history**, **Add servers from ~/.ssh/config…**, **Open
-at login**, **Settings…** and **Quit Tunnels**. Quitting closes every tunnel
-that Tunnels started.
+**⌘K**, or **⌃⌥K** from any app, finds hosts, tunnels, snippets, commands and
+settings by typing part of a name. ↑ and ↓ move, ↵ does what the row says,
+esc closes. On a host, ↵ connects, ⌘↵ opens a split and ⌥↵ shows its files.
+Type `user@server` or a whole ssh command to add a host that isn't saved yet.
 
 ## Creating a tunnel
 
@@ -134,8 +159,8 @@ and jump host (`-J`). It also reads `-p`, `-l`, `ssh://user@host:port`, and
 the matching `-o` options (`User`, `Port`, `IdentityFile`, `ProxyJump`,
 `LocalForward`…). It leaves out everything else, such as `-v`, a remote
 command or other `-o` options, and says what it left out. If the clipboard
-holds an ssh command, it is already in the box. The empty panel and the
-**⋯** menu also offer this.
+holds an ssh command, it is already in the box. **File › New Tunnel from an
+ssh Command…** (⇧⌘N) opens it directly.
 
 Below the templates is **the exact command Tunnels will run**, which updates
 as you type. You can copy it.
@@ -174,8 +199,7 @@ and nothing is saved until it is fixed.
 
 ## Opening in the browser
 
-A forward from this Mac that is a web page gets an **Open** button on its
-card. Tunnels guesses how to open it from the port numbers:
+A forward from this Mac that is a web page gets an **Open** button. Tunnels guesses how to open it from the port numbers:
 
 - a port ending in 443 (443, 8443, 9443…) opens as `https://localhost:PORT`;
 - database, mail and other ports that are not web pages (5432, 3306, 6379,
@@ -205,13 +229,14 @@ every 20 seconds while the service is down. It connects only to the port on
 this Mac, so it never logs in to the server again and never counts toward the
 3 logins allowed in 10 minutes.
 
-The card shows **Service answers** in green, or **Service not answering ·
-5 min** in orange. Hover over it, or open the card, to read why. Editing the
+The row says **Service not answering** when it is down, and the details on
+the right say why. Editing the
 check, the name or **In the browser** does not restart the tunnel.
 
 ## What's on this server
 
-Choose **What's on this server…** in a tunnel's **⋯** menu. Tunnels logs
+Choose **What's on this server…** in a tunnel's **⋯** menu, or **Ports** in a
+session. Tunnels logs
 in once with that tunnel's key and lists the ports listening on the server:
 the port, the program when the server says (it only tells about your own
 user's programs), Docker containers by name (or start from **⋯ › Forward a
@@ -232,13 +257,13 @@ network). The command it runs only reads: `ss`
 While a tunnel is connected, Tunnels lists its server's ports every 30
 seconds over the tunnel's own connection (no new login, nothing counted).
 When something new starts listening, such as a dev server on port 3000, the
-card shows **New on Cloud: 3000** with the program's name. **Forward** adds a
+row says **New port** and its details show **New on Cloud: 3000** with the program's name. **Forward** adds a
 forward to it; **Ignore** stops offering that port. A forward made from a
 Docker container keeps the container's name and follows it if it comes back
 on another port. Turn this off in **Settings › Open with**.
 
-Each forward on an open card has a button for the app it opens in, picked
-from what listens there:
+Each forward has a button for the app it opens in, picked from what listens
+there:
 
 | Service | Found by | Opens in (default) |
 | --- | --- | --- |
@@ -254,12 +279,12 @@ Change the app per service, or add a rule for a program name or a port, in
 the editor next to **In the browser**. From a terminal, `tunnels open NAME
 [PORT]` runs `psql`, `redis-cli`… right there, or opens the address.
 
-## Traffic on each card
+## Traffic
 
-A connected tunnel's card shows the connections open through its forwards
-and how fast data goes each way: **↓** is coming down from the server to
+The details of a connected tunnel show the connections open through its
+forwards and how fast data goes each way: **↓** is coming down from the server to
 this computer, **↑** is going up. The line next to it is the last minute.
-On an open card, each forward says how many connections it has ("2 open")
+With several forwards, each says how many connections it has ("2 open")
 or "idle".
 
 Tunnels reads these every 2 seconds from the system's counters for ssh's
@@ -270,77 +295,85 @@ counted.
 
 ## Terminal
 
-**Terminal** at the top of the panel opens the terminal window, and
-**⌃⌥K** opens its Quick connect from any app. Each tunnel's card has
-**Shell** (over the tunnel's own connection when it's up, so no new login)
-and **Files**; under the tunnels, **Open shells** lists the hosts with a tab still
-connected, one click each; point at **Connected** and it turns into
-**Disconnect**, which closes that host's tabs (recent hosts are in ⌘K and the Dock menu). While the terminal is open, Tunnels
-is in the Dock and ⌘Tab, and right-clicking its Dock icon lists your shells. On the left are your servers: those of your
-tunnels by group, then hosts that are only in `~/.ssh/config`, recent ones
-first. Click one to open a tab; right-click for a split. **⌘K** (Quick
-connect) finds a host, a snippet, or a new `user@host` by typing: ↵ opens,
-⌘↵ opens a split.
+![A session in the Tunnels window](images/terminal.png)
 
-Each tab uses the same rules as a tunnel: one key, the server's identity
-checked, no password tries. When a tunnel to the same server is up, the tab
-goes over its connection and no new login is counted; otherwise it is one
-login, and the 3-in-10-minutes limit applies (a fourth tab waits). A new
-host typed in Quick connect first shows its identity to check, then opens
-the host editor filled in.
+**Terminal** in the sidebar (⌘T) is where you connect to a server. Type a
+host's name, `user@server` or a whole ssh command and press ↵, or pick a host
+below: the ones you used last, then those of your tunnels by group, the ones
+you saved, and the hosts in `~/.ssh/config`. Click one for its details,
+double-click to connect; a right-click also opens it as a split or shows its
+files.
 
-**+** (next to the search field) saves a host with every option, in a
-panel on the right: the address (or paste an ssh command such as
-`ssh -J bastion deploy@db -p 2222`), a label, group and tags, and how to log
-in: **Key**, **Password**, **Agent** (1Password, Secretive…) or **Security
-key**. A password is kept in your Mac's Keychain, for terminal hosts only;
-tunnels never use one. Each password login gets one try and counts toward
-the limit, and **Set up a key** switches the host to a key: Tunnels logs in
-once with the password, adds the key to `~/.ssh/authorized_keys` (keeping the
-others), checks the key with a fresh login, then forgets the password. The
-rows below set jump hosts or a proxy (SOCKS5, HTTP or your own command),
-agent forwarding (off, with a warning), a snippet typed once the shell is
-up, tmux or zellij sessions, environment variables, the theme and font for
-this host only (a red one for production, say), keep alive, what Backspace
-sends, and the charset. Right-click a host to edit, duplicate or delete it,
-or to save a tunnel's server or a `~/.ssh/config` host as one.
+A session opens in the same window, and is listed under **Terminal** with the
+folder it is in and what is running. It keeps running while you look at
+another page or close the window. A tunnel's **Terminal** button opens one on
+its server.
 
-The rail on the left switches between **Hosts**, **Keys**, **Snippets** and
-**Known** hosts (⌘1 to ⌘4), and **Files** opens the current tab's files.
-Tabs sit in the title bar. The strip on the right of the terminal has
-**Files**, **Snippets**, **Ports** (what's listening on a tunnel's server),
-**Split**, **Find** and **Info** (how this tab is connected). **Split** shows
-a second terminal on the same server; it turns blue and reads **Unsplit**
-while on, and pressing it again closes the second terminal. Drag the divider
-to resize (each side keeps at least a few columns) or double-click it to
-even them out; exiting the second shell closes the split. Clicking a host
-shows its settings; they close by themselves once it connects. **Keys** lists the keys in `~/.ssh` with
-their fingerprint, public key (**Copy public key**, **Install on a
-server…**) and what uses each one; **Generate key** makes an ed25519 key (or
-one on a security key). **Identities** are a user and a way to log in shared
-by several hosts: change one and they all follow. **Known hosts** lists
-`~/.ssh/known_hosts` with fingerprints, flags a server whose identity
-changed, and can forget one.
+Each session uses the same rules as a tunnel: one key, the server's identity
+checked, no password tries. When a tunnel to the same server is up, the
+session goes over its connection and no new login is counted; otherwise it is
+one login, and the 3-in-10-minutes limit applies (a fourth waits). A host you
+type for the first time shows its identity to check, then its settings,
+filled in.
 
-When a dev server starts in a tab ("Local: http://localhost:3000"), the tab
-offers **Forward and open**: Tunnels adds the forward to that server's tunnel
-and opens it. **Sessions** (under the hosts) makes each tab join the tmux or
-zellij session "tunnels" on the server (when it is there, else a plain
-shell), so a closed tab loses nothing. A tab whose connection dropped
-because the Mac slept or changed Wi-Fi opens again by itself when the
+Above a session:
+
+- **Files** shows the server's folders on the Files page.
+- **Ports** lists what's listening on a tunnel's server.
+- **Snippets** are saved commands. One that looks risky (`sudo`, `rm`,
+  `reboot`…) asks before it runs. Edit them under **Library › Snippets**. A
+  project's `.tunnels.toml` can add its own (see
+  [Project tunnels](projects.md#terminal-snippets)); those always ask.
+- **Split** shows a second terminal on the same server. Drag the divider to
+  resize (each side keeps at least a few columns) or double-click it to even
+  them out. Pressing **Split** again, or exiting the second shell, closes it.
+- **Find** (⌘F) searches the terminal and its scrollback.
+- The window button moves the session to a window of its own, and back.
+
+The strip below says how the session is connected and what it logged in with.
+
+When a dev server starts in a session ("Local: http://localhost:3000"),
+Tunnels offers to use that port on this Mac: **Forward and open** adds the
+forward to that server's tunnel and opens it. A session whose connection
+dropped because the Mac slept or changed Wi-Fi opens again by itself when the
 network is back (twice at most, and within the login limit); a shell you
-exited stays closed.
-**Files** (on the rail or the right strip) browses the server's folders over the
-tab's own connection, so it costs no login. Upload with **Upload…** or by
-dropping files from Finder; **Download** saves one here. **Open in editor**
-opens a copy in VS Code (or Cursor, Zed, Sublime Text, else the default
-app); every save goes back to the server, and if the server's copy changed
-since you opened it, Tunnels asks before replacing it.
-**Snippets** are saved commands; one that looks risky (`sudo`, `rm`,
-`reboot`…) asks before it runs. A project's `.tunnels.toml` can add its own
-(see [Project tunnels](projects.md#terminal-snippets)); those always ask. **Find** (⌘F) searches the terminal and its scrollback. The gear at the bottom of the rail picks the
-theme (Tunnels, One Dark, Solarized Dark and Light, Light), the font (any
-fixed-width font installed) and its size, for every tab. The terminal is
+exited stays closed. **Settings › Terminal › Keep sessions** makes each one
+join the tmux or zellij session "tunnels" on the server (when it is there,
+else a plain shell), so a closed session loses nothing.
+
+**New host** saves a host with every option, in a panel on the right: the
+address (or paste an ssh command such as `ssh -J bastion deploy@db -p 2222`),
+a label, group and tags, and how to log in: **Key**, **Password**, **Agent**
+(1Password, Secretive…) or **Security key**. A password is kept in your Mac's
+Keychain, for terminal hosts only; tunnels never use one. Each password login
+gets one try and counts toward the limit, and **Set up a key** switches the
+host to a key: Tunnels logs in once with the password, adds the key to
+`~/.ssh/authorized_keys` (keeping the others), checks the key with a fresh
+login, then forgets the password. The rows below set jump hosts or a proxy
+(SOCKS5, HTTP or your own command), agent forwarding (off, with a warning), a
+snippet typed once the shell is up, tmux or zellij sessions, environment
+variables, the theme and font for this host only (a red one for production,
+say), keep alive, what Backspace sends, and the charset. Right-click a host
+to edit, duplicate or delete it, or to save a tunnel's server or a
+`~/.ssh/config` host as one.
+
+**Files** browses the server's folders over the session's own connection, so
+it costs no login. Upload with **Upload…** or by dropping files from Finder;
+**Download** saves one here. **Open in editor** opens a copy in VS Code (or
+Cursor, Zed, Sublime Text, else the default app); every save goes back to the
+server, and if the server's copy changed since you opened it, Tunnels asks
+before replacing it.
+
+**Keys** lists the keys in `~/.ssh` with their fingerprint, public key
+(**Copy public key**, **Install on a server…**) and what uses each one;
+**Generate key** makes an ed25519 key (or one on a security key).
+**Identities** are a user and a way to log in shared by several hosts: change
+one and they all follow. **Known servers** lists `~/.ssh/known_hosts` with
+fingerprints, flags a server whose identity changed, and can forget one.
+
+The terminal's theme is **Same as the app** unless you pick another in
+**Settings › Appearance** (Tunnels, One Dark, Solarized Dark and Light,
+Light), next to its font and size. The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
 
 ## Shortcuts and widgets
@@ -350,7 +383,7 @@ Tunnel**, **Pause Tunnel**, **Reconnect Tunnel**, **Get Tunnel Status**,
 **Get Share Link**, **Share a Port** (an hour through the free relay; it
 gives back the public address), **Pause All Tunnels** and **Resume All
 Tunnels**. Pick the tunnel from the list in each action. They go through the
-same rules as the panel, so the login limit still applies. The older
+same rules as the window, so the login limit still applies. The older
 `tunnels://` links keep working too.
 
 **Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. Each
@@ -384,7 +417,7 @@ The pencil next to a forward opens its editor:
   the server, such as `/var/run/docker.sock` or
   `/var/run/postgresql/.s.PGSQL.5432`. A forward to a container follows it
   by name when it restarts on another port.
-- **Label**: the name on the card, such as "Grafana".
+- **Label**: the name it shows, such as "Grafana".
 - **Open on this Mac at**: `grafana.localhost` instead of `localhost:8081`.
   Browsers send every `.localhost` name to this computer. On a Mac, Tunnels
   also answers on port 80 of this computer only, and passes each request to
@@ -401,7 +434,7 @@ The pencil next to a forward opens its editor:
 **Share a port from this Mac…** in a tunnel's **⋯** menu gives a port on
 this Mac a public address, such as `https://share.example.net`, through
 that tunnel's server: your own, so no account and no one else's relay. The
-share shows on its own card with the address, a Copy button, a QR code and
+share shows under **Shared links** with the address, a Copy button, a QR code and
 when it stops. See [Sharing](sharing.md) for the server side.
 
 ## When it connects
@@ -414,7 +447,7 @@ ports on this Mac itself and starts ssh when an app first connects to one.
 The first connection waits the second or two the login takes; after that
 everything goes straight through. With no connection open for the minutes
 you chose (10 by default), ssh stops and the tunnel shows **Ready · connects
-when used** again. While it is up, the card says how many connections are
+when used** again. While it is up, its details say how many connections are
 open. Each start is one login, so the limit of 3 logins per server in 10
 minutes still holds. It needs a forward or a SOCKS proxy on this Mac (a
 reverse forward has nothing to wait for here), and it can't be used with
@@ -482,7 +515,7 @@ ssh-add --apple-use-keychain ~/.ssh/your_key
 
 Before connecting, Tunnels checks that the key is unlocked. If it isn't, the
 tunnel stops and tells you to run that command, and no login attempt is used.
-**Settings → Keys** lists every key your tunnels use, with its state.
+**Settings › Keys and logins** lists every key your tunnels use, with its state.
 
 ### Keys in 1Password, Secretive or on a YubiKey
 
@@ -514,7 +547,8 @@ Secretive setup) is imported this way, and so is a pasted command with
 
 ![Test connection](images/test.png)
 
-**Test connection** in the editor, or **Test connection…** on a card, runs
+**Test connection** in the editor, or **Test connection…** in a tunnel's
+**⋯** menu, runs
 the steps in order and stops at the first one that fails:
 
 1. **Find the server:** looks up the name on this Mac.
@@ -566,17 +600,17 @@ gives, then check the new identity.
 | --- | --- | --- |
 | **Up · 2 h** | check mark | Connected, and every forward is listening. |
 | **Connecting…** | circling arrows | ssh has started and is logging in. |
-| **Reconnecting in 40 s** | emptying ring | The connection dropped. Tunnels tries again after the [wait](staying-unbanned.md#reconnecting). |
-| **Waiting 6 min · login limit** | hourglass | This server has had 3 logins in the last 10 minutes. Tunnels holds back until the oldest of them is more than 10 minutes old. |
+| **Reconnecting in 40 s** | circling arrows | The connection dropped. Tunnels tries again after the [wait](staying-unbanned.md#reconnecting). |
+| **Waiting 6 min · login limit** | clock | This server has had 3 logins in the last 10 minutes. Tunnels holds back until the oldest of them is more than 10 minutes old. |
 | **Waiting for the network** | crossed-out Wi-Fi | The Mac is offline or asleep. Tunnels tries again as soon as the network is back. |
 | **Ready · connects when used** | bolt circle | An on-demand tunnel, waiting for an app to connect. Nothing is wrong. |
-| **Held on this network** | Wi-Fi circle | Its network rule doesn't allow this network. It starts when you join one that is. |
+| **Held on this network** | crossed-out Wi-Fi | Its network rule doesn't allow this network. It starts when you join one that is. |
 | **Paused** | pause circle | You paused it. |
-| **Stopped** | warning triangle | Stopped for good until you act. The card says why. See [Troubleshooting](troubleshooting.md). |
+| **Stopped** | warning triangle | Stopped for good until you act. The window says why. See [Troubleshooting](troubleshooting.md). |
 
 ## Log and history
 
-**Log**, or **Log and history** in the **⋯** menu, opens a window with every
+**Log**, or **Tunnels › Log and History** in the menus, opens a window with every
 tunnel in a sidebar. For the selected tunnel it shows:
 
 - **Last 24 hours:** a bar that is green while the tunnel was up, red while
@@ -601,26 +635,26 @@ Tunnels notifies you only when it matters:
 
 Short drops that fix themselves never notify. When several tunnels stop at
 once, you get one notification for all of them. You can turn each kind of
-notification off in **Settings → General**.
+notification off in **Settings › Notifications**.
 
 ## Settings
 
-**General**
+⌘, opens Settings in the window. The search field finds a page by the
+settings on it, and ⌘K finds a single setting.
 
-| Setting | What it does |
+| Page | What's there |
 | --- | --- |
-| **Open at login** | Starts Tunnels when you log in. |
-| **Updates** | **Check for updates automatically**, **Tell me when an update is available** (a quiet row at the top of the panel, an **Install update X…** item in the **⋯** menu and one notification per new version; on by default) and **Check Now**. Tunnels asks the first time whether to check by itself. Updates are signed; Tunnels verifies the signature before installing. **Check for Updates…** is also in the panel's **⋯** menu. |
-| **Tell me when a tunnel stops for good** | Turns that notification on or off. |
-| **Tell me when it's back after a long drop** | Turns that notification on or off. |
-| **Command line** | **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Uninstall** removes it. |
-| **Import… / Export…** | Loads or saves the tunnel list as a file, with key paths but never the keys. See [Files](files.md#import-and-export). |
-| **Show in Finder** | Shows `tunnels.json` in Finder. |
-| **Troubleshooting → Copy** | Copies a diagnostics report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so the report is safe to post. It never contains keys or passphrases. Also in the panel's **⋯** menu (names hidden). |
+| **General** | **Open at login** (starts Tunnels without opening the window), **Import** and **Export** the tunnel list, with key paths but never the keys (see [Files](files.md#import-and-export)), and **Add servers from ~/.ssh/config**. |
+| **Appearance** | The look (match the Mac, light or dark), the terminal's theme and font, the menu bar icon, the Dock icon, and what a click on the menu bar icon does. |
+| **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
+| **Notifications** | When a tunnel stops for good, when it's back after a long drop, and when an update is available. |
+| **Terminal** | Keep sessions with tmux or zellij, theme, font and size. |
+| **Sharing** | Keep the Mac awake while sharing. |
+| **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |
+| **Keys and logins** | Every key your tunnels use, and whether each is ready, has a passphrase that is unlocked, or still needs unlocking. Agent keys show whether the agent offers them right now. |
+| **AI agents** | The command that connects Claude Code or another agent, and an example of the question you'll get. See [AI agents](agents.md). |
+| **Advanced** | **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
+| **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 
-**Keys:** every key your tunnels use, and whether each is ready, has a
-passphrase that is unlocked, or still needs unlocking. Agent keys show
-whether the agent offers them right now.
-
-**About:** the version, and links to releases, the documentation and the
-issue tracker.
+When an update is available, a quiet line says so in the menu and in the
+sidebar, with one notification per new version.

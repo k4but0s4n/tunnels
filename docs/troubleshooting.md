@@ -47,8 +47,9 @@ This Mac doesn't know the server yet, and ssh would refuse it. Press **Check
 its identity…**.
 
 **The menu bar icon is missing.** If the menu bar is full, macOS hides some
-icons. Quit a few other menu bar apps, or hold ⌘ and drag icons to make
-room.
+icons. Open Tunnels from Applications, or press ⌃⌥K, to get its window. Quit a
+few other menu bar apps, or hold ⌘ and drag icons to make room. **Settings ›
+Appearance** can also keep Tunnels in the Dock all the time.
 
 **"The tunnel list could not be read, so it was set aside …"** The file
 `tunnels.json` was damaged. The old file is kept beside the new one as
@@ -90,7 +91,7 @@ For a security problem, see [SECURITY.md](../SECURITY.md) instead.
 
 ## Reporting a bug
 
-Settings → General → **Troubleshooting → Copy** (or **Copy diagnostics** in
-the panel's **⋯** menu) copies a report to paste into an issue. Names, IP
+**Settings › Advanced › Diagnostics** (or **Help › Copy Diagnostics** in the
+menus) copies a report to paste into an issue. Names, IP
 addresses, key paths and fingerprints are hidden unless you turn on **Include
 tunnel, server and user names**.

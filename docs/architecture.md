@@ -4,7 +4,7 @@ Tunnels is one Swift package with no dependencies. It has four products:
 
 ```
 Sources/TunnelsCore/   all the logic. Foundation only, so it also builds on Linux.
-Sources/TunnelsApp/    the SwiftUI menu bar app (macOS only)
+Sources/TunnelsApp/    the SwiftUI app: a window and a menu (macOS only)
 Sources/tunnels-cli/   the `tunnels` command, and `tunnels ui` (the terminal interface)
 Sources/tunnelsd/      the Linux background service (Linux only)
 linux/                 the Omarchy bar plugin (QML), the systemd unit and install.sh
@@ -83,20 +83,27 @@ to run quickly, while the app always uses `Policy.standard`.
 
 | File | What it does |
 | --- | --- |
-| `TunnelsApp.swift` | The `MenuBarExtra` panel and every window: editor, log, test, server identity, welcome and settings. |
+| `TunnelsApp.swift`, `AppCommands.swift` | The scenes (the main window, the `MenuBarExtra` menu, and the small windows: editor, log, test, server identity, welcome…), the app delegate, the Dock menu, and the menus at the top of the screen. |
+| `MainWindow.swift` | The window: the sidebar, which page shows (`MainNav`), and the toast. |
+| `TunnelsPage.swift` | The tunnel list, a tunnel's details, and its right-click menu. |
+| `TerminalModel.swift`, `TerminalPages.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view), the start page and a session's page, and a host's settings. |
+| `LibraryPages.swift`, `FilesView.swift`, `KeychainView.swift` | Shared links, Files, Snippets, Keys and Known servers. |
+| `FindOverlay.swift` | ⌘K. |
+| `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |
-| `Theme.swift` | Liquid Glass on macOS 26 and later, with material fallbacks. Status labels (shape, colour and words), the reconnect ring and the uptime bar. |
-| `PanelView.swift` | The glass panel: the summary, tunnel cards and the empty state. |
+| `Theme.swift` | Bringing windows to the front, the Dock icon (`Presence`), and the look of the small windows. |
+| `PanelView.swift` | The menu under the menu bar icon. |
 | `EditorView.swift` | The editor: the diagram, live checks, templates and the command preview. |
 | `TestConnectionView.swift` | Test connection as steps. |
 | `TrustView.swift` | Meeting a new server, or a changed identity. |
 | `OnboardingView.swift` | The first run: picking servers from `~/.ssh/config`. |
 | `LogView.swift` | Log and history. |
-| `SettingsView.swift` | Settings, and installing the command into `~/.local/bin`. |
+| `SettingsPages.swift`, `KeysSettings.swift` | Settings, inside the window, and installing the command into `~/.local/bin`. The list of pages and what search finds is `SettingsPage` in TunnelsCore. |
 
 The bundle is put together by `scripts/build-app.sh`. It holds
 `Contents/MacOS/Tunnels`, the command as `Contents/Helpers/tunnels`, and
-`Info.plist` with `LSUIElement`, so there is no Dock icon.
+`Info.plist` with `LSUIElement`, so no Dock icon flashes by when Tunnels
+starts at login; `DockPresence` adds the icon by the setting.
 
 ## Linux
 

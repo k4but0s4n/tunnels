@@ -19,8 +19,8 @@ started, paused, resumed, edited or removed with a click, reconnects by
 itself after sleep or a network change, and **cannot get your address
 banned** by the server's fail2ban.
 
-- **macOS 14 or later**, Apple silicon and Intel: a menu bar app,
-  distributed as a notarized Developer ID app (not the App Store).
+- **macOS 14 or later**, Apple silicon and Intel: an app with a
+  window, a built-in terminal and a menu bar icon, distributed as a notarized Developer ID app (not the App Store).
 - **Linux**, x86_64 and arm64 (Debian 11, Ubuntu 20.04, Fedora, RHEL 9,
   openSUSE, Arch and newer): a background service with the `tunnels` command
   and a full-screen terminal interface, and on
@@ -31,6 +31,15 @@ on both. One third-party library,
 [Sparkle](https://sparkle-project.org), for signed automatic updates on the
 Mac; no account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
+
+<p align="center">
+<img src="docs/images/window.png" width="100%" alt="Tunnels on the Mac: the sidebar with Tunnels, Terminal and its open sessions, Shared links and Files; tunnels in two groups with their route, status and a switch; and the details of Postgres staging">
+</p>
+
+<p>
+<img src="docs/images/terminal.png" width="620" alt="A session on web-1 in the same window, with Files, Ports, Snippets, Split and Find above it">
+<img src="docs/images/menu.png" width="230" alt="The menu under the menu bar icon: how many tunnels are up, and a switch for each">
+</p>
 
 <p align="center">
   <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="100%" alt="Demo: the panel with tunnels up and a new port on the server offered by itself; Quick share (⌃⌥S) gives a public link and a QR code; the requests inspector lists webhooks and replays one; ⌘K opens servers in terminal tabs that reuse the tunnel's login; Claude Code asks before it starts Staging DB"></a>
@@ -54,7 +63,7 @@ Mac; no account, no telemetry. Current version: see [VERSION](VERSION) and the
   `brew install --cask k4but0s4n/tap/tunnels`. This also installs the
   `tunnels` command.
 
-Then open Tunnels from Applications: it lives in the menu bar. See
+Then open Tunnels from Applications. See
 [Installing](docs/installing.md) for details and uninstalling.
 
 ### Linux
@@ -120,7 +129,7 @@ netlink and the boot clock on Linux).
 
 - **Install:** see above, [Installing](docs/installing.md) for the Mac and
   [Tunnels on Linux](docs/linux.md).
-- **Add a tunnel:** menu bar icon → **New tunnel…** on the Mac, **+** in the
+- **Add a tunnel:** **New tunnel** (⌘N) on the Mac, **+** in the
   Omarchy panel, or `n` in `tunnels ui`. Paste the ssh command you already
   use, or fill it in (on the Mac, also from a `Host` in `~/.ssh/config`). See
   the [user guide](docs/user-guide.md).

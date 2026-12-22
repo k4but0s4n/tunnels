@@ -21,7 +21,8 @@ phone.
 
 ## On the Mac
 
-**⋯ › Share a port…** opens one window for every way to share:
+**Shared links › Share a port** (also in the menu, and **File › Share a
+Port…**) opens one window for every way to share:
 
 - **Port**: the port on this Mac. Tunnels fills in a dev server it finds
   running ("3000 (node), found running").
@@ -94,10 +95,10 @@ can open. Use it for a quick test only.
 Without a server of your own, Tunnels can share through
 [localhost.run](https://localhost.run), a free public relay that needs no
 account. It gives an HTTPS address such as `https://4f2a9c.lhr.life`, and
-the address shows on the share's card (and in `tunnels list`) as soon as the
+the address shows under **Shared links** (and in `tunnels list`) as soon as the
 relay gives it.
 
-- On the Mac: **⋯ › Share a port…**, then **Through: Free relay**.
+- On the Mac: **Shared links › Share a port**, then **Through: Free relay**.
 - From the command line: `tunnels share --relay 3000 [--for 2h] [--as NAME]`.
   It waits for the address and prints it, with a QR code if `qrencode` is
   installed. Stop with `tunnels remove NAME`.
@@ -138,8 +139,8 @@ a Copy button.
 ## Requests to a share (webhook inspector)
 
 Every share keeps a list of the requests that reached it and what your app
-answered: click the list button on the share's card, **Open inspector** in
-the Share a port window, or **⋯ › Requests to this share…** (`tunnels
+answered: click **Requests** in the share's details, or **Open inspector** in the
+Share a port window (`tunnels
 requests NAME` on the command line). **Inspect requests** in the Share a
 port window turns the list on or off for that share without restarting it.
 
@@ -160,7 +161,7 @@ port window turns the list on or off for that share without restarting it.
 
 ## Quick share (⌃⌥S)
 
-Press **⌃⌥S** from any app (or **⋯ › Quick share a dev server…**). Tunnels
+Press **⌃⌥S** from any app (or **Shared links › Quick share**). Tunnels
 lists the dev servers running on this Mac, such as `:3000 next dev` or
 `:8000 python -m http.server`, with the program, the project folder and when
 it started; helper apps on high ports are left out unless they look like a
@@ -174,6 +175,6 @@ dev server. Every row has its own **Share** button:
 
 On the command line, `tunnels servers` lists the same dev servers.
 
-**Keep the Mac awake while sharing** (Settings › General, on by default)
+**Keep the Mac awake while sharing** (Settings › Sharing, on by default)
 stops the Mac from going to sleep by itself while a share is up. The screen
 can still turn off.
