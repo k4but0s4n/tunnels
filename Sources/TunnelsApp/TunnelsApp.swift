@@ -54,6 +54,8 @@ struct TunnelsApp: App {
                 .opensInFront()
                 .environmentObject(model)
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
 
         WindowGroup("Log", id: "log", for: UUID.self) { $id in
@@ -61,6 +63,8 @@ struct TunnelsApp: App {
                 .opensInFront()
                 .environmentObject(model)
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .defaultSize(width: 980, height: 700)
 
         WindowGroup("Test connection", id: "test", for: UUID.self) { $id in
@@ -70,6 +74,8 @@ struct TunnelsApp: App {
                     .environmentObject(model)
             }
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
 
         WindowGroup("What's on the server", id: "ports", for: UUID.self) { $id in
@@ -79,6 +85,8 @@ struct TunnelsApp: App {
                     .environmentObject(model)
             }
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
 
         WindowGroup("Share a port", id: "share", for: UUID.self) { $id in
@@ -88,6 +96,8 @@ struct TunnelsApp: App {
                     .environmentObject(model)
             }
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
 
         WindowGroup("Server identity", id: "trust", for: TrustTarget.self) { $target in
@@ -97,6 +107,8 @@ struct TunnelsApp: App {
                     .environmentObject(model)
             }
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
 
         WindowGroup("Edit forward", id: "forward-editor", for: ForwardTarget.self) { $target in
@@ -106,6 +118,8 @@ struct TunnelsApp: App {
                     .environmentObject(model)
             }
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
         .windowResizability(.contentSize)
 
         WindowGroup("Requests", id: "inspector", for: UUID.self) { $id in
@@ -115,6 +129,8 @@ struct TunnelsApp: App {
                     .environmentObject(model)
             }
         }
+        // tunnels:// links go to the app delegate; never open this window for one.
+        .handlesExternalEvents(matching: [])
 
         Window("Terminal", id: "terminal") {
             TerminalWindow()
@@ -186,7 +202,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Updates.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }
         MainActor.assumeIsolated { PanelHotkey.shared.start() }
+        // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
+        // child is stopped (applicationWillTerminate), not left running.
+        stopSources = [SIGTERM, SIGINT, SIGHUP].map { sig in
+            signal(sig, SIG_IGN)
+            let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
+            s.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
+            s.resume()
+            return s
+        }
     }
+
+    private var stopSources: [DispatchSourceSignal] = []
 
     /// tunnels:// links (Shortcuts, Raycast, bookmarks). See `TunnelsURL`.
     func application(_ application: NSApplication, open urls: [URL]) {

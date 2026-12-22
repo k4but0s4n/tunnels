@@ -40,6 +40,8 @@ setvbuf(stdout, nil, _IOLBF, 0)
 // A crash in an earlier run may have left ssh children behind.
 Supervisor.killLeftovers(pidFile: AppPaths.pidFile)
 let supervisor = Supervisor(pidFile: AppPaths.pidFile)
+// If tunnelsd is killed with SIGKILL, its ssh children are ended too.
+let orphanGuard = OrphanGuard.start(pidFile: AppPaths.pidFile)
 let manager = TunnelManager(supervisor: supervisor)
 manager.localNames = LocalNames.shared
 if let w = manager.loadWarning { log(w) }
