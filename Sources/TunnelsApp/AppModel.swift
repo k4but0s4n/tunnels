@@ -51,8 +51,6 @@ final class AppModel: ObservableObject {
     /// Held while a share is up, so the Mac doesn't fall asleep under it.
     private var awake: NSObjectProtocol?
 
-    /// When each tunnel began its current wait, for the countdown ring.
-    private(set) var waitStarted: [UUID: Date] = [:]
     /// Set by the app's menus, which are alive for the whole run.
     private(set) var openWindow: OpenWindowAction?
     /// The window opens with the app, but not when it starts at login.
@@ -128,7 +126,7 @@ final class AppModel: ObservableObject {
             notice = "The `tunnels` command will not work this session: the app could not open its control socket (\(error))."
         }
 
-        Notifier.shared.setUp()
+        if ProcessInfo.processInfo.environment["TUNNELS_LIVE"] == nil { Notifier.shared.setUp() } // TEMPORARY
         watchNetworkAndSleep()
         watchWiFi()
         manager.start()
@@ -340,8 +338,6 @@ final class AppModel: ObservableObject {
         return parts.joined(separator: " · ")
     }
 
-    func waitStart(_ id: UUID) -> Date? { waitStarted[id] }
-
     /// The kind of host-key problem a failed tunnel has, if any.
     func hostKeyProblem(_ id: UUID) -> TrustTarget.Kind? {
         guard let t = tunnels.first(where: { $0.id == id }), case .failed(let m) = state(id) else { return nil }
@@ -370,24 +366,12 @@ final class AppModel: ObservableObject {
         now = Date()
         for t in tunnels {
             let s = state(t.id)
-            if case .waiting = s {
-                if waitStarted[t.id] == nil || !(isWaiting(previous[t.id])) { waitStarted[t.id] = now }
-            } else {
-                waitStarted[t.id] = nil
-            }
-            previous[t.id] = s
             history.record(t.id, s, at: now)
         }
         history.forget(except: Set(tunnels.map(\.id)))
         refreshAwake()
         if !tunnels.isEmpty { didOnboard = true }
         WidgetBridge.shared.update(self)
-    }
-
-    private var previous: [UUID: TunnelState] = [:]
-    private func isWaiting(_ s: TunnelState?) -> Bool {
-        if case .waiting = s { return true }
-        return false
     }
 
     // MARK: Actions

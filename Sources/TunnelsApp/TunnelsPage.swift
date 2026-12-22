@@ -404,7 +404,7 @@ struct TunnelDetails: View {
                 }
             }
         }
-        if model.watchPorts, state.isUp { note(Wording.portWatchNote, Tint.dim) }
+        if model.watchPorts, state.isUp, !model.newPorts(tunnel.id).isEmpty { note(Wording.portWatchNote, Tint.dim) }
     }
 
     private func note(_ t: String, _ c: Color) -> some View {

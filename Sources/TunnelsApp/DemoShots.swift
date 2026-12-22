@@ -10,6 +10,81 @@ enum DemoShots {
     static let folder = ProcessInfo.processInfo.environment["TUNNELS_SHOTS"]
     static var on: Bool { folder != nil }
 
+    // MARK: A run with a real (local, throwaway) ssh server
+
+    /// With TUNNELS_LIVE="port user keyfile": starts normally, then uses the
+    /// app through its own models and says what worked.
+    static func live() {
+        guard let v = ProcessInfo.processInfo.environment["TUNNELS_LIVE"]?.split(separator: " ").map(String.init), v.count == 3 else { return }
+        Task { @MainActor in
+            let app = AppModel.shared, nav = MainNav.shared, term = TerminalModel.shared
+            func check(_ what: String, _ ok: Bool) { print(ok ? "PASS" : "FAIL", what) }
+            func until(_ s: Double, _ done: () -> Bool) async -> Bool {
+                for _ in 0..<Int(s * 10) { if done() { return true }; await wait(0.1) }
+                return done()
+            }
+            func main() -> NSWindow? { NSApp.windows.first { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible } }
+            check("the window opens with the app", await until(5) { main() != nil })
+            check("Dock icon while a window is open", await until(2) { NSApp.activationPolicy() == .regular })
+            let t = Tunnel(name: "Live", host: "127.0.0.1", port: Int(v[0])!, user: v[1], keyPath: v[2],
+                           forwards: [Forward(kind: .local, listenPort: 18099, targetPort: Int(v[0])!)])
+            app.save(t)
+            check("tunnel comes up", await until(15) { app.state(t.id).isUp })
+            check("up line", app.upLine == "1 of 1 up")
+            app.show(.terminal(t.id))
+            check("session connects", await until(15) { term.current?.phase == .connected })
+            check("on the session page", nav.place == .session)
+            guard let tab = term.current else { print("no session"); NSApp.terminate(nil); return }
+            check("no new login: \(tab.note ?? "-")", tab.note?.contains("reused") == true)
+            func text(_ i: Int) -> String { String(decoding: tab.panes[i].getTerminal().getBufferAsData(), as: UTF8.self) }
+            await wait(1); tab.panes[0].send(txt: "echo one-$((40+2))\n")
+            check("typing works", await until(5) { text(0).contains("one-42") })
+            nav.go(.tunnels); await wait(1); nav.go(.keys); await wait(0.5); nav.go(.session); await wait(0.5)
+            check("still connected after other pages", tab.phase == .connected && text(0).contains("one-42"))
+            term.setSplit(tab, true); await wait(2.5)
+            check("split opens", tab.panes.count == 2)
+            tab.panes.last?.send(txt: "echo two-$((40+3))\n")
+            check("split works", await until(5) { tab.panes.count == 2 && text(1).contains("two-43") })
+            if let w = main() { await shot(w, "live-split") }
+            term.setSplit(tab, false); await wait(0.5)
+            check("closing the split keeps the session", tab.panes.count == 1 && tab.phase == .connected)
+            term.moveToOwnWindow(tab); await wait(1)
+            if let w = NSApp.windows.first(where: { $0.title == tab.title && $0.isVisible }) { await shot(w, "live-own-window"); w.performClose(nil) } else { check("own window", false) }
+            await wait(0.5)
+            check("closing its window brings it back", !tab.ownWindow && tab.phase == .connected)
+            app.show(.terminalFiles(t.id)); await wait(3)
+            check("Files page has files", nav.place == .files && term.filesFor != nil && !(term.files(tab)?.items.isEmpty ?? true))
+            if let w = main() { await shot(w, "live-files") }
+            main()?.performClose(nil); await wait(1)
+            check("window closed", main() == nil)
+            check("no Dock icon now", NSApp.activationPolicy() == .accessory)
+            check("tunnel and session still run", app.state(t.id).isUp && tab.phase == .connected)
+            _ = NSApp.delegate?.applicationShouldHandleReopen?(NSApp, hasVisibleWindows: false); await wait(1)
+            check("opening Tunnels again opens the window", main() != nil)
+            PanelOpener.toggle(); await wait(1.2)
+            let menu = NSApp.windows.first { $0.isVisible && $0.className.contains("MenuBarExtra") && $0.frame.width > 300 }
+            check("the menu opens", menu != nil)
+            if let menu { await shot(menu, "live-menu") }
+            PanelOpener.toggle(); await wait(0.6)
+            Presence.shared.menuIcon = false; await wait(1)
+            check("icon off: Dock icon stays", NSApp.activationPolicy() == .regular)
+            PanelOpener.toggle(); await wait(0.6)
+            check("icon off: shortcut shows the window", main() != nil)
+            Presence.shared.menuIcon = true; await wait(1)
+            check("icon back", PanelOpener.statusButton() != nil)
+            Presence.shared.dock = .never; await wait(0.5)
+            check("Dock never", NSApp.activationPolicy() == .accessory && main() != nil)
+            Presence.shared.dock = .whileOpen
+            app.show(.quickConnect); await wait(0.6); check("⌘K opens", nav.finding); nav.finding = false
+            app.pause(t.id); check("pause", await until(3) { app.state(t.id) == .paused })
+            app.remove(t.id); check("remove, then undo", app.justRemoved != nil); app.restore(t.id, asItWas: true)
+            for tab in term.tabs { term.close(tab) }
+            check("closing the last session leaves its page", nav.place != .session)
+            print("live run done")
+            NSApp.terminate(nil)
+        }
+    }
+
     static func run() {
         Task { @MainActor in
             fill()
@@ -30,6 +105,7 @@ enum DemoShots {
         await wait(1.5)
         guard let w = NSApp.windows.first(where: { $0.identifier?.rawValue.hasPrefix("main") == true }) else { print("no main window"); return }
         w.setContentSize(NSSize(width: 1280, height: 800))
+        NSApp.activate(ignoringOtherApps: true); w.makeKeyAndOrderFront(nil)
         await wait(0.6)
         await shot(w, "\(look)-01-tunnels")
         let metrics = model.tunnels.first { $0.name == "Metrics" }!
@@ -57,7 +133,7 @@ enum DemoShots {
             nav.go(.settings(p)); await wait(0.7); await shot(w, "\(look)-\(13 + i)-settings-\(p.rawValue)")
         }
         nav.leaveSettings()
-        w.setContentSize(NSSize(width: 1000, height: 620)); nav.go(.session); await wait(1)
+        w.setContentSize(NSSize(width: 1060, height: 620)); nav.go(.session); await wait(1)
         await shot(w, "\(look)-24-terminal-small")
         nav.go(.tunnels); await wait(0.6); await shot(w, "\(look)-25-tunnels-small")
         if look == "light" {
@@ -136,7 +212,7 @@ enum DemoShots {
         info[met.id] = RuntimeInfo(state: .waiting(until: now.addingTimeInterval(400), reason: .retry), lastProblem: nil, log: [], events: [], pid: nil)
         AppModel.shared.demo([pg, web, met, red, ha, med, share], info)
         MainNav.shared.tunnel = pg.id
-        AppModel.shared.toggleCollapsed("Home lab")
+        if !AppModel.shared.isCollapsed("menu Home lab") { AppModel.shared.toggleCollapsed("menu Home lab") }
         let hist = AppModel.shared.history
         hist.record(pg.id, .up(since: now), at: now.addingTimeInterval(-24 * h))
         hist.record(pg.id, .connecting, at: now.addingTimeInterval(-17 * h))

@@ -47,7 +47,7 @@ struct SharePortView: View {
                         Text("Your server").tag(Through.server)
                         Text("Free relay").tag(Through.relay)
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 340)
+                    .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 340, alignment: .leading)
                     .disabled(shared != nil)
                 }
                 GridRow {
@@ -56,7 +56,7 @@ struct SharePortView: View {
                         Picker("Relay", selection: .constant(relay.id)) {
                             Text("\(relay.name) (no account)").tag(relay.id)
                         }
-                        .labelsHidden().frame(maxWidth: 340)
+                        .labelsHidden().frame(maxWidth: 340, alignment: .leading)
                     } else if servers.isEmpty {
                         HStack {
                             Text("No server is set up for sharing yet.").foregroundStyle(.secondary)
@@ -71,7 +71,7 @@ struct SharePortView: View {
                                 Text("\(t.name) · \(Share.domain(of: t.publicURL ?? "") ?? t.host)").tag(Optional(t.id))
                             }
                         }
-                        .labelsHidden().frame(maxWidth: 340)
+                        .labelsHidden().frame(maxWidth: 340, alignment: .leading)
                         .disabled(shared != nil)
                     }
                 }

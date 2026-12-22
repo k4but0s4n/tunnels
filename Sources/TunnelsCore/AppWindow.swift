@@ -240,7 +240,6 @@ extension Wording {
             s = end(f, of: t) + " → " + far + (f.targetPort == f.listenPort ? "" : ":\(f.targetPort)")
         }
         if t.forwards.count > 1 { s += ", \(t.forwards.count - 1) more" }
-        if let j = t.jump { s += " via \(shortHost(j.host))" }
         return s
     }
 

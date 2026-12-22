@@ -667,7 +667,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) { content }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Look.card, in: RoundedRectangle(cornerRadius: 10))
+            .whiteCard(12)
     }
 }
 

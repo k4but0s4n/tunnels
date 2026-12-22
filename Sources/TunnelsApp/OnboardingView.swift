@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TunnelsCore
 
@@ -23,7 +24,7 @@ struct OnboardingView: View {
             steps
                 .frame(width: 240)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .background(Color.primary.opacity(0.03))
+                .background(Tint.side)
             Divider()
             main
         }
@@ -33,9 +34,7 @@ struct OnboardingView: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Image(systemName: "point.3.filled.connected.trianglepath.dotted")
-                .font(.system(size: 30))
-                .foregroundStyle(Color.accentColor)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56).accessibilityHidden(true)
                 .padding(.bottom, 4)
             step(1, "Bring your servers", active: true)
             step(2, "Make a tunnel", active: false)

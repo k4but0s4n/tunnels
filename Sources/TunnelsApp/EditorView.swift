@@ -361,11 +361,13 @@ struct EditorView: View {
 
                 sidebar
                     .frame(width: 280)
+                    .background(Tint.side)
             }
             Divider()
             bottomBar
         }
         .frame(height: 720)
+        .toggleStyle(SwitchRow())
         .navigationTitle(s.isNew ? "New tunnel" : "Edit \(s.name)")
         .sheet(isPresented: $pasting) {
             PasteCommandSheet { t, notes in
@@ -398,13 +400,8 @@ struct EditorView: View {
                 Text(s.isNew ? "New tunnel" : s.name.isEmpty ? "Edit tunnel" : s.name)
                     .font(.title2.weight(.semibold))
                 Spacer()
-                Button {
-                    pasting = true
-                } label: {
-                    Label("Paste ssh command…", systemImage: "doc.on.clipboard")
-                }
+                Button { pasting = true } label: { Tag("Paste ssh command…", .copy) }
                 .softButton()
-                .controlSize(.small)
                 .help("Fill this form from an ssh command you already use")
             }
             Picker("Kind", selection: Binding(get: { s.mainKind }, set: { s.mainKind = $0 })) {
@@ -414,7 +411,7 @@ struct EditorView: View {
             }
             .pickerStyle(.segmented)
             .labelsHidden()
-            .frame(maxWidth: 360)
+            .frame(maxWidth: 360, alignment: .leading)
         }
     }
 
@@ -455,7 +452,7 @@ struct EditorView: View {
                 HStack(spacing: 6) {
                     TextField("", text: $s.group, prompt: Text("Optional: Work, Home lab"))
                         .textFieldStyle(.roundedBorder)
-                        .help("Tunnels in a group show together in the panel and pause and resume together.")
+                        .help("Tunnels in a group show together and pause and resume together.")
                     let groups = model.groups
                     if !groups.isEmpty {
                         Menu {
@@ -492,7 +489,7 @@ struct EditorView: View {
             Field("User") {
                 TextField("", text: $s.user, prompt: Text("the name before @ in name@server"))
                     .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 300)
+                    .frame(maxWidth: 300, alignment: .leading)
             }
             Field("Key") {
                 Picker("", selection: $s.useAgent.animation()) {
@@ -501,7 +498,7 @@ struct EditorView: View {
                 }
                 .pickerStyle(.segmented)
                 .labelsHidden()
-                .frame(maxWidth: 300)
+                .frame(maxWidth: 300, alignment: .leading)
                 .help("An ssh agent holds keys for you: 1Password, Secretive (Secure Enclave), yubikey-agent…")
             }
             if s.useAgent {
@@ -555,7 +552,7 @@ struct EditorView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 300)
+                .frame(maxWidth: 300, alignment: .leading)
                 Button {
                     Task { await loadAgentKeys() }
                 } label: { Image(systemName: "arrow.clockwise") }
@@ -633,7 +630,7 @@ struct EditorView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(maxWidth: 320)
+                    .frame(maxWidth: 320, alignment: .leading)
                     HStack(spacing: 6) {
                         if s.checkKind == .web {
                             Picker("", selection: $s.checkHTTPS) {
@@ -716,7 +713,7 @@ struct EditorView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .frame(maxWidth: 360)
+                    .frame(maxWidth: 360, alignment: .leading)
                     ForEach(s.networks, id: \.self) { n in
                         HStack(spacing: 6) {
                             Image(systemName: "wifi").foregroundStyle(.secondary)
@@ -880,6 +877,7 @@ struct EditorView: View {
             Spacer()
             if s.busy { ProgressView().controlSize(.small) }
             Button("Cancel") { dismiss() }
+                .softButton()
                 .keyboardShortcut(.cancelAction)
             Button(s.isNew ? "Save and start" : "Save") { save() }
                 .prominentButton()
