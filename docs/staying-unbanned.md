@@ -70,6 +70,22 @@ its job. Relay shares don't share their connection.
 
 3 in 10 minutes keeps well under the usual fail2ban `maxretry` of 5.
 
+### 10 for servers on your own network
+
+A server on your own network gets **10 logins in 10 minutes** instead. Tunnels
+decides this from the address you typed alone, without looking it up:
+
+- private and loopback IPv4 addresses (`10.x`, `172.16.x` to `172.31.x`,
+  `192.168.x`, `127.x`), link-local `169.254.x`, and `100.64.x` to
+  `100.127.x` (Tailscale and carrier-grade NAT)
+- IPv6 `::1`, `fc00::/7` and `fe80::/10`
+- a name with no dot (`nas`), and names ending in `.local`, `.lan`,
+  `.internal`, `.intranet`, `.corp`, `.home`, `.lab`, `.localdomain` or
+  `.home.arpa`
+
+A route through a jump host waits for the stricter of the two limits. Two
+refused logins still stop a tunnel, whatever the address.
+
 ## 2 refused logins stop the tunnel
 
 If the server refuses the key twice within 10 minutes, the tunnel stops for

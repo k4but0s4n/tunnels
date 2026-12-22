@@ -28,10 +28,10 @@ final class HostKeyBudgetTests: XCTestCase {
 
     func testOtherServersHaveTheirOwnBudget() {
         let s = Supervisor()
-        for _ in 0..<3 { XCTAssertNil(s.reserveConnection(to: [ServerKey(host: "a", port: 22)])) }
-        XCTAssertNotNil(s.reserveConnection(to: [ServerKey(host: "a", port: 22)]))
-        XCTAssertNil(s.reserveConnection(to: [ServerKey(host: "a", port: 2222)]))
-        XCTAssertEqual(s.loginBudget(for: ServerKey(host: "b", port: 22)).used, 0)
+        for _ in 0..<3 { XCTAssertNil(s.reserveConnection(to: [ServerKey(host: "a.example.com", port: 22)])) }
+        XCTAssertNotNil(s.reserveConnection(to: [ServerKey(host: "a.example.com", port: 22)]))
+        XCTAssertNil(s.reserveConnection(to: [ServerKey(host: "a.example.com", port: 2222)]))
+        XCTAssertEqual(s.loginBudget(for: ServerKey(host: "b.example.com", port: 22)).used, 0)
     }
 }
 
