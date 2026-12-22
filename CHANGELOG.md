@@ -48,6 +48,7 @@ Tunnels for the Mac is now a full app, not only a menu.
   you look at another page or close the window.
 - A split waits for the first connection, so opening one early no longer
   costs a second login.
+- The menu's shortcut (⌃⌥T) opens the menu on macOS 27.
 
 ## [2.2.0] - 2026-12-21
 

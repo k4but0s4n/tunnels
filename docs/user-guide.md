@@ -545,7 +545,6 @@ Secretive setup) is imported this way, and so is a pasted command with
 
 ## Test connection
 
-
 **Test connection** in the editor, or **Test connection…** in a tunnel's
 **⋯** menu, runs
 the steps in order and stops at the first one that fails:

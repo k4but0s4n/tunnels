@@ -8,7 +8,7 @@ struct PanelView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var terminal = TerminalModel.shared
     /// The row that shows its buttons.
-    @State var opened: UUID?
+    @State private var opened: UUID?
 
     private var needsYou: [Tunnel] { model.tunnels.filter { model.state($0.id).isFailed } }
 

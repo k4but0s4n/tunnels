@@ -196,7 +196,6 @@ struct MenuBarLabel: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        if DemoShots.on { MainActor.assumeIsolated { NSApp.setActivationPolicy(.regular); DemoShots.run() }; return } // TEMPORARY
         // Started at login, Tunnels stays in the menu bar.
         if let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication),
            e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) {
@@ -215,7 +214,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Updates.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }
         MainActor.assumeIsolated { PanelHotkey.shared.start() }
-        MainActor.assumeIsolated { DemoShots.live() } // TEMPORARY
         // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
         // child is stopped (applicationWillTerminate), not left running.
         stopSources = [SIGTERM, SIGINT, SIGHUP].map { sig in
