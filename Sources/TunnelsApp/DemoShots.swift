@@ -44,7 +44,7 @@ enum DemoShots {
         paint(term.tabs[0])
         await wait(0.6); await shot(w, "\(look)-03-terminal")
         nav.go(.terminal); await wait(0.8); await shot(w, "\(look)-04-terminal-start")
-        HostsModel.shared.newHost(); await wait(0.8); await shot(w, "\(look)-05-new-host"); HostsModel.shared.cancel()
+        HostsModel.shared.newHost(from: QuickHost(user: "deploy", host: "", port: 22)); await wait(0.8); await shot(w, "\(look)-05-new-host"); HostsModel.shared.cancel()
         for (n, p) in [("06-shares", MainNav.Place.shares), ("07-files", .files), ("08-keys", .keys), ("09-snippets", .snippets), ("10-servers", .servers)] {
             nav.go(p); await wait(0.8); await shot(w, "\(look)-\(n)")
         }
@@ -101,6 +101,8 @@ enum DemoShots {
     // MARK: Made-up data
 
     private static func fill() {
+        // Never the servers really running on this Mac.
+        LocalServer.scan = { [LocalServer(port: 3000, pid: 4242, program: "node")] }
         let now = Date(), h = 3600.0
         let key = "~/.ssh/id_ed25519"
         func t(_ name: String, _ host: String, _ user: String, _ local: Int, _ remote: Int, _ group: String, service: String? = nil, jump: Bool = false) -> Tunnel {
