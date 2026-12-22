@@ -408,6 +408,12 @@ public enum TabReconnect {
         case now
     }
 
+    /// The exit code in what `waitpid` gives: 255 from 65280, as a shell
+    /// would say it, with 128 and the signal's number for a killed program.
+    public static func exitCode(waitStatus s: Int32) -> Int32 {
+        s & 0x7f == 0 ? (s >> 8) & 0xff : 128 + (s & 0x7f)
+    }
+
     public static func decide(exitCode: Int32?, wasConnected: Bool, tries: Int, online: Bool) -> Decision {
         guard exitCode == 255, wasConnected, tries < maxTries else { return .no }
         return online ? .now : .whenOnline

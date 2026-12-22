@@ -7,7 +7,7 @@ import SwiftUI
 enum Glyph: String {
     case tunnel, terminal, share, files, host, key, snippets, shield, gear, sliders, plus, search, check, retry, pause, warning, open, copy,
          split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, log, edit, enter, play, more,
-         lock, clock, offline, bolt, qr, trash, download
+         lock, clock, offline, bolt, qr, trash, download, grip
 
     private var shapes: String {
         switch self {
@@ -53,6 +53,7 @@ enum Glyph: String {
         case .bolt: return #"<path d="M13 3 5 13.500h6L10.500 21 19 10h-6.500z"/>"#
         case .qr: return #"<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2M20 14v.01M20 18v2h-4M14 20v.01"/>"#
         case .trash: return #"<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>"#
+        case .grip: return #"<path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/>"#
         case .download: return #"<path d="M12 4v11"/><path d="m7.500 11 4.500 4.500 4.500-4.500"/><path d="M5 20h14"/>"#
         }
     }

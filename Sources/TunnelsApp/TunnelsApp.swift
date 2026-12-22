@@ -217,7 +217,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
         // child is stopped (applicationWillTerminate), not left running.
         stopSources = [SIGTERM, SIGINT, SIGHUP].map { sig in
-            signal(sig, SIG_IGN)
+            // Handled, not ignored: a program started from here would inherit
+            // that, and a session's ssh could then not be told to end.
+            signal(sig) { _ in }
             let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             s.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
             s.resume()

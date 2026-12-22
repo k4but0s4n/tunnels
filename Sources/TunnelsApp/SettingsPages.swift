@@ -16,9 +16,6 @@ struct SettingsSidebar: View {
         case .general: return .sliders
         case .appearance: return .look
         case .shortcuts: return .keyboard
-        case .notifications: return .bell
-        case .terminal: return .terminal
-        case .sharing: return .share
         case .openWith: return .open
         case .keys: return .key
         case .agents: return .spark
@@ -84,9 +81,6 @@ struct SettingsContent: View {
         case .general: GeneralPage()
         case .appearance: AppearancePage()
         case .shortcuts: ShortcutsPage()
-        case .notifications: NotificationsPage()
-        case .terminal: TerminalSettingsPage()
-        case .sharing: SharingPage()
         case .openWith: OpenWithSettings()
         case .keys: KeysSettings()
         case .agents: AgentSettings()
@@ -175,11 +169,20 @@ struct SetSwitch: View {
 
 private struct GeneralPage: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var updates = Updates.shared
 
     var body: some View {
         SetGroup("Starting") {
             SetSwitch("Open at login", "Your tunnels come up when you log in, without opening the window", last: true,
                       on: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
+        }
+        SetGroup("Notifications") {
+            SetSwitch("When a tunnel stops for good", "A refused key, a changed server identity, or a port that's taken", on: $model.notifyStops)
+            SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", last: !updates.isOn, on: $model.notifyBack)
+            if updates.isOn {
+                SetSwitch("When an update is available", "Once per version, and a quiet line in the menu, instead of a window popping up", last: true,
+                          on: Binding(get: { updates.notifyUpdates }, set: { updates.notifyUpdates = $0 }))
+            }
         }
         SetGroup("Your tunnel list") {
             SetRow("Import tunnels", "From a file made with Export. They start paused.") { Button("Import…") { TunnelFiles.importList() }.buttonStyle(.pill()) }
@@ -225,7 +228,8 @@ private struct AppearancePage: View {
             .padding(20)
             .frame(maxWidth: .infinity)
         }
-        SetGroup("Terminal") { TerminalLookRows() }
+        ThemeGallery()
+        SetGroup("Terminal text and sessions") { TerminalTextRows() }
         SetGroup("Where Tunnels shows up") {
             SetSwitch("Menu bar icon", "Status at a glance, and quick switches", on: $presence.menuIcon)
             SetRow("Dock icon", "So you can always reach the window, even when the menu bar is full",
@@ -247,8 +251,117 @@ private struct AppearancePage: View {
     }
 }
 
-/// The terminal's own theme and font. They never change the app's look.
-private struct TerminalLookRows: View {
+/// The terminal's themes, each shown in its own colours. A theme never
+/// changes the app's look.
+private struct ThemeGallery: View {
+    private enum Shown: String, CaseIterable { case all = "All", dark = "Dark", light = "Light" }
+
+    @ObservedObject private var model = TerminalModel.shared
+    @State private var shown = Shown.all
+
+    private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 4)
+
+    var body: some View {
+        let own = TerminalTheme.own.filter { shown == .all || $0.isDark == (shown == .dark) }
+        let dark = shown == .light ? [] : TerminalTheme.dark
+        let light = shown == .dark ? [] : TerminalTheme.light
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Text("Terminal theme").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Text("\(1 + own.count + dark.count + light.count) themes").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                HStack(spacing: 0) { ForEach(Shown.allCases, id: \.self) { choice($0) } }
+                    .padding(2).background(Tint.well, in: Capsule())
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                LazyVGrid(columns: columns, spacing: 16) {
+                    tile(TerminalTheme.sameAsApp, [.appLight, .appDark])
+                    ForEach(own) { tile($0.name, [$0]) }
+                }
+                if !dark.isEmpty { section("Dark", dark) }
+                if !light.isEmpty { section("Light", light) }
+            }
+            .padding(EdgeInsets(top: 18, leading: 18, bottom: 16, trailing: 18))
+            .whiteCard()
+            Text("Only the terminal text area. The menu and windows never change with it. A host can have its own theme.")
+                .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func choice(_ c: Shown) -> some View {
+        Button { shown = c } label: {
+            Text(c.rawValue).font(.system(size: 12, weight: shown == c ? .semibold : .regular)).foregroundStyle(Tint.text)
+                .padding(.horizontal, 12).frame(height: 24)
+                .background { if shown == c { Capsule().fill(Tint.segment).shadow(color: .black.opacity(0.16), radius: 1, y: 1) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Show \(c.rawValue.lowercased()) themes")
+        .accessibilityAddTraits(shown == c ? .isSelected : [])
+    }
+
+    @ViewBuilder private func section(_ title: String, _ list: [TerminalTheme]) -> some View {
+        Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).accessibilityAddTraits(.isHeader)
+        LazyVGrid(columns: columns, spacing: 16) { ForEach(list) { tile($0.name, [$0]) } }
+    }
+
+    private func tile(_ name: String, _ halves: [TerminalTheme]) -> some View {
+        let on = model.themeName == name
+        return Button { model.themeName = name } label: {
+            VStack(spacing: 7) {
+                HStack(spacing: 0) { ForEach(halves) { ThemeSample(theme: $0) } }
+                    .frame(height: 72)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).inset(by: on ? -3 : -1)
+                        .strokeBorder(on ? Tint.blue : Tint.edge, lineWidth: on ? 3 : 1))
+                HStack(spacing: 4) {
+                    if on { Icon(.check, 13, weight: 2.6).foregroundStyle(Tint.blue) }
+                    Text(name).font(.system(size: 12.5, weight: on ? .semibold : .regular)).lineLimit(1)
+                }
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(name)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+/// A few words and the six colours of a theme.
+private struct ThemeSample: View {
+    let theme: TerminalTheme
+
+    private func color(_ hex: String) -> Color {
+        let c = TerminalTheme.rgb(hex) ?? (0, 0, 0)
+        return Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+    }
+
+    private func word(_ t: String, _ hex: String) -> Text { Text(t).foregroundColor(color(hex)) }
+
+    var body: some View {
+        let a = theme.ansi, fg = theme.foreground
+        // Drawn at its own width and cut off, like a terminal's edge.
+        Color.clear
+            .overlay(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 3) {
+                    word("web-1", a[2]).fontWeight(.semibold) + word(" ~/app", a[4]) + word(" $ ls", fg)
+                    word("src", a[6]) + word(" README", fg) + word(" run", a[3])
+                }
+                .font(.system(size: 10, design: .monospaced))
+                .fixedSize()
+            }
+            .overlay(alignment: .bottom) {
+                HStack(spacing: 4) { ForEach(1..<7, id: \.self) { Capsule().fill(color(a[$0])).frame(height: 5) } }
+            }
+            .padding(.vertical, 10).padding(.horizontal, 10)
+            .background(color(theme.background))
+            .clipped()
+    }
+}
+
+/// The terminal's font, and whether sessions stay on the server.
+private struct TerminalTextRows: View {
     @ObservedObject private var model = TerminalModel.shared
 
     private var fontWords: String {
@@ -256,16 +369,7 @@ private struct TerminalLookRows: View {
     }
 
     var body: some View {
-        SetRow("Terminal theme", "Only the terminal text area. The menu and windows never change with it.") {
-            PickMenu(model.themeName) {
-                Picker("Terminal theme", selection: $model.themeName) {
-                    Text(TerminalTheme.sameAsApp).tag(TerminalTheme.sameAsApp)
-                    ForEach(TerminalTheme.all) { Text($0.name).tag($0.name) }
-                }
-                .pickerStyle(.inline).labelsHidden()
-            }
-        }
-        SetRow("Font", last: true) {
+        SetRow("Font") {
             PickMenu(fontWords) {
                 Picker("Size", selection: $model.fontSize) {
                     ForEach(Array(stride(from: TerminalFont.sizes.lowerBound, through: TerminalFont.sizes.upperBound, by: 1)), id: \.self) {
@@ -280,7 +384,16 @@ private struct TerminalLookRows: View {
                 .pickerStyle(.inline).labelsHidden()
             }
         }
+        SetRow("Keep sessions", "Joins the session \"\(Reattach.sessionName)\" on the server when tmux or zellij is there, so lost Wi-Fi loses nothing. A host can have its own choice.",
+               last: true) {
+            PickMenu(words(model.reattach)) {
+                Picker("Keep sessions", selection: $model.reattach) { ForEach(Reattach.allCases, id: \.self) { Text(words($0)).tag($0) } }
+                    .pickerStyle(.inline).labelsHidden()
+            }
+        }
     }
+
+    private func words(_ r: Reattach) -> String { r == .off ? "New each time" : "Keep with \(r.rawValue)" }
 }
 
 /// A small picture of the window in a look.
@@ -329,7 +442,7 @@ private struct LookTile: View {
     }
 }
 
-// MARK: - Shortcuts, notifications, terminal, sharing
+// MARK: - Shortcuts
 
 private struct ShortcutsPage: View {
     @EnvironmentObject private var model: AppModel
@@ -377,50 +490,6 @@ private struct ShortcutsPage: View {
     }
 }
 
-private struct NotificationsPage: View {
-    @EnvironmentObject private var model: AppModel
-    @ObservedObject private var updates = Updates.shared
-
-    var body: some View {
-        SetGroup("Tell me") {
-            SetSwitch("When a tunnel stops for good", "A refused key, a changed server identity, or a port that's taken", on: $model.notifyStops)
-            SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", last: !updates.isOn, on: $model.notifyBack)
-            if updates.isOn {
-                SetSwitch("When an update is available", "Once per version, and a quiet line in the menu, instead of a window popping up", last: true,
-                          on: Binding(get: { updates.notifyUpdates }, set: { updates.notifyUpdates = $0 }))
-            }
-        }
-    }
-}
-
-private struct TerminalSettingsPage: View {
-    @ObservedObject private var model = TerminalModel.shared
-
-    var body: some View {
-        SetGroup("Sessions") {
-            SetRow("Keep sessions", "Each one joins the session \"\(Reattach.sessionName)\" on the server when tmux or zellij is there, so a closed session or lost Wi-Fi loses nothing. A host can have its own choice.",
-                   last: true) {
-                PickMenu(words(model.reattach)) {
-                    Picker("Keep sessions", selection: $model.reattach) { ForEach(Reattach.allCases, id: \.self) { Text(words($0)).tag($0) } }
-                        .pickerStyle(.inline).labelsHidden()
-                }
-            }
-        }
-        SetGroup("Text") { TerminalLookRows() }
-    }
-
-    private func words(_ r: Reattach) -> String { r == .off ? "New each time" : "Keep with \(r.rawValue)" }
-}
-
-private struct SharingPage: View {
-    @EnvironmentObject private var model: AppModel
-    var body: some View {
-        SetGroup("While a link is live") {
-            SetSwitch("Keep the Mac awake while sharing", "It won't go to sleep by itself. The screen can still turn off.", last: true, on: $model.keepAwakeWhileSharing)
-        }
-    }
-}
-
 // MARK: - Advanced and About
 
 private struct AdvancedPage: View {
@@ -429,6 +498,10 @@ private struct AdvancedPage: View {
     @State private var cli = CommandLineTool.status()
 
     var body: some View {
+        SetGroup("Sharing") {
+            SetSwitch("Keep the Mac awake while sharing", "It won't go to sleep by itself while a link is live. The screen can still turn off.", last: true,
+                      on: $model.keepAwakeWhileSharing)
+        }
         SetGroup("Command line") {
             SetRow("The tunnels command", cli.installed ? "It " + cli.text : cli.text, last: !(cli.installed && !cli.inPath)) {
                 if cli.installed {

@@ -85,7 +85,7 @@ struct MainWindow: View {
         case .tunnels: TunnelsPage()
         case .terminal: TerminalStartPage()
         case .session:
-            if let tab = terminal.current { SessionPage(tab: tab).id(tab.id) } else { TerminalStartPage() }
+            if let tab = terminal.current, let l = terminal.layout(with: tab) { LayoutPage(layout: l).id(l.id) } else { TerminalStartPage() }
         case .shares: SharesPage()
         case .files: FilesPage()
         case .keys: KeychainPage()
@@ -180,7 +180,7 @@ private struct Sidebar: View {
                     row(.tunnel, "Tunnels", model.upLine, .tunnels)
                     row(.terminal, "Terminal", open == 0 ? "" : "\(open) open", .terminal)
                     if !terminal.tabs.isEmpty {
-                        VStack(spacing: 2) { ForEach(terminal.tabs) { SessionRow(tab: $0) } }.padding(.leading, 14)
+                        SessionList().padding(.leading, 14)
                     }
                     row(.share, "Shared links", live == 0 ? "" : "\(live) live", .shares)
                     row(.files, "Files", "", .files)
@@ -211,11 +211,45 @@ private struct Sidebar: View {
     }
 }
 
-/// An open session under Terminal: its dot, its name, and what it is doing.
+/// The open sessions under Terminal; those shown together are in one box.
+private struct SessionList: View {
+    @ObservedObject private var terminal = TerminalModel.shared
+
+    /// Row by row, as one reads the view.
+    private func inRows(_ l: PaneLayout) -> [UUID] {
+        let r = l.miniature()
+        return l.sessions.sorted { a, b in
+            guard let a = r[a], let b = r[b] else { return false }
+            return (a.y, a.x) < (b.y, b.x)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 2) {
+            ForEach(terminal.layouts) { l in
+                let tabs = inRows(l).compactMap { terminal.tab($0) }
+                if l.isSplit {
+                    VStack(spacing: 0) { ForEach(tabs) { SessionRow(tab: $0, split: l) } }
+                        .padding(3)
+                        .background(Tint.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                        .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Tint.line))
+                        .accessibilityElement(children: .contain)
+                        .accessibilityLabel("Shown together")
+                } else {
+                    ForEach(tabs) { SessionRow(tab: $0) }
+                }
+            }
+        }
+    }
+}
+
+/// An open session: its dot, its name, its server, and what it is doing.
 private struct SessionRow: View {
     @ObservedObject var tab: TerminalTab
+    var split: PaneLayout?
     @ObservedObject private var terminal = TerminalModel.shared
     @ObservedObject private var nav = MainNav.shared
+    @ObservedObject private var drag = PaneDrag.shared
     @State private var over = false
 
     private var on: Bool { nav.place == .session && terminal.selected == tab.id }
@@ -223,35 +257,42 @@ private struct SessionRow: View {
     private func select() {
         terminal.selected = tab.id
         nav.go(.session)
-        if tab.ownWindow { terminal.raiseWindow(tab.id) }
+        if terminal.isInOwnWindow(tab) { terminal.raiseWindow(tab) }
     }
 
     var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
+        let taken = drag.session == tab.id
         Button(action: select) {
-            HStack(spacing: 9) {
-                Dot(on: tab.phase == .connected, busy: tab.phase == .connecting)
+            HStack(alignment: .top, spacing: 9) {
+                Dot(on: tab.phase == .connected, busy: tab.phase == .connecting).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tab.title).font(.system(size: 13, weight: on ? .semibold : .medium)).foregroundStyle(Tint.text)
-                    Text(tab.subtitle).font(.system(size: 11.5)).foregroundStyle(Tint.dim)
+                    Text(tab.hostname).font(.system(size: 11.5)).foregroundStyle(Tint.dim)
+                    if !tab.subtitle.isEmpty { Text(tab.subtitle).font(.system(size: 11)).foregroundStyle(Tint.dim) }
                 }
                 .lineLimit(1)
-                Spacer(minLength: over ? 22 : 0)
+                Spacer(minLength: over && split == nil ? 22 : 0)
+                if let split { SplitPicture(layout: split, session: tab.id).opacity(over ? 0 : 1) }
             }
-            .padding(EdgeInsets(top: 5, leading: 14, bottom: 5, trailing: 10))
-            .frame(minHeight: 44)
-            .background(on ? Tint.selected : over ? Tint.text.opacity(0.05) : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .padding(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 10))
+            .background(on && !taken ? Tint.selected : over ? Tint.text.opacity(0.05) : .clear, in: shape)
+            .overlay { if taken { shape.strokeBorder(Tint.edge, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) } }
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .overlay(alignment: .trailing) {
+        .opacity(taken ? 0.55 : 1)
+        .overlay { DragSource(tab: tab, click: select).accessibilityHidden(true) }
+        .overlay(alignment: split == nil ? .trailing : .topTrailing) {
             if over {
                 Button { terminal.close(tab) } label: { Icon(.close, 13) }
-                    .buttonStyle(.round(.ghost, 22)).padding(.trailing, 6)
+                    .buttonStyle(.round(.ghost, 22)).padding(.trailing, 6).padding(.top, split == nil ? 0 : 3)
                     .help("Disconnect and close")
                     .accessibilityLabel("Close \(tab.title)")
             }
         }
         .onHover { over = $0 }
+        .help("Drag it onto another session to see both")
         .accessibilityValue(TerminalWords.state(tab.phase))
         .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu { SessionActions(tab: tab) }
@@ -297,8 +338,21 @@ struct WindowSetup: NSViewRepresentable {
                     MainActor.assumeIsolated { self?.place() }
                 })
             }
-            DispatchQueue.main.async { [weak self] in self?.place() }
+            // macOS puts them back when it lays out the title bar, such as for
+            // a new title: move them again whenever they were moved.
+            if let button = window.standardWindowButton(.closeButton), let box = button.superview?.superview {
+                for v in [button, box] {
+                    v.postsFrameChangedNotifications = true
+                    observers.append(NotificationCenter.default.addObserver(forName: NSView.frameDidChangeNotification, object: v, queue: nil) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.placeSoon() }
+                    })
+                }
+            }
+            placeSoon()
         }
+
+        /// After the layout that moved them is over.
+        private func placeSoon() { DispatchQueue.main.async { [weak self] in self?.place() } }
 
         func place() {
             guard let window, !window.styleMask.contains(.fullScreen) else { return }

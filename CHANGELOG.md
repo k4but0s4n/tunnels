@@ -54,8 +54,14 @@ Tunnels for the Mac is now a full app, not only a menu.
 
 - A session no longer ends when its view closes: sessions keep running while
   you look at another page or close the window.
-- A split waits for the first connection, so opening one early no longer
-  costs a second login.
+- Several sessions to one server that open or reconnect together log in once:
+  the others wait for the first and go over its connection. When that login
+  fails, they don't try too.
+- Closing a session ends its ssh, and so does quitting Tunnels; it stayed
+  connected in the background. When others go over its connection, it ends
+  with the last of them instead of cutting them off.
+- A session whose connection was lost opens again by itself, as it should
+  have; a refused login is never tried again by itself.
 - The menu's shortcut (⌃⌥T) opens the menu on macOS 27.
 
 ## [2.2.0] - 2026-12-21
