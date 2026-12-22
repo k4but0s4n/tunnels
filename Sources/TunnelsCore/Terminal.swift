@@ -519,7 +519,7 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         name: "One Dark", background: "#282c34", foreground: "#abb2bf", cursor: "#528bff",
         ansi: ["#282c34", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
                "#5c6370", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#ffffff"])
-    public static let light = TerminalTheme(
+    public static let plainLight = TerminalTheme(
         name: "Light", background: "#ffffff", foreground: "#1f2328", cursor: "#0969da",
         ansi: ["#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
                "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f"])
@@ -540,8 +540,6 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
     public static func named(_ name: String, dark: Bool) -> TerminalTheme {
         all.first { $0.name == name } ?? (dark ? .appDark : .appLight)
     }
-
-    public static let all: [TerminalTheme] = [.tunnels, .oneDark, .solarizedDark, .solarizedLight, .light]
 
     /// The theme called `name`, else Tunnels' own.
     public static func named(_ name: String) -> TerminalTheme { all.first { $0.name == name } ?? .tunnels }

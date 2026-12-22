@@ -56,7 +56,10 @@ final class AppWindowTests: XCTestCase {
     func testSettingsSearch() {
         XCTAssertEqual(SettingsPage.search(""), SettingsPage.allCases)
         XCTAssertEqual(SettingsPage.search("dock"), [.appearance])
-        XCTAssertEqual(SettingsPage.search("theme"), [.appearance, .terminal])
+        XCTAssertEqual(SettingsPage.search("theme"), [.appearance])
+        XCTAssertEqual(SettingsPage.search("notifications"), [.general])
+        XCTAssertEqual(SettingsPage.search("tmux"), [.appearance])
+        XCTAssertEqual(SettingsPage.search("sharing"), [.advanced])
         XCTAssertEqual(SettingsPage.search("zzz"), [])
         XCTAssertEqual(SettingsPage.find("menu bar icon").first?.item, "Menu bar icon")
         XCTAssertEqual(SettingsPage.find("menu bar icon").first?.page, .appearance)

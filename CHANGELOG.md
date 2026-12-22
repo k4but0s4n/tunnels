@@ -23,7 +23,13 @@ Tunnels for the Mac is now a full app, not only a menu.
   traffic, and the last 24 hours in words.
 - **⌘K finds anything**: hosts, tunnels, snippets, commands and settings.
   ⌃⌥K opens it from any app.
-- **Settings inside the window**, on 11 pages, with a search field.
+- **Split view for up to four sessions**, on the same server or different
+  ones: drag a session from the sidebar onto the left, right, top or bottom
+  half of another. Every edge between them can be moved.
+- **31 terminal themes**, dark and light, picked from a gallery that shows
+  each one's colours in **Settings › Appearance**.
+- Each session shows its server's address under its name.
+- **Settings inside the window**, on 8 pages, with a search field.
 - **Terminal's start page**: type a host, `user@server` or an ssh command,
   or pick a recent one. The sidebar shows each session's folder and what is
   running, and a session can move to a window of its own.
@@ -37,6 +43,8 @@ Tunnels for the Mac is now a full app, not only a menu.
   Dark, pick it again in Settings › Appearance.
 - The menu under the menu bar icon is for a glance and quick switches; a
   tunnel that needs you is at the top, with what to do.
+- **Split** opens a session of its own beside the current one, over the same
+  connection, instead of a second terminal inside it.
 - The terminal's theme is "Same as the app" unless you choose another, and
   it never changes the rest of Tunnels.
 - An ssh command with options after the server (`ssh deploy@db -p 2222`) is

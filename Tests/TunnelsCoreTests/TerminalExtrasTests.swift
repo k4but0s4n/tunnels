@@ -194,6 +194,9 @@ final class TerminalThemeTests: XCTestCase {
             for h in [t.background, t.foreground, t.cursor] + t.ansi { XCTAssertNotNil(TerminalTheme.rgb(h), "\(t.name) \(h)") }
             XCTAssertGreaterThanOrEqual(TerminalTheme.contrast(t.foreground, t.background), 4.5, "\(t.name): text must be readable")
         }
+        XCTAssertGreaterThanOrEqual(TerminalTheme.all.count, 20)
+        XCTAssertTrue(TerminalTheme.dark.allSatisfy(\.isDark))
+        XCTAssertFalse(TerminalTheme.light.contains(where: \.isDark))
         XCTAssertEqual(TerminalTheme.named("One Dark"), .oneDark)
         XCTAssertEqual(TerminalTheme.named("gone"), .tunnels)
         XCTAssertEqual(TerminalTheme.contrast("#000000", "#ffffff"), 21, accuracy: 0.01)

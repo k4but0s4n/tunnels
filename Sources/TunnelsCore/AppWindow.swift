@@ -99,7 +99,7 @@ public enum AppPresence {
 /// The settings pages, in the sidebar's order, and what is on each, for
 /// Search settings and ⌘K.
 public enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
-    case general, appearance, shortcuts, notifications, terminal, sharing, openWith, keys, agents, advanced, about
+    case general, appearance, shortcuts, openWith, keys, agents, advanced, about
 
     public var id: String { rawValue }
 
@@ -108,9 +108,6 @@ public enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .general: return "General"
         case .appearance: return "Appearance"
         case .shortcuts: return "Shortcuts"
-        case .notifications: return "Notifications"
-        case .terminal: return "Terminal"
-        case .sharing: return "Sharing"
         case .openWith: return "Open with"
         case .keys: return "Keys and logins"
         case .agents: return "AI agents"
@@ -122,18 +119,18 @@ public enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
     /// The settings on the page, as they are named there.
     public var items: [String] {
         switch self {
-        case .general: return ["Open at login", "Import tunnels", "Export tunnels", "Add servers from ~/.ssh/config"]
-        case .appearance: return ["Look: match the Mac, light or dark", "Terminal theme", "Font", "Menu bar icon", "Dock icon",
+        case .general: return ["Open at login", "Notifications: when a tunnel stops for good",
+                               "Notifications: when it's back after a long drop", "Notifications: when an update is available",
+                               "Import tunnels", "Export tunnels", "Add servers from ~/.ssh/config"]
+        case .appearance: return ["Look: match the Mac, light or dark", "Terminal theme", "Font and size",
+                                  "Keep sessions with tmux or zellij", "Menu bar icon", "Dock icon",
                                   "Clicking the menu bar icon"]
         case .shortcuts: return ["Open the menu from any app", "Quick share from any app", "Terminal from any app",
                                  "Shortcuts app and tunnels:// links"]
-        case .notifications: return ["When a tunnel stops for good", "When it's back after a long drop", "When an update is available"]
-        case .terminal: return ["Keep sessions with tmux or zellij", "Terminal theme", "Font and size"]
-        case .sharing: return ["Keep the Mac awake while sharing"]
         case .openWith: return ["Which app opens each service", "Offer new ports on the server"]
         case .keys: return ["Keys your tunnels use", "Keys with a passphrase", "Staying unbanned"]
         case .agents: return ["AI agents: Claude Code and MCP", "What agents may do"]
-        case .advanced: return ["The tunnels command", "Diagnostics for a bug report", "Show the tunnel list in Finder"]
+        case .advanced: return ["Keep the Mac awake while sharing", "The tunnels command", "Diagnostics for a bug report", "Show the tunnel list in Finder"]
         case .about: return ["Version", "Check for updates", "Check for updates automatically", "Documentation", "Report a problem"]
         }
     }

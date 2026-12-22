@@ -301,11 +301,11 @@ counted.
 host's name, `user@server` or a whole ssh command and press ↵, or pick a host
 below: the ones you used last, then those of your tunnels by group, the ones
 you saved, and the hosts in `~/.ssh/config`. Click one for its details,
-double-click to connect; a right-click also opens it as a split or shows its
-files.
+double-click to connect; a right-click also opens it beside the session you
+have open (**Open as a split**) or shows its files.
 
-A session opens in the same window, and is listed under **Terminal** with the
-folder it is in and what is running. It keeps running while you look at
+A session opens in the same window, and is listed under **Terminal** with its
+server's address, the folder it is in and what is running. It keeps running while you look at
 another page or close the window. A tunnel's **Terminal** button opens one on
 its server.
 
@@ -324,11 +324,31 @@ Above a session:
   `reboot`…) asks before it runs. Edit them under **Library › Snippets**. A
   project's `.tunnels.toml` can add its own (see
   [Project tunnels](projects.md#terminal-snippets)); those always ask.
-- **Split** shows a second terminal on the same server. Drag the divider to
-  resize (each side keeps at least a few columns) or double-click it to even
-  them out. Pressing **Split** again, or exiting the second shell, closes it.
+- **Split** opens another session on the same server beside this one, over the
+  same connection. See [Split view](#split-view).
 - **Find** (⌘F) searches the terminal and its scrollback.
 - The window button moves the session to a window of its own, and back.
+
+### Split view
+
+Up to four sessions fit in one view, on the same server or on different ones.
+Drag a session from the sidebar onto the one that's open: the half it will
+take turns blue, and it opens there when you let go. Drop on the left, right,
+top or bottom half. Without dragging, right-click a session and pick the one
+to show it beside.
+
+- Each session has its name and address above it. Drag that bar to move it
+  somewhere else in the view.
+- Drag the space between two sessions to resize them (each keeps at least a
+  few columns), or double-click it to make them the same size.
+- What you type goes to the session with the blue outline; click another to
+  switch. **Files**, **Ports**, **Snippets** and **Find** follow it.
+- The window button in a session's bar takes it out of the split, still
+  running. The cross ends it.
+- In the sidebar, sessions shown together are in one box, with a small
+  picture of where each one is.
+
+### Status and lost connections
 
 The strip below says how the session is connected and what it logged in with.
 
@@ -337,7 +357,7 @@ Tunnels offers to use that port on this Mac: **Forward and open** adds the
 forward to that server's tunnel and opens it. A session whose connection
 dropped because the Mac slept or changed Wi-Fi opens again by itself when the
 network is back (twice at most, and within the login limit); a shell you
-exited stays closed. **Settings › Terminal › Keep sessions** makes each one
+exited stays closed. **Settings › Appearance › Keep sessions** makes each one
 join the tmux or zellij session "tunnels" on the server (when it is there,
 else a plain shell), so a closed session loses nothing.
 
@@ -372,8 +392,11 @@ one and they all follow. **Known servers** lists `~/.ssh/known_hosts` with
 fingerprints, flags a server whose identity changed, and can forget one.
 
 The terminal's theme is **Same as the app** unless you pick another in
-**Settings › Appearance** (Tunnels, One Dark, Solarized Dark and Light,
-Light), next to its font and size. The terminal is
+**Settings › Appearance**: 31 of them, dark and light, each shown with its
+own colours, among them Dracula, Nord, Gruvbox, Tokyo Night, Catppuccin and
+Solarized. A host can have its own theme. The colours come from
+[iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)
+(MIT). The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
 
 ## Shortcuts and widgets
@@ -633,7 +656,7 @@ Tunnels notifies you only when it matters:
 
 Short drops that fix themselves never notify. When several tunnels stop at
 once, you get one notification for all of them. You can turn each kind of
-notification off in **Settings › Notifications**.
+notification off in **Settings › General**.
 
 ## Settings
 
@@ -642,16 +665,13 @@ settings on it, and ⌘K finds a single setting.
 
 | Page | What's there |
 | --- | --- |
-| **General** | **Open at login** (starts Tunnels without opening the window), **Import** and **Export** the tunnel list, with key paths but never the keys (see [Files](files.md#import-and-export)), and **Add servers from ~/.ssh/config**. |
-| **Appearance** | The look (match the Mac, light or dark), the terminal's theme and font, the menu bar icon, the Dock icon, and what a click on the menu bar icon does. |
+| **General** | **Open at login** (starts Tunnels without opening the window), which notifications you get, **Import** and **Export** the tunnel list, with key paths but never the keys (see [Files](files.md#import-and-export)), and **Add servers from ~/.ssh/config**. |
+| **Appearance** | The look (match the Mac, light or dark), the terminal's theme and font, keeping sessions with tmux or zellij, the menu bar icon, the Dock icon, and what a click on the menu bar icon does. |
 | **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
-| **Notifications** | When a tunnel stops for good, when it's back after a long drop, and when an update is available. |
-| **Terminal** | Keep sessions with tmux or zellij, theme, font and size. |
-| **Sharing** | Keep the Mac awake while sharing. |
 | **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |
 | **Keys and logins** | Every key your tunnels use, and whether each is ready, has a passphrase that is unlocked, or still needs unlocking. Agent keys show whether the agent offers them right now. |
 | **AI agents** | The command that connects Claude Code or another agent, and an example of the question you'll get. See [AI agents](agents.md). |
-| **Advanced** | **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
+| **Advanced** | **Keep the Mac awake while sharing**. **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
 | **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 
 When an update is available, a quiet line says so in the menu and in the
