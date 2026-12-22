@@ -80,7 +80,7 @@ struct AgentQuestionCard: View {
                 .textSelection(.enabled)
             VStack(spacing: 8) {
                 Button { answer(.once) } label: { Text("Allow once").fontWeight(.semibold).frame(maxWidth: .infinity) }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(.pill(.primary))
                     .keyboardShortcut(.defaultAction)
                 if request.canAlwaysAllow {
                     Button { answer(.always) } label: { Text("Always allow in this project").frame(maxWidth: .infinity) }

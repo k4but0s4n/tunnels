@@ -85,6 +85,17 @@ enum DemoShots {
     }
 
     private static func shot(_ w: NSWindow, _ name: String) async {
+        // The app may take pictures of its own windows without a permission.
+        typealias Take = @convention(c) (CGRect, UInt32, UInt32, UInt32) -> Unmanaged<CGImage>?
+        if let folder, let f = dlsym(dlopen(nil, RTLD_NOW), "CGWindowListCreateImage") {
+            let take = unsafeBitCast(f, to: Take.self)
+            // Only that window (8), without its shadow (1), at full size (8).
+            if let img = take(.null, 8, UInt32(w.windowNumber), 1 | 8)?.takeRetainedValue(), img.width > 100 {
+                try? NSBitmapImageRep(cgImage: img).representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: folder + "/\(name).png"))
+                print("saved (window)", name, img.width, img.height)
+                return
+            }
+        }
         guard let folder, let v = w.contentView?.superview ?? w.contentView else { return }
         v.layoutSubtreeIfNeeded()
         guard let rep = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { return }
@@ -104,7 +115,7 @@ enum DemoShots {
         // Never the servers really running on this Mac.
         LocalServer.scan = { [LocalServer(port: 3000, pid: 4242, program: "node")] }
         let now = Date(), h = 3600.0
-        let key = "~/.ssh/id_ed25519"
+        let key = NSHomeDirectory() + "/.ssh/id_ed25519"
         func t(_ name: String, _ host: String, _ user: String, _ local: Int, _ remote: Int, _ group: String, service: String? = nil, jump: Bool = false) -> Tunnel {
             Tunnel(name: name, host: host, user: user, keyPath: key,
                    forwards: [Forward(kind: .local, listenPort: local, targetPort: remote, web: service == nil ? .http : nil, service: service)],

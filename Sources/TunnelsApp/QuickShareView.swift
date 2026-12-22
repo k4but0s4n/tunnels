@@ -74,7 +74,7 @@ struct QuickShareView: View {
                         }
                         Spacer(minLength: 8)
                         Button("Share") { selected = s.port; share(s.port) }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(.pill(.primary))
                             .controlSize(.small)
                             .keyboardShortcut(on ? .defaultAction : nil)
                     }

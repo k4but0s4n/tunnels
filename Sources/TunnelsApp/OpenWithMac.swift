@@ -80,6 +80,8 @@ struct OpenWithSettings: View {
     @EnvironmentObject private var model: AppModel
     @State private var adding = false
 
+    private static func name(_ a: OpenWith.App) -> String { a.title + (AppModel.installed(a) ? "" : " (not installed)") }
+
     var body: some View {
             VStack(alignment: .leading, spacing: 16) {
                 Text("When you open a forward, Tunnels picks the app from what is listening on the server.")
@@ -92,14 +94,13 @@ struct OpenWithSettings: View {
                     ForEach(OpenWith.Service.allCases, id: \.self) { s in
                         Rule()
                         row(title: Text(s.title), found: Text(s.foundBy), opens: AnyView(
-                            Picker("Opens in", selection: binding(for: s)) {
-                                ForEach(OpenWith.choices(for: s), id: \.self) { a in
-                                    Text(a.title + (AppModel.installed(a) ? "" : " (not installed)")).tag(a)
+                            PickMenu(Self.name(binding(for: s).wrappedValue)) {
+                                Picker("Opens in", selection: binding(for: s)) {
+                                    ForEach(OpenWith.choices(for: s), id: \.self) { a in Text(Self.name(a)).tag(a) }
                                 }
+                                .pickerStyle(.inline).labelsHidden()
                             }
-                            .labelsHidden()
-                            .pickerStyle(.menu)
-                            .frame(width: 210)
+                            .frame(width: 210, alignment: .leading)
                             .accessibilityLabel("\(s.title) opens in")))
                     }
                     ForEach(model.openWith.rules) { r in

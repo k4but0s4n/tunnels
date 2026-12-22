@@ -167,7 +167,7 @@ struct Tag: View {
     var body: some View {
         HStack(spacing: 7) {
             if let glyph { Icon(glyph, 15) }
-            Text(text)
+            Text(text).fixedSize()
         }
     }
 }

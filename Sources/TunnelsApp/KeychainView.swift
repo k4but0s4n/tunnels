@@ -187,12 +187,12 @@ private struct KeyDetail: View {
                     } else if key.encrypted {
                         Text("Kept in your Mac's Keychain and given to ssh-agent, so you type it once. The private key stays in ~/.ssh and never leaves this Mac.")
                         Button("Add to Keychain…") { PassphraseTerminal.addToKeychain(key) }
-                            .controlSize(.small)
+                            .buttonStyle(.pill(.soft, 28))
                             .help("Opens Terminal to run ssh-add --apple-use-keychain: you type the passphrase there, never in Tunnels.")
                     } else {
                         Text("None. The key is protected by your Mac account (the file is readable only by you).")
                         Button("Add a passphrase…") { PassphraseTerminal.addPassphrase(key) }
-                            .controlSize(.small)
+                            .buttonStyle(.pill(.soft, 28))
                             .help("Opens Terminal to run ssh-keygen -p, then keeps the passphrase in your Keychain.")
                     }
                 }

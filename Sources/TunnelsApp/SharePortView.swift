@@ -106,13 +106,13 @@ struct SharePortView: View {
             HStack {
                 Spacer()
                 if let id = shared {
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Close") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
                     Button("Stop sharing") { model.pause(id); shared = nil; copied = false }
-                        .buttonStyle(.borderedProminent).tint(.red)
+                        .buttonStyle(.pill(.danger))
                 } else {
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
                     Button("Share") { share() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.pill(.primary))
                         .keyboardShortcut(.defaultAction)
                         .disabled(port == nil || (through == .server && server == nil))
                 }
@@ -155,8 +155,7 @@ struct SharePortView: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
         .disabled(shared != nil)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1)))
+        .whiteCard()
     }
 
     private func result(_ t: Tunnel) -> some View {
@@ -255,13 +254,14 @@ private struct OptionToggle: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(isOn: $isOn) {
+        HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
                 if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
+            Spacer()
+            Toggle(title, isOn: $isOn).toggleStyle(Switch())
         }
-        .toggleStyle(.switch)
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
 }
