@@ -9,6 +9,15 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed (terminal split)
+
+- The divider between split terminals is easy to see, and dragging it can
+  no longer hide a side: each keeps a minimum width. Double-click it to
+  even them out.
+- **Split** shows when it's on (blue, **Unsplit**) and turns it off again;
+  it no longer looked disabled. Closing the split ends the second terminal,
+  and exiting the second shell closes the split instead of ending the tab.
+
 ### Fixed
 
 - A `tunnels://` link (such as `tunnels://open`) no longer opens an empty
