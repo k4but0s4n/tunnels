@@ -254,109 +254,28 @@ private struct AppearancePage: View {
 /// The terminal's themes, each shown in its own colours. A theme never
 /// changes the app's look.
 private struct ThemeGallery: View {
-    private enum Shown: String, CaseIterable { case all = "All", dark = "Dark", light = "Light" }
-
     @ObservedObject private var model = TerminalModel.shared
-    @State private var shown = Shown.all
-
-    private let columns = Array(repeating: GridItem(.flexible(), spacing: 14), count: 4)
+    @State private var shown = ThemesShown.all
 
     var body: some View {
-        let own = TerminalTheme.own.filter { shown == .all || $0.isDark == (shown == .dark) }
-        let dark = shown == .light ? [] : TerminalTheme.dark
-        let light = shown == .dark ? [] : TerminalTheme.light
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 12) {
                 Text("Terminal theme").font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
-                Text("\(1 + own.count + dark.count + light.count) themes").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                HStack(spacing: 0) { ForEach(Shown.allCases, id: \.self) { choice($0) } }
-                    .padding(2).background(Tint.well, in: Capsule())
+                Text("\(shown.count) themes").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                ThemeFilter(shown: $shown)
             }
-            VStack(alignment: .leading, spacing: 12) {
-                LazyVGrid(columns: columns, spacing: 16) {
-                    tile(TerminalTheme.sameAsApp, [.appLight, .appDark])
-                    ForEach(own) { tile($0.name, [$0]) }
-                }
-                if !dark.isEmpty { section("Dark", dark) }
-                if !light.isEmpty { section("Light", light) }
-            }
-            .padding(EdgeInsets(top: 18, leading: 18, bottom: 16, trailing: 18))
-            .whiteCard()
+            ThemeGrid(shown: shown, columns: 4, gap: 14, rowGap: 16, spacing: 12,
+                      first: .init(name: TerminalTheme.sameAsApp, halves: [.appLight, .appDark], on: model.themeName == TerminalTheme.sameAsApp) {
+                          model.themeName = TerminalTheme.sameAsApp
+                      },
+                      chosen: model.themeName) { model.themeName = $0 }
+                .padding(EdgeInsets(top: 18, leading: 18, bottom: 16, trailing: 18))
+                .whiteCard()
             Text("Only the terminal text area. The menu and windows never change with it. A host can have its own theme.")
                 .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-    }
-
-    private func choice(_ c: Shown) -> some View {
-        Button { shown = c } label: {
-            Text(c.rawValue).font(.system(size: 12, weight: shown == c ? .semibold : .regular)).foregroundStyle(Tint.text)
-                .padding(.horizontal, 12).frame(height: 24)
-                .background { if shown == c { Capsule().fill(Tint.segment).shadow(color: .black.opacity(0.16), radius: 1, y: 1) } }
-                .contentShape(Capsule())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Show \(c.rawValue.lowercased()) themes")
-        .accessibilityAddTraits(shown == c ? .isSelected : [])
-    }
-
-    @ViewBuilder private func section(_ title: String, _ list: [TerminalTheme]) -> some View {
-        Text(title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).accessibilityAddTraits(.isHeader)
-        LazyVGrid(columns: columns, spacing: 16) { ForEach(list) { tile($0.name, [$0]) } }
-    }
-
-    private func tile(_ name: String, _ halves: [TerminalTheme]) -> some View {
-        let on = model.themeName == name
-        return Button { model.themeName = name } label: {
-            VStack(spacing: 7) {
-                HStack(spacing: 0) { ForEach(halves) { ThemeSample(theme: $0) } }
-                    .frame(height: 72)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).inset(by: on ? -3 : -1)
-                        .strokeBorder(on ? Tint.blue : Tint.edge, lineWidth: on ? 3 : 1))
-                HStack(spacing: 4) {
-                    if on { Icon(.check, 13, weight: 2.6).foregroundStyle(Tint.blue) }
-                    Text(name).font(.system(size: 12.5, weight: on ? .semibold : .regular)).lineLimit(1)
-                }
-            }
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(name)
-        .accessibilityAddTraits(on ? .isSelected : [])
-    }
-}
-
-/// A few words and the six colours of a theme.
-private struct ThemeSample: View {
-    let theme: TerminalTheme
-
-    private func color(_ hex: String) -> Color {
-        let c = TerminalTheme.rgb(hex) ?? (0, 0, 0)
-        return Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
-    }
-
-    private func word(_ t: String, _ hex: String) -> Text { Text(t).foregroundColor(color(hex)) }
-
-    var body: some View {
-        let a = theme.ansi, fg = theme.foreground
-        // Drawn at its own width and cut off, like a terminal's edge.
-        Color.clear
-            .overlay(alignment: .topLeading) {
-                VStack(alignment: .leading, spacing: 3) {
-                    word("web-1", a[2]).fontWeight(.semibold) + word(" ~/app", a[4]) + word(" $ ls", fg)
-                    word("src", a[6]) + word(" README", fg) + word(" run", a[3])
-                }
-                .font(.system(size: 10, design: .monospaced))
-                .fixedSize()
-            }
-            .overlay(alignment: .bottom) {
-                HStack(spacing: 4) { ForEach(1..<7, id: \.self) { Capsule().fill(color(a[$0])).frame(height: 5) } }
-            }
-            .padding(.vertical, 10).padding(.horizontal, 10)
-            .background(color(theme.background))
-            .clipped()
     }
 }
 

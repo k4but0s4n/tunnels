@@ -394,7 +394,11 @@ fingerprints, flags a server whose identity changed, and can forget one.
 The terminal's theme is **Same as the app** unless you pick another in
 **Settings › Appearance**: 31 of them, dark and light, each shown with its
 own colours, among them Dracula, Nord, Gruvbox, Tokyo Night, Catppuccin and
-Solarized. A host can have its own theme. The colours come from
+Solarized. A host can have its own theme: click it on the **Terminal** page,
+then **Theme** in its details. It changes at once, also in sessions that are
+open on that host, and **As in Settings** takes it back. For a server from
+`~/.ssh/config` or from a tunnel, picking a theme saves it as a host in
+Tunnels; your `~/.ssh/config` stays as it is. The colours come from
 [iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)
 (MIT). The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).

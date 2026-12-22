@@ -100,6 +100,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `TrustView.swift` | Meeting a new server, or a changed identity. |
 | `OnboardingView.swift` | The first run: picking servers from `~/.ssh/config`. |
 | `LogView.swift` | Log and history. |
+| `ThemePicker.swift` | The terminal themes as samples, for Settings and for one host. |
 | `SettingsPages.swift`, `KeysSettings.swift` | Settings, inside the window, and installing the command into `~/.local/bin`. The list of pages and what search finds is `SettingsPage` in TunnelsCore. |
 
 The bundle is put together by `scripts/build-app.sh`. It holds
