@@ -309,7 +309,11 @@ The rail on the left switches between **Hosts**, **Keys**, **Snippets** and
 **Known** hosts (⌘1 to ⌘4), and **Files** opens the current tab's files.
 Tabs sit in the title bar. The strip on the right of the terminal has
 **Files**, **Snippets**, **Ports** (what's listening on a tunnel's server),
-**Split**, **Find** and **Info** (how this tab is connected). Clicking a host
+**Split**, **Find** and **Info** (how this tab is connected). **Split** shows
+a second terminal on the same server; it turns blue and reads **Unsplit**
+while on, and pressing it again closes the second terminal. Drag the divider
+to resize (each side keeps at least a few columns) or double-click it to
+even them out; exiting the second shell closes the split. Clicking a host
 shows its settings; they close by themselves once it connects. **Keys** lists the keys in `~/.ssh` with
 their fingerprint, public key (**Copy public key**, **Install on a
 server…**) and what uses each one; **Generate key** makes an ed25519 key (or
