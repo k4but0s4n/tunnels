@@ -9,6 +9,44 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+Tunnels for the Mac is now a full app, not only a menu.
+
+### Added
+
+- **One window** with a sidebar: Tunnels, Terminal and its open sessions,
+  Shared links, Files, Keys, Snippets, Known servers and Settings. It opens
+  with the app (not at login), from the Dock and from the menu.
+- **A tunnel's details beside the list**: open it in its app, its address,
+  server, login and jump hosts, how many logins are left, each forward, its
+  traffic, and the last 24 hours in words.
+- **⌘K finds anything**: hosts, tunnels, snippets, commands and settings.
+  ⌃⌥K opens it from any app.
+- **Settings inside the window**, on 11 pages, with a search field.
+- **Terminal's start page**: type a host, `user@server` or an ssh command,
+  or pick a recent one. The sidebar shows each session's folder and what is
+  running, and a session can move to a window of its own.
+- **Where Tunnels shows up**: turn the menu bar icon off, keep the Dock icon
+  always, or let a click on the menu bar icon open the window.
+- Menus at the top of the screen, with ⌘N, ⇧⌘N, ⌘T, ⌘1 to ⌘4 and ⌃⌘S.
+
+### Changed
+
+- A new look, in light and dark, that follows your Mac. If you had picked
+  Dark, pick it again in Settings › Appearance.
+- The menu under the menu bar icon is for a glance and quick switches; a
+  tunnel that needs you is at the top, with what to do.
+- The terminal's theme is "Same as the app" unless you choose another, and
+  it never changes the rest of Tunnels.
+- An ssh command with options after the server (`ssh deploy@db -p 2222`) is
+  read in full.
+
+### Fixed
+
+- A session no longer ends when its view closes: sessions keep running while
+  you look at another page or close the window.
+- A split waits for the first connection, so opening one early no longer
+  costs a second login.
+
 ## [2.2.0] - 2026-12-21
 
 ### Changed

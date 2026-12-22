@@ -24,8 +24,8 @@ This installs the app and the `tunnels` command. Tunnels then updates itself. Or
 1. Download `Tunnels-VERSION.dmg` from the
    [Releases page](https://github.com/k4but0s4n/tunnels/releases).
 2. Open the DMG, then drag **Tunnels** onto **Applications**.
-3. Open Tunnels from Applications. It has no Dock icon: look for its icon in
-   the menu bar, at the top right of the screen.
+3. Open Tunnels from Applications. Its window opens, and its icon shows in the
+   menu bar, at the top right of the screen, for a quick look.
 
 The app is signed with a Developer ID certificate and notarized by Apple, so
 macOS opens it without a warning. To check that by hand:
