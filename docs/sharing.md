@@ -175,6 +175,6 @@ dev server. Every row has its own **Share** button:
 
 On the command line, `tunnels servers` lists the same dev servers.
 
-**Keep the Mac awake while sharing** (Settings › Sharing, on by default)
+**Keep the Mac awake while sharing** (Settings › Advanced, on by default)
 stops the Mac from going to sleep by itself while a share is up. The screen
 can still turn off.

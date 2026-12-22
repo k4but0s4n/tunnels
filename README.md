@@ -27,9 +27,10 @@ banned** by the server's fail2ban.
   [Omarchy](https://omarchy.org) a panel in the top bar.
 
 Both share one core, so the rules that keep you unbanned are the same code
-on both. One third-party library,
-[Sparkle](https://sparkle-project.org), for signed automatic updates on the
-Mac; no account, no telemetry. Current version: see [VERSION](VERSION) and the
+on both. Two third-party libraries,
+both on the Mac: [Sparkle](https://sparkle-project.org) for signed automatic
+updates and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the
+terminal; no account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
 <p align="center">
@@ -37,7 +38,7 @@ Mac; no account, no telemetry. Current version: see [VERSION](VERSION) and the
 </p>
 
 <p>
-<img src="docs/images/terminal.png" width="620" alt="A session on web-1 in the same window, with Files, Ports, Snippets, Split and Find above it">
+<img src="docs/images/terminal.png" width="620" alt="Four sessions in one view, each with its name and address, and boxed together in the sidebar">
 <img src="docs/images/menu.png" width="230" alt="The menu under the menu bar icon: how many tunnels are up, and a switch for each">
 </p>
 
@@ -184,3 +185,7 @@ change users would notice goes in [CHANGELOG.md](CHANGELOG.md). See
 
 [MIT](LICENSE). Anyone can use, change and redistribute Tunnels, also in
 closed apps, as long as the copyright notice and licence text stay with it.
+The terminal's themes are from
+[iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)
+(MIT); its notice is in
+[TerminalThemes.swift](Sources/TunnelsCore/TerminalThemes.swift).

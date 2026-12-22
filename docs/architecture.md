@@ -30,6 +30,8 @@ where the tests can reach it.
 | `SSHConfig.swift` | Reads `~/.ssh/config`, including `Include`, wildcards, `ProxyJump` and forwards. It never writes. |
 | `Validation.swift` | The checks run on save, and the preflight key check: does the key have a passphrase, and is it unlocked? |
 | `ControlSocket.swift` | The Unix socket server, used by the app, and the client, used by the command. |
+| `PaneLayout.swift` | Where up to four terminal sessions are in one view: dropping one on an edge, moving a divider, taking one out. |
+| `TerminalThemes.swift` | The ready-made terminal themes. |
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
@@ -139,6 +141,7 @@ only when its contents changed). That is what the bar plugin and
 | `ParsingTests.swift` | `~/.ssh/config`, JSON versions 1 and 2, validation and wording. |
 | `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |
 | `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
+| `PaneLayoutTests.swift` | Split view: every edge, never more than four, dividers that move on their own and leave every pane its least size, and a reopened session keeping its place. |
 | `VersionTests.swift` | The `VERSION` file and the code agree, and the version is semantic. |
 | `HostKeyBudgetTests.swift` | Reading a host key counts against the same login limit, and a known key is never replaced. |
 | `UptimeLogTests.swift` | The 24-hour history (short drops stay visible, a start isn't counted as down) and the Linux settings file. |
