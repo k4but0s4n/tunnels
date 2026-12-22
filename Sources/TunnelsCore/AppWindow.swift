@@ -206,6 +206,11 @@ extension Wording {
         }
     }
 
+    /// Whether to show how many logins are left. On your own network (10.x,
+    /// 192.168.x, nas.lan) nobody is about to ban you, so the count is only
+    /// noise. The limit itself stays.
+    public static func showsLogins(_ t: Tunnel) -> Bool { !ServerKey(host: t.host, port: t.port).isPrivate }
+
     /// "Logins left": "2 of 3, for 10 min".
     public static func loginsLeft(used: Int, limit: Int, freesAt: Date?, now: Date) -> String {
         let left = max(0, limit - used)

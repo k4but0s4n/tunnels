@@ -303,6 +303,11 @@ struct Fact: View {
     }
 }
 
+extension EnvironmentValues {
+    /// A page bar at the window's left edge, beside its three buttons.
+    @Entry var holdsWindowButtons = false
+}
+
 /// A page's title bar: the title, a dim line next to it, and its actions.
 struct PageBar<Actions: View>: View {
     let title: String
@@ -315,6 +320,7 @@ struct PageBar<Actions: View>: View {
     }
 
     @ObservedObject private var nav = MainNav.shared
+    @Environment(\.holdsWindowButtons) private var holdsButtons
 
     var body: some View {
         HStack(spacing: 8) {
@@ -328,7 +334,7 @@ struct PageBar<Actions: View>: View {
             actions
         }
         // With the sidebar hidden, the window's three buttons are here.
-        .padding(.leading, nav.sidebarHidden && !nav.inSettings ? 118 : 24)
+        .padding(.leading, holdsButtons ? 96 : nav.sidebarHidden && !nav.inSettings ? 118 : 24)
         .padding(.trailing, 16)
         .frame(height: 56)
         .background(WindowDrag())

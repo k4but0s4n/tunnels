@@ -99,6 +99,12 @@ final class AppWindowTests: XCTestCase {
         XCTAssertEqual(s([9, 2, 5, 30]), "Dropped 3 times, last at 2 h ago", "30 h ago is out of the day")
     }
 
+    func testLoginsAreNotShownOnYourOwnNetwork() {
+        func t(_ host: String) -> Tunnel { Tunnel(name: "t", host: host, user: "u", keyPath: "~/.ssh/id_ed25519", forwards: []) }
+        for h in ["10.0.4.12", "192.168.1.20", "172.16.0.5", "nas.lan", "hermes"] { XCTAssertFalse(Wording.showsLogins(t(h)), h) }
+        for h in ["203.0.113.7", "172.32.0.1", "web-1.example.com"] { XCTAssertTrue(Wording.showsLogins(t(h)), h) }
+    }
+
     func testLoginsLeft() {
         let now = Date()
         XCTAssertEqual(Wording.loginsLeft(used: 0, limit: 3, freesAt: nil, now: now), "3 of 3")

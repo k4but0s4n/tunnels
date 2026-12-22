@@ -288,7 +288,7 @@ struct TunnelDetails: View {
                 HStack(spacing: 6) {
                     Button { model.show(.terminal(tunnel.id)) } label: { Tag("Terminal", .terminal) }
                         .help(state.isUp ? "A shell on \(tunnel.host) over this tunnel's connection: no new login"
-                                         : "A shell on \(tunnel.host): one login, \(Wording.countsToward(model.supervisor.loginLimit(for: tunnel)))")
+                                         : "A shell on \(tunnel.host): one login" + (Wording.showsLogins(tunnel) ? ", \(Wording.countsToward(model.supervisor.loginLimit(for: tunnel)))" : ""))
                     Button { model.show(.terminalFiles(tunnel.id)) } label: { Tag("Files", .files) }
                         .help("Browse, upload and edit files on \(tunnel.host)")
                     Button { model.show(.share(tunnel.id)) } label: { Tag("Share", .share) }
@@ -369,7 +369,7 @@ struct TunnelDetails: View {
             Fact("Server", tunnel.host + (tunnel.port == 22 ? "" : ":\(String(tunnel.port))"))
             Fact("Login", "\(tunnel.user), with \(tunnel.keyDescription)")
             if !tunnel.jumpChain.isEmpty { Fact("Through", tunnel.jumpChain.map(\.host).joined(separator: " → ")) }
-            Fact("Logins left", Wording.loginsLeft(used: budget.used, limit: budget.limit, freesAt: budget.freesAt, now: model.now))
+            if Wording.showsLogins(tunnel) { Fact("Logins left", Wording.loginsLeft(used: budget.used, limit: budget.limit, freesAt: budget.freesAt, now: model.now)) }
         }
     }
 

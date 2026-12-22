@@ -211,6 +211,7 @@ final class AppModel: ObservableObject {
     }
 
     func show(_ d: Destination) {
+        PanelOpener.close()
         if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         guard let openWindow else { return }
         // A window that is already open does not appear again: raise it.
