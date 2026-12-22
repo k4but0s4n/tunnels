@@ -32,7 +32,9 @@ on both. One third-party library,
 Mac; no account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
-<img src="docs/media/demo.gif" width="640" alt="Demo: the panel with tunnels up and a new port on the server offered by itself; Quick share (⌃⌥S) gives a public link and a QR code; the requests inspector lists webhooks and replays one; ⌘K opens servers in terminal tabs that reuse the tunnel's login; Claude Code asks before it starts Staging DB">
+<p align="center">
+  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="480" alt="Demo: the panel with tunnels up and a new port on the server offered by itself; Quick share (⌃⌥S) gives a public link and a QR code; the requests inspector lists webhooks and replays one; ⌘K opens servers in terminal tabs that reuse the tunnel's login; Claude Code asks before it starts Staging DB"></a>
+</p>
 
 <p>
 <img src="docs/images/linux-panel.png" width="320" alt="Tunnels on Linux: the panel in the Omarchy bar, with five tunnels, their state and route">
