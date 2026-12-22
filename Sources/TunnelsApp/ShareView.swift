@@ -125,13 +125,13 @@ struct ShareView: View {
                 if let m = checkMessage { Text(m).font(.callout).fixedSize(horizontal: false, vertical: true) }
                 ForEach(problems, id: \.self) { p in
                     Label(p, systemImage: "exclamationmark.triangle.fill")
-                        .font(.callout).foregroundStyle(.orange)
+                        .font(.callout).foregroundStyle(Tint.amber)
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if check != nil && problems.isEmpty {
                     Label(mode == .proxy ? "The server is ready. Add the web server settings below." : "The server is ready.",
                           systemImage: "checkmark.circle.fill")
-                        .font(.callout).foregroundStyle(.green)
+                        .font(.callout).foregroundStyle(Tint.green)
                 }
             }
 
@@ -149,12 +149,12 @@ struct ShareView: View {
             if mode == .direct {
                 Label("Plain HTTP: anyone who finds \(publicURL) can open it, and nothing is encrypted on the way.",
                       systemImage: "exclamationmark.shield")
-                    .font(.callout).foregroundStyle(.orange)
+                    .font(.callout).foregroundStyle(Tint.amber)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             if let error {
-                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(.red)
+                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(Tint.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 

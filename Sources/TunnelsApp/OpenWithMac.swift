@@ -100,14 +100,14 @@ struct OpenWithSettings: View {
                                 }
                                 .pickerStyle(.inline).labelsHidden()
                             }
-                            .frame(width: 210, alignment: .leading)
+                            .frame(width: 236, alignment: .leading)
                             .accessibilityLabel("\(s.title) opens in")))
                     }
                     ForEach(model.openWith.rules) { r in
                         Rule()
                         row(title: Text(r.process ?? "Port \(String(r.port ?? 0))"), found: Text(r.foundBy), opens: AnyView(
                             HStack(spacing: 8) {
-                                Text(r.app.title).frame(width: 176, alignment: .leading)
+                                Text(r.app.title).frame(width: 202, alignment: .leading)
                                 Button {
                                     model.openWith.rules.removeAll { $0.id == r.id }
                                     model.saveOpenWith()
@@ -148,7 +148,7 @@ struct OpenWithSettings: View {
                 .lineLimit(1)
                 .truncationMode(.tail)
             opens.font(header ? .callout : .body).foregroundStyle(header ? .secondary : .primary)
-                .frame(width: 210, alignment: .leading)
+                .frame(width: 236, alignment: .leading)
         }
         .padding(.horizontal, 16).padding(.vertical, header ? 10 : 8)
     }

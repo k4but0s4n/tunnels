@@ -484,11 +484,11 @@ enum EventWords {
     static func symbol(_ k: EventKind) -> (String, Color) {
         switch k {
         case .started, .resumed: return ("play.circle", .secondary)
-        case .connected, .reconnected: return ("checkmark.circle.fill", .green)
-        case .dropped: return ("bolt.horizontal.circle", .orange)
-        case .refused, .failed: return ("exclamationmark.triangle.fill", .red)
+        case .connected, .reconnected: return ("checkmark.circle.fill", Tint.green)
+        case .dropped: return ("bolt.horizontal.circle", Tint.amber)
+        case .refused, .failed: return ("exclamationmark.triangle.fill", Tint.red)
         case .paused: return ("pause.circle", .secondary)
-        case .waiting: return ("hourglass", .orange)
+        case .waiting: return ("hourglass", Tint.amber)
         }
     }
 
@@ -543,13 +543,13 @@ struct Sparkline: View {
                     p.addLine(to: CGPoint(x: last.x, y: g.size.height))
                     p.closeSubpath()
                 }
-                .fill(Color.accentColor.opacity(0.1))
+                .fill(Tint.blueBack)
                 Path { p in
                     guard let first = points.first else { return }
                     p.move(to: first)
                     points.dropFirst().forEach { p.addLine(to: $0) }
                 }
-                .stroke(Color.accentColor, lineWidth: 1.6)
+                .stroke(Tint.blue, lineWidth: 1.6)
             }
         }
     }

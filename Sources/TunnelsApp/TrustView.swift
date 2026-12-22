@@ -61,7 +61,7 @@ struct TrustView: View {
             }
 
             if let error {
-                Label(error, systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.callout)
+                Label(error, systemImage: "xmark.octagon.fill").foregroundStyle(Tint.red).font(.callout)
             }
 
             HStack {

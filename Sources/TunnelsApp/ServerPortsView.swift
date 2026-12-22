@@ -49,7 +49,7 @@ struct ServerPortsView: View {
                     .padding(.vertical, 20)
             } else if let problem {
                 Label(problem, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.orange)
+                    .foregroundStyle(Tint.amber)
                     .fixedSize(horizontal: false, vertical: true)
             } else if let listing {
                 Text(Wording.serverPortsSummary(listing, host: tunnel.host)).font(.callout)
@@ -80,7 +80,7 @@ struct ServerPortsView: View {
             if let note {
                 Label(note, systemImage: "checkmark.circle.fill")
                     .font(.callout)
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Tint.green)
                     .fixedSize(horizontal: false, vertical: true)
             }
 

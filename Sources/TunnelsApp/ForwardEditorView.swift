@@ -138,7 +138,7 @@ struct ForwardEditorView: View {
             ForEach(problems.indices, id: \.self) { i in
                 Label(problems[i].message, systemImage: problems[i].isWarning ? "exclamationmark.circle" : "exclamationmark.triangle.fill")
                     .font(.callout)
-                    .foregroundStyle(problems[i].isWarning ? Color.secondary : Color.orange)
+                    .foregroundStyle(problems[i].isWarning ? Tint.dim : Tint.amber)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -196,7 +196,7 @@ struct ForwardEditorView: View {
                         HStack(spacing: 10) {
                             Text(container == c.container ? "✓" : "")
                                 .frame(width: 14)
-                                .foregroundStyle(Color.accentColor)
+                                .foregroundStyle(Tint.blue)
                             Text(c.container ?? "").font(.callout.weight(.medium))
                             Text(c.image ?? "").font(.caption.monospaced()).foregroundStyle(.secondary)
                             Spacer()
@@ -204,7 +204,7 @@ struct ForwardEditorView: View {
                         }
                         .padding(.horizontal, 10)
                         .padding(.vertical, 7)
-                        .background(container == c.container ? Color.accentColor.opacity(0.10) : Color.clear)
+                        .background(container == c.container ? Tint.blueBack : Color.clear)
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

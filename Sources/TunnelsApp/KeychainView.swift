@@ -270,7 +270,7 @@ struct GenerateKeySheet: View {
             Text(securityKey ? "Plug in your FIDO2 key. ssh-keygen will ask you to touch it."
                              : "Saved in ~/.ssh, readable only by you. Add a passphrase afterwards if you like, in Terminal.")
                 .font(.caption).foregroundStyle(.secondary)
-            if let p = problem ?? SSHKeys.nameProblem(name) { Text(p).font(.caption).foregroundStyle(.red) }
+            if let p = problem ?? SSHKeys.nameProblem(name) { Text(p).font(.caption).foregroundStyle(Tint.red) }
             HStack {
                 Spacer()
                 Button("Cancel") { dismiss() }
@@ -412,7 +412,7 @@ struct KeySetupView: View {
                 GridRow { Text("Server").foregroundStyle(.secondary); Text(resolved.address) }
                 GridRow {
                     Text("Logins this needs").foregroundStyle(.secondary)
-                    Text("2 of your \(left) left in 10 min").foregroundStyle(left < 2 ? .red : .primary)
+                    Text("2 of your \(left) left in 10 min").foregroundStyle(left < 2 ? Tint.red : Tint.text)
                 }
             }
             if !steps.isEmpty {
@@ -422,8 +422,8 @@ struct KeySetupView: View {
                             Group {
                                 switch s.state {
                                 case .running: ProgressView().controlSize(.small)
-                                case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-                                case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+                                case .done: Image(systemName: "checkmark.circle.fill").foregroundStyle(Tint.green)
+                                case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(Tint.red)
                                 }
                             }
                             .frame(width: 18)
@@ -581,9 +581,9 @@ struct KnownHostsPage: View {
                 TableColumn("Fingerprint") { e in Text(e.shortFingerprint).font(.caption.monospaced()).help(e.fingerprint) }
                 TableColumn("State") { e in
                     if isChanged(e) != nil {
-                        Label("Changed", systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                        Label("Changed", systemImage: "exclamationmark.triangle.fill").foregroundStyle(Tint.red)
                     } else {
-                        Label("Trusted", systemImage: "checkmark").foregroundStyle(.green)
+                        Label("Trusted", systemImage: "checkmark").foregroundStyle(Tint.green)
                     }
                 }
                 .width(110)

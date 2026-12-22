@@ -118,7 +118,7 @@ struct QuickShareView: View {
                     .fixedSize(horizontal: false, vertical: true)
             }
             if let error {
-                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(.red)
+                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(Tint.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -137,14 +137,14 @@ struct QuickShareView: View {
                 }
                 Text(url).font(.callout.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                 Label(copied ? "Link copied" : "Ready", systemImage: copied ? "checkmark.circle.fill" : "globe")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(Tint.green)
                 if let pw = t.sharePassword {
                     Text("Password: \(pw)").font(.caption.monospaced())
                 }
                 Text(t.stopsAt.map { Wording.stopsLine($0, now: model.now) } ?? "")
                     .font(.caption).foregroundStyle(.secondary)
             } else if case .failed(let m) = model.state(t.id) {
-                Label(m, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                Label(m, systemImage: "xmark.octagon.fill").foregroundStyle(Tint.red)
                     .fixedSize(horizontal: false, vertical: true)
             } else {
                 ProgressView()

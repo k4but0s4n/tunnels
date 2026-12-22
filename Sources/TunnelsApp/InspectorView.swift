@@ -102,7 +102,7 @@ struct InspectorView: View {
                 LazyVStack(spacing: 0) {
                     ForEach(shown) { e in
                         row(e)
-                            .background(e.id == current?.id ? Color.accentColor.opacity(0.12) : .clear)
+                            .background(e.id == current?.id ? Tint.blueBack : .clear)
                             .contentShape(Rectangle())
                             .onTapGesture { selected = e.id }
                         Divider().opacity(0.5)
@@ -245,9 +245,9 @@ struct StatusText: View {
 
     private var color: Color {
         switch status {
-        case 200..<400: return .green
-        case 400..<500: return .orange
-        default: return .red
+        case 200..<400: return Tint.green
+        case 400..<500: return Tint.amber
+        default: return Tint.red
         }
     }
 }
