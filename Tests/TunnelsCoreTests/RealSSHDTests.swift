@@ -251,6 +251,9 @@ final class RealSSHDTests: XCTestCase {
     /// limit.
     func testTerminalReusesTheTunnelsLogin() throws {
         var p = Policy()
+        // The test sshd is on 127.0.0.1, which counts as this Mac's own network;
+        // hold it to the public limit of 3 so the 4th login below must wait.
+        p.maxPrivateLoginAttempts = 3
         p.backoff = Backoff(steps: [0.5, 1])
         p.killGrace = 0.5
         let cm = dir.appendingPathComponent("cm").path
