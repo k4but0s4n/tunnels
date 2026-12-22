@@ -32,7 +32,7 @@ on both. One third-party library,
 Mac; no account, no telemetry. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
-<img src="docs/media/demo.gif" width="640" alt="Demo: an ssh command is pasted into New tunnel and every field fills in; then the panel shows three tunnels up, the server drops, all three show Reconnecting with a countdown, and they come back up by themselves with Service answers">
+<img src="docs/media/demo.gif" width="640" alt="Demo: the panel with tunnels up and a new port on the server offered by itself; Quick share (⌃⌥S) gives a public link and a QR code; the requests inspector lists webhooks and replays one; ⌘K opens servers in terminal tabs that reuse the tunnel's login; Claude Code asks before it starts Staging DB">
 
 <p>
 <img src="docs/images/linux-panel.png" width="320" alt="Tunnels on Linux: the panel in the Omarchy bar, with five tunnels, their state and route">
