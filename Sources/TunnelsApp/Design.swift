@@ -20,6 +20,8 @@ enum Tint {
     static let panel = pair(0xfafafc, 0x28292e, (0.94, 0.95))
     static let card = pair(0xffffff, 0x2c2d32)
     static let well = pair(0xf3f4f6, 0x2c2d32)
+    /// The picked part of a segmented choice.
+    static let segment = pair(0xffffff, 0x46474d)
     static let text = pair(0x1d1d1f, 0xf2f2f4)
     static let dim = pair(0x5f6068, 0xa9abb3)
     static let line = pair(0xe4e5e9, 0x36373c)

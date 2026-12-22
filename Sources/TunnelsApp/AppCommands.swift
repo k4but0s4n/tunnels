@@ -80,7 +80,9 @@ struct AppCommands: Commands {
     /// In a session: its text. Anywhere else: everything.
     private func find() {
         let terminal = TerminalModel.shared
-        if nav.place == .session, let tab = terminal.current, !nav.finding, !tab.ownWindow {
+        if let tab = terminal.inFront {
+            terminal.find(in: tab)
+        } else if nav.place == .session, let tab = terminal.current, !nav.finding, !terminal.isInOwnWindow(tab) {
             terminal.find(in: tab)
         } else {
             model.show(.quickConnect)

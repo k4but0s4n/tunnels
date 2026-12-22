@@ -75,6 +75,7 @@ final class TerminalExtrasTests: XCTestCase {
     func testTabsComeBackOnlyAfterALostConnection() {
         typealias R = TabReconnect
         XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 0, online: true), .now)
+        XCTAssertEqual([0, 0xff00, 0x0100, 15, 0x89].map { R.exitCode(waitStatus: $0) }, [0, 255, 1, 143, 137])
         XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 0, online: false), .whenOnline)
         XCTAssertEqual(R.decide(exitCode: 0, wasConnected: true, tries: 0, online: true), .no, "the person typed exit")
         XCTAssertEqual(R.decide(exitCode: 1, wasConnected: true, tries: 0, online: true), .no)

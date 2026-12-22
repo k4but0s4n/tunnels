@@ -37,18 +37,31 @@ enum TerminalWords {
 
 // MARK: - A session
 
-struct SessionPage: View {
-    @ObservedObject var tab: TerminalTab
+/// The sessions of one layout, under the name and the tools of the one that
+/// has the keyboard.
+struct LayoutPage: View {
+    let layout: PaneLayout
     /// Shown in a window of its own.
     var alone = false
+    @ObservedObject private var model = TerminalModel.shared
+
+    var body: some View {
+        if let tab = model.tab(layout.focus) { SessionPage(tab: tab, layout: layout, alone: alone) } else { Tint.window }
+    }
+}
+
+private struct SessionPage: View {
+    @ObservedObject var tab: TerminalTab
+    let layout: PaneLayout
+    let alone: Bool
     @ObservedObject private var model = TerminalModel.shared
     @ObservedObject private var nav = MainNav.shared
 
     private var title: some View {
-        PageBar(tab.title, tab.subtitle) {
+        PageBar(tab.title, tab.hostname) {
             tools
             if alone {
-                Button { model.bringBack(tab.id) } label: { Icon(.window, 16) }
+                Button { model.bringBack(layout.id) } label: { Icon(.window, 16) }
                     .buttonStyle(.round(.ghost, 32)).help("Move back into the main window").accessibilityLabel("Move back into the main window")
             } else {
                 Button { model.moveToOwnWindow(tab) } label: { Icon(.window, 16) }
@@ -63,40 +76,17 @@ struct SessionPage: View {
         VStack(spacing: 0) {
             title
             Rule()
-            if tab.ownWindow && !alone {
+            if model.ownWindows.contains(layout.id) && !alone {
                 EmptyNote(glyph: .window, title: "\(tab.title) is in its own window", text: "Close that window, or bring it back, to see it here again.") {
-                    Button("Bring it back") { model.bringBack(tab.id) }.buttonStyle(.pill(.primary, 32))
-                    Button("Show its window") { model.raiseWindow(tab.id) }.buttonStyle(.pill(.soft, 32))
+                    Button("Bring it back") { model.bringBack(layout.id) }.buttonStyle(.pill(.primary, 32))
+                    Button("Show its window") { model.raiseWindow(tab) }.buttonStyle(.pill(.soft, 32))
                 }
             } else {
-                screen
+                SessionPanes(layout: layout)
                 StatusStrip(tab: tab)
             }
         }
         .background(Tint.window)
-    }
-
-    @ViewBuilder private var screen: some View {
-        let back = model.background(for: tab.host.saved)
-        VStack(spacing: 12) {
-            if case .refused(let why) = tab.phase {
-                EmptyNote(glyph: .clock, title: "Not connected", text: why) {
-                    Button("Try again") { model.reconnect(tab, byHand: true) }.buttonStyle(.pill(.primary, 32))
-                    Button("Edit host") { HostActions.edit(tab.host) }.buttonStyle(.pill(.soft, 32))
-                }
-            } else {
-                SplitPanes(showsRight: tab.split, background: back) {
-                    TerminalPane(tab: tab, index: 0)
-                } right: {
-                    TerminalPane(tab: tab, index: 1)
-                }
-            }
-            ForEach(tab.offers, id: \.self) { PortOffer(tab: tab, port: $0) }
-        }
-        .padding(.horizontal, 24)
-        .padding(.vertical, 20)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(back)
     }
 
     /// The tools, with words when they fit and icons alone when they don't.
@@ -119,11 +109,11 @@ struct SessionPage: View {
             }
             .disabled(!AppModel.shared.tunnels.contains { $0.id == tab.host.server.id })
             SnippetTool(tab: tab, words: words)
-            ToolButton(glyph: .split, title: "Split", words: words, on: tab.split,
-                       help: tab.split ? "Close the second terminal" : "A second terminal on the same server, side by side") {
-                model.setSplit(tab, !tab.split)
+            ToolButton(glyph: .split, title: "Split", words: words,
+                       help: layout.isFull ? "Four sessions fit in one view" : "Another session on this server beside this one, over the same login") {
+                model.split(tab)
             }
-            .disabled(tab.phase != .connected && !tab.split)
+            .disabled(tab.phase != .connected || layout.isFull)
             ToolButton(glyph: .search, title: "Find", words: words, help: "Search this terminal and its scrollback (⌘F)") { model.find(in: tab) }
         }
         .padding(2)
@@ -228,7 +218,7 @@ struct HoverRow: ButtonStyle {
 }
 
 /// "web-1 just opened port 3000. Use it on this Mac at localhost:3000?"
-private struct PortOffer: View {
+struct PortOffer: View {
     @ObservedObject var tab: TerminalTab
     let port: Int
     var body: some View {
@@ -307,11 +297,22 @@ struct SessionActions: View {
 
     var body: some View {
         Button("New session on \(tab.title)") { model.open(tab.host); MainNav.shared.go(.session) }
-        Button(tab.split ? "Close the split" : "Split") { model.selected = tab.id; model.setSplit(tab, !tab.split) }
-            .disabled(tab.phase != .connected && !tab.split)
+        Button("Split") { model.split(tab) }.disabled(tab.phase != .connected || !model.hasRoom(beside: tab))
+        let others = model.tabs.filter { $0 !== tab && model.layout(with: $0)?.contains(tab.id) == false && model.hasRoom(beside: $0) }
+        if !others.isEmpty {
+            Menu("Show beside") {
+                ForEach(others) { o in
+                    Button(others.filter { $0.title == o.title }.count > 1 && !o.subtitle.isEmpty ? "\(o.title) (\(o.subtitle))" : o.title) {
+                        model.show(tab, beside: o)
+                        if model.isInOwnWindow(o) { model.raiseWindow(o) } else { MainNav.shared.go(.session) }
+                    }
+                }
+            }
+        }
+        if model.layout(with: tab)?.isSplit == true { Button("Take out of the split") { model.takeOut(tab) } }
         Button("Files") { model.showFiles(tab.host) }
-        if tab.ownWindow {
-            Button("Move back into the main window") { model.bringBack(tab.id) }
+        if model.isInOwnWindow(tab) {
+            Button("Move back into the main window") { model.bringBack(tab) }
         } else {
             Button("Move to its own window") { model.moveToOwnWindow(tab) }
         }
@@ -322,24 +323,27 @@ struct SessionActions: View {
     }
 }
 
-/// A session in a window of its own.
+/// A window of its own for a session, and those it is split with there.
 @MainActor
 final class SessionWindow: NSObject, NSWindowDelegate {
     private let window: NSWindow
-    private var id: UUID
+    private let layout: UUID
 
-    init(tab: TerminalTab) {
-        id = tab.id
-        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 600),
+    init(layout: UUID, title: String) {
+        self.layout = layout
+        window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 900, height: 560),
                           styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView], backing: .buffered, defer: false)
         super.init()
-        window.title = tab.title
+        window.title = title
         window.isReleasedWhenClosed = false
         window.contentMinSize = NSSize(width: 620, height: 360)
-        window.contentView = NSHostingView(rootView: SessionWindowView(window: self).environmentObject(AppModel.shared))
+        window.contentView = NSHostingView(rootView: SessionWindowView(id: layout) { [weak self] in self?.window.title = $0 }
+            .environmentObject(AppModel.shared))
         window.delegate = self
         window.center()
     }
+
+    var isKey: Bool { window.isKeyWindow }
 
     func show() {
         NSApp.activate()
@@ -354,22 +358,24 @@ final class SessionWindow: NSObject, NSWindowDelegate {
         window.close()
     }
 
-    func windowWillClose(_ notification: Notification) {
-        if let t = TerminalModel.shared.tab(in: self) { TerminalModel.shared.bringBack(t.id) }
-    }
+    func windowWillClose(_ notification: Notification) { TerminalModel.shared.bringBack(layout) }
 }
 
 private struct SessionWindowView: View {
-    let window: SessionWindow
+    let id: UUID
+    let named: (String) -> Void
     @ObservedObject private var model = TerminalModel.shared
     var body: some View {
+        let layout = model.layout(id)
         Group {
-            if let t = model.tab(in: window) { SessionPage(tab: t, alone: true).id(t.id).environment(\.holdsWindowButtons, true) } else { Tint.window }
+            if let layout { LayoutPage(layout: layout, alone: true).environment(\.holdsWindowButtons, true) } else { Tint.window }
         }
+        .overlay(alignment: .bottom) { ToastView() }
         .foregroundStyle(Tint.text)
         .tint(Tint.blue)
         .ignoresSafeArea()
         .background(WindowSetup().frame(width: 0, height: 0))
+        .onChange(of: layout.flatMap { model.tab($0.focus)?.title }) { _, t in if let t { named(t) } }
     }
 }
 
@@ -690,33 +696,67 @@ private struct HostDetails: View {
 /// the page only takes it off the screen.
 struct TerminalPane: NSViewRepresentable {
     @ObservedObject var tab: TerminalTab
-    let index: Int
+    /// It has the keyboard, among those shown with it.
+    let focused: Bool
 
     func makeNSView(context: Context) -> Holder { Holder() }
 
     func updateNSView(_ h: Holder, context: Context) {
-        h.hold(tab.panes.indices.contains(index) ? tab.panes[index] : nil, focus: index == 0)
+        h.tab = tab
+        h.hold(tab.pane)
+        h.focus(focused)
     }
 
     static func dismantleNSView(_ h: Holder, coordinator: ()) { h.letGo() }
 
     final class Holder: NSView {
+        weak var tab: TerminalTab?
         private weak var pane: NSView?
+        private var focused = false
+        private var watching: NSKeyValueObservation?
 
-        func hold(_ v: NSView?, focus: Bool) {
+        func hold(_ v: NSView?) {
             guard v !== pane || v?.superview !== self else { return }
             // Its terminal moved to another window while this one was going away.
-            if v != nil, v === pane, window == nil { return }
+            if v != nil, v === pane, window == nil || v?.superview is Holder { return }
             letGo()
             pane = v
+            focused = false
             guard let v else { return }
             v.frame = bounds
             v.autoresizingMask = [.width, .height]
             addSubview(v)
-            if focus {
-                DispatchQueue.main.async { [weak self, weak v] in
-                    guard let v, v.superview === self, !MainNav.shared.finding else { return }
-                    v.window?.makeFirstResponder(v)
+        }
+
+        /// Takes the keyboard when its session gets it.
+        func focus(_ on: Bool) {
+            defer { focused = on }
+            if on, !focused { takeKeyboard() }
+        }
+
+        private func takeKeyboard() {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let v = self.pane, v.superview === self, self.focused, !self.hasKeyboard, !MainNav.shared.finding else { return }
+                v.window?.makeFirstResponder(v)
+            }
+        }
+
+        private var hasKeyboard: Bool {
+            guard let pane, let r = window?.firstResponder as? NSView else { return false }
+            return r.isDescendant(of: pane)
+        }
+
+        /// A click in the terminal, or the keyboard, moved the focus here.
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Moving to another place in the view takes the keyboard away.
+            if window != nil, focused { takeKeyboard() }
+            watching = window?.observe(\.firstResponder) { [weak self] _, _ in
+                DispatchQueue.main.async {
+                    MainActor.assumeIsolated {
+                        guard let self, self.hasKeyboard, !self.focused, let tab = self.tab else { return }
+                        TerminalModel.shared.focus(tab)
+                    }
                 }
             }
         }
@@ -724,69 +764,5 @@ struct TerminalPane: NSViewRepresentable {
         func letGo() { if let p = pane, p.superview === self { p.removeFromSuperview() } }
 
         override func resizeSubviews(withOldSize oldSize: NSSize) { pane?.frame = bounds }
-    }
-}
-
-/// Two terminals side by side with a divider you can see and drag. Each
-/// side keeps at least `minSide` points, so neither can be dragged away;
-/// double-click the divider to share the width evenly again.
-private struct SplitPanes<Left: View, Right: View>: View {
-    let showsRight: Bool
-    let background: SwiftUI.Color
-    @ViewBuilder let left: Left
-    @ViewBuilder let right: Right
-    @State private var fraction: CGFloat = 0.5
-    @State private var start: CGFloat?
-    @State private var hovering = false
-    private let minSide: CGFloat = 180
-    private let grip: CGFloat = 12
-
-    init(showsRight: Bool, background: SwiftUI.Color, @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right) {
-        self.showsRight = showsRight
-        self.background = background
-        self.left = left()
-        self.right = right()
-    }
-
-    var body: some View {
-        GeometryReader { geo in
-            let usable = max(geo.size.width - grip, 1)
-            let lo = min(0.5, minSide / usable), hi = 1 - lo
-            let f = min(max(fraction, lo), hi)
-            HStack(spacing: 0) {
-                left.frame(width: showsRight ? usable * f : geo.size.width)
-                if showsRight {
-                divider
-                    .gesture(DragGesture(minimumDistance: 1)
-                        .onChanged { g in
-                            let s = start ?? f
-                            if start == nil { start = f }
-                            fraction = min(max(s + g.translation.width / usable, lo), hi)
-                        }
-                        .onEnded { _ in start = nil })
-                    .onTapGesture(count: 2) { fraction = 0.5 }
-                right.frame(width: usable * (1 - f))
-                }
-            }
-        }
-    }
-
-    private var divider: some View {
-        ZStack {
-            background
-            Rectangle()
-                // Grey reads on dark and light themes alike.
-                .fill(Color.gray.opacity(hovering || start != nil ? 0.95 : 0.6))
-                .frame(width: 2)
-                .padding(.vertical, 4)
-        }
-        .frame(width: grip)
-        .contentShape(Rectangle())
-        .onHover { inside in
-            hovering = inside
-            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
-        }
-        .help("Drag to resize, double-click to even out")
-        .accessibilityLabel("Split divider")
     }
 }
