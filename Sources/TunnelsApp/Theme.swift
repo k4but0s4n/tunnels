@@ -76,6 +76,9 @@ struct BringToFront: NSViewRepresentable {
             window.level = .floating
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
+            // macOS may keep another app active, and then no window becomes key,
+            // which is what the Dock icon otherwise follows.
+            DockPresence.shared.update()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { window.level = .normal }
         }
     }

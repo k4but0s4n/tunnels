@@ -55,6 +55,8 @@ enum DemoShots {
             app.show(.terminalFiles(t.id)); await wait(3)
             check("Files page has files", nav.place == .files && term.filesFor != nil && !(term.files(tab)?.items.isEmpty ?? true))
             if let w = main() { await shot(w, "live-files") }
+            // The first run also opens Welcome, and any open window keeps the Dock icon.
+            for w in NSApp.windows where w.identifier?.rawValue.hasPrefix("onboarding") == true { w.close() }
             main()?.performClose(nil); await wait(1)
             check("window closed", main() == nil)
             check("no Dock icon now", NSApp.activationPolicy() == .accessory)
