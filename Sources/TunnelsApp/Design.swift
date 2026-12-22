@@ -1,0 +1,367 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+
+// The design of Tunnels 3: colours, buttons, switches, badges and cards,
+// each with a light and a dark version. Status is always a shape, a colour
+// and words, never colour alone.
+
+enum Tint {
+    private static func pair(_ light: UInt32, _ dark: UInt32, _ alpha: (Double, Double) = (1, 1)) -> Color {
+        Color(nsColor: NSColor(name: nil) { a in
+            let d = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+            let v = d ? dark : light
+            return NSColor(srgbRed: CGFloat(v >> 16 & 0xff) / 255, green: CGFloat(v >> 8 & 0xff) / 255,
+                           blue: CGFloat(v & 0xff) / 255, alpha: d ? alpha.1 : alpha.0)
+        })
+    }
+    static let window = pair(0xffffff, 0x1e1f22)
+    static let side = pair(0xf3f4f6, 0x27282c)
+    static let panel = pair(0xfafafc, 0x28292e, (0.94, 0.95))
+    static let card = pair(0xffffff, 0x2c2d32)
+    static let well = pair(0xf3f4f6, 0x2c2d32)
+    static let text = pair(0x1d1d1f, 0xf2f2f4)
+    static let dim = pair(0x5f6068, 0xa9abb3)
+    static let line = pair(0xe4e5e9, 0x36373c)
+    static let edge = pair(0xd5d7dc, 0x46474d)
+    static let blue = pair(0x0a62d6, 0x2f7cf0)
+    static let blueBack = pair(0xe4eefc, 0x22385c)
+    static let blueText = pair(0x0a50b0, 0xa9ccff)
+    /// A link or a group's action: the button blue in light, softer in dark.
+    static let link = pair(0x0a62d6, 0xa9ccff)
+    static let selected = pair(0xe1ebfb, 0x2b3f60)
+    static let green = pair(0x1b7a3d, 0x86dba0)
+    static let greenBack = pair(0xe3f4e8, 0x1f3a29)
+    static let amber = pair(0x8a5200, 0xefc67a)
+    static let amberBack = pair(0xfdf0d8, 0x42341b)
+    static let red = pair(0xb3261e, 0xffa39c)
+    static let redBack = pair(0xfce8e6, 0x4a2725)
+    /// The red button: dark enough for white text in both looks.
+    static let redFill = pair(0xb3261e, 0xb3261e)
+    static let off = pair(0xc3c6cd, 0x5a5c63)
+}
+
+// MARK: - Status
+
+/// How a tunnel's state looks in the window and the menu.
+struct Status {
+    var glyph: Glyph
+    var color: Color
+    var back: Color
+    var words: String
+
+    static func of(_ s: TunnelState, now: Date) -> Status {
+        switch s {
+        case .up(let since):
+            return Status(glyph: .check, color: Tint.green, back: Tint.greenBack, words: "Up \(Wording.duration(now.timeIntervalSince(since)))")
+        case .connecting:
+            return Status(glyph: .retry, color: Tint.amber, back: Tint.amberBack, words: "Connecting…")
+        case .waiting(let until, let reason):
+            let left = Wording.duration(max(0, until.timeIntervalSince(now)))
+            return reason == .retry
+                ? Status(glyph: .retry, color: Tint.amber, back: Tint.amberBack, words: "Reconnecting in \(left)")
+                : Status(glyph: .clock, color: Tint.amber, back: Tint.amberBack, words: "Waiting \(left), login limit")
+        case .offline:
+            return Status(glyph: .offline, color: Tint.dim, back: Tint.well, words: "Waiting for the network")
+        case .paused:
+            return Status(glyph: .pause, color: Tint.dim, back: Tint.well, words: "Paused")
+        case .standby(let reason):
+            return Status(glyph: reason == .onDemand ? .bolt : .offline, color: Tint.dim, back: Tint.well,
+                          words: Wording.statusLine(s, now: now))
+        case .failed:
+            return Status(glyph: .warning, color: Tint.red, back: Tint.redBack, words: "Stopped")
+        }
+    }
+}
+
+struct Badge: View {
+    let status: Status
+    var size: CGFloat = 30
+    var back: Color?
+
+    var body: some View {
+        Icon(status.glyph, (size * 0.53).rounded(.down), weight: 2.4)
+            .foregroundStyle(status.color)
+            .frame(width: size, height: size)
+            .background(back ?? status.back, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// A session's dot: filled when connected, a ring when not.
+struct Dot: View {
+    var on = true
+    var busy = false
+    var body: some View {
+        Circle()
+            .fill(on ? Tint.green : busy ? Tint.amber : .clear)
+            .overlay(Circle().strokeBorder(on ? Tint.green : busy ? Tint.amber : Tint.dim, lineWidth: 1.5))
+            .frame(width: 8, height: 8)
+            .accessibilityHidden(true)
+    }
+}
+
+// MARK: - Buttons
+
+/// Capsule buttons: soft (white with an edge), primary (blue), danger (red),
+/// ghost (no shape until the pointer is on it).
+struct Pill: ButtonStyle {
+    enum Kind { case soft, primary, danger, ghost }
+    var kind: Kind = .soft
+    var height: CGFloat = 30
+    /// As wide as the space it is given.
+    var wide = false
+    /// Round, for an icon alone.
+    var round = false
+    var padding: CGFloat = 12
+    @Environment(\.isEnabled) private var enabled
+
+    func makeBody(configuration: Configuration) -> some View {
+        Face(kind: kind, height: height, wide: wide, round: round, padding: padding, enabled: enabled, configuration: configuration)
+    }
+
+    private struct Face: View {
+        let kind: Kind, height: CGFloat, wide: Bool, round: Bool, padding: CGFloat, enabled: Bool
+        let configuration: Configuration
+        @State private var over = false
+
+        var body: some View {
+            configuration.label
+                .font(.system(size: 13, weight: .medium))
+                .lineLimit(1)
+                .padding(.horizontal, round ? 0 : padding)
+                .frame(maxWidth: wide ? .infinity : nil)
+                .frame(width: round ? height : nil, height: height)
+                .foregroundStyle(kind == .primary || kind == .danger ? Color.white : kind == .ghost ? Tint.dim : Tint.text)
+                .background(back, in: Capsule())
+                .overlay(Capsule().strokeBorder(kind == .soft ? Tint.edge : .clear))
+                .overlay(Capsule().fill(Tint.text.opacity(configuration.isPressed ? 0.12 : over && enabled ? 0.05 : 0)))
+                .opacity(enabled ? 1 : 0.45)
+                .contentShape(Capsule())
+                .onHover { over = $0 }
+        }
+
+        private var back: Color {
+            switch kind {
+            case .soft: return Tint.card
+            case .primary: return Tint.blue
+            case .danger: return Tint.redFill
+            case .ghost: return .clear
+            }
+        }
+    }
+}
+
+extension ButtonStyle where Self == Pill {
+    static func pill(_ kind: Pill.Kind = .soft, _ height: CGFloat = 30, wide: Bool = false, padding: CGFloat = 12) -> Pill {
+        Pill(kind: kind, height: height, wide: wide, padding: padding)
+    }
+    static func round(_ kind: Pill.Kind = .ghost, _ size: CGFloat = 30) -> Pill { Pill(kind: kind, height: size, round: true) }
+}
+
+/// An icon and a word, as inside the mockup's buttons.
+struct Tag: View {
+    let glyph: Glyph?
+    let text: String
+    init(_ text: String, _ glyph: Glyph? = nil) { self.text = text; self.glyph = glyph }
+    var body: some View {
+        HStack(spacing: 7) {
+            if let glyph { Icon(glyph, 15) }
+            Text(text)
+        }
+    }
+}
+
+/// A plain blue word that acts: "Pause group".
+struct LinkButton: View {
+    let title: String
+    let action: () -> Void
+    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+    var body: some View {
+        Button(action: action) {
+            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.link)
+                .padding(4).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+/// The 38 × 22 switch.
+struct Switch: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        Button { configuration.isOn.toggle() } label: {
+            Capsule()
+                .fill(configuration.isOn ? Tint.blue : Tint.off)
+                .frame(width: 38, height: 22)
+                .overlay(alignment: configuration.isOn ? .trailing : .leading) {
+                    Circle().fill(.white).frame(width: 18, height: 18).padding(2).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .animation(.easeOut(duration: 0.15), value: configuration.isOn)
+        .accessibilityRepresentation { Toggle(isOn: configuration.$isOn) { configuration.label } }
+    }
+}
+
+/// A menu that looks like the mockup's pickers: a capsule with a chevron.
+struct PickMenu<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+
+    var body: some View {
+        Menu { content } label: {
+            HStack(spacing: 7) { Text(title); Icon(.down, 15) }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.pill())
+        .fixedSize()
+    }
+}
+
+/// A menu behind a round icon button.
+struct IconMenu<Content: View>: View {
+    let glyph: Glyph
+    let label: String
+    var kind: Pill.Kind = .ghost
+    var size: CGFloat = 30
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        Menu { content } label: { Icon(glyph, 15) }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.round(kind, size))
+            .fixedSize()
+            .help(label)
+            .accessibilityLabel(label)
+    }
+}
+
+// MARK: - Text and boxes
+
+struct Key: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 11.5)).foregroundStyle(Tint.dim)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(Tint.edge))
+            .fixedSize()
+    }
+}
+
+extension View {
+    /// A white card with a thin line: lists, settings.
+    func whiteCard(_ radius: CGFloat = 14) -> some View {
+        background(Tint.card, in: RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).strokeBorder(Tint.line))
+    }
+
+    /// The details panel on the right of a page.
+    func detailsPanel() -> some View {
+        padding(18)
+            .frame(width: 316)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(Tint.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 12))
+    }
+}
+
+struct Rule: View {
+    var body: some View { Rectangle().fill(Tint.line).frame(height: 1) }
+}
+
+/// "Server   db-staging.example.com"
+struct Fact: View {
+    let name: String
+    let value: String
+    init(_ name: String, _ value: String) { self.name = name; self.value = value }
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(name).foregroundStyle(Tint.dim).frame(width: 92, alignment: .leading)
+            Text(value).fontWeight(.medium).foregroundStyle(Tint.text).lineLimit(1).truncationMode(.middle)
+                .textSelection(.enabled).help(value)
+            Spacer(minLength: 0)
+        }
+        .font(.system(size: 12.5))
+        .frame(minHeight: 24)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A page's title bar: the title, a dim line next to it, and its actions.
+struct PageBar<Actions: View>: View {
+    let title: String
+    let subtitle: String
+    @ViewBuilder let actions: Actions
+    init(_ title: String, _ subtitle: String = "", @ViewBuilder actions: () -> Actions) {
+        self.title = title
+        self.subtitle = subtitle
+        self.actions = actions()
+    }
+
+    @ObservedObject private var nav = MainNav.shared
+
+    var body: some View {
+        HStack(spacing: 8) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1)
+                Text(subtitle).font(.system(size: 13)).foregroundStyle(Tint.dim).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 8)
+            actions
+        }
+        // With the sidebar hidden, the window's three buttons are here.
+        .padding(.leading, nav.sidebarHidden && !nav.inSettings ? 118 : 24)
+        .padding(.trailing, 16)
+        .frame(height: 56)
+        .background(WindowDrag())
+    }
+}
+
+extension PageBar where Actions == EmptyView {
+    init(_ title: String, _ subtitle: String = "") { self.init(title, subtitle) { EmptyView() } }
+}
+
+/// The empty parts of the window's top drag the window, and a double-click
+/// does what System Settings says (zoom or minimize).
+struct WindowDrag: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Area() }
+    func updateNSView(_ v: NSView, context: Context) {}
+
+    final class Area: NSView {
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func mouseDown(with e: NSEvent) {
+            guard e.clickCount == 2 else { window?.performDrag(with: e); return }
+            let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+            if action == "Minimize" { window?.performMiniaturize(nil) } else if action != "None" { window?.performZoom(nil) }
+        }
+    }
+}
+
+/// Nothing here yet, with what to do about it.
+struct EmptyNote<Actions: View>: View {
+    let glyph: Glyph
+    let title: String
+    let text: String
+    @ViewBuilder var actions: Actions
+
+    var body: some View {
+        VStack(spacing: 12) {
+            Icon(glyph, 30).foregroundStyle(Tint.blueText).frame(width: 68, height: 68)
+                .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Tint.text)
+            Text(text).font(.system(size: 13)).foregroundStyle(Tint.dim).multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 420)
+            HStack(spacing: 8) { actions }.padding(.top, 4)
+        }
+        .padding(24)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}

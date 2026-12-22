@@ -3,8 +3,8 @@ import SwiftUI
 import TunnelsCore
 import UniformTypeIdentifiers
 
-// Remote files of a terminal tab (Files mockup). Everything goes over the
-// tab's own connection with sftp, so browsing never logs in again.
+// Remote files of a session. Everything goes over the session's own
+// connection with sftp, so browsing never logs in again.
 
 @MainActor
 final class FilesModel: ObservableObject {
@@ -157,89 +157,117 @@ final class FilesModel: ObservableObject {
     }
 }
 
-struct FilesView: View {
-    @StateObject var model: FilesModel
-    @Environment(\.dismiss) private var dismiss
+struct FilesView<Servers: View>: View {
+    @ObservedObject var model: FilesModel
+    /// Picks another server, in the page's title bar.
+    @ViewBuilder let servers: Servers
     @State private var selection: String?
     @State private var newFolder = false
     @State private var folderName = ""
     @State private var dropping = false
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack {
-                Text("Files · \(model.tab.host.name)").font(.headline)
-                Spacer()
-                Button("Upload…") { pickUpload() }
-                Button("New folder") { newFolder = true }
-                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+        VStack(spacing: 0) {
+            PageBar("Files", model.tab.host.name) {
+                servers
+                Button("New folder") { newFolder = true }.buttonStyle(.pill(.soft, 32))
+                Button { pickUpload() } label: { Tag("Upload", .plus) }.buttonStyle(.pill(.primary, 32))
             }
-            HStack(spacing: 6) {
-                Button { model.open(RemoteFiles.parent(model.path)) } label: { Image(systemName: "chevron.up") }
-                    .disabled(model.path == "/" || model.path.isEmpty)
-                    .help("Up one folder")
-                Text(model.path).font(.callout.monospaced()).textSelection(.enabled)
-            }
-            Table(model.items, selection: $selection) {
-                TableColumn("Name") { f in
-                    Text((f.isDirectory ? "▸ " : "· ") + f.name + (f.isDirectory ? "/" : ""))
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Button { model.open(RemoteFiles.parent(model.path)) } label: { Icon(.back, 15) }
+                        .buttonStyle(.round(.soft, 28))
+                        .disabled(model.path == "/" || model.path.isEmpty)
+                        .help("Up one folder")
+                        .accessibilityLabel("Up one folder")
+                    Text(model.path).font(.system(size: 13, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.head)
+                    Spacer()
+                    Button { model.open(model.path) } label: { Icon(.retry, 15) }
+                        .buttonStyle(.round(.ghost, 28)).disabled(model.path.isEmpty).help("Read the folder again").accessibilityLabel("Read the folder again")
                 }
-                TableColumn("Size") { f in Text(f.isDirectory ? "" : Wording.fileSize(f.size)).monospacedDigit() }
-                    .width(80)
-                TableColumn("Modified") { f in Text(f.modified) }.width(110)
-                TableColumn("") { f in
-                    let remote = RemoteFiles.join(model.path, f.name)
-                    if let app = model.editing[remote] {
-                        Text("Editing in \(app)").font(.caption).foregroundStyle(.secondary)
-                    } else if !f.isDirectory {
-                        HStack {
-                            if f.size < 5_000_000 { Button("Open in editor") { model.edit(f) }.buttonStyle(.link) }
-                            Button("Download") { model.download(f) }.buttonStyle(.link)
-                        }
-                    }
-                }
-                .width(170)
+                table
+                status
             }
-            .contextMenu(forSelectionType: String.self) { _ in } primaryAction: { ids in
-                guard let id = ids.first, let f = model.items.first(where: { $0.id == id }) else { return }
-                if f.isDirectory { model.open(RemoteFiles.join(model.path, f.name)) } else if f.size < 5_000_000 { model.edit(f) }
-            }
-            .overlay {
-                if dropping {
-                    RoundedRectangle(cornerRadius: 8).strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
-                }
-            }
-            .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
-                for p in providers {
-                    _ = p.loadObject(ofClass: URL.self) { url, _ in
-                        if let url { DispatchQueue.main.async { MainActor.assumeIsolated { model.upload([url]) } } }
-                    }
-                }
-                return true
-            }
-            Group {
-                if let b = model.busy {
-                    HStack(spacing: 6) { ProgressView().controlSize(.small); Text(b) }
-                } else if let p = model.problem {
-                    Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
-                } else if let e = model.editing.first {
-                    Text("\((e.key as NSString).lastPathComponent) opened in \(e.value); saves upload back, with a warning if the server copy changed.")
-                } else {
-                    Text("Drop files from Finder to upload them here")
-                }
-            }
-            .font(.caption)
-            .foregroundStyle(.secondary)
+            .padding(EdgeInsets(top: 8, leading: 24, bottom: 14, trailing: 24))
         }
-        .padding(14)
-        .frame(width: 640, height: 460)
-        .onAppear { model.start() }
-        .onDisappear { model.stopWatching() }
+        .onAppear { if model.path.isEmpty { model.start() } }
         .alert("New folder", isPresented: $newFolder) {
             TextField("Name", text: $folderName)
             Button("Create") { if !folderName.isEmpty { model.newFolder(folderName) }; folderName = "" }
             Button("Cancel", role: .cancel) { folderName = "" }
         }
+    }
+
+    private var table: some View {
+        Table(model.items, selection: $selection) {
+            TableColumn("Name") { f in
+                HStack(spacing: 8) {
+                    Icon(f.isDirectory ? .files : .log, 15).foregroundStyle(f.isDirectory ? Tint.blue : Tint.dim)
+                    Text(f.name).fontWeight(f.isDirectory ? .medium : .regular)
+                }
+                .accessibilityElement(children: .combine)
+                .accessibilityLabel(f.name + (f.isDirectory ? ", folder" : ""))
+            }
+            TableColumn("Size") { f in Text(f.isDirectory ? "" : Wording.fileSize(f.size)).monospacedDigit().foregroundStyle(Tint.dim) }
+                .width(90)
+            TableColumn("Modified") { f in Text(f.modified).foregroundStyle(Tint.dim) }.width(130)
+            TableColumn("") { f in
+                if let app = model.editing[RemoteFiles.join(model.path, f.name)] {
+                    Text("Editing in \(app)").foregroundStyle(Tint.dim)
+                } else if !f.isDirectory {
+                    HStack(spacing: 4) {
+                        if f.size < 5_000_000 { LinkButton("Edit") { model.edit(f) } }
+                        LinkButton("Download") { model.download(f) }
+                    }
+                }
+            }
+            .width(150)
+        }
+        .scrollContentBackground(.hidden)
+        .contextMenu(forSelectionType: String.self) { ids in
+            if let f = model.items.first(where: { $0.id == ids.first }) {
+                if f.isDirectory {
+                    Button("Open") { model.open(RemoteFiles.join(model.path, f.name)) }
+                } else {
+                    if f.size < 5_000_000 { Button("Open in editor") { model.edit(f) } }
+                    Button("Download…") { model.download(f) }
+                }
+            }
+        } primaryAction: { ids in
+            guard let id = ids.first, let f = model.items.first(where: { $0.id == id }) else { return }
+            if f.isDirectory { model.open(RemoteFiles.join(model.path, f.name)) } else if f.size < 5_000_000 { model.edit(f) }
+        }
+        .whiteCard()
+        .overlay {
+            if dropping {
+                RoundedRectangle(cornerRadius: 14).strokeBorder(Tint.blue, style: StrokeStyle(lineWidth: 2, dash: [6]))
+            }
+        }
+        .onDrop(of: [.fileURL], isTargeted: $dropping) { providers in
+            for p in providers {
+                _ = p.loadObject(ofClass: URL.self) { url, _ in
+                    if let url { DispatchQueue.main.async { MainActor.assumeIsolated { model.upload([url]) } } }
+                }
+            }
+            return true
+        }
+    }
+
+    private var status: some View {
+        Group {
+            if let b = model.busy {
+                HStack(spacing: 6) { ProgressView().controlSize(.small); Text(b) }
+            } else if let p = model.problem {
+                HStack(spacing: 6) { Icon(.warning, 14); Text(p) }.foregroundStyle(Tint.amber)
+            } else if let e = model.editing.first {
+                Text("\((e.key as NSString).lastPathComponent) opened in \(e.value). Each save goes back to the server, with a warning if the copy there changed.")
+            } else {
+                Text("Drop files from Finder to upload them here")
+            }
+        }
+        .font(.system(size: 12))
+        .foregroundStyle(Tint.dim)
+        .frame(minHeight: 20)
     }
 
     private func pickUpload() {

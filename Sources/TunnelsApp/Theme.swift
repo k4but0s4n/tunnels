@@ -182,8 +182,8 @@ enum UptimeSegment: Equatable {
 
 // MARK: - Bringing windows to the front
 
-/// Tunnels has no Dock icon, so macOS does not always bring its windows in
-/// front of the app you were using. Every window uses this: when it appears
+/// Tunnels is often without a Dock icon, and then macOS does not always bring
+/// its windows in front of the app you were using. Every window uses this: when it appears
 /// (or is opened again), the app activates and the window comes to the front
 /// and takes the keyboard.
 struct BringToFront: NSViewRepresentable {
@@ -202,6 +202,7 @@ struct BringToFront: NSViewRepresentable {
             window.collectionBehavior.insert(.moveToActiveSpace)
             // Lift it above other apps' windows for a moment, even if macOS
             // keeps another app active, then let it behave like any window.
+            if window.isMiniaturized { window.deminiaturize(nil) }
             window.level = .floating
             window.makeKeyAndOrderFront(nil)
             window.orderFrontRegardless()
@@ -222,19 +223,28 @@ extension View {
 @MainActor
 enum WindowRaiser {
     static func raise(matching id: String? = nil) {
-        let windows = NSApp.windows.filter { $0.isVisible && !($0 is NSPanel) && $0.canBecomeKey }
-        let target = id.flatMap { i in windows.last { $0.identifier?.rawValue.hasPrefix(i) == true } } ?? windows.last
+        let windows = NSApp.windows.filter { ($0.isVisible || $0.isMiniaturized) && !($0 is NSPanel) && $0.canBecomeKey }
+        func fits(_ w: NSWindow) -> Bool { id.map { w.identifier?.rawValue.hasPrefix($0) == true } ?? true }
+        // The one just opened is usually key already.
+        let target = NSApp.keyWindow.flatMap { windows.contains($0) && fits($0) ? $0 : nil } ?? windows.last(where: fits)
         if let w = target { BringToFront.FrontView.raise(w) }
     }
 }
 
-// MARK: - Cmd-Tab while a window is open
+// MARK: - Where Tunnels shows up
 
-/// Tunnels is a menu bar app (no Dock icon), and macOS leaves such apps out
-/// of Cmd-Tab and the Dock. So while one of its windows (Settings, a tunnel,
-/// the log…) is open, it becomes a normal app: it shows in Cmd-Tab and the
-/// Dock, and you can switch back to it. When the last window closes it goes
-/// back to living in the menu bar only.
+/// The choices under Settings › Appearance: the menu bar icon, the Dock icon
+/// and what a click on the menu bar icon does. See `AppPresence`.
+@MainActor
+final class Presence: ObservableObject {
+    static let shared = Presence()
+    @AppStorage("menuBarIcon") var menuIcon = true { didSet { DockPresence.shared.update() } }
+    @AppStorage("dockIcon") var dock: AppPresence.Dock = .whileOpen { didSet { DockPresence.shared.update() } }
+    @AppStorage("menuBarClick") var click: AppPresence.MenuClick = .menu
+}
+
+/// Puts Tunnels in the Dock and Cmd-Tab, or takes it out, by the setting:
+/// always, while one of its windows is open, or never.
 @MainActor
 final class DockPresence {
     static let shared = DockPresence()
@@ -259,11 +269,14 @@ final class DockPresence {
     }
 
     func update() {
-        let wanted: NSApplication.ActivationPolicy = NSApp.windows.contains(where: Self.isAppWindow) ? .regular : .accessory
+        let p = Presence.shared
+        let open = NSApp.windows.contains(where: Self.isAppWindow)
+        let wanted: NSApplication.ActivationPolicy =
+            AppPresence.showsDockIcon(p.dock, menuIcon: p.menuIcon, windowOpen: open) ? .regular : .accessory
         guard NSApp.activationPolicy() != wanted else { return }
         NSApp.setActivationPolicy(wanted)
-        if wanted == .regular {
-            // The Dock icon appears; keep our window in front.
+        if wanted == .regular || open {
+            // The Dock icon came or went; keep our window in front.
             if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         }
     }
