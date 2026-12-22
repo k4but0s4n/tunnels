@@ -346,7 +346,13 @@ final class SessionWindow: NSObject, NSWindowDelegate {
         window.makeKeyAndOrderFront(nil)
     }
 
-    func close() { window.delegate = nil; window.close() }
+    /// Without its content first: a closing window that still draws the
+    /// session would take the terminal back from the main window.
+    func close() {
+        window.delegate = nil
+        window.contentView = nil
+        window.close()
+    }
 
     func windowWillClose(_ notification: Notification) {
         if let t = TerminalModel.shared.tab(in: self) { TerminalModel.shared.bringBack(t.id) }
@@ -699,6 +705,8 @@ struct TerminalPane: NSViewRepresentable {
 
         func hold(_ v: NSView?, focus: Bool) {
             guard v !== pane || v?.superview !== self else { return }
+            // Its terminal moved to another window while this one was going away.
+            if v != nil, v === pane, window == nil { return }
             letGo()
             pane = v
             guard let v else { return }
