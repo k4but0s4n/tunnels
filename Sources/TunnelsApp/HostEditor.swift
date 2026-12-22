@@ -840,14 +840,14 @@ private struct DetailSheet: View {
                 Text("%h is the server and %p its port.").font(.caption).foregroundStyle(.secondary)
             }
             if !host.jumps.isEmpty && proxyKind != 0 {
-                Text("Choosing a proxy removes the jump hosts.").font(.caption).foregroundStyle(.orange)
+                Text("Choosing a proxy removes the jump hosts.").font(.caption).foregroundStyle(Tint.amber)
             }
         case .forwarding:
             Text("Agent forwarding").font(.headline)
             Toggle("Forward my ssh agent to this server", isOn: $host.agentForwarding)
             Label("While you're connected, anyone with root on this server can use your keys to log in elsewhere as you. Turn it on only for servers you trust, and prefer a jump host when you can.",
                   systemImage: "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(.orange)
+                .font(.caption).foregroundStyle(Tint.amber)
         case .snippet:
             Text("Startup snippet").font(.headline)
             Text("Typed once the shell is up. A snippet that asks first still asks.").font(.caption).foregroundStyle(.secondary)

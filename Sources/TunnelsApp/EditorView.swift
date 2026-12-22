@@ -360,7 +360,7 @@ struct EditorView: View {
                 Divider()
 
                 sidebar
-                    .frame(width: 280)
+                    .frame(minWidth: 280, maxWidth: .infinity, alignment: .topLeading)
                     .background(Tint.side)
             }
             Divider()
@@ -756,7 +756,7 @@ struct EditorView: View {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text("Tunnels can't read the Wi-Fi name until you allow it in Location Services. Until then this Mac counts as on no listed network.")
                                 .font(.caption)
-                                .foregroundStyle(.orange)
+                                .foregroundStyle(Tint.amber)
                                 .fixedSize(horizontal: false, vertical: true)
                             Button("Open Settings") { MacWiFi.shared.openSettings() }
                                 .controlSize(.small)
@@ -814,7 +814,7 @@ struct EditorView: View {
                 ForEach(s.problems, id: \.message) { p in
                     Label(p.message, systemImage: p.isWarning ? "exclamationmark.triangle.fill" : "xmark.octagon.fill")
                         .font(.callout)
-                        .foregroundStyle(p.isWarning ? Color.orange : Color.red)
+                        .foregroundStyle(p.isWarning ? Tint.amber : Tint.red)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -831,7 +831,7 @@ struct EditorView: View {
                     HStack(spacing: 10) {
                         Image(systemName: tpl.symbol)
                             .frame(width: 22)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Tint.blue)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(tpl.title).font(.callout.weight(.medium))
                             Text(tpl.subtitle).font(.caption).foregroundStyle(.secondary)
@@ -1018,8 +1018,8 @@ struct CheckLine: View {
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             switch ok {
-            case .some(true): Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-            case .some(false): Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+            case .some(true): Image(systemName: "checkmark.circle.fill").foregroundStyle(Tint.green)
+            case .some(false): Image(systemName: "xmark.octagon.fill").foregroundStyle(Tint.red)
             case .none: ProgressView().controlSize(.mini)
             }
             Text(text).fixedSize(horizontal: false, vertical: true)
@@ -1102,14 +1102,14 @@ struct ForwardRow: View {
                 if f.forward.needsGatewayPorts {
                     Label(Wording.gatewayPortsWarning, systemImage: "exclamationmark.triangle.fill")
                         .font(.caption)
-                        .foregroundStyle(.orange)
+                        .foregroundStyle(Tint.amber)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
 
             if let issue, let p = Int(f.listenPort) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange)
+                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(Tint.amber)
                     Group {
                         if let owner = issue.owner {
                             Text("Port \(p) is already used on this Mac by ") + Text(owner).bold() + Text(". Stop it, or use another port.")
@@ -1229,8 +1229,8 @@ struct TunnelDiagram: View {
             Image(systemName: symbol)
                 .font(.system(size: 22, weight: .regular))
                 .frame(width: 46, height: 46)
-                .background(Circle().fill(Color.accentColor.opacity(0.12)))
-                .foregroundStyle(Color.accentColor)
+                .background(Circle().fill(Tint.blueBack))
+                .foregroundStyle(Tint.blue)
             Text(title).font(.caption.weight(.semibold)).lineLimit(1)
             Text(subtitle ?? " ").font(.caption2).foregroundStyle(.secondary).lineLimit(1)
         }
@@ -1240,7 +1240,7 @@ struct TunnelDiagram: View {
     private var pipe: some View {
         VStack(spacing: 3) {
             Capsule()
-                .fill(LinearGradient(colors: [.accentColor.opacity(0.7), .teal.opacity(0.7)], startPoint: .leading, endPoint: .trailing))
+                .fill(LinearGradient(colors: [Tint.blue.opacity(0.7), .teal.opacity(0.7)], startPoint: .leading, endPoint: .trailing))
                 .frame(height: 6)
             Label("encrypted SSH", systemImage: "lock.fill")
                 .font(.caption2)
@@ -1286,7 +1286,7 @@ struct PasteCommandSheet: View {
             if let error {
                 Label(error, systemImage: "xmark.octagon.fill")
                     .font(.callout)
-                    .foregroundStyle(.red)
+                    .foregroundStyle(Tint.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {

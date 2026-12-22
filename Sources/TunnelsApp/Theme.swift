@@ -42,8 +42,8 @@ enum UptimeSegment: Equatable {
     case up, down, paused, unknown
     var color: Color {
         switch self {
-        case .up: return .green.opacity(0.85)
-        case .down: return .red.opacity(0.85)
+        case .up: return Tint.green.opacity(0.7)
+        case .down: return Tint.red.opacity(0.85)
         case .paused: return .gray.opacity(0.45)
         case .unknown: return .primary.opacity(0.08)
         }

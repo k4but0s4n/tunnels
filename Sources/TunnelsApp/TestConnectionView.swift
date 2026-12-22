@@ -155,8 +155,8 @@ struct StepRow: View {
         switch step.state {
         case .waiting: Image(systemName: "circle").foregroundStyle(.tertiary)
         case .running: ProgressView().controlSize(.small)
-        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(.green)
-        case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(.red)
+        case .ok: Image(systemName: "checkmark.circle.fill").foregroundStyle(Tint.green)
+        case .failed: Image(systemName: "xmark.octagon.fill").foregroundStyle(Tint.red)
         case .notReached: Image(systemName: "minus.circle").foregroundStyle(.tertiary)
         }
     }

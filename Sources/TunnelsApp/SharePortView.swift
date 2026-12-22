@@ -99,7 +99,7 @@ struct SharePortView: View {
             }
 
             if let error {
-                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(.red)
+                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(Tint.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
@@ -170,7 +170,7 @@ struct SharePortView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let url, up {
                     Label(stopsText(t), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green).fontWeight(.semibold)
+                        .foregroundStyle(Tint.green).fontWeight(.semibold)
                     Text(url).font(.body.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                     HStack {
                         Button(copied ? "Copied" : "Copy link") {
@@ -181,7 +181,7 @@ struct SharePortView: View {
                         Button("Open inspector") { model.show(.inspector(t.id)) }
                     }
                 } else if case .failed(let m) = model.state(t.id) {
-                    Label(m, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    Label(m, systemImage: "xmark.octagon.fill").foregroundStyle(Tint.red)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     HStack(spacing: 8) {
@@ -195,8 +195,8 @@ struct SharePortView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.25)))
+        .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tint.blue.opacity(0.25)))
     }
 
     private func stopsText(_ t: Tunnel) -> String {
