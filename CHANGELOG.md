@@ -9,6 +9,8 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.0.0] - 2026-12-22
+
 Tunnels for the Mac is now a full app, not only a menu.
 
 ### Added
@@ -646,7 +648,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v2.2.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.0.0...HEAD
+[3.0.0]: https://github.com/k4but0s4n/tunnels/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/k4but0s4n/tunnels/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/k4but0s4n/tunnels/compare/v2.0.0...v2.1.0
 [2.0.0]: https://github.com/k4but0s4n/tunnels/compare/v1.2.0...v2.0.0

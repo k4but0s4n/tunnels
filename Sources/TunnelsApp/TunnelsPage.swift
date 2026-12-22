@@ -215,9 +215,9 @@ struct TunnelRow: View {
                             .padding(.horizontal, 8).padding(.vertical, 2).background(Tint.blueBack, in: Capsule())
                     }
                     if state.isUp, case .down? = model.health[tunnel.id] {
-                        Text("Service not answering").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.amber)
+                        Text("Service not answering").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.amber).fixedSize()
                     } else {
-                        Text(look.words).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(look.color)
+                        Text(look.words).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(look.color).fixedSize()
                     }
                 }
                 .lineLimit(1)

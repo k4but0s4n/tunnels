@@ -1,52 +1,20 @@
 import SwiftUI
 import TunnelsCore
 
-// The look: Liquid Glass on macOS 26 and later, regular materials before.
-// Status is always shape + colour + words, never colour alone.
+// The look of the small windows (`Design` has the main one's). Status is always shape + colour + words, never colour alone.
 
 extension View {
-    /// A glass surface (macOS 26+) or a material one.
-    @ViewBuilder
-    func glassSurface(cornerRadius: CGFloat = 16) -> some View {
-        if #available(macOS 26.0, *) {
-            self.glassEffect(.regular, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        } else {
-            self.background(.regularMaterial, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
-        }
-    }
-
-    /// A card that sits on glass: a light tint, not glass on glass.
+    /// A card in a small window; tinted when it is the chosen one.
     func card(cornerRadius: CGFloat = 14, highlighted: Bool = false) -> some View {
-        self
-            .background(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .fill(Color.primary.opacity(highlighted ? 0.08 : 0.045))
-            )
-            .overlay(
-                RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
-            )
+        background(highlighted ? Tint.selected : Tint.card, in: RoundedRectangle(cornerRadius: cornerRadius, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: cornerRadius, style: .continuous).strokeBorder(highlighted ? Tint.blue : Tint.line))
     }
 
-    /// The prominent action: glass on macOS 26+, bordered prominent before.
-    @ViewBuilder
-    func prominentButton() -> some View {
-        if #available(macOS 26.0, *) {
-            self.buttonStyle(.glassProminent)
-        } else {
-            self.buttonStyle(.borderedProminent)
-        }
-    }
+    /// The main action of a small window.
+    func prominentButton() -> some View { buttonStyle(.pill(.primary)) }
 
     /// A secondary action.
-    @ViewBuilder
-    func softButton() -> some View {
-        if #available(macOS 26.0, *) {
-            self.buttonStyle(.glass)
-        } else {
-            self.buttonStyle(.bordered)
-        }
-    }
+    func softButton() -> some View { buttonStyle(.pill()) }
 }
 
 /// How a state looks: symbol (shape), colour and words.
@@ -134,19 +102,6 @@ struct CountdownRing: View {
     }
 }
 
-/// A small label for the kind of tunnel.
-struct KindBadge: View {
-    let text: String
-    var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 6)
-            .padding(.vertical, 2)
-            .background(Capsule().strokeBorder(Color.secondary.opacity(0.35), lineWidth: 0.5))
-    }
-}
-
 /// The last 24 hours as a bar: green up, red down, grey paused, faint where
 /// the app was not running.
 struct UptimeBar: View {
@@ -212,9 +167,13 @@ struct BringToFront: NSViewRepresentable {
 }
 
 extension View {
-    /// Opens this window in front of other apps. See `BringToFront`.
+    /// Opens this window in front of other apps, in the app's colours. See
+    /// `BringToFront`.
     func opensInFront() -> some View {
-        background(BringToFront().frame(width: 0, height: 0))
+        foregroundStyle(Tint.text)
+            .tint(Tint.blue)
+            .background(Tint.window)
+            .background(BringToFront().frame(width: 0, height: 0))
     }
 }
 
