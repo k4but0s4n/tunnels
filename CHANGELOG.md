@@ -9,26 +9,6 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
-### Fixed (terminal split)
-
-- The divider between split terminals is easy to see, and dragging it can
-  no longer hide a side: each keeps a minimum width. Double-click it to
-  even them out.
-- **Split** shows when it's on (blue, **Unsplit**) and turns it off again;
-  it no longer looked disabled. Closing the split ends the second terminal,
-  and exiting the second shell closes the split instead of ending the tab.
-
-### Fixed
-
-- A `tunnels://` link (such as `tunnels://open`) no longer opens an empty
-  New tunnel window as well.
-- Killing the app (Force Quit, `kill -9`, a crash) no longer leaves its ssh
-  tunnels running and holding their ports: a small watcher stops them at
-  once. `kill`, logout and Ctrl-C now quit cleanly, like Quit.
-- A request with an empty body (`Content-Length: 0`, such as an empty
-  webhook POST) to a shared link was treated as "not HTTP": it skipped the
-  requests inspector, or with a password the connection was closed.
-
 ## [2.2.0] - 2026-12-21
 
 ### Changed
@@ -49,6 +29,23 @@ Tunnels and how a release is made.
 
 - Settings, AI agents: the Claude Code command and an example request.
 - Forward a Docker container… in the menu.
+
+### Fixed
+
+- The divider between split terminals is easy to see, and dragging it can
+  no longer hide a side: each keeps a minimum width. Double-click it to
+  even them out.
+- **Split** shows when it's on (blue, **Unsplit**) and turns it off again;
+  it no longer looked disabled. Closing the split ends the second terminal,
+  and exiting the second shell closes the split instead of ending the tab.
+- A `tunnels://` link (such as `tunnels://open`) no longer opens an empty
+  New tunnel window as well.
+- Killing the app (Force Quit, `kill -9`, a crash) no longer leaves its ssh
+  tunnels running and holding their ports: a small watcher stops them at
+  once. `kill`, logout and Ctrl-C now quit cleanly, like Quit.
+- A request with an empty body (`Content-Length: 0`, such as an empty
+  webhook POST) to a shared link was treated as "not HTTP": it skipped the
+  requests inspector, or with a password the connection was closed.
 
 ## [2.1.0] - 2026-12-21
 
