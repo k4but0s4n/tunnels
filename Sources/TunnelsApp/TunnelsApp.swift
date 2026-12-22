@@ -40,8 +40,14 @@ struct TunnelsApp: App {
     @StateObject private var model = AppModel.shared
     @StateObject private var presence = Presence.shared
 
+    /// SwiftUI writes this back while it updates the scenes. Storing the same
+    /// value again would publish a change and update them again, without end.
+    private var menuIcon: Binding<Bool> {
+        Binding(get: { presence.menuIcon }, set: { if $0 != presence.menuIcon { presence.menuIcon = $0 } })
+    }
+
     var body: some Scene {
-        MenuBarExtra(isInserted: $presence.menuIcon) {
+        MenuBarExtra(isInserted: menuIcon) {
             PanelView()
                 .environmentObject(model)
         } label: {
