@@ -258,8 +258,9 @@ final class TerminalModel: ObservableObject {
     /// Back into the main window: its button, or closing its window.
     func bringBack(_ id: UUID) {
         guard let w = windows.removeValue(forKey: id) else { return }
-        tabs.first { $0.id == id }?.ownWindow = false
+        // Its window lets go of the terminal before the main one takes it.
         w.close()
+        tabs.first { $0.id == id }?.ownWindow = false
     }
 
     func raiseWindow(_ id: UUID) { windows[id]?.show() }
