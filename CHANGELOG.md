@@ -27,7 +27,8 @@ Tunnels for the Mac is now a full app, not only a menu.
   ones: drag a session from the sidebar onto the left, right, top or bottom
   half of another. Every edge between them can be moved.
 - **31 terminal themes**, dark and light, picked from a gallery that shows
-  each one's colours in **Settings › Appearance**.
+  each one's colours in **Settings › Appearance**. A host's own theme can be
+  picked from its details on the **Terminal** page.
 - Each session shows its server's address under its name.
 - **Settings inside the window**, on 8 pages, with a search field.
 - **Terminal's start page**: type a host, `user@server` or an ssh command,
@@ -62,6 +63,9 @@ Tunnels for the Mac is now a full app, not only a menu.
   with the last of them instead of cutting them off.
 - A session whose connection was lost opens again by itself, as it should
   have; a refused login is never tried again by itself.
+- **Ports** and port offers also work on a saved host whose server has a
+  tunnel, and saving one of several `~/.ssh/config` names for a server no
+  longer hides the others.
 - The menu's shortcut (⌃⌥T) opens the menu on macOS 27.
 
 ## [2.2.0] - 2026-12-21

@@ -192,6 +192,14 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         return t
     }
 
+    /// A server Tunnels knows from a tunnel or ~/.ssh/config, as a saved host
+    /// that logs in the same way: the reverse of `server`.
+    public init(from t: Tunnel, name: String) {
+        self.init(label: name, host: t.host, port: t.port, user: t.user, group: t.group,
+                  auth: t.agent != nil ? .agent : t.keyPath.hasSuffix("_sk") ? .securityKey : .key,
+                  identity: t.keyPath, agent: t.agent, jumps: t.jumpChain)
+    }
+
     /// What's wrong with it, in words, or nil when it can be saved.
     public var problem: String? {
         let h = host.trimmingCharacters(in: .whitespaces)

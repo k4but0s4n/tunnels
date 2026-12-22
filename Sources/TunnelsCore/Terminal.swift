@@ -35,6 +35,40 @@ public struct HostList: Equatable, Sendable {
             self.server = server
             self.saved = saved
         }
+
+        static let configPrefix = "config:"
+        static func savedID(_ id: UUID) -> String { "saved:" + id.uuidString }
+
+        /// It is only in ~/.ssh/config.
+        public var isFromConfig: Bool { id.hasPrefix(Self.configPrefix) }
+
+        /// The tunnel to this server: the one it came from, else one to the
+        /// same address, as for a host saved in Tunnels.
+        public func tunnel(in tunnels: [Tunnel]) -> Tunnel? {
+            tunnels.first { $0.id == server.id }
+                ?? tunnels.first { !$0.isShare && $0.host.lowercased() == server.host.lowercased() && $0.port == server.port && $0.user == server.user }
+        }
+
+        /// This host with a theme of its own; nil is the one in Settings. A
+        /// host that isn't saved yet becomes a saved one, with a new id. Nil
+        /// when there is nothing to change.
+        public func themed(_ theme: String?) -> Host? {
+            guard saved?.theme != theme else { return nil }
+            var h = self
+            if saved == nil {
+                let s = SavedHost(from: server, name: name)
+                h.saved = s
+                h.id = Self.savedID(s.id)
+            }
+            h.saved?.theme = theme
+            return h
+        }
+
+        /// What picking a theme for it does, in words.
+        public var themeNote: String {
+            if saved != nil { return "Changes this host only, also in sessions that are open." }
+            return "Picking one saves this host in Tunnels." + (isFromConfig ? " Your ~/.ssh/config stays as it is." : "")
+        }
     }
 
     public struct Section: Equatable, Sendable {
@@ -54,14 +88,26 @@ public struct HostList: Equatable, Sendable {
     public static func make(tunnels: [Tunnel], config: [Tunnel], up: Set<UUID>, recents: [String],
                             saved: [SavedHost] = []) -> HostList {
         func rank(_ id: String) -> Int { recents.firstIndex(of: id) ?? Int.max }
+        func key(_ t: Tunnel) -> String { "\(t.user)@\(t.host.lowercased()):\(t.port)" }
         // One entry per server (host, port, user): a saved host names it,
-        // else the first tunnel.
+        // else the first tunnel. Only the names that ~/.ssh/config has for a
+        // server each keep theirs, also when one of them is saved.
         var seen = Set<String>()
+        let aliases = Dictionary(grouping: config, by: key).mapValues { Set($0.map { $0.sshConfigHost ?? $0.name }) }
+        var savedAliases: [String: Set<String>] = [:]
+        var otherwise = Set(tunnels.filter { $0.shareRelay == nil }.map(key))
         var byGroup: [String: [Host]] = [:]
         var order: [String] = []
         for h in saved {
             let key = "\(h.user)@\(h.host.lowercased()):\(h.port)"
-            guard seen.insert(key).inserted else { continue }
+            let isAlias = aliases[key]?.contains(h.name) == true
+            let isNew = seen.insert(key).inserted
+            if isAlias {
+                guard savedAliases[key, default: []].insert(h.name).inserted else { continue }
+            } else {
+                guard isNew else { continue }
+                otherwise.insert(key)
+            }
             let upName = tunnels.first { up.contains($0.id) && $0.host == h.host && $0.port == h.port && $0.user == h.user }?.name
             var detail = h.address
             if !h.jumps.isEmpty { detail += " · via " + h.jumps.map(\.host).joined(separator: ", ") }
@@ -69,7 +115,7 @@ public struct HostList: Equatable, Sendable {
             if let u = upName { detail += " · \(u) up" }
             let g = h.group ?? "Personal"
             if byGroup[g] == nil { order.append(g) }
-            byGroup[g, default: []].append(Host(id: "saved:" + h.id.uuidString, name: h.name, detail: detail,
+            byGroup[g, default: []].append(Host(id: Host.savedID(h.id), name: h.name, detail: detail,
                                                 tunnelUp: upName, server: h.server, saved: h))
         }
         for t in tunnels where t.shareRelay == nil {
@@ -86,8 +132,10 @@ public struct HostList: Equatable, Sendable {
         var sections = order.map { Section(title: $0, hosts: byGroup[$0]!.enumerated().sorted {
             (rank($0.element.id), $0.offset) < (rank($1.element.id), $1.offset)
         }.map(\.element)) }
-        let extra = config.filter { c in !seen.contains("\(c.user)@\(c.host.lowercased()):\(c.port)") }
-            .map { c in Host(id: "config:" + (c.sshConfigHost ?? c.name), name: c.sshConfigHost ?? c.name,
+        let extra = config.filter { c in
+            !otherwise.contains(key(c)) && savedAliases[key(c)]?.contains(c.sshConfigHost ?? c.name) != true
+        }
+            .map { c in Host(id: Host.configPrefix + (c.sshConfigHost ?? c.name), name: c.sshConfigHost ?? c.name,
                              detail: "\(c.user)@\(c.host)" + (c.port == 22 ? "" : ":\(c.port)"), tunnelUp: nil, server: c) }
             .sorted { (rank($0.id), $0.name) < (rank($1.id), $1.name) }
         if !extra.isEmpty { sections.append(Section(title: configTitle, hosts: extra)) }
@@ -307,6 +355,17 @@ public struct TerminalRecents: Sendable {
     public func add(_ id: String, at: Date = Date()) {
         let list = [Entry(id: id, at: at)] + entries().filter { $0.id != id }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        write(list)
+    }
+
+    /// A host got another id, by being saved: it keeps its place and time.
+    public func rename(_ id: String, to new: String) {
+        let list = entries()
+        guard id != new, list.contains(where: { $0.id == id }) else { return }
+        write(list.filter { $0.id != new }.map { $0.id == id ? Entry(id: new, at: $0.at) : $0 })
+    }
+
+    private func write(_ list: [Entry]) {
         try? JSONEncoder().encode(Array(list.prefix(20))).write(to: url, options: .atomic)
     }
 }

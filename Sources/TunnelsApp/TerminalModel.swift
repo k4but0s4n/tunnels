@@ -17,7 +17,7 @@ final class TerminalTab: ObservableObject, Identifiable {
     enum Phase: Equatable { case connecting, connected, ended(Int32?), refused(String) }
 
     let id = UUID()
-    let host: HostList.Host
+    @Published var host: HostList.Host
     @Published var phase: Phase = .connecting
     @Published var note: String?
     @Published var offers: [Int] = []
@@ -534,7 +534,7 @@ final class TerminalModel: ObservableObject {
         v.onOutput = { [weak self, weak tab, weak v] text in
             guard let self, let tab, let v else { return }
             self.lookIfConnected(tab, v)
-            let isTunnel = AppModel.shared.tunnels.contains { $0.id == tab.host.server.id }
+            let isTunnel = tab.host.tunnel(in: AppModel.shared.tunnels) != nil
             for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
         }
         v.onEnd = { [weak self, weak tab] code in
@@ -663,13 +663,13 @@ final class TerminalModel: ObservableObject {
     func forward(_ port: Int, in tab: TerminalTab) {
         tab.offers.removeAll { $0 == port }
         let app = AppModel.shared
-        guard app.tunnels.contains(where: { $0.id == tab.host.server.id }) else { return }
-        let r = app.manager.handle(ControlRequest(command: "forward", name: tab.host.server.id.uuidString, port: port))
+        guard let tunnel = tab.host.tunnel(in: app.tunnels)?.id else { return }
+        let r = app.manager.handle(ControlRequest(command: "forward", name: tunnel.uuidString, port: port))
         if let m = r.message { app.showToast(m) }
         guard r.ok else { return }
         DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
             MainActor.assumeIsolated {
-                if let t = app.manager.tunnels.first(where: { $0.id == tab.host.server.id }),
+                if let t = app.manager.tunnels.first(where: { $0.id == tunnel }),
                    let f = t.forwards.last(where: { $0.kind == .local && $0.targetPort == port }) {
                     app.open(f)
                 }
@@ -757,6 +757,33 @@ final class TerminalModel: ObservableObject {
     func background(for host: SavedHost?) -> SwiftUI.Color {
         let c = TerminalTheme.rgb(theme(for: host).background) ?? (0, 0, 0)
         return SwiftUI.Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+    }
+
+    /// A theme for one host only, also in its open sessions; nil goes back to
+    /// the one in Settings. It never connects.
+    func setTheme(_ theme: String?, for host: HostList.Host) {
+        guard let new = host.themed(theme), let shown = new.saved else { return }
+        let hosts = HostsModel.shared
+        // As it is in the file: `shown` may have its identity's login filled in.
+        var file = hosts.host(shown.id) ?? shown
+        file.theme = theme
+        do { try SavedHostStore().upsert(file) } catch {
+            AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+            return
+        }
+        recents.rename(host.id, to: new.id)
+        for t in tabs where t.host.id == host.id {
+            if t.host.saved == nil {
+                t.host.saved = shown
+                t.host.id = new.id
+            } else {
+                t.host.saved?.theme = theme
+            }
+        }
+        hosts.reload()
+        // The same host stays picked under its new id.
+        MainNav.shared.host = new.id
+        restyle()
     }
 
     func restyle() {

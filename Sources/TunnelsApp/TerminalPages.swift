@@ -105,9 +105,9 @@ private struct SessionPage: View {
             }
             .disabled(tab.phase != .connected || tab.controlPath == nil)
             ToolButton(glyph: .ports, title: "Ports", words: words, help: "What's listening on this server, to use on this Mac") {
-                AppModel.shared.show(.ports(tab.host.server.id))
+                if let t = tab.host.tunnel(in: AppModel.shared.tunnels) { AppModel.shared.show(.ports(t.id)) }
             }
-            .disabled(!AppModel.shared.tunnels.contains { $0.id == tab.host.server.id })
+            .disabled(tab.host.tunnel(in: AppModel.shared.tunnels) == nil)
             SnippetTool(tab: tab, words: words)
             ToolButton(glyph: .split, title: "Split", words: words,
                        help: layout.isFull ? "Four sessions fit in one view" : "Another session on this server beside this one, over the same login") {
@@ -437,7 +437,8 @@ struct TerminalStartPage: View {
                         .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).strokeBorder(Tint.line))
                         .padding(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 12))
                 } else if let h = picked {
-                    HostDetails(host: h, lastUsed: used[h.id]) { connect(h) }.id(h.id)
+                    // Not by its id, which changes when picking a theme saves it.
+                    HostDetails(host: h, lastUsed: used[h.id]) { connect(h) }.id(h.name + " " + h.server.user + "@" + h.server.host + ":\(h.server.port)")
                 }
             }
         }
@@ -566,11 +567,7 @@ struct HostActions: View {
         if let s = h.saved, let own = hosts.host(s.id) {
             hosts.edit(own)
         } else {
-            let t = h.server
-            var s = SavedHost(label: h.name, host: t.host, port: t.port, user: t.user, group: t.group,
-                              auth: t.agent != nil ? .agent : .key, identity: t.keyPath, agent: t.agent, jumps: t.jumpChain)
-            if t.keyPath.hasSuffix("_sk") { s.auth = .securityKey }
-            hosts.newHost(filled: s)
+            hosts.newHost(filled: SavedHost(from: h.server, name: h.name))
         }
         hosts.draftSource = h
         MainNav.shared.host = h.id
@@ -650,14 +647,14 @@ private struct HostDetails: View {
                         Fact("Log in with", logIn)
                         if !s.jumpChain.isEmpty { Fact("Through", s.jumpChain.map(\.host).joined(separator: " → ")) }
                         if let p = saved?.proxy { Fact("Proxy", p.summary) }
-                        Fact("Group", saved?.group ?? Tunnel.cleanGroup(s.group) ?? "None")
+                        Fact("Group", saved?.group ?? Tunnel.cleanGroup(s.group) ?? (host.isFromConfig ? HostList.configTitle : "None"))
                         if let t = saved?.tags, !t.isEmpty { Fact("Tags", t.joined(separator: ", ")) }
                     }
                     Rule()
                     VStack(alignment: .leading, spacing: 4) {
                         Fact("On connect", saved?.startupSnippet.flatMap { id in model.snippets.first { $0.id == id } }.map { "Snippet: " + $0.name } ?? "Just the shell")
                         Fact("Session", session)
-                        Fact("Theme", saved?.theme ?? model.themeName)
+                        HostThemeRow(host: host)
                         Fact("Tunnels", tunnels.isEmpty ? "None" : tunnels.map { t in t.name + (t.forwards.first.map { ", :\(String($0.listenPort))" } ?? "") }.joined(separator: "; "))
                     }
                 }
