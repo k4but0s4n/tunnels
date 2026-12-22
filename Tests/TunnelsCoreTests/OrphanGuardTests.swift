@@ -23,6 +23,17 @@ final class OrphanGuardTests: XCTestCase {
         if !FileManager.default.fileExists(atPath: copy.path) {
             let sleep = ["/bin/sleep", "/usr/bin/sleep"].first { FileManager.default.fileExists(atPath: $0) }!
             try FileManager.default.copyItem(atPath: sleep, toPath: copy.path)
+            #if os(macOS)
+            // A copied system binary keeps Apple's launch constraints, so
+            // macOS kills it when it runs from elsewhere; sign the copy ad hoc.
+            let sign = Process()
+            sign.executableURL = URL(fileURLWithPath: "/usr/bin/codesign")
+            sign.arguments = ["--force", "--sign", "-", copy.path]
+            sign.standardOutput = FileHandle.nullDevice
+            sign.standardError = FileHandle.nullDevice
+            try sign.run()
+            sign.waitUntilExit()
+            #endif
         }
         let p = Process()
         p.executableURL = copy
