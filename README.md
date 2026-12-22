@@ -94,7 +94,9 @@ Every connection runs the system's own `/usr/bin/ssh` as a child process
   keyboard-interactive tries either. (Values from `~/.ssh/config` are read by
   the app when you pick a `Host`, and the file is never written.)
 - **At most 3 logins per server in any 10 minutes**, across all tunnels to
-  that server (host + port; a jump host counts as its own server). Each ssh
+  that server (host + port; a jump host counts as its own server). A server
+  on your own network (a private address, or a `.lan`, `.local`, `.internal`
+  or `.lab` name) gets 10. Each ssh
   start counts *before* it runs. An attempt is given back only when ssh never
   reached the server's login (name not found, timed out, connection refused).
 - **2 refused logins within 10 minutes stop the tunnel** for good, with

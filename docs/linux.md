@@ -327,7 +327,7 @@ square in the Omarchy panel and `○` in `tunnels ui`.
 
 The Linux service uses the same core as the Mac app, so every rule in
 [Staying unbanned](staying-unbanned.md) holds unchanged: one key per tunnel
-and no ssh config file read, at most 3 logins per server in 10 minutes, a
+and no ssh config file read, at most 3 logins per server in 10 minutes (10 on your own network), a
 tunnel stops after 2 refused logins, a locked key is caught before ssh runs,
 and a server's identity is never accepted automatically (`tunnels trust`
 shows its fingerprint and asks you).
