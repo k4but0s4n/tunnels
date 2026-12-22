@@ -20,7 +20,14 @@ final class TerminalTab: ObservableObject, Identifiable {
     @Published var phase: Phase = .connecting
     @Published var note: String?
     @Published var offers: [Int] = []
-    @Published var split = false
+    @Published var split = false {
+        didSet {
+            // Closing the split ends the second terminal; it never ends the tab.
+            guard !split, panes.count > 1 else { return }
+            for p in panes.dropFirst() { p.onEnd = nil; p.terminate() }
+            panes.removeSubrange(1...)
+        }
+    }
     var panes: [TunnelsTerminalView] = []
     /// The shared connection this tab goes over (for Files).
     @Published var controlPath: String?
@@ -384,7 +391,10 @@ struct TerminalPane: NSViewRepresentable {
                 for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
             }
         }
-        v.onEnd = { code in MainActor.assumeIsolated { TerminalModel.shared.ended(tab, code: code) } }
+        v.onEnd = { [index] code in MainActor.assumeIsolated {
+            // The second terminal of a split exiting just closes the split.
+            if index > 0 { tab.split = false } else { TerminalModel.shared.ended(tab, code: code) }
+        } }
         MainActor.assumeIsolated {
             if tab.panes.count <= index { tab.panes.append(v) } else { tab.panes[index] = v }
             if let args = TerminalModel.shared.plan(for: tab) {
@@ -557,9 +567,19 @@ struct TerminalWindow: View {
 
     // MARK: Action strip
 
+    @ViewBuilder
     private var actionStrip: some View {
-        let tab = model.current
+        // Observed, so Split, Files and the rest follow the tab as it changes.
+        if let tab = model.current {
+            ObservingTab(tab: tab) { strip(for: $0) }
+        } else {
+            strip(for: nil)
+        }
+    }
+
+    private func strip(for tab: TerminalTab?) -> some View {
         let connected = tab?.phase == .connected
+        let split = tab?.split == true
         return VStack(spacing: 4) {
             stripButton("Files", "folder", enabled: filesAvailable,
                         help: filesAvailable ? "Browse, upload and edit files over this tab's login" : "Files need a connected tab with a shared login") {
@@ -571,8 +591,8 @@ struct TerminalWindow: View {
                         help: "What's listening on this server, to forward to this Mac") {
                 if let t = tab { app.show(.ports(t.host.server.id)) }
             }
-            stripButton("Split", "rectangle.split.2x1", enabled: connected,
-                        help: "A second terminal on the same server, side by side") {
+            stripButton(split ? "Unsplit" : "Split", "rectangle.split.2x1", enabled: connected || split, on: split,
+                        help: split ? "Close the second terminal" : "A second terminal on the same server, side by side") {
                 if let t = tab { t.split.toggle() }
             }
             stripButton("Find", "magnifyingglass", enabled: tab != nil, help: "Search this terminal and its scrollback (⌘F)") { model.find() }
@@ -589,16 +609,19 @@ struct TerminalWindow: View {
         .background(Look.panel, ignoresSafeAreaEdges: [])
     }
 
-    private func stripButton(_ title: String, _ symbol: String, enabled: Bool, help: String, action: @escaping () -> Void) -> some View {
+    private func stripButton(_ title: String, _ symbol: String, enabled: Bool, on: Bool = false, help: String,
+                             action: @escaping () -> Void) -> some View {
         Button(action: action) {
             VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 15))
-                Text(title).font(.system(size: 9.5))
+                Image(systemName: on ? symbol + ".fill" : symbol).font(.system(size: 15, weight: on ? .semibold : .regular))
+                Text(title).font(.system(size: 9.5, weight: on ? .semibold : .regular))
             }
-            .foregroundStyle(Look.dim)
+            .foregroundStyle(on ? Look.blue : Look.dim)
             .frame(width: 48, height: 44)
+            .background(on ? Look.selected : Color.clear, in: RoundedRectangle(cornerRadius: 8))
             .contentShape(Rectangle())
         }
+        .accessibilityAddTraits(on ? .isSelected : [])
         .buttonStyle(.plain)
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
@@ -816,9 +839,12 @@ private struct TabContent: View {
                 ContentUnavailableView("Not connected", systemImage: "hourglass", description: Text(why))
             } else {
                 // The terminal with room around its text, in its own colour.
-                HSplitView {
+                // One container either way, so the first terminal keeps its
+                // session when the split opens or closes.
+                SplitPanes(showsRight: tab.split, background: model.background(for: tab.host.saved)) {
                     TerminalPane(tab: tab, index: 0)
-                    if tab.split { TerminalPane(tab: tab, index: 1) }
+                } right: {
+                    TerminalPane(tab: tab, index: 1)
                 }
                 .padding(.horizontal, 18)
                 .padding(.vertical, 14)
@@ -1072,5 +1098,77 @@ struct AppearanceView: View {
             }
         }
         .frame(width: 300)
+    }
+}
+
+
+/// Re-renders `content` whenever `tab` changes (its phase, split…).
+private struct ObservingTab<Content: View>: View {
+    @ObservedObject var tab: TerminalTab
+    let content: (TerminalTab) -> Content
+    var body: some View { content(tab) }
+}
+
+/// Two terminals side by side with a divider you can see and drag. Each
+/// side keeps at least `minSide` points, so neither can be dragged away;
+/// double-click the divider to share the width evenly again.
+private struct SplitPanes<Left: View, Right: View>: View {
+    let showsRight: Bool
+    let background: SwiftUI.Color
+    @ViewBuilder let left: Left
+    @ViewBuilder let right: Right
+    @State private var fraction: CGFloat = 0.5
+    @State private var start: CGFloat?
+    @State private var hovering = false
+    private let minSide: CGFloat = 180
+    private let grip: CGFloat = 12
+
+    init(showsRight: Bool, background: SwiftUI.Color, @ViewBuilder left: () -> Left, @ViewBuilder right: () -> Right) {
+        self.showsRight = showsRight
+        self.background = background
+        self.left = left()
+        self.right = right()
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            let usable = max(geo.size.width - grip, 1)
+            let lo = min(0.5, minSide / usable), hi = 1 - lo
+            let f = min(max(fraction, lo), hi)
+            HStack(spacing: 0) {
+                left.frame(width: showsRight ? usable * f : geo.size.width)
+                if showsRight {
+                divider
+                    .gesture(DragGesture(minimumDistance: 1)
+                        .onChanged { g in
+                            let s = start ?? f
+                            if start == nil { start = f }
+                            fraction = min(max(s + g.translation.width / usable, lo), hi)
+                        }
+                        .onEnded { _ in start = nil })
+                    .onTapGesture(count: 2) { fraction = 0.5 }
+                right.frame(width: usable * (1 - f))
+                }
+            }
+        }
+    }
+
+    private var divider: some View {
+        ZStack {
+            background
+            Rectangle()
+                // Grey reads on dark and light themes alike.
+                .fill(Color.gray.opacity(hovering || start != nil ? 0.95 : 0.6))
+                .frame(width: 2)
+                .padding(.vertical, 4)
+        }
+        .frame(width: grip)
+        .contentShape(Rectangle())
+        .onHover { inside in
+            hovering = inside
+            if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
+        }
+        .help("Drag to resize, double-click to even out")
+        .accessibilityLabel("Split divider")
     }
 }
