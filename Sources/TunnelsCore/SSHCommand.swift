@@ -72,7 +72,7 @@ public struct SSHCommandBuilder: Sendable {
         // Makes ssh print "Authenticated to …", which is how the app knows a
         // login succeeded (as opposed to a network failure).
         "LogLevel=VERBOSE",
-    ]
+    ] + (ProcessInfo.processInfo.environment["TUNNELS_LIVE_KNOWN_HOSTS"].map { ["UserKnownHostsFile=" + $0] } ?? []) // TEMPORARY
 
     /// With `overConnection`, a test or command goes through the running
     /// tunnel's shared connection and nothing else: if that connection is

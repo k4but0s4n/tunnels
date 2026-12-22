@@ -483,6 +483,7 @@ final class TerminalModel: ObservableObject {
             return NSColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
         }
         v.font = font(for: host)
+        v.lineSpacing = 1.25
         v.backspaceSendsControlH = host?.backspace == .controlH
         v.nativeBackgroundColor = ns(theme.background)
         v.nativeForegroundColor = ns(theme.foreground)
@@ -557,8 +558,19 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         }
     }
 
+    /// The scroll bar shows only when there is something to scroll to.
+    private func showScroller() {
+        for case let bar as NSScroller in subviews { bar.alphaValue = canScroll ? 1 : 0 }
+    }
+
+    override func layout() {
+        super.layout()
+        showScroller()
+    }
+
     override func dataReceived(slice: ArraySlice<UInt8>) {
         super.dataReceived(slice: slice)
+        showScroller()
         let text = String(decoding: slice, as: UTF8.self)
         DispatchQueue.main.async { MainActor.assumeIsolated { self.onOutput?(text) } }
     }

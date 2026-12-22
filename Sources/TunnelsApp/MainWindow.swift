@@ -74,7 +74,7 @@ struct MainWindow: View {
         .background(Tint.window)
         .tint(Tint.blue)
         .ignoresSafeArea()
-        .frame(minWidth: 1000, minHeight: 620)
+        .frame(minWidth: 1060, minHeight: 620)
         .background(WindowSetup().frame(width: 0, height: 0))
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .onChange(of: terminal.selected) { _, _ in nav.sessionClosed() }

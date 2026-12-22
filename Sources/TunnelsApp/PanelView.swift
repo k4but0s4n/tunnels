@@ -35,7 +35,7 @@ struct PanelView: View {
                 }
             }
             .scrollIndicators(.never)
-            .frame(maxHeight: 520)
+            .frame(maxHeight: max(360, (NSScreen.main?.visibleFrame.height ?? 800) - 230))
             .fixedSize(horizontal: false, vertical: true)
             footer
         }
@@ -214,8 +214,10 @@ private struct MenuGroup: View {
     let hidden: Set<UUID>
     @Binding var opened: UUID?
 
-    private var folded: Bool { folds.map(model.isCollapsed) ?? false }
-    private func fold() { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { if let f = folds { model.toggleCollapsed(f) } } }
+    /// Folded here only: the window keeps its own.
+    private var key: String? { folds.map { "menu " + $0 } }
+    private var folded: Bool { key.map(model.isCollapsed) ?? false }
+    private func fold() { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { if let key { model.toggleCollapsed(key) } } }
 
     var body: some View {
         let up = tunnels.filter { model.state($0.id).isUp }.count
@@ -459,10 +461,7 @@ struct SectionTitle: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text.uppercased())
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(.secondary)
-            .tracking(0.6)
+        Text(text).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text).accessibilityAddTraits(.isHeader)
     }
 }
 

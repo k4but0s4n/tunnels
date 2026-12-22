@@ -46,7 +46,7 @@ enum Glyph: String {
         case .edit: return #"<path d="m4 20 1-4L16 5l3 3L8 19z"/>"#
         case .enter: return #"<path d="M20 6v6a2 2 0 0 1-2 2H5"/><path d="m9 10-4 4 4 4"/>"#
         case .play: return #"<path d="M8 5.500v13l10.500-6.500z"/>"#
-        case .more: return #"<path d="M5 12h.01M12 12h.01M19 12h.01"/>"#
+        case .more: return #"<circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/>"#
         case .lock: return #"<rect x="5" y="10.500" width="14" height="9.500" rx="2.500"/><path d="M8.500 10.500V8a3.500 3.500 0 0 1 7 0v2.500"/>"#
         case .clock: return #"<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.500 2"/>"#
         case .offline: return #"<path d="M4 9.500a12 12 0 0 1 16 0"/><path d="M7.500 13a7 7 0 0 1 9 0"/><path d="M12 17v.01"/><path d="M4 4l16 16"/>"#

@@ -599,6 +599,7 @@ struct KnownHostsPage: View {
                     }
                 }
             }
+            .alternatingRowBackgrounds(.disabled)
             .scrollContentBackground(.hidden)
             .whiteCard()
             ForEach(changed, id: \.id) { t in
@@ -607,6 +608,7 @@ struct KnownHostsPage: View {
                     Text("\(t.name)'s identity changed. Nothing connects to it until you compare the new fingerprint with its admin.")
                     Spacer()
                     Button("Compare…") { app.show(.trust(TrustTarget(kind: .changed, host: t.host, port: t.port, tunnelID: t.id))) }
+                        .buttonStyle(.pill(.danger, 28))
                 }
                 .padding(12)
                 .background(Tint.redBack, in: RoundedRectangle(cornerRadius: 12))

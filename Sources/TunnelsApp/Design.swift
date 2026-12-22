@@ -204,6 +204,16 @@ struct Switch: ToggleStyle {
     }
 }
 
+/// A form's switch: its words on the left, the switch on the right.
+struct SwitchRow: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(alignment: .top, spacing: 16) {
+            configuration.label.frame(maxWidth: .infinity, alignment: .leading)
+            Toggle(isOn: configuration.$isOn) { configuration.label }.toggleStyle(Switch())
+        }
+    }
+}
+
 /// A menu that looks like the mockup's pickers: a capsule with a chevron.
 struct PickMenu<Content: View>: View {
     let title: String
