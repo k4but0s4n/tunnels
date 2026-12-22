@@ -38,7 +38,7 @@ terminal; no account, no telemetry. Current version: see [VERSION](VERSION) and 
 </p>
 
 <p>
-<img src="docs/images/terminal.png" width="620" alt="Four sessions in one view, each with its name and address, and boxed together in the sidebar">
+<img src="docs/images/terminal.png" width="620" alt="A session on web-1 in the same window, with Files, Ports, Snippets, Split and Find above it">
 <img src="docs/images/menu.png" width="230" alt="The menu under the menu bar icon: how many tunnels are up, and a switch for each">
 </p>
 
