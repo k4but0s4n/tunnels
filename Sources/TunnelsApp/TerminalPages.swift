@@ -269,7 +269,7 @@ private struct StatusStrip: View {
                 if let kept = model.sessionKept(tab.host) { Text(kept) }
             }
             Spacer(minLength: 0)
-            Text("\(max(0, budget.limit - budget.used)) of \(budget.limit) logins left").fixedSize()
+            if Wording.showsLogins(s) { Text("\(max(0, budget.limit - budget.used)) of \(budget.limit) logins left").fixedSize() }
             Button { info.toggle() } label: { Icon(.info, 15) }
                 .buttonStyle(.round(.ghost, 24))
                 .help("About this connection")
@@ -281,7 +281,7 @@ private struct StatusStrip: View {
                         Fact("Login", "\(s.user)@\(s.host)" + (s.port == 22 ? "" : ":\(String(s.port))"))
                         if !s.jumpChain.isEmpty { Fact("Through", s.jumpChain.map(\.host).joined(separator: " → ")) }
                         Fact("Using", TerminalWords.login(tab.host))
-                        Fact("Logins left", Wording.loginsLeft(used: budget.used, limit: budget.limit, freesAt: budget.freesAt, now: app.now))
+                        if Wording.showsLogins(s) { Fact("Logins left", Wording.loginsLeft(used: budget.used, limit: budget.limit, freesAt: budget.freesAt, now: app.now)) }
                         if let n = tab.note {
                             Text(n.prefix(1).uppercased() + n.dropFirst()).font(.system(size: 12)).foregroundStyle(Tint.dim)
                                 .fixedSize(horizontal: false, vertical: true).padding(.top, 4)
@@ -358,7 +358,7 @@ private struct SessionWindowView: View {
     @ObservedObject private var model = TerminalModel.shared
     var body: some View {
         Group {
-            if let t = model.tab(in: window) { SessionPage(tab: t, alone: true).id(t.id) } else { Tint.window }
+            if let t = model.tab(in: window) { SessionPage(tab: t, alone: true).id(t.id).environment(\.holdsWindowButtons, true) } else { Tint.window }
         }
         .foregroundStyle(Tint.text)
         .tint(Tint.blue)

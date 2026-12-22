@@ -108,9 +108,9 @@ struct PanelView: View {
         Button("Settings…") { model.show(.main(.settings(.general))) }
         if Updates.shared.isOn {
             if let a = Updates.shared.available {
-                Button("Install update \(a.version)…") { Updates.shared.checkNow() }
+                Button("Install update \(a.version)…") { PanelOpener.close(); Updates.shared.checkNow() }
             } else {
-                Button("Check for Updates…") { Updates.shared.checkNow() }
+                Button("Check for Updates…") { PanelOpener.close(); Updates.shared.checkNow() }
             }
         }
         Toggle("Open at login", isOn: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))

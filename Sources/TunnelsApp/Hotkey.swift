@@ -160,18 +160,44 @@ enum PanelOpener {
     static func menuAppeared() {
         guard Presence.shared.click == .window, !asked, !NSEvent.modifierFlags.contains(.option) else { return }
         if let button = statusButton() { press(button) }
+        closing = true
         AppModel.shared.show(.main(nil))
+        DispatchQueue.main.async { MainActor.assumeIsolated { closing = false } }
+    }
+
+    /// Set while the menu is already on its way out.
+    private static var closing = false
+
+    /// Closes the menu if it is open: every choice in it that opens a window
+    /// goes through here, so the menu never stays in front of that window.
+    static func close() {
+        guard !closing, let button = statusButton() else { return }
+        if let open = session(of: button) {
+            open.perform(NSSelectorFromString("cancel"))
+        } else if NSApp.windows.contains(where: { $0.isVisible && $0.className.contains("MenuBarExtra") }) {
+            button.performClick(nil)
+        }
+    }
+
+    private static func item(of button: NSStatusBarButton) -> NSStatusItem? {
+        guard let window = button.window, window.responds(to: NSSelectorFromString("statusItem")) else { return nil }
+        return window.value(forKey: "statusItem") as? NSStatusItem
+    }
+
+    /// The open menu, on macOS 27 and later.
+    private static func session(of button: NSStatusBarButton) -> NSObject? {
+        guard let item = item(of: button), item.responds(to: NSSelectorFromString("expandedInterfaceSession")) else { return nil }
+        return item.value(forKey: "expandedInterfaceSession") as? NSObject
     }
 
     /// Opens the menu, or closes it when it is open. Since macOS 27 the icon's
     /// button has no action: the menu is a session of the status item. AppKit
     /// has public API to end one, but not to begin one.
     static func press(_ button: NSStatusBarButton) {
-        let begin = NSSelectorFromString("_requestExpandedInterfaceSession"), session = NSSelectorFromString("expandedInterfaceSession")
-        guard let window = button.window, window.responds(to: NSSelectorFromString("statusItem")),
-              let item = window.value(forKey: "statusItem") as? NSStatusItem,
-              item.responds(to: begin), item.responds(to: session) else { button.performClick(nil); return }
-        if let open = item.value(forKey: "expandedInterfaceSession") as? NSObject {
+        let begin = NSSelectorFromString("_requestExpandedInterfaceSession")
+        guard let item = item(of: button), item.responds(to: begin),
+              item.responds(to: NSSelectorFromString("expandedInterfaceSession")) else { button.performClick(nil); return }
+        if let open = session(of: button) {
             open.perform(NSSelectorFromString("cancel"))
         } else {
             item.perform(begin)

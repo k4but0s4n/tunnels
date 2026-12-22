@@ -249,6 +249,9 @@ final class TerminalModel: ObservableObject {
         tab.ownWindow = true
         let w = SessionWindow(tab: tab)
         windows[tab.id] = w
+        // The window drew itself before it was in `windows`, so it found no
+        // session: draw it again now that it can.
+        objectWillChange.send()
         w.show()
     }
 
@@ -389,9 +392,9 @@ final class TerminalModel: ObservableObject {
             tab.controlPath = cp
             return args
         case .login(let args, let cp):
-            let toward = Wording.countsToward(AppModel.shared.supervisor.loginLimit(for: tab.host.server))
-            tab.note = reattach.note + (saved?.auth == .password ? "one password login, one try (\(toward))"
-                                                                  : "one login (\(toward))")
+            let s = tab.host.server
+            let toward = Wording.showsLogins(s) ? " (\(Wording.countsToward(AppModel.shared.supervisor.loginLimit(for: s))))" : ""
+            tab.note = reattach.note + (saved?.auth == .password ? "one password login, one try" : "one login") + toward
             tab.controlPath = cp
             return args
         case .refused(let why):
