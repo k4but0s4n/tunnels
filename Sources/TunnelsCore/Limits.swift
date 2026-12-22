@@ -17,19 +17,35 @@ public struct Backoff: Sendable, Equatable {
 
 /// Caps login attempts per server across all tunnels: never more than
 /// `maxAttempts` within `window` seconds (3 in 10 minutes by default), which
-/// keeps us well under a typical fail2ban `maxretry` of 5.
+/// keeps us well under a typical fail2ban `maxretry` of 5. A server on this
+/// Mac's own network (`ServerKey.isPrivate`) gets `privateMaxAttempts`
+/// instead (10 by default): no one else shares its address, and a lab
+/// machine is reached far more often.
 ///
 /// Every ssh start is counted as an attempt *before* it runs. An attempt is
 /// only given back when ssh never reached the server's login (the name did
 /// not resolve, the connection timed out or was refused).
 public struct LoginLimiter: Sendable {
     public let maxAttempts: Int
+    public let privateMaxAttempts: Int
     public let window: TimeInterval
     private var attempts: [ServerKey: [Date]] = [:]
 
-    public init(maxAttempts: Int = 3, window: TimeInterval = 600) {
+    public init(maxAttempts: Int = 3, privateMaxAttempts: Int = 10, window: TimeInterval = 600) {
         self.maxAttempts = maxAttempts
+        self.privateMaxAttempts = max(maxAttempts, privateMaxAttempts)
         self.window = window
+    }
+
+    /// How many logins `server` may have within the window.
+    public func limit(for server: ServerKey) -> Int {
+        server.isPrivate ? privateMaxAttempts : maxAttempts
+    }
+
+    /// The limit to name when `servers` are held back: the one that's full.
+    public func limit(for servers: [ServerKey], now: Date) -> Int {
+        servers.filter { count(for: $0, now: now) >= limit(for: $0) }.map(limit(for:)).min()
+            ?? servers.map(limit(for:)).min() ?? maxAttempts
     }
 
     public func count(for server: ServerKey, now: Date) -> Int {
@@ -41,9 +57,10 @@ public struct LoginLimiter: Sendable {
         var result = now
         for s in servers {
             let recent = (attempts[s] ?? []).filter { now.timeIntervalSince($0) < window }.sorted()
-            if recent.count >= maxAttempts {
+            let max = limit(for: s)
+            if recent.count >= max {
                 // The oldest attempt that has to leave the window first.
-                let t = recent[recent.count - maxAttempts].addingTimeInterval(window)
+                let t = recent[recent.count - max].addingTimeInterval(window)
                 if t > result { result = t }
             }
         }

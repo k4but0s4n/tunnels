@@ -206,8 +206,9 @@ final class TerminalModel: ObservableObject {
             tab.controlPath = cp
             return args
         case .login(let args, let cp):
-            tab.note = reattach.note + (saved?.auth == .password ? "one password login, one try (counts toward 3 in 10 min)"
-                                                                  : "one login (counts toward 3 in 10 min)")
+            let toward = Wording.countsToward(AppModel.shared.supervisor.loginLimit(for: tab.host.server))
+            tab.note = reattach.note + (saved?.auth == .password ? "one password login, one try (\(toward))"
+                                                                  : "one login (\(toward))")
             tab.controlPath = cp
             return args
         case .refused(let why):

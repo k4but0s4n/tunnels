@@ -517,4 +517,44 @@ public struct ServerKey: Hashable, Codable, Sendable, CustomStringConvertible {
         self.port = port
     }
     public var description: String { port == 22 ? host : "\(host):\(port)" }
+
+    /// Names that only exist inside a home, lab or office network.
+    static let privateSuffixes = ["local", "lan", "internal", "intranet", "corp", "home", "lab",
+                                  "localdomain", "home.arpa"]
+
+    /// A server on this Mac's own network (a private or loopback address,
+    /// or a name like `nas.lan` or `build.example.lab`), which gets the
+    /// looser login limit. Decided from the name alone, never a lookup.
+    public var isPrivate: Bool {
+        var h = host
+        if h.hasPrefix("[") && h.hasSuffix("]") { h = String(h.dropFirst().dropLast()) }
+        if h.hasSuffix(".") { h = String(h.dropLast()) }
+        if h == "localhost" { return true }
+        if let v4 = Self.ipv4(h) {
+            let (a, b) = (v4[0], v4[1])
+            return a == 10 || a == 127 || (a == 172 && (16...31).contains(b)) || (a == 192 && b == 168)
+                || (a == 169 && b == 254) || (a == 100 && (64...127).contains(b))
+        }
+        if h.contains(":") {
+            // IPv6: loopback, unique local (fc00::/7) and link-local (fe80::/10).
+            if h == "::1" { return true }
+            let first = h.split(separator: ":", omittingEmptySubsequences: false).first.map(String.init) ?? ""
+            guard let v = UInt16(first, radix: 16), !first.isEmpty else { return false }
+            return (v & 0xfe00) == 0xfc00 || (v & 0xffc0) == 0xfe80
+        }
+        // A bare name such as "nas" is only known on this network.
+        if !h.contains(".") { return true }
+        return Self.privateSuffixes.contains { h == $0 || h.hasSuffix("." + $0) }
+    }
+
+    static func ipv4(_ s: String) -> [Int]? {
+        let parts = s.split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 4 else { return nil }
+        var out: [Int] = []
+        for p in parts {
+            guard !p.isEmpty, p.count <= 3, p.allSatisfy(\.isNumber), let n = Int(p), n <= 255 else { return nil }
+            out.append(n)
+        }
+        return out
+    }
 }

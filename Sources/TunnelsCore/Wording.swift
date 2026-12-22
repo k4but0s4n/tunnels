@@ -79,8 +79,11 @@ public enum Wording {
             : "The key file \(path) is missing or cannot be read. Edit the tunnel and pick the key again."
     }
 
-    public static func loginLimitWait(_ until: Date, now: Date, servers: [ServerKey]) -> String {
-        "Waiting \(duration(until.timeIntervalSince(now))): 3 logins to \(servers.map(\.description).joined(separator: ", ")) in the last 10 minutes. The app holds back so the server does not ban this address."
+    /// "counts toward 3 in 10 min" (10 for a server on this Mac's network).
+    public static func countsToward(_ limit: Int) -> String { "counts toward \(limit) in 10 min" }
+
+    public static func loginLimitWait(_ until: Date, now: Date, servers: [ServerKey], limit: Int = 3) -> String {
+        "Waiting \(duration(until.timeIntervalSince(now))): \(limit) logins to \(servers.map(\.description).joined(separator: ", ")) in the last 10 minutes. The app holds back so the server does not ban this address."
     }
 
     /// "Local port 8080 is already used by node (process 4312). Quit node,

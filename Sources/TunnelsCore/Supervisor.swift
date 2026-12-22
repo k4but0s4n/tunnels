@@ -10,6 +10,8 @@ public struct Policy: Sendable {
     public var backoff: Backoff = .standard
     /// No more than this many logins to one server…
     public var maxLoginAttempts = 3
+    /// …or this many to a server on this Mac's own network.
+    public var maxPrivateLoginAttempts = 10
     /// …within this many seconds, across all tunnels.
     public var loginWindow: TimeInterval = 600
     /// Login failures (key refused) within `loginWindow` that stop a tunnel.
@@ -90,6 +92,13 @@ public final class Supervisor {
     private var runners: [UUID: Runner] = [:]
     private var order: [UUID] = []
     private var limiter: LoginLimiter
+
+    /// How many logins `server` may have in 10 minutes: more on this Mac's
+    /// own network.
+    public func loginLimit(for server: ServerKey) -> Int { sync { limiter.limit(for: server) } }
+
+    /// The strictest limit among the servers `t` logs in to.
+    public func loginLimit(for t: Tunnel) -> Int { sync { t.servers.map { limiter.limit(for: $0) }.min() ?? limiter.maxAttempts } }
     private var online = true
     private var sleeping = false
     private var shutDown = false
@@ -124,7 +133,8 @@ public final class Supervisor {
         self.preflight = preflight
         self.pidFile = pidFile
         self.now = now
-        self.limiter = LoginLimiter(maxAttempts: policy.maxLoginAttempts, window: policy.loginWindow)
+        self.limiter = LoginLimiter(maxAttempts: policy.maxLoginAttempts, privateMaxAttempts: policy.maxPrivateLoginAttempts,
+                                    window: policy.loginWindow)
         queue.setSpecific(key: queueKey, value: true)
     }
 
@@ -340,7 +350,7 @@ public final class Supervisor {
             let servers = t.servers
             let at = now()
             let next = limiter.nextAllowed(servers, now: at)
-            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
+            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers, limit: limiter.limit(for: servers, now: at))) }
             limiter.record(servers, at: at)
             return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, master: master, command: command, saved: saved), controlPath: master)
         }
@@ -355,7 +365,7 @@ public final class Supervisor {
             let servers = t.servers
             let at = now()
             let next = limiter.nextAllowed(servers, now: at)
-            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers)) }
+            if next > at { return .refused("Not connecting now: " + Wording.loginLimitWait(next, now: at, servers: servers, limit: limiter.limit(for: servers, now: at))) }
             limiter.record(servers, at: at)
             return .login(arguments: builder.interactiveArguments(for: t, reuse: nil, command: command, saved: saved, tty: false),
                           controlPath: nil)
@@ -365,7 +375,7 @@ public final class Supervisor {
     /// Logins left on a server now, out of the limit (for "Logins this
     /// needs: 2 of your 3 in 10 min").
     public func loginsLeft(_ t: Tunnel) -> Int {
-        sync { let at = now(); return t.servers.map { limiter.maxAttempts - limiter.count(for: $0, now: at) }.min().map { max(0, $0) } ?? 0 }
+        sync { let at = now(); return t.servers.map { limiter.limit(for: $0) - limiter.count(for: $0, now: at) }.min().map { max(0, $0) } ?? 0 }
     }
 
     /// A password host has no key of its own to check, only its jump hosts'.
@@ -455,7 +465,7 @@ public final class Supervisor {
             let at = now()
             let next = limiter.nextAllowed(servers, now: at)
             if next > at {
-                completion(TestOutcome(ok: false, message: "Not testing now: " + Wording.loginLimitWait(next, now: at, servers: servers),
+                completion(TestOutcome(ok: false, message: "Not testing now: " + Wording.loginLimitWait(next, now: at, servers: servers, limit: limiter.limit(for: servers, now: at)),
                                        stage: .loginLimit, reason: nil, lines: []))
                 return
             }
@@ -525,7 +535,7 @@ public final class Supervisor {
         sync {
             let at = now()
             let recent = limiter.attemptTimes(for: server).filter { at.timeIntervalSince($0) < policy.loginWindow }.sorted()
-            return (recent.count, policy.maxLoginAttempts, recent.first.map { $0.addingTimeInterval(policy.loginWindow) })
+            return (recent.count, limiter.limit(for: server), recent.first.map { $0.addingTimeInterval(policy.loginWindow) })
         }
     }
 
@@ -602,7 +612,7 @@ public final class Supervisor {
         let t0 = now()
         let next = limiter.nextAllowed(servers, now: t0)
         if next > t0 {
-            r.lastProblem = Wording.loginLimitWait(next, now: t0, servers: servers)
+            r.lastProblem = Wording.loginLimitWait(next, now: t0, servers: servers, limit: limiter.limit(for: servers, now: t0))
             event(r, .waiting, r.lastProblem)
             set(r, .waiting(until: next, reason: .loginLimit))
             schedule(r, at: next)

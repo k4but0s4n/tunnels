@@ -217,7 +217,7 @@ struct KeysSettings: View {
                 CodeLine("ssh-add --apple-use-keychain ~/.ssh/your_key")
             }
             Section("Staying unbanned") {
-                Text("Each tunnel offers only its own key, never more than 3 logins go to one server in 10 minutes, and a tunnel stops after the server refuses its key twice. These rules can't be turned off.")
+                Text("Each tunnel offers only its own key, never more than 3 logins go to one server in 10 minutes (10 on your own network, such as 10.x, 192.168.x or a .lan or .lab name), and a tunnel stops after the server refuses its key twice. These rules can't be turned off.")
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }

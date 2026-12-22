@@ -23,7 +23,7 @@ These fix themselves. Tunnels waits, then tries again.
 | Message | What it means |
 | --- | --- |
 | Reconnecting in 40 s | The connection dropped. The next try follows after the [wait](staying-unbanned.md#reconnecting). |
-| Waiting 6 min: 3 logins to server in the last 10 minutes. … | The [login limit](staying-unbanned.md#at-most-3-logins-per-server-in-any-10-minutes) is reached. The wait ends when the oldest of those logins is 10 minutes old. |
+| Waiting 6 min: 3 logins to server in the last 10 minutes. … | The [login limit](staying-unbanned.md#at-most-3-logins-per-server-in-any-10-minutes) is reached (10 instead of 3 for a server on your own network). The wait ends when the oldest of those logins is 10 minutes old. |
 | Waiting for the network | The Mac is offline or asleep. |
 | The server's port 8080 is already in use, often by an old connection that has not closed yet. … | A reverse forward cannot listen yet, usually because the server still holds the old connection. It is freed within a few minutes. If it never is, find what holds the port on the server. |
 | The server closed the connection before login. … | The server may be busy, or it may be limiting connections from your address. Tunnels retries slowly. If it lasts, ask the server's admin whether your address is blocked. |

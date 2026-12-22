@@ -153,7 +153,11 @@ final class TerminalExtrasTests: XCTestCase {
     func testShellRequestGivesSSHArgumentsWithTheRules() throws {
         fake = try FakeSSH()
         let cm = fake.dir.appendingPathComponent("cm").path
-        sup = Supervisor(builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: cm))
+        // The fake server is on localhost, which counts as this Mac's own
+        // network; hold it to the public 3 so the rule below is tested.
+        var p = Policy()
+        p.maxPrivateLoginAttempts = 3
+        sup = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: cm))
         let store = TunnelStore(url: fake.dir.appendingPathComponent("home/tunnels.json"))
         let t = Tunnel(name: "Staging", host: "localhost", port: 2200, user: "me", keyPath: fake.makeKey(),
                        forwards: [.local(5433, 5432)], paused: true)

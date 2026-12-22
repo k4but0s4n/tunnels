@@ -154,7 +154,8 @@ public struct TestOutcome: Sendable {
     public enum Stage: String, Sendable {
         /// Stopped before ssh ran: the key is missing or locked.
         case preflight
-        /// Not run: the server has had 3 logins in the last 10 minutes.
+        /// Not run: the server has had its 3 logins (10 on this Mac's own
+        /// network) in the last 10 minutes.
         case loginLimit
         /// ssh ran and ended (see `reason`).
         case ssh

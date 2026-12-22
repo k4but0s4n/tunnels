@@ -9,6 +9,25 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- Servers on your own network (private and loopback addresses, Tailscale's
+  100.64.x, a bare name, or a `.local`, `.lan`, `.internal` or `.lab` name)
+  get 10 logins in 10 minutes instead of 3. Two refused logins still stop a
+  tunnel.
+- Terminal: an icon rail, tabs in the title bar as clear chips, room around
+  the text, and a strip on the right with Files, Snippets, Ports, Split,
+  Find and Info. A host's settings close once it connects.
+- Share a port, Quick share and Open with match their mockups; a QR code,
+  the requests inspector switch, and Free relay work.
+- Open shells in the menu says Connected, and Disconnect on hover.
+- Each widget size has its own description.
+
+### Added
+
+- Settings, AI agents: the Claude Code command and an example request.
+- Forward a Docker container… in the menu.
+
 ## [2.1.0] - 2026-12-21
 
 ### Added

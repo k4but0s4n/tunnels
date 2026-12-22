@@ -418,7 +418,8 @@ public final class TunnelManager {
             return ControlResponse(ok: false, message: Wording.hostKeyUnknown(t))
         }
         if let wait = supervisor.reserveConnection(to: [server]) {
-            return ControlResponse(ok: false, message: "Not asking now: " + Wording.loginLimitWait(wait, now: Date(), servers: [server]))
+            return ControlResponse(ok: false, message: "Not asking now: " + Wording.loginLimitWait(wait, now: Date(), servers: [server],
+                                                                                            limit: supervisor.loginLimit(for: server)))
         }
         let keys = HostKeys.scan(host: server.host, port: server.port)
         if keys.isEmpty {
@@ -582,7 +583,7 @@ public final class TunnelManager {
             case .reuse(let args, let via, _):
                 return ControlResponse(ok: true, message: reattach.note + "reused " + via, arguments: args)
             case .login(let args, _):
-                return ControlResponse(ok: true, message: reattach.note + "one login (counts toward 3 in 10 min)", arguments: args)
+                return ControlResponse(ok: true, message: reattach.note + "one login (" + Wording.countsToward(supervisor.loginLimit(for: t)) + ")", arguments: args)
             case .refused(let why):
                 return ControlResponse(ok: false, message: why)
             }
