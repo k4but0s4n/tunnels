@@ -162,7 +162,3 @@ enum DemoShots {
             + "  \(e)90m10:42:31\(e)0m GET /api/orders \(e)1;32m200\(e)0m \(e)90m18 ms\(e)0m\r\n  \(e)90m10:42:33\(e)0m GET /api/orders/8841 \(e)1;33m404\(e)0m \(e)90m6 ms\(e)0m\r\n")
     }
 }
-
-extension PanelView {
-    init(opened: UUID?) { _opened = State(initialValue: opened) }
-}
