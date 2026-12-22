@@ -106,40 +106,28 @@ struct AgentSettings: View {
     private let command = "claude mcp add tunnels -- tunnels mcp"
 
     var body: some View {
-        Form {
-            Section {
-                Text("An AI coding agent can list your tunnels and ask to start one when it needs, say, the staging database. Tunnels asks you first, here on the Mac, and the agent never sees a key.")
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-            Section("Claude Code") {
-                HStack {
-                    Text(command).font(.body.monospaced()).textSelection(.enabled)
-                    Spacer()
-                    Button(copied ? "Copied" : "Copy") {
-                        NSPasteboard.general.clearContents()
-                        NSPasteboard.general.setString(command, forType: .string)
-                        copied = true
-                    }
+        Text("An AI coding agent can list your tunnels and ask to start one when it needs, say, the staging database. Tunnels asks you first, here on the Mac, and the agent never sees a key.")
+            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+        SetGroup("Connect an agent") {
+            SetRow("Claude Code", "Run \(command) once in Terminal. It needs the tunnels command (Advanced).") {
+                Button(copied ? "Copied" : "Copy") {
+                    NSPasteboard.general.clearContents()
+                    NSPasteboard.general.setString(command, forType: .string)
+                    copied = true
                 }
-                Text("Run it once in Terminal. It needs the tunnels command (General › Command line).")
-                    .font(.caption).foregroundStyle(.secondary)
+                .buttonStyle(.pill())
             }
-            Section("Cursor or VS Code") {
-                Text("Add an MCP server with the command tunnels and the argument mcp.")
-            }
-            Section("When an agent asks") {
-                HStack {
-                    Text("A window asks: Allow once, Always allow in this project, or Deny. Sharing a port to the internet always asks.")
-                        .fixedSize(horizontal: false, vertical: true)
-                    Spacer()
-                    Button("Show an example") {
-                        example = AgentGate.Request(client: "Claude Code", action: .start("Staging DB"),
-                                                    directory: NSHomeDirectory() + "/code/acme-web")
-                    }
+            SetRow("Cursor or VS Code", "Add an MCP server with the command tunnels and the argument mcp.", last: true) { EmptyView() }
+        }
+        SetGroup("What agents may do") {
+            SetRow("A window asks each time", "Allow once, Always allow in this project, or Deny. Sharing a port to the internet always asks.", last: true) {
+                Button("Show an example") {
+                    example = AgentGate.Request(client: "Claude Code", action: .start("Staging DB"),
+                                                directory: NSHomeDirectory() + "/code/acme-web")
                 }
+                .buttonStyle(.pill())
             }
         }
-        .formStyle(.grouped)
         .sheet(item: $example) { r in
             VStack(spacing: 0) {
                 Text("Example: nothing starts").font(.caption).foregroundStyle(.secondary).padding(.top, 10)

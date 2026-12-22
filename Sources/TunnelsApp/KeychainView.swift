@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-// The Terminal window's Keychain and Known hosts pages, and the "Log in to
+// The Keys and Known servers pages, and the "Log in to
 // a server with a key" flow (Keychain, KeySetup and KnownHosts mockups).
 // Private keys never leave ~/.ssh; Tunnels reads only the .pub files and
 // asks ssh-keygen and ssh-add for the rest.
@@ -15,23 +15,29 @@ struct KeychainPage: View {
     @State private var installKey: SSHKeyFile?
 
     var body: some View {
-        HStack(spacing: 0) {
+        VStack(spacing: 0) {
+            PageBar("Keys", "In ~/.ssh on this Mac") {
+                Button("Import…", action: importKey).buttonStyle(.pill(.soft, 32))
+                Button { generating = true } label: { Tag("Generate key", .plus) }.buttonStyle(.pill(.primary, 32))
+            }
+            columns
+        }
+        .onAppear { model.reloadKeys(); if selected == nil { selected = model.keys.first?.id } }
+        .sheet(isPresented: $generating) { GenerateKeySheet { name in model.reloadKeys(); selected = SSHKeys.directory + "/" + name } }
+        .sheet(item: $editingIdentity) { i in IdentitySheet(identity: i) }
+        .sheet(item: $installKey) { k in InstallPicker(key: k) }
+    }
+
+    private var columns: some View {
+        HStack(alignment: .top, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text("Keychain").font(.system(size: 16, weight: .bold))
-                        Spacer()
-                        Button("Generate key") { generating = true }.buttonStyle(.borderedProminent)
-                        Button("Import…", action: importKey)
-                    }
-                    .padding(.bottom, 2)
-                    Text("KEYS").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Look.dim)
                     ForEach(model.keys) { k in
                         let on = selected == k.id
                         Button { selected = k.id } label: {
                             HStack(spacing: 10) {
-                                Image(systemName: k.isSecurityKey ? "key.radiowaves.forward" : "key")
-                                    .foregroundStyle(Look.dim).frame(width: 18).accessibilityHidden(true)
+                                Icon(.key, 17).foregroundStyle(Tint.blueText).frame(width: 30, height: 30)
+                                    .background(Tint.blueBack, in: Circle())
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(k.name).fontWeight(.semibold).foregroundStyle(Look.text)
                                     Text(k.summary + (k.encrypted && !k.isSecurityKey ? " in Keychain" : ""))
@@ -40,9 +46,9 @@ struct KeychainPage: View {
                                 Spacer()
                                 Text(uses(model.uses(of: k).count)).font(.system(size: 11.5)).foregroundStyle(Look.dim)
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 9)
-                            .background(on ? Look.selected : Color.clear, in: RoundedRectangle(cornerRadius: 8))
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(on ? Look.selectedEdge : Look.line))
+                            .padding(.horizontal, 14).padding(.vertical, 11)
+                            .background(on ? Look.selected : Look.card, in: RoundedRectangle(cornerRadius: 13))
+                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(on ? Look.selectedEdge : Look.line))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -51,9 +57,11 @@ struct KeychainPage: View {
                     if model.keys.isEmpty {
                         Text("No keys in ~/.ssh yet. Generate one: it takes a second.").font(.callout).foregroundStyle(Look.dim)
                     }
-                    Text("IDENTITIES · a user name and how it logs in, shared by hosts")
-                        .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Look.dim)
-                        .padding(.top, 6)
+                    HStack(spacing: 8) {
+                        Text("Identities").font(.system(size: 13, weight: .semibold))
+                        Text("A user name and how it logs in, shared by hosts").font(.system(size: 12.5)).foregroundStyle(Look.dim).lineLimit(1)
+                    }
+                    .padding(.top, 14)
                     ForEach(model.identities) { i in
                         Button { editingIdentity = i } label: {
                             HStack(spacing: 10) {
@@ -65,8 +73,9 @@ struct KeychainPage: View {
                                 Text(model.hostsUsing(i) == 1 ? "1 host" : "\(model.hostsUsing(i)) hosts")
                                     .font(.system(size: 11.5)).foregroundStyle(Look.dim)
                             }
-                            .padding(.horizontal, 10).padding(.vertical, 9)
-                            .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(Look.line))
+                            .padding(.horizontal, 14).padding(.vertical, 11)
+                            .background(Look.card, in: RoundedRectangle(cornerRadius: 13))
+                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(Look.line))
                             .contentShape(Rectangle())
                         }
                         .buttonStyle(.plain)
@@ -76,12 +85,11 @@ struct KeychainPage: View {
                         }
                     }
                     Button("New identity…") { editingIdentity = SavedIdentity(name: "", user: NSUserName()) }
-                        .buttonStyle(.link)
+                        .buttonStyle(.pill(.soft, 30))
                 }
-                .padding(14)
+                .padding(EdgeInsets(top: 8, leading: 24, bottom: 20, trailing: 20))
             }
-            .frame(width: 420)
-            Divider()
+            .frame(maxWidth: .infinity)
             Group {
                 if let k = model.keys.first(where: { $0.id == selected }) {
                     KeyDetail(key: k, install: { installKey = k })
@@ -90,13 +98,11 @@ struct KeychainPage: View {
                                            description: Text("See its fingerprint, copy its public key, or install it on a server."))
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .frame(width: 380)
+            .frame(maxHeight: .infinity)
+            .background(Tint.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .padding(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 12))
         }
-        .background(Look.window)
-        .onAppear { model.reloadKeys(); if selected == nil { selected = model.keys.first?.id } }
-        .sheet(isPresented: $generating) { GenerateKeySheet { name in model.reloadKeys(); selected = SSHKeys.directory + "/" + name } }
-        .sheet(item: $editingIdentity) { i in IdentitySheet(identity: i) }
-        .sheet(item: $installKey) { k in InstallPicker(key: k) }
     }
 
     private func uses(_ n: Int) -> String { n == 0 ? "unused" : n == 1 ? "1 use" : "\(n) uses" }
@@ -169,9 +175,9 @@ private struct KeyDetail: View {
                             NSPasteboard.general.setString(key.publicKey, forType: .string)
                             copied = true
                         }
-                        Button("Install on a server…", action: install).buttonStyle(.borderedProminent)
+                        Button("Install on a server…", action: install).buttonStyle(.pill(.primary, 28))
                     }
-                    .controlSize(.small)
+                    .buttonStyle(.pill(.soft, 28))
                     .padding(.top, 4)
                 }
                 Card {
@@ -558,15 +564,19 @@ struct KnownHostsPage: View {
     private func isChanged(_ e: KnownHostEntry) -> Tunnel? { changed.first { e.matches(host: $0.host, port: $0.port) } }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                Text("Known hosts").font(.title3.weight(.semibold))
-                Text("Read from ~/.ssh/known_hosts · the same file ssh uses").font(.caption).foregroundStyle(.secondary)
-                Spacer()
-                Button { reload() } label: { Image(systemName: "arrow.clockwise") }.help("Read the file again")
+        VStack(spacing: 0) {
+            PageBar("Known servers", "From ~/.ssh/known_hosts, the file ssh uses") {
+                Button { reload() } label: { Icon(.retry, 16) }.buttonStyle(.round(.ghost, 32)).help("Read the file again").accessibilityLabel("Read the file again")
             }
+            list.padding(EdgeInsets(top: 8, leading: 24, bottom: 20, trailing: 24))
+        }
+        .task { reload() }
+    }
+
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 12) {
             Table(entries, selection: $selection) {
-                TableColumn("Host") { e in Text(e.host).lineLimit(1) }
+                TableColumn("Server") { e in Text(e.host).lineLimit(1) }
                 TableColumn("Type") { e in Text(e.type) }.width(80)
                 TableColumn("Fingerprint") { e in Text(e.shortFingerprint).font(.caption.monospaced()).help(e.fingerprint) }
                 TableColumn("State") { e in
@@ -589,19 +599,19 @@ struct KnownHostsPage: View {
                     }
                 }
             }
+            .scrollContentBackground(.hidden)
+            .whiteCard()
             ForEach(changed, id: \.id) { t in
                 HStack(alignment: .top, spacing: 10) {
-                    Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.red).accessibilityLabel("Warning")
+                    Icon(.warning, 17).foregroundStyle(Tint.red)
                     Text("\(t.name)'s identity changed. Nothing connects to it until you compare the new fingerprint with its admin.")
                     Spacer()
                     Button("Compare…") { app.show(.trust(TrustTarget(kind: .changed, host: t.host, port: t.port, tunnelID: t.id))) }
                 }
-                .padding(10)
-                .background(Color.red.opacity(0.1), in: RoundedRectangle(cornerRadius: 8))
+                .padding(12)
+                .background(Tint.redBack, in: RoundedRectangle(cornerRadius: 12))
             }
         }
-        .padding(14)
-        .task { reload() }
     }
 
     private func reload() {

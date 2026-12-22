@@ -50,7 +50,7 @@ final class PanelHotkey: ObservableObject {
     @AppStorage("quickShareHotkeyOn") var quickShareOn = true { didSet { applyQuickShare() } }
     @Published private(set) var quickShareRegistered = false
 
-    /// ⌃⌥K: the terminal with Quick connect, from any app.
+    /// ⌃⌥K: the window with ⌘K open, from any app.
     @AppStorage("terminalHotkeyOn") var terminalOn = true { didSet { applyTerminal() } }
     @Published private(set) var terminalRegistered = false
 
@@ -62,6 +62,7 @@ final class PanelHotkey: ObservableObject {
     func start() {
         guard handler == nil else { return }
         var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        PanelOpener.start()
         InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
             var hk = EventHotKeyID()
             GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
@@ -127,10 +128,39 @@ final class PanelHotkey: ObservableObject {
 /// `MenuBarExtra` has no API for this, so it presses the status item's button.
 @MainActor
 enum PanelOpener {
+    /// Set while the menu opens from here, not from a click on the icon.
+    private static var asked = false
+    private static var clicks: Any?
+
+    /// Without the menu bar icon there is no menu: the window opens instead.
     static func toggle() {
-        guard let button = statusButton() else { return }
+        guard Presence.shared.menuIcon, let button = statusButton() else { AppModel.shared.show(.main(nil)); return }
+        asked = true
         NSApp.activate()
         button.performClick(nil)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { MainActor.assumeIsolated { asked = false } }
+    }
+
+    /// "Clicking the menu bar icon: Opens the window". ⌥-click and the
+    /// shortcut still open the menu.
+    static func start() {
+        clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { e in
+            let window = MainActor.assumeIsolated {
+                Presence.shared.click == .window && !e.modifierFlags.contains(.option)
+                    && e.window.map { String(describing: type(of: $0)).contains("NSStatusBarWindow") } == true
+            }
+            guard window else { return e }
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.show(.main(nil)) } }
+            return nil
+        }
+    }
+
+    /// The menu appeared. If the click got past `start` (macOS may draw the
+    /// icon in another process), it closes again and the window opens.
+    static func menuAppeared() {
+        guard Presence.shared.click == .window, !asked, !NSEvent.modifierFlags.contains(.option) else { return }
+        statusButton()?.performClick(nil)
+        AppModel.shared.show(.main(nil))
     }
 
     static func statusButton() -> NSStatusBarButton? {

@@ -524,6 +524,23 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         ansi: ["#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
                "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f"])
 
+    /// "Same as the app": light text area in a light window, dark in a dark
+    /// one. It has no colours of its own: `named(_:dark:)` picks them.
+    public static let sameAsApp = "Same as the app"
+    public static let appLight = TerminalTheme(
+        name: "Tunnels Light", background: "#fbfbfc", foreground: "#1d1d1f", cursor: "#0a62d6",
+        ansi: ["#1d1d1f", "#b3261e", "#1b7a3d", "#8a5200", "#0a50b0", "#7a3fb8", "#0f6f7c", "#5f6068",
+               "#5f6068", "#c4372d", "#1e7d3a", "#9a6200", "#0a62d6", "#8f55cc", "#157f8d", "#1d1d1f"])
+    public static let appDark = TerminalTheme(
+        name: "Tunnels Dark", background: "#17181a", foreground: "#f2f2f4", cursor: "#8fbcff",
+        ansi: ["#2c2d32", "#ffa39c", "#86dba0", "#efc67a", "#8fbcff", "#d2a8ff", "#7fd6df", "#d7d8dc",
+               "#a9abb3", "#ffb8b2", "#a3e6b7", "#f5d79c", "#a9ccff", "#e0c4ff", "#a0e4eb", "#ffffff"])
+
+    /// The colours for a chosen theme; "Same as the app" follows `dark`.
+    public static func named(_ name: String, dark: Bool) -> TerminalTheme {
+        all.first { $0.name == name } ?? (dark ? .appDark : .appLight)
+    }
+
     public static let all: [TerminalTheme] = [.tunnels, .oneDark, .solarizedDark, .solarizedLight, .light]
 
     /// The theme called `name`, else Tunnels' own.

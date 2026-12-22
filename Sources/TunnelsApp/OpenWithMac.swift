@@ -22,8 +22,8 @@ extension AppModel {
 
     /// Opens a local forward in its app: the browser at its saved path,
     /// TablePlus or Postico at its address, or psql, redis-cli… in Terminal.
-    func openInApp(_ f: Forward) {
-        let app = openApp(f)
+    func openInApp(_ f: Forward, with chosen: OpenWith.App? = nil) {
+        let app = chosen ?? openApp(f)
         if let command = OpenWith.command(for: f, app: app) {
             runInTerminal(command)
             return
@@ -75,47 +75,12 @@ extension AppModel {
     }
 }
 
-/// "New on Cloud: 3000 · node · seen 20 s ago  [Forward] [Ignore]"
-struct NewPortRow: View {
-    @EnvironmentObject private var model: AppModel
-    let tunnel: Tunnel
-    let port: SeenPort
-
-    var body: some View {
-        HStack(alignment: .center, spacing: 10) {
-            Image(systemName: "sparkle")
-                .foregroundStyle(Color.accentColor)
-                .accessibilityHidden(true)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(Wording.newPortTitle(port, tunnel: tunnel))
-                    .font(.callout.weight(.semibold))
-                Text(Wording.newPortDetail(port, now: model.now))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-            }
-            Spacer(minLength: 6)
-            Button("Forward") { model.forwardNewPort(tunnel, port) }
-                .prominentButton()
-                .help("Add a forward from this Mac to port \(port.port) on \(tunnel.host)")
-            Button("Ignore") { model.ignoreNewPort(tunnel, port) }
-                .softButton()
-                .help("Don't offer port \(port.port) again")
-        }
-        .controlSize(.small)
-        .padding(10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Color.accentColor.opacity(0.08)))
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// Settings › Open with.
 struct OpenWithSettings: View {
     @EnvironmentObject private var model: AppModel
     @State private var adding = false
 
     var body: some View {
-        ScrollView(.vertical) {
             VStack(alignment: .leading, spacing: 16) {
                 Text("When you open a forward, Tunnels picks the app from what is listening on the server.")
                     .font(.body)
@@ -125,7 +90,7 @@ struct OpenWithSettings: View {
                 VStack(spacing: 0) {
                     row(header: true, title: Text("Service"), found: Text("Found by"), opens: AnyView(Text("Opens in")))
                     ForEach(OpenWith.Service.allCases, id: \.self) { s in
-                        Divider()
+                        Rule()
                         row(title: Text(s.title), found: Text(s.foundBy), opens: AnyView(
                             Picker("Opens in", selection: binding(for: s)) {
                                 ForEach(OpenWith.choices(for: s), id: \.self) { a in
@@ -138,7 +103,7 @@ struct OpenWithSettings: View {
                             .accessibilityLabel("\(s.title) opens in")))
                     }
                     ForEach(model.openWith.rules) { r in
-                        Divider()
+                        Rule()
                         row(title: Text(r.process ?? "Port \(String(r.port ?? 0))"), found: Text(r.foundBy), opens: AnyView(
                             HStack(spacing: 8) {
                                 Text(r.app.title).frame(width: 176, alignment: .leading)
@@ -151,28 +116,20 @@ struct OpenWithSettings: View {
                                     .accessibilityLabel("Remove the rule for \(r.foundBy)")
                             }))
                     }
-                    Divider()
+                    Rule()
                     HStack {
-                        Button("+ Add a rule") { adding = true }
+                        Button { adding = true } label: { Tag("Add a rule", .plus) }.buttonStyle(.pill())
                         Spacer()
                     }
                     .padding(.horizontal, 16).padding(.vertical, 12)
                 }
-                .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-                .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1)))
+                .whiteCard()
 
-                Toggle(isOn: $model.watchPorts) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Offer new ports on the server")
-                        Text("Every 30 s over a connected tunnel's own connection, so no extra login")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
+                SetGroup("New ports") {
+                    SetSwitch("Offer new ports on the server", "Every 30 s over a connected tunnel's own connection, so no extra login", last: true, on: $model.watchPorts)
                 }
-                .toggleStyle(.switch)
             }
-            .padding(20)
             .frame(maxWidth: .infinity, alignment: .leading)
-        }
         .sheet(isPresented: $adding) { AddOpenWithRule { r in
             model.openWith.rules.append(r)
             model.saveOpenWith()
