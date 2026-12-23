@@ -46,6 +46,8 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .sidebar) {
             Button(nav.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") { nav.sidebarHidden.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
+            Button("Larger Terminal Text") { resizeText(.larger) }.keyboardShortcut("+")
+            Button("Smaller Terminal Text") { resizeText(.smaller) }.keyboardShortcut("-")
             Divider()
             Button("Tunnels") { model.show(.main(.tunnels)) }.keyboardShortcut("1")
             Button("Terminal") { model.show(.terminal(nil)) }.keyboardShortcut("2")
@@ -77,15 +79,20 @@ struct AppCommands: Commands {
         DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.canOpenWindows(open) } }
     }
 
+    /// The session the person is looking at, if any.
+    private var session: TerminalTab? {
+        let terminal = TerminalModel.shared
+        if let tab = terminal.inFront { return tab }
+        guard nav.place == .session, !nav.finding, let tab = terminal.current, !terminal.isInOwnWindow(tab) else { return nil }
+        return tab
+    }
+
     /// In a session: its text. Anywhere else: everything.
     private func find() {
-        let terminal = TerminalModel.shared
-        if let tab = terminal.inFront {
-            terminal.find(in: tab)
-        } else if nav.place == .session, let tab = terminal.current, !nav.finding, !terminal.isInOwnWindow(tab) {
-            terminal.find(in: tab)
-        } else {
-            model.show(.quickConnect)
-        }
+        if let tab = session { TerminalModel.shared.find(in: tab) } else { model.show(.quickConnect) }
+    }
+
+    private func resizeText(_ step: TerminalFont.Step) {
+        if let tab = session { TerminalModel.shared.resizeText(step, in: tab) }
     }
 }

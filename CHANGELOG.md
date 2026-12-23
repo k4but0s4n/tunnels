@@ -9,8 +9,17 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal**: ⌘+ and ⌘− make the text larger or smaller, also from the
+  **View** menu. The size is kept: for a host with a size of its own it
+  changes there, otherwise in **Settings › Appearance**.
+
 ### Fixed
 
+- **Terminal**: selecting all of a long output and copying it no longer leaves
+  out the older part. A session now keeps its last 25,000 lines; it kept 500,
+  and dropped the rest as it scrolled away. **Find** reaches them too.
 - **Widgets no longer go blank after an update.** macOS could keep running
   the old version's widgets and refuse what they drew. Tunnels now ends
   them when it quits, and once more the first time a new version opens.
