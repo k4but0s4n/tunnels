@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "k4but0s4n.tunnels",
   "name": "Tunnels",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "author": "Tunnels",
   "license": "MIT",
   "description": "Your SSH tunnels in the Omarchy bar: state at a glance, and a panel to pause, resume, reconnect and open them. Needs tunnelsd (https://github.com/k4but0s4n/tunnels).",

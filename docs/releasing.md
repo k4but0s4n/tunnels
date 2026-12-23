@@ -60,7 +60,9 @@ The script:
    build of an untagged commit, set `ALLOW_UNTAGGED=1`;
 2. checks the notary profile works and finds the Developer ID certificate
    (or uses `DEVELOPER_ID="Developer ID Application: Name (TEAMID)"`);
-3. builds Release for arm64 and x86_64 (`scripts/build-app.sh`);
+3. builds Release for arm64 and x86_64 (`scripts/build-app.sh`), with exactly
+   the library versions in `Package.resolved`. To move to a newer library, run
+   `swift package update` on a Mac, test, and commit that file;
 4. signs the `tunnels` helper, then the app, with
    `codesign --options runtime --timestamp`;
 5. zips the app, submits it with

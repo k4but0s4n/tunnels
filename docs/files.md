@@ -7,7 +7,8 @@ All of Tunnels' files are in one folder:
 ~/.config/tunnels/                         on Linux ($XDG_CONFIG_HOME/tunnels)
 ```
 
-The folder can be read only by you (mode 700).
+The folder can be read only by you (mode 700), and so can each file in it
+(mode 600).
 
 | File | What it is |
 | --- | --- |

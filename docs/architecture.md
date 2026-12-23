@@ -39,10 +39,11 @@ where the tests can reach it.
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
 | `SSHKeys.swift`, `Agent.swift` | Keys in `~/.ssh`, new keys, installing one on a server, and keys that live in an ssh agent. |
-| `RemoteFiles.swift` | A server's folders over a session's own connection. |
+| `RemoteFiles.swift` | A server's folders over a session's own connection, and the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
+| `SafeText.swift` | Writes out control characters in text that came from someone else. |
 | `ServerPorts.swift`, `OpenWith.swift`, `LocalNames.swift` | What listens on the server, which app opens it, and `.localhost` names. |
 | `Share.swift`, `ShareRelay.swift`, `ShareGate.swift`, `ShareInspector.swift` | Sharing a port: through your server or a free relay, its password, and the requests that came in. |
-| `ProjectFile.swift`, `AgentGate.swift` | `.tunnels.toml`, and what an AI agent may do before you answer. |
+| `ProjectFile.swift`, `AgentGate.swift` | `.tunnels.toml`, and what an AI agent may do before you answer, and who may answer. |
 | `DemandRelay.swift`, `WiFiName.swift` | On-demand tunnels, and the Wi-Fi rules. |
 | `WidgetSnapshot.swift` | What the widgets show. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |

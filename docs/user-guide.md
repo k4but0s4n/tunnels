@@ -577,9 +577,11 @@ to edit, duplicate or delete it, or to save a tunnel's server or a
 **Files** browses the server's folders over the session's own connection, so
 it costs no login. Upload with **Upload…** or by dropping files from Finder;
 **Download** saves one here. **Open in editor** opens a copy in VS Code (or
-Cursor, Zed, Sublime Text, else the default app); every save goes back to the
+Cursor, Zed, Sublime Text, else TextEdit); every save goes back to the
 server, and if the server's copy changed since you opened it, Tunnels asks
-before replacing it.
+before replacing it. The copy always opens as text: a script or an app from
+the server never runs, whatever its name says. A file whose name can't be used
+safely on your Mac (one with a line break in it, say) isn't listed.
 
 ### The library
 
@@ -702,7 +704,7 @@ settings on it, and ⌘K finds a single setting.
 
 | Page | What's there |
 | --- | --- |
-| **General** | **Open at login** (starts Tunnels without opening the window), which notifications you get, **Import** and **Export** the tunnel list, with key paths but never the keys (see [Files](files.md#import-and-export)), and **Add servers from ~/.ssh/config**. |
+| **General** | **Open at login** (starts Tunnels without opening the window), which notifications you get, **Import** and **Export** the tunnel list, with key paths but never the keys or share passwords (see [Files](files.md#import-and-export)), and **Add servers from ~/.ssh/config**. |
 | **Appearance** | The look (match the Mac, light or dark), the terminal's theme and font, keeping sessions with tmux or zellij, the menu bar icon, the Dock icon, and what a click on the menu bar icon does. |
 | **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
 | **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |

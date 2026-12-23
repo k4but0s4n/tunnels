@@ -7,7 +7,7 @@ for updates, which you can turn off.
 ## What Tunnels stores
 
 Everything is in `~/Library/Application Support/Tunnels/`, a folder only you
-can open (mode 700):
+can open (mode 700), and each file in it can be read only by you (mode 600):
 
 - the tunnel list: for each tunnel the name, server, port, user, the **path**
   of the key, the forwards, any jump hosts, and whether it is paused;
@@ -17,7 +17,8 @@ can open (mode 700):
 - the password of a share, if you set one. It is made to be handed out, so
   it is in plain text.
 
-[Files](files.md) lists every file.
+[Files](files.md) lists every file. **Export** writes the list without share
+passwords, also to a file only you can read.
 
 ## What Tunnels never stores or asks for
 
@@ -52,6 +53,37 @@ can open (mode 700):
 Tunnels' own connections can't ask for a password: ssh runs in batch mode,
 and the key checks run with `SSH_ASKPASS` removed. The only exception is a
 terminal host you saved with **Password**, as described above.
+
+## What Tunnels doesn't trust
+
+- **A server's files.** **Open in editor** always opens a text editor, so a
+  file from a server can't run. A name that would put the copy in another
+  folder is refused, and macOS marks the copy as coming from another computer.
+- **A shared connection.** A session goes over an open connection only when it
+  would log in the same way itself: same user, server, port, key, jump hosts
+  and proxy.
+- **Names and addresses.** A host or user name that ssh could read as an
+  option is refused, also in an imported list.
+- **AI agents.** An agent can't answer Tunnels' question for you: on the Mac
+  only the window can say yes, and on Linux you type it in a terminal. This
+  covers Tunnels' own tools. An agent that can run commands on your computer
+  can use `ssh` by itself: see
+  [AI agents](agents.md#an-agent-that-can-run-commands).
+- **A project's `.tunnels.toml`.** You see each server, port and variable
+  before you approve it, and a changed file asks again. It can't set variables
+  that decide which programs run (`PATH`, `BASH_ENV`, `LD_…`, `DYLD_…`).
+- **Visitors to a share.** Wrong passwords, connections and slow requests are
+  limited: see [Sharing](sharing.md#limits-on-visitors).
+
+## Downloads
+
+- **The Mac app** is signed and notarized, and an update must match the key
+  built into the app (below).
+- **The Linux downloads** are checked against their SHA-256 file, which shows
+  that a download is complete. It doesn't show who made it, because it comes
+  from the same place. `get.sh` and `tunnels update` can also check a
+  signature; that starts with the first release that has a signing key (see
+  [Releasing](releasing.md#signing-the-linux-downloads)).
 
 ## How the app is built
 

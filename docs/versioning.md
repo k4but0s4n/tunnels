@@ -1,7 +1,7 @@
 # Versioning
 
 Tunnels uses [Semantic Versioning 2.0](https://semver.org/spec/v2.0.0.html):
-`MAJOR.MINOR.PATCH`, for example `3.0.0`.
+`MAJOR.MINOR.PATCH`, for example `3.0.1`.
 
 ## What each number means for Tunnels
 
@@ -9,7 +9,7 @@ Tunnels uses [Semantic Versioning 2.0](https://semver.org/spec/v2.0.0.html):
 | --- | --- | --- |
 | **MAJOR** | A user has to do something by hand after updating, or an older Tunnels can no longer read the list. | Dropping support for a macOS version; a `tunnels.json` change that the previous major version cannot read; removing or renaming a `tunnels` command. 3.0.0 is one too: the Mac app moved from a menu to a window. |
 | **MINOR** | Something new that needs nothing from the user. | A new screen or setting, a new forward type, a new `tunnels` command, a new field in `tunnels.json` that older versions ignore. |
-| **PATCH** | Fixes only. | A bug fix, a wording fix, a crash fix. |
+| **PATCH** | Fixes only. | A bug fix, a security fix, a wording fix, a crash fix. 3.0.1 is one. |
 
 **The anti-ban rules are not part of the version contract**
 (one key, 3 logins per 10 minutes, stop after 2 refusals). They only ever get
@@ -24,7 +24,7 @@ are marked as pre-releases on GitHub.
 
 | Place | Role |
 | --- | --- |
-| `VERSION` | The source of truth. One line, for example `3.0.0`. |
+| `VERSION` | The source of truth. One line, for example `3.0.1`. |
 | `Sources/TunnelsCore/Version.swift` | `TunnelsVersion.string`, used by `tunnels --version`. A test fails if it differs from `VERSION`. |
 | `Info.plist` → `CFBundleShortVersionString` | Filled in from `VERSION` by `scripts/build-app.sh`. Shown in **Settings › About and updates**. |
 | `Info.plist` → `CFBundleVersion` | The build number: the count of commits on the branch. It always grows. |
