@@ -214,6 +214,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Updates.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }
         MainActor.assumeIsolated { PanelHotkey.shared.start() }
+        MainActor.assumeIsolated { WidgetRestart.afterUpdate() }
         // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
         // child is stopped (applicationWillTerminate), not left running.
         stopSources = [SIGTERM, SIGINT, SIGHUP].map { sig in

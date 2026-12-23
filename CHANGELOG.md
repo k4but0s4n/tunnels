@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Widgets no longer go blank after an update.** macOS could keep running
+  the old version's widgets and refuse what they drew. Tunnels now restarts
+  them the first time a new version opens.
+
 ## [3.0.1] - 2026-12-22
 
 A security release: it fixes what a full review of 3.0.0 found. Please update.
