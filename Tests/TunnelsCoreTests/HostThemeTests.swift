@@ -87,7 +87,7 @@ final class HostThemeTests: XCTestCase {
 
     func testTheNoteSaysWhatAPickDoes() throws {
         let t = Tunnel(name: "Metrics", host: "metrics.example.com", user: "ops", keyPath: key, forwards: [])
-        let all = HostList.make(tunnels: [t], config: [config("build")], up: [], recents: []).all
+        let all = HostList.make(tunnels: [t], config: [config("build")], up: [], recents: [t.id.uuidString]).all
         XCTAssertEqual(all[0].themeNote, "Picking one saves this host in Tunnels.")
         XCTAssertEqual(all[1].themeNote, "Picking one saves this host in Tunnels. Your ~/.ssh/config stays as it is.")
         XCTAssertEqual(all[1].themed("Nord")?.themeNote, "Changes this host only, also in sessions that are open.")

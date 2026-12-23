@@ -102,8 +102,23 @@ final class HostsModel: ObservableObject {
     /// Typed in the editor; goes to the Keychain on save and is then cleared.
     @Published var draftPassword = ""
     @Published var keySetup: SavedHost?
+    /// Hosts put away with "Hide", by their id in the host list.
+    @Published private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenHosts") ?? [])
+    /// Groups folded shut on the Terminal page, lowercased.
+    @Published private(set) var folded = Set(UserDefaults.standard.stringArray(forKey: "foldedHostGroups") ?? [])
 
     private init() {}
+
+    func setHidden(_ hide: Bool, _ host: HostList.Host) {
+        if hide { hidden.insert(host.id) } else { hidden.remove(host.id) }
+        UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts")
+    }
+
+    func toggleFolded(_ group: String) {
+        let g = group.lowercased()
+        if !folded.insert(g).inserted { folded.remove(g) }
+        UserDefaults.standard.set(folded.sorted(), forKey: "foldedHostGroups")
+    }
 
     func reload() {
         hosts = SavedHostStore().load()
@@ -145,7 +160,10 @@ final class HostsModel: ObservableObject {
         var c = h
         c.id = UUID()
         c.label = h.name + " copy"
+        // The copy is a host of its own, not the one from ~/.ssh/config.
+        c.configAlias = nil
         if h.identityID == nil { c.auth = h.auth == .password ? .key : h.auth }
+        draftSource = nil
         draft = c
         draftIsNew = true
         draftPassword = ""
@@ -192,10 +210,16 @@ final class HostsModel: ObservableObject {
             TerminalKeychain.delete(h.id.uuidString)
         }
         do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
+        let source = draftSource
         draftPassword = ""
         draft = nil
         draftSource = nil
         reload()
+        if let source, source.saved == nil {
+            if hidden.contains(source.id) { setHidden(false, source) }
+            TerminalModel.shared.saved(source, as: h.resolved(identities))
+        }
+        MainNav.shared.host = HostList.Host.savedID(h.id)
         return nil
     }
 
@@ -278,9 +302,8 @@ struct HostEditorPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.draftSource != nil ? model.draftSource!.name : model.draftIsNew ? "New host" : host.name)
                         .font(.system(size: 15, weight: .bold))
-                    if let src = model.draftSource, src.saved == nil {
-                        Text(src.id.hasPrefix("config:") ? "From ~/.ssh/config · save it to keep these settings"
-                                                         : "A tunnel's server · save it to keep these settings")
+                    if let note = model.draftSource?.editNote {
+                        Text(note)
                             .font(.system(size: 11)).foregroundStyle(Look.dim)
                     }
                 }

@@ -489,10 +489,19 @@ counted.
 
 **Terminal** in the sidebar (⌘T) is where you connect to a server. Type a
 host's name, `user@server` or a whole ssh command and press ↵, or pick a host
-below: the ones you used last, then those of your tunnels by group, the ones
-you saved, and the hosts in `~/.ssh/config`. Click one for its details,
-double-click to connect; a right-click also opens it beside the session you
-have open (**Open as a split**) or shows its files.
+in the list: the ones you saved, the servers of your tunnels and the hosts in
+`~/.ssh/config`, each on one line, by group, the ones used last first. Click a
+group's name to fold it.
+
+Every line has a pencil to edit the host and a button to connect. Click the
+line for its details, double-click to connect; a right-click also opens it
+beside the session you have open (**Open as a split**) or shows its files.
+**Hide from this list** puts a host you never open (a Git server, say) under
+**Hidden** at the end of the list; you still find it by typing its name.
+
+A host is listed once. When one you saved has the same name as a tunnel's
+server or an entry in `~/.ssh/config`, the saved one is used, and its details
+show the other address under **Also**.
 
 A session opens in the same window, and is listed under **Terminal** with its
 server's address, the folder it is in and what is running. It keeps running
@@ -576,8 +585,10 @@ login, then forgets the password. The rows below set jump hosts or a proxy
 snippet typed once the shell is up, tmux or zellij sessions, environment
 variables, the theme and font for this host only (a red one for production,
 say), keep alive, what Backspace sends, and the charset. Right-click a host
-to edit, duplicate or delete it, or to save a tunnel's server or a
-`~/.ssh/config` host as one.
+to edit, duplicate or delete it. Any host can be edited, also a tunnel's
+server or one from `~/.ssh/config`: your changes are saved in Tunnels, and the
+tunnel and `~/.ssh/config` stay as they are. Deleting it takes your changes
+away, and the original is listed again.
 
 ### Files
 

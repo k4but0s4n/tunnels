@@ -158,6 +158,7 @@ only when its contents changed). That is what the bar plugin and
 | `OrphanGuardTests.swift` | Killing the app stops its ssh children and leaves a reused pid alone. |
 | `LimitsTests.swift` | Backoff, and the login limiter simulated over an hour (never more than 3 in 10 minutes, 10 for servers on your own network, which are told apart by address), plus the 2-refusal stop. |
 | `ParsingTests.swift` | `~/.ssh/config`, JSON versions 1 and 2, validation and wording. |
+| `HostListTests.swift` | The Terminal page's list: each host once, all editable, groups and hidden hosts. |
 | `HostThemeTests.swift` | A host's own theme, and saving a server from `~/.ssh/config` or a tunnel without losing its settings. |
 | `TerminalTests.swift`, `TerminalExtrasTests.swift`, `SavedHostTests.swift`, `AppWindowTests.swift` | The terminal's rules, themes (complete, and readable against their background), saved hosts, and the settings pages. |
 | `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |

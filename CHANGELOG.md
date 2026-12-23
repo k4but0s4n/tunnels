@@ -11,17 +11,31 @@ Tunnels and how a release is made.
 
 ## [3.1.0] - 2026-12-23
 
-Long terminal output copies whole, and ⌘+ and ⌘− change the terminal's text
-size.
+Your hosts are one list where every host can be edited, long terminal output
+copies whole, and ⌘+ and ⌘− change the terminal's text size.
 
 ### Added
 
 - **Terminal**: ⌘+ and ⌘− make the text larger or smaller, also from the
   **View** menu. The size is kept: for a host with a size of its own it
   changes there, otherwise in **Settings › Appearance**.
+- **Terminal**: hide the hosts you never open with **Hide from this list**.
+  They wait under **Hidden** at the end, and typing their name finds them.
+
+### Changed
+
+- **Terminal**: the boxes are gone. Your hosts are one list with a line for
+  each, by group, with its address, how it logs in and when you last used it.
+- **Terminal**: each host is listed once. When a host you saved has the name
+  of another entry, the saved one is used and its details show the other.
 
 ### Fixed
 
+- **Terminal**: every host can be edited, also one from `~/.ssh/config` or a
+  tunnel, which only had **Save as a host**. Your changes are saved in
+  Tunnels; `~/.ssh/config` and the tunnel stay as they are.
+- **Terminal**: a second host saved for the same server, as **Duplicate**
+  makes, is listed too. It was saved but never shown.
 - **Terminal**: selecting all of a long output and copying it no longer leaves
   out the older part. A session now keeps its last 25,000 lines; it kept 500,
   and dropped the rest as it scrolled away. **Find** reaches them too.

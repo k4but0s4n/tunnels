@@ -390,43 +390,43 @@ struct TerminalStartPage: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
-    private let columns = [GridItem(.flexible(), spacing: 10), GridItem(.flexible(), spacing: 10)]
+    /// The hidden hosts are unfolded, until you leave the page.
+    @State private var showsHidden = false
 
     var body: some View {
-        let list = model.hostList()
-        let all = list.all
-        let used = model.lastUsed()
-        let recent = model.recentIDs().compactMap { id in all.first { $0.id == id } }.prefix(4)
-        let picked = all.first { $0.id == nav.host } ?? recent.first ?? all.first
+        let everything = model.hostList()
+        let (list, hidden) = everything.hiding(hosts.hidden)
+        let recent = model.recentIDs()
+        let dates = model.lastUsed()
+        // A last use from before times were kept has no day.
+        let used = { (h: HostList.Host) in dates[h.id].map { Wording.lastUsed($0, now: app.now) } ?? (recent.contains(h.id) ? "Earlier" : "Never") }
+        // Hidden hosts are still found by typing their name.
+        let found = text.isEmpty ? nil
+            : FindText.ranked(everything.all, text, name: { $0.name }, also: { [$0.detail] + $0.also + ($0.saved?.tags ?? []) })
+        let picked = pick(everything, list, found, recent)
         VStack(spacing: 0) {
-            PageBar("Terminal", [model.liveCount > 0 ? "\(model.liveCount) open" : nil, "\(all.count) host\(all.count == 1 ? "" : "s")"]
+            PageBar("Terminal", [model.liveCount > 0 ? "\(model.liveCount) open" : nil, "\(list.all.count) host\(list.all.count == 1 ? "" : "s")"]
                 .compactMap { $0 }.joined(separator: ", ")) {
                 Button { hosts.newHost() } label: { Tag("New host", .plus) }.buttonStyle(.pill(.soft, 32))
                     .help("New host: its login, jump hosts, proxy and more")
             }
             HStack(alignment: .top, spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 24) {
-                        field(list)
-                        if let p = problem {
-                            Label { Text(p) } icon: { Icon(.warning, 15) }.font(.system(size: 13)).foregroundStyle(Tint.red)
-                        }
-                        if !text.isEmpty {
-                            let found = FindText.ranked(all, text, name: { $0.name }, also: { [$0.detail] + ($0.saved?.tags ?? []) })
-                            if !found.isEmpty { section("Matches", nil, found, picked, used) }
-                        } else {
-                            if !recent.isEmpty { section("Recent", nil, Array(recent), picked, used, recent: true) }
-                            ForEach(list.sections, id: \.title) { s in
-                                section(s.title, "\(s.hosts.count) host\(s.hosts.count == 1 ? "" : "s")", s.hosts, picked, used)
-                            }
-                            if all.isEmpty {
-                                Text("Your hosts show here: the servers of your tunnels, the ones in ~/.ssh/config, and the ones you add.")
-                                    .font(.system(size: 13)).foregroundStyle(Tint.dim)
-                            }
+                VStack(alignment: .leading, spacing: 12) {
+                    field(everything)
+                    if let p = problem {
+                        Label { Text(p) } icon: { Icon(.warning, 15) }.font(.system(size: 13)).foregroundStyle(Tint.red)
+                    }
+                    if everything.all.isEmpty {
+                        Text("Your hosts show here: the servers of your tunnels, the ones in ~/.ssh/config, and the ones you add.")
+                            .font(.system(size: 13)).foregroundStyle(Tint.dim)
+                        Spacer(minLength: 0)
+                    } else {
+                        GeometryReader { g in
+                            table(HostColumns(width: g.size.width), list, hidden, found, picked, used)
                         }
                     }
-                    .padding(EdgeInsets(top: 16, leading: 24, bottom: 20, trailing: 20))
                 }
+                .padding(EdgeInsets(top: 8, leading: 20, bottom: 0, trailing: 14))
                 if hosts.draft != nil {
                     HostEditorPanel(host: Binding(get: { hosts.draft ?? SavedHost(host: "", user: "") }, set: { hosts.draft = $0 }),
                                     onConnect: { saved in
@@ -438,11 +438,20 @@ struct TerminalStartPage: View {
                         .padding(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 12))
                 } else if let h = picked {
                     // Not by its id, which changes when picking a theme saves it.
-                    HostDetails(host: h, lastUsed: used[h.id]) { connect(h) }.id(h.name + " " + h.server.user + "@" + h.server.host + ":\(h.server.port)")
+                    HostDetails(host: h, lastUsed: dates[h.id]) { connect(h) }.id(h.name + " " + h.server.user + "@" + h.server.host + ":\(h.server.port)")
                 }
             }
         }
         .onAppear { if hosts.draft == nil { typing = true } }
+    }
+
+    /// The host whose details show: the one you clicked, else the best match
+    /// for what is typed, else the one used last.
+    private func pick(_ everything: HostList, _ shown: HostList, _ found: [HostList.Host]?, _ recent: [String]) -> HostList.Host? {
+        if let found { return found.first { $0.id == nav.host } ?? found.first }
+        if let h = everything.all.first(where: { $0.id == nav.host }), showsHidden || !hosts.hidden.contains(h.id) { return h }
+        let all = shown.all
+        return recent.lazy.compactMap { id in all.first { $0.id == id } }.first ?? all.first
     }
 
     private func connect(_ h: HostList.Host) {
@@ -452,19 +461,21 @@ struct TerminalStartPage: View {
     }
 
     private func field(_ list: HostList) -> some View {
-        HStack(spacing: 12) {
-            Icon(.terminal, 20).foregroundStyle(Tint.blue)
-            TextField("", text: $text, prompt: Text("Type a host, user@server or an ssh command").foregroundColor(Tint.dim))
-                .textFieldStyle(.plain).font(.system(size: 16)).focused($typing)
-                .accessibilityLabel("Host to connect to")
+        HStack(spacing: 10) {
+            Icon(.search, 16).foregroundStyle(Tint.dim)
+            TextField("", text: $text, prompt: Text("Find a host, or type user@server or an ssh command").foregroundColor(Tint.dim))
+                .textFieldStyle(.plain).font(.system(size: 13.5)).focused($typing)
+                .accessibilityLabel("Host to find or connect to")
                 .onSubmit { go(list) }
                 .onChange(of: text) { problem = nil }
-            Button("Connect") { go(list) }.buttonStyle(.pill(.primary, 34)).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button { go(list) } label: { Key("↵ Connect") }.buttonStyle(.plain)
+                .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                .accessibilityLabel("Connect")
         }
-        .padding(.leading, 18).padding(.trailing, 10)
-        .frame(height: 54)
-        .background(Tint.card, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Tint.blue, lineWidth: 2))
+        .padding(.leading, 14).padding(.trailing, 10)
+        .frame(height: 40)
+        .background(Tint.card, in: Capsule())
+        .overlay(Capsule().strokeBorder(Tint.edge))
     }
 
     private func go(_ list: HostList) {
@@ -474,68 +485,165 @@ struct TerminalStartPage: View {
         HostActions.connect(what)
     }
 
-    private func section(_ title: String, _ count: String?, _ list: [HostList.Host], _ picked: HostList.Host?, _ used: [String: Date],
-                         recent: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(spacing: 8) {
-                Text(title).font(.system(size: 13, weight: .semibold))
-                if let count { Text(count).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
-            }
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: columns, spacing: 10) {
-                ForEach(list) { h in
-                    HostCard(host: h, on: h.id == picked?.id,
-                             tag: recent ? used[h.id].map { Wording.lastUsed($0, now: app.now) } ?? "" : TerminalWords.kind(h)) {
-                        // One click: its details. Two: connect.
-                        nav.host = h.id
-                        if hosts.draft != nil { hosts.cancel() }
-                    } connect: { connect(h) }
+    // MARK: The list
+
+    private func table(_ columns: HostColumns, _ list: HostList, _ hidden: [HostList.Host], _ found: [HostList.Host]?,
+                       _ picked: HostList.Host?, _ used: @escaping (HostList.Host) -> String) -> some View {
+        VStack(spacing: 0) {
+            HostCells(columns: columns) { EmptyView() } name: { Text("Name") } address: { Text("Address") } login: { Text("Log in with") }
+                used: { Text("Last used") } buttons: { EmptyView() }
+                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
+                .frame(height: 28)
+                .accessibilityHidden(true)
+            Rule()
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    if let found {
+                        if found.isEmpty {
+                            Text("No host matches. Press ↵ to connect to what you typed.")
+                                .font(.system(size: 13)).foregroundStyle(Tint.dim).padding(.horizontal, 10).padding(.top, 14)
+                        }
+                        rows(found, columns, picked, used).padding(.top, 4)
+                    } else {
+                        ForEach(list.sections, id: \.title) { s in
+                            let folded = hosts.folded.contains(s.title.lowercased())
+                            header(s.title, s.hosts.count, folded) { hosts.toggleFolded(s.title) }
+                            if !folded { rows(s.hosts, columns, picked, used) }
+                        }
+                        if !hidden.isEmpty {
+                            header("Hidden", hidden.count, !showsHidden) { showsHidden.toggle() }
+                            if showsHidden { rows(hidden, columns, picked, used) }
+                        }
+                    }
                 }
+                .padding(.bottom, 16)
             }
+        }
+    }
+
+    private func header(_ title: String, _ count: Int, _ folded: Bool, toggle: @escaping () -> Void) -> some View {
+        Button(action: toggle) {
+            HStack(spacing: 6) {
+                Icon(folded ? .right : .down, 13).foregroundStyle(Tint.dim)
+                Text(title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
+                Text("\(count)").font(.system(size: 12)).foregroundStyle(Tint.dim)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 6)
+            .frame(height: 28)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .padding(.top, 4)
+        .help(folded ? "Show these hosts" : "Fold the group")
+        .accessibilityLabel("\(title), \(count) host\(count == 1 ? "" : "s"), \(folded ? "folded" : "shown")")
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    private func rows(_ list: [HostList.Host], _ columns: HostColumns, _ picked: HostList.Host?, _ used: @escaping (HostList.Host) -> String) -> some View {
+        ForEach(list) { h in
+            HostRow(host: h, on: h.id == picked?.id, columns: columns, used: used(h)) {
+                // One click: its details. Two: connect.
+                nav.host = h.id
+                if hosts.draft != nil { hosts.cancel() }
+            } connect: { connect(h) }
         }
     }
 }
 
-struct HostCard: View {
+/// The widths of the host list's columns. In a narrow window, or beside a
+/// host's settings, the login goes first, then the last use.
+struct HostColumns: Equatable {
+    static let edge: CGFloat = 10, gap: CGFloat = 12, dot: CGFloat = 10, buttons: CGFloat = 56
+    let name: CGFloat, address: CGFloat
+    let login: CGFloat?, used: CGFloat?
+
+    init(width: CGFloat) {
+        login = width >= 580 ? 88 : nil
+        used = width >= 400 ? 78 : nil
+        let others = [Self.dot, login, used, Self.buttons].compactMap { $0 }
+        let left = max(120, width - 2 * Self.edge - others.reduce(0, +) - Self.gap * CGFloat(others.count + 1))
+        name = min(max((left * 0.4).rounded(), 60), 220)
+        address = left - name
+    }
+}
+
+/// One line of the host list, or its headings.
+private struct HostCells<D: View, N: View, A: View, L: View, U: View, B: View>: View {
+    let columns: HostColumns
+    @ViewBuilder let dot: D
+    @ViewBuilder let name: N
+    @ViewBuilder let address: A
+    @ViewBuilder let login: L
+    @ViewBuilder let used: U
+    @ViewBuilder let buttons: B
+
+    var body: some View {
+        HStack(spacing: HostColumns.gap) {
+            ZStack { dot }.frame(width: HostColumns.dot)
+            ZStack { name }.frame(width: columns.name, alignment: .leading)
+            ZStack { address }.frame(width: columns.address, alignment: .leading)
+            if let w = columns.login { ZStack { login }.frame(width: w, alignment: .leading) }
+            if let w = columns.used { ZStack { used }.frame(width: w, alignment: .leading) }
+            HStack(spacing: 4) { buttons }.frame(width: HostColumns.buttons, alignment: .trailing)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, HostColumns.edge)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct HostRow: View {
     let host: HostList.Host
     let on: Bool
-    let tag: String
+    let columns: HostColumns
+    let used: String
     let pick: () -> Void
     let connect: () -> Void
     @ObservedObject private var model = TerminalModel.shared
+    @State private var over = false
 
     var body: some View {
         let live = model.live(on: host.id)
-        Button(action: pick) {
-            HStack(spacing: 12) {
-                Icon(.host, 18).foregroundStyle(Tint.blueText).frame(width: 34, height: 34)
-                    .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(host.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
-                    Text(host.detail).font(.system(size: 12)).foregroundStyle(Tint.dim)
-                }
-                Spacer(minLength: 4)
-                if let live {
-                    HStack(spacing: 5) {
-                        Dot(on: live.phase == .connected, busy: live.phase == .connecting)
-                        Text(live.phase == .connected ? "Open" : "Connecting")
+        let state = live.map { $0.phase == .connected ? "Open" : "Connecting" }
+        ZStack(alignment: .trailing) {
+            Button(action: pick) {
+                HostCells(columns: columns) {
+                    if let live { Dot(on: live.phase == .connected, busy: live.phase == .connecting) }
+                } name: {
+                    Text(host.name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text)
+                } address: {
+                    Text(host.address).truncationMode(.middle)
+                } login: {
+                    Text(TerminalWords.kind(host))
+                } used: {
+                    if let live, let state {
+                        Text(state).fontWeight(.medium).foregroundStyle(live.phase == .connected ? Tint.green : Tint.amber)
+                    } else {
+                        Text(used)
                     }
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(live.phase == .connected ? Tint.green : Tint.amber).fixedSize()
-                } else {
-                    Text(tag).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize()
-                }
+                } buttons: { EmptyView() }
+                .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                .frame(height: 32)
+                .contentShape(Rectangle())
             }
-            .lineLimit(1)
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .frame(minHeight: 60)
-            .background(on ? Tint.selected : Tint.card, in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 13, style: .continuous).strokeBorder(on ? Tint.blue : Tint.line))
-            .contentShape(Rectangle())
+            .buttonStyle(.plain)
+            .simultaneousGesture(TapGesture(count: 2).onEnded(connect))
+            .help("\(host.name), \(host.detail)\nClick for its details, double-click to connect")
+            .accessibilityLabel("\(host.name), \(host.address), \(TerminalWords.kind(host)), \(state ?? "last used: " + used)")
+            .accessibilityAddTraits(on ? .isSelected : [])
+            HStack(spacing: 4) {
+                Button { HostActions.edit(host) } label: { Icon(.edit, 14) }.buttonStyle(.round(on ? .soft : .ghost, 26))
+                    .help("Edit \(host.name)").accessibilityLabel("Edit \(host.name)")
+                Button { if let live { model.selected = live.id; MainNav.shared.go(.session) } else { connect() } } label: { Icon(.terminal, 14) }
+                    .buttonStyle(.round(on ? .primary : .ghost, 26))
+                    .help(live == nil ? "Connect to \(host.name)" : "Go to its session")
+                    .accessibilityLabel(live == nil ? "Connect to \(host.name)" : "Go to the session on \(host.name)")
+            }
+            .padding(.trailing, HostColumns.edge)
         }
-        .buttonStyle(.plain)
-        .simultaneousGesture(TapGesture(count: 2).onEnded(connect))
-        .help("Click for its details, double-click to connect")
-        .accessibilityAddTraits(on ? .isSelected : [])
+        .background(on ? Tint.selected : Tint.text.opacity(over ? 0.05 : 0), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        .onHover { over = $0 }
         .contextMenu { HostActions(host: host) }
     }
 }
@@ -550,24 +658,30 @@ struct HostActions: View {
         Button("Open as a split") { TerminalModel.shared.open(host, split: true); MainNav.shared.go(.session) }
         Button("Files") { TerminalModel.shared.showFiles(host) }
         Divider()
+        Button("Edit host…") { Self.edit(host) }
         if let s = host.saved, let own = hosts.host(s.id) {
-            Button("Edit host…") { Self.edit(host) }
             Button("Duplicate") { hosts.duplicate(own); MainNav.shared.go(.terminal) }
             if s.auth == .password { Button("Set up a key…") { hosts.keySetup = own } }
-            Button("Delete", role: .destructive) { hosts.delete(own) }
+        }
+        Divider()
+        if hosts.hidden.contains(host.id) {
+            Button("Show in the list again") { hosts.setHidden(false, host) }
         } else {
-            Button("Save as a host…") { Self.edit(host) }
+            Button("Hide from this list") { hosts.setHidden(true, host) }
+        }
+        if let s = host.saved, let own = hosts.host(s.id) {
+            Button("Delete", role: .destructive) { hosts.delete(own) }
         }
     }
 
-    /// The host's settings, beside the list. A host that isn't saved yet (a
-    /// tunnel's server, ~/.ssh/config) opens as a new one, filled in.
+    /// The host's settings, beside the list. For a host that isn't saved yet
+    /// (a tunnel's server, ~/.ssh/config) saving them keeps it in Tunnels.
     @MainActor static func edit(_ h: HostList.Host) {
         let hosts = HostsModel.shared
         if let s = h.saved, let own = hosts.host(s.id) {
             hosts.edit(own)
         } else {
-            hosts.newHost(filled: SavedHost(from: h.server, name: h.name))
+            hosts.newHost(filled: h.editable)
         }
         hosts.draftSource = h
         MainNav.shared.host = h.id
@@ -622,15 +736,9 @@ private struct HostDetails: View {
         let saved = host.saved
         let tunnels = app.tunnels.filter { !$0.isShare && $0.host == s.host && $0.port == s.port }
         VStack(alignment: .leading, spacing: 16) {
-            HStack(spacing: 10) {
-                Icon(.host, 20).foregroundStyle(Tint.blueText).frame(width: 40, height: 40)
-                    .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(host.name).font(.system(size: 16, weight: .bold)).lineLimit(1)
-                    Text(used).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                }
-                Spacer(minLength: 0)
-                IconMenu(glyph: .more, label: "More actions", size: 28) { HostActions(host: host) }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(host.name).font(.system(size: 17, weight: .bold)).lineLimit(1).truncationMode(.middle).help(host.name)
+                Text(used).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
             if let live = model.live(on: host.id) {
                 Button { model.selected = live.id; MainNav.shared.go(.session) } label: { Tag("Go to its session", .terminal) }
@@ -638,6 +746,12 @@ private struct HostDetails: View {
             } else {
                 Button(action: connect) { Tag("Connect", .terminal) }.buttonStyle(.pill(.primary, 34, wide: true))
             }
+            HStack(spacing: 6) {
+                Button { HostActions.edit(host) } label: { Tag("Edit", .edit) }
+                Button { model.showFiles(host) } label: { Tag("Files", .files) }
+                IconMenu(glyph: .more, label: "More actions", kind: .soft, size: 32) { HostActions(host: host) }
+            }
+            .buttonStyle(.pill(.soft, 32, wide: true))
             Rule()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -647,8 +761,10 @@ private struct HostDetails: View {
                         Fact("Log in with", logIn)
                         if !s.jumpChain.isEmpty { Fact("Through", s.jumpChain.map(\.host).joined(separator: " → ")) }
                         if let p = saved?.proxy { Fact("Proxy", p.summary) }
-                        Fact("Group", saved?.group ?? Tunnel.cleanGroup(s.group) ?? (host.isFromConfig ? HostList.configTitle : "None"))
+                        Fact("Group", saved?.group ?? Tunnel.cleanGroup(s.group) ?? "None")
+                        if let o = host.origin { Fact("From", o) }
                         if let t = saved?.tags, !t.isEmpty { Fact("Tags", t.joined(separator: ", ")) }
+                        ForEach(host.also, id: \.self) { Fact("Also", $0) }
                     }
                     Rule()
                     VStack(alignment: .leading, spacing: 4) {
@@ -660,11 +776,6 @@ private struct HostDetails: View {
                 }
             }
             .scrollIndicators(.never)
-            HStack(spacing: 6) {
-                Button { HostActions.edit(host) } label: { Tag(saved == nil ? "Save as a host" : "Edit host", .edit) }
-                Button { model.showFiles(host) } label: { Tag("Files", .files) }
-            }
-            .buttonStyle(.pill())
         }
         .detailsPanel()
     }
