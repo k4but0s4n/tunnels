@@ -35,7 +35,7 @@ terminal. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-3.0.mp4"><img src="docs/media/tunnels-3.0.gif" width="100%" alt="Demo: a new port on the server is offered and forwarded with one click; a session opens on web-1 in the same window; sessions dragged together until four share the view; web-1 gets its own theme from its details; Quick share (⌃⌥S) gives a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
+  <a href="docs/media/tunnels-3-demo.mp4"><img src="docs/media/tunnels-3-demo.gif" width="100%" alt="Demo of Tunnels 3.0: a new port on the server is forwarded with one click; a session opens on web-1 in the same window; sessions are dragged together until four share the view; web-1 gets its own theme; Settings shows the terminal themes and the app turns dark; a local server is shared with a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
 </p>
 
 <p>
