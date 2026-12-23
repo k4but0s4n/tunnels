@@ -35,16 +35,7 @@ terminal. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
 <p align="center">
-<img src="docs/images/window.png" width="100%" alt="Tunnels on the Mac: the sidebar with Tunnels, Terminal and its open sessions, Shared links and Files; tunnels in two groups with their route, status and a switch; and the details of Postgres staging">
-</p>
-
-<p>
-<img src="docs/images/terminal.png" width="620" alt="Four terminal sessions side by side in one window, each with its name and address, and boxed together in the sidebar">
-<img src="docs/images/menu.png" width="230" alt="The menu under the menu bar icon: how many tunnels are up, and a switch for each">
-</p>
-
-<p align="center">
-  <a href="docs/media/demo.mp4"><img src="docs/media/demo.gif" width="100%" alt="Demo: a new port on the server is offered and forwarded with one click; a session opens on web-1 in the same window; sessions dragged together until four share the view; web-1 gets its own theme from its details; Quick share (⌃⌥S) gives a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
+  <a href="docs/media/tunnels-3.0.mp4"><img src="docs/media/tunnels-3.0.gif" width="100%" alt="Demo: a new port on the server is offered and forwarded with one click; a session opens on web-1 in the same window; sessions dragged together until four share the view; web-1 gets its own theme from its details; Quick share (⌃⌥S) gives a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
 </p>
 
 <p>
