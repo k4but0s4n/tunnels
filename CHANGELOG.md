@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Terminal**: selecting all of a long output and copying it no longer leaves
+  out the older part. A session now keeps its last 25,000 lines; it kept 500,
+  and dropped the rest as it scrolled away. **Find** reaches them too.
+
 ## [3.0.1] - 2026-12-22
 
 A security release: it fixes what a full review of 3.0.0 found. Please update.

@@ -823,8 +823,14 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     var onFolder: (@MainActor (String?) -> Void)?
     private lazy var relay = Relay(self)
 
+    /// How many lines are kept above the screen. SwiftTerm keeps 500 if not
+    /// told, and Select All, Copy and Find reach only what is kept. Memory is
+    /// used as the lines come: about 3 MB per 1,000 lines.
+    static let keptLines = 25_000
+
     override init(frame: CGRect) {
         super.init(frame: frame)
+        changeScrollback(Self.keptLines)
         processDelegate = relay
     }
 
