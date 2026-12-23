@@ -57,9 +57,10 @@ the command ends. With no command, it prints `export` lines instead:
 `eval "$(tunnels run)"`.
 
 `tunnels up` and `tunnels down` start or pause the project's tunnels without
-running anything. `tunnels project` shows the file and adds its tunnels, paused, without running
-anything. On the Mac, the window shows them under the project's name, with the
-variables each one sets, and the `tunnels run` command to copy.
+running anything. `tunnels project` shows the file and adds its tunnels,
+paused, without running anything. On the Mac, the window shows them under the
+project's name, with the variables each one sets, and the `tunnels run` command
+to copy.
 
 ## Safety
 

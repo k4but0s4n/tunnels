@@ -15,13 +15,13 @@ labels: bug
 
 **Versions**
 
-- Tunnels: <!-- bottom of Settings, or `tunnels --version` -->
+- Tunnels: <!-- Settings › About and updates, or `tunnels --version` -->
 - macOS:
 - Mac: Apple silicon / Intel
 
 **Log**
 
-<!-- Show log → Copy log. Replace server and user names if you like. Never paste a private key. -->
+<!-- The tunnel's Log › Copy, or Settings › Advanced › Diagnostics. Replace server and user names if you like. Never paste a private key. -->
 
 ```
 ```

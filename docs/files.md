@@ -12,6 +12,15 @@ The folder can be read only by you (mode 700).
 | File | What it is |
 | --- | --- |
 | `tunnels.json` | The tunnel list, including which tunnels are paused. Mode 600. |
+| `hosts.json` | The terminal hosts you saved, with their options and theme. A password is never here: it is in the Keychain. Mac only. |
+| `identities.json` | Identities: a user and a way to log in shared by several hosts. Mac only. |
+| `snippets.json`, `terminal-recents.json` | Your snippets, and the hosts you connected to last. Mac only. |
+| `open-with.json` | Which app opens each service, and your own rules. |
+| `projects.json` | The `.tunnels.toml` files you approved, and which version of each. |
+| `agents.json` | The projects where an AI agent may always start a tunnel. |
+| `agent-keys/` | The public halves of keys that live in an ssh agent. |
+| `relay_ed25519` | A key made only for sharing through a free relay. |
+| `widget.json` | Mac only: what the desktop widgets show. |
 | `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. On Linux it is `$XDG_RUNTIME_DIR/tunnels.sock` instead. |
 | `removed.json` | Tunnels removed in the last 30 days (at most 50), for Undo, **Recently removed** and `tunnels restore`. Mode 600. |
 | `tunnels.v1-backup.json` | A copy of a `tunnels.json` in another format version (older, or from a newer Tunnels), kept once before Tunnels rewrites it. |
@@ -94,21 +103,24 @@ You can edit the file by hand while Tunnels is closed.
 
 ## Import and export
 
-**Settings → Export…** writes the list in the same format, with every tunnel
-set to not paused. **Import…** adds tunnels from such a file, with new ids so
-that they never clash with the tunnels you have. The file holds key paths,
-not keys, so the keys must be at the same paths on the other Mac.
+**Settings › General › Export…** (also **File › Export Tunnels…**) writes the
+list in the same format, with every tunnel set to not paused. **Import…** adds
+tunnels from such a file, with new ids so that they never clash with the
+tunnels you have. The file holds key paths, not keys, so the keys must be at
+the same paths on the other Mac.
 
-## Things Tunnels reads, and mostly never writes
+## Things Tunnels reads, and rarely writes
 
 - `~/.ssh/config`, and the files it `Include`s, are read when you pick a
   `Host` in the editor.
 - Your key files: Tunnels reads the start of each one to check whether it
   has a passphrase, and asks `ssh-keygen` for its fingerprint.
 - `~/.ssh/known_hosts` is read by `ssh` itself. Tunnels reads it to tell
-  whether a server is known. It writes to it in one case only: when you
+  whether a server is known. It writes to it when you
   check a new server's fingerprint and press **It matches**, it adds that
-  server's key at the end, as ssh does. It never changes or removes a line.
+  server's key at the end, as ssh does. It removes a server's lines only when
+  you forget that server under **Known servers** (`ssh-keygen -R`, which keeps
+  a `known_hosts.old`).
 
 ## The control socket
 
@@ -123,6 +135,7 @@ it. Each request is one line of JSON, and so is each answer:
 {"ok":true,"message":"Paused Cloud web."}
 ```
 
-`command` is `list`, `pause`, `resume` or `reconnect`. A `list` answer
+`command` is `list`, `pause`, `resume`, `reconnect` and others. A `list` answer
 carries `tunnels`, an array of `{id, name, paused, status, description}`.
-This protocol is internal and may change between minor versions until 1.0.
+This protocol is internal and may change between versions. In scripts, use
+`tunnels status --json` or `tunnels watch`.

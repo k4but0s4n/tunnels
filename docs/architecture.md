@@ -1,6 +1,8 @@
 # Architecture
 
-Tunnels is one Swift package with no dependencies. It has four products:
+Tunnels is one Swift package. The core and the command use only the system's
+own frameworks; the Mac app also uses Sparkle (updates) and SwiftTerm (the
+terminal). It has four products:
 
 ```
 Sources/TunnelsCore/   all the logic. Foundation only, so it also builds on Linux.
@@ -23,6 +25,8 @@ where the tests can reach it.
 | `Limits.swift` | `Backoff` (5 s → 3 min), `LoginLimiter` (3 per server per 10 min) and `LoginFailureCounter` (2 refusals stop a tunnel). |
 | `FailureClassifier.swift` | Reads ssh's stderr and decides why it ended: refused, host key changed or unknown, port in use, unreachable, closed before login, or dropped. |
 | `Supervisor.swift` | Owns every `ssh` child. Starts it, reads its output, sees it exit, and applies the rules. All its state is on one serial queue. |
+| `Terminal.swift`, `SavedHost.swift` | The terminal's hosts and where they come from, what a typed host or ssh command means, snippets, session titles, and when a lost session opens again. |
+| `AppWindow.swift` | The settings pages, what ⌘K and Search settings find, and where the app shows up. |
 | `Launcher.swift` | Starts a child process, splits its stderr into lines, and reports its exit once. |
 | `State.swift` | `TunnelState` (connecting, up, waiting, offline, paused, failed) and the per-tunnel log. |
 | `TunnelManager.swift` | The saved list plus the supervisor. Every change is saved at once. It also answers control-socket requests. |
@@ -34,6 +38,13 @@ where the tests can reach it.
 | `TerminalThemes.swift` | The ready-made terminal themes. |
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
+| `SSHKeys.swift`, `Agent.swift` | Keys in `~/.ssh`, new keys, installing one on a server, and keys that live in an ssh agent. |
+| `RemoteFiles.swift` | A server's folders over a session's own connection. |
+| `ServerPorts.swift`, `OpenWith.swift`, `LocalNames.swift` | What listens on the server, which app opens it, and `.localhost` names. |
+| `Share.swift`, `ShareRelay.swift`, `ShareGate.swift`, `ShareInspector.swift` | Sharing a port: through your server or a free relay, its password, and the requests that came in. |
+| `ProjectFile.swift`, `AgentGate.swift` | `.tunnels.toml`, and what an AI agent may do before you answer. |
+| `DemandRelay.swift`, `WiFiName.swift` | On-demand tunnels, and the Wi-Fi rules. |
+| `WidgetSnapshot.swift` | What the widgets show. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
 
 ## The life of a tunnel
@@ -87,19 +98,25 @@ to run quickly, while the app always uses `Policy.standard`.
 | --- | --- |
 | `TunnelsApp.swift`, `AppCommands.swift` | The scenes (the main window, the `MenuBarExtra` menu, and the small windows: editor, log, test, server identity, welcome…), the app delegate, the Dock menu, and the menus at the top of the screen. |
 | `MainWindow.swift` | The window: the sidebar, which page shows (`MainNav`), and the toast. |
+| `SplitView.swift` | Up to four sessions in one view: the panes, the edges between them, and dragging a session (`PaneDrag`). |
 | `TunnelsPage.swift` | The tunnel list, a tunnel's details, and its right-click menu. |
-| `TerminalModel.swift`, `TerminalPages.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view), the start page and a session's page, and a host's settings. |
+| `TerminalModel.swift`, `TerminalPages.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
 | `LibraryPages.swift`, `FilesView.swift`, `KeychainView.swift` | Shared links, Files, Snippets, Keys and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |
-| `Theme.swift` | Bringing windows to the front, the Dock icon (`Presence`), and the look of the small windows. |
+| `Theme.swift` | Bringing windows to the front, the menu bar and Dock icons (`Presence`, `DockPresence`), and the look of the small windows. |
 | `PanelView.swift` | The menu under the menu bar icon. |
 | `EditorView.swift` | The editor: the diagram, live checks, templates and the command preview. |
 | `TestConnectionView.swift` | Test connection as steps. |
 | `TrustView.swift` | Meeting a new server, or a changed identity. |
 | `OnboardingView.swift` | The first run: picking servers from `~/.ssh/config`. |
 | `LogView.swift` | Log and history. |
+| `ServerPortsView.swift`, `ForwardEditorView.swift`, `OpenWithMac.swift` | What's on this server, editing one forward, and opening one in its app. |
+| `SharePortView.swift`, `QuickShareView.swift`, `ShareView.swift`, `InspectorView.swift` | Sharing a port, and the requests to it. |
+| `AgentApprovalView.swift` | An AI agent's question. |
+| `Intents.swift`, `Hotkey.swift`, `WidgetBridge.swift` | Shortcuts actions, the hotkeys and `tunnels://` links, and the file the widgets (`Widgets/`) read. |
+| `Updates.swift` | Sparkle. |
 | `ThemePicker.swift` | The terminal themes as samples, for Settings and for one host. |
 | `SettingsPages.swift`, `KeysSettings.swift` | Settings, inside the window, and installing the command into `~/.local/bin`. The list of pages and what search finds is `SettingsPage` in TunnelsCore. |
 
@@ -140,6 +157,8 @@ only when its contents changed). That is what the bar plugin and
 | `OrphanGuardTests.swift` | Killing the app stops its ssh children and leaves a reused pid alone. |
 | `LimitsTests.swift` | Backoff, and the login limiter simulated over an hour (never more than 3 in 10 minutes, 10 for servers on your own network, which are told apart by address), plus the 2-refusal stop. |
 | `ParsingTests.swift` | `~/.ssh/config`, JSON versions 1 and 2, validation and wording. |
+| `HostThemeTests.swift` | A host's own theme, and saving a server from `~/.ssh/config` or a tunnel without losing its settings. |
+| `TerminalTests.swift`, `TerminalExtrasTests.swift`, `SavedHostTests.swift`, `AppWindowTests.swift` | The terminal's rules, themes (complete, and readable against their background), saved hosts, and the settings pages. |
 | `SupervisorIntegrationTests.swift` | Real child processes using a fake `ssh` script: drops, refusals, host keys, the shared limit, pause, sleep, network loss, quit, and the control socket. |
 | `RealSSHDTests.swift` | The real `ssh` against a real `sshd`. They run only with `TUNNELS_REAL_SSHD=1`, inside Docker. |
 | `PaneLayoutTests.swift` | Split view: every edge, never more than four, dividers that move on their own and leave every pane its least size, and a reopened session keeping its place. |
