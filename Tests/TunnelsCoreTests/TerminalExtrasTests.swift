@@ -205,6 +205,24 @@ final class TerminalThemeTests: XCTestCase {
         XCTAssertEqual(TerminalFont.clamp(4), 9)
         XCTAssertEqual(TerminalFont.clamp(40), 28)
     }
+
+    func testTextSizeSteps() {
+        XCTAssertEqual(TerminalFont.stepped(13, .larger), 14)
+        XCTAssertEqual(TerminalFont.stepped(13, .smaller), 12)
+        // It stops at the ends, and comes back from a size outside them.
+        XCTAssertEqual(TerminalFont.stepped(28, .larger), 28)
+        XCTAssertEqual(TerminalFont.stepped(9, .smaller), 9)
+        XCTAssertEqual(TerminalFont.stepped(40, .smaller), 27)
+        XCTAssertEqual(TerminalFont.stepped(4, .larger), 10)
+    }
+
+    func testTextSizeKeys() {
+        XCTAssertEqual(TerminalFont.Step(key: "+"), .larger)
+        XCTAssertEqual(TerminalFont.Step(key: "="), .larger)
+        XCTAssertEqual(TerminalFont.Step(key: "-"), .smaller)
+        XCTAssertNil(TerminalFont.Step(key: "0"))
+        XCTAssertNil(TerminalFont.Step(key: ""))
+    }
 }
 
 final class ShellListTests: XCTestCase {
