@@ -31,6 +31,8 @@ The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
+- **A sidebar you can make wider** (Mac): drag its edge, so long host names
+  fit.
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
 - **Package repositories for Linux**, so updates come with the system's own:
