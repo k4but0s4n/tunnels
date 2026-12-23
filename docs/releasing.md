@@ -42,6 +42,12 @@ git commit -am "Release 1.0.0"
 git tag -a v1.0.0 -m "Tunnels 1.0.0"
 ```
 
+Build from a full, clean clone: the build number is the count of commits, so a
+shallow clone gives one that is too low, and copies out there wouldn't update.
+`NOTARY_PROFILE` is the name you chose in the one-time setup. The tag must be on
+the commit you build. Never delete a release's tag: GitHub turns the release
+into a draft, and updates stop.
+
 Then build, notarize and publish:
 
 ```
@@ -138,6 +144,7 @@ or to move the key to another Mac:
    `.sha256` and `build/appcast.xml`:
 
    ```sh
+   (cd build && shasum -a 256 Tunnels-X.Y.Z.dmg > Tunnels-X.Y.Z.dmg.sha256)
    gh release create vX.Y.Z build/Tunnels-X.Y.Z.dmg build/Tunnels-X.Y.Z.dmg.sha256 build/appcast.xml …
    ```
 
