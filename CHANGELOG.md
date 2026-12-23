@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Terminal**: Select All and Copy take long output from its start. Each
+  terminal kept only the last 500 lines above the screen, so anything older
+  was gone from the copy, from scrolling and from Find. It now keeps 20,000.
+
 ## [3.0.1] - 2026-12-22
 
 A security release: it fixes what a full review of 3.0.0 found. Please update.

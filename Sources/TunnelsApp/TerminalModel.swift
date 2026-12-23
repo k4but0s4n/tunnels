@@ -529,6 +529,7 @@ final class TerminalModel: ObservableObject {
     /// Starts a session's terminal.
     private func addTerminal(_ tab: TerminalTab) {
         let v = TunnelsTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        v.changeScrollback(TunnelsTerminalView.historyLines)
         style(v, host: tab.host.saved)
         var sniffer = PortSniffer()
         v.onOutput = { [weak self, weak tab, weak v] text in
@@ -816,6 +817,11 @@ final class TerminalModel: ObservableObject {
 /// SwiftTerm's local-process terminal, running ssh, watching its output
 /// for dev servers starting.
 final class TunnelsTerminalView: LocalProcessTerminalView {
+    /// How many lines above the screen a terminal keeps, for scrolling, Find
+    /// and Select All. SwiftTerm's own 500 lost the start of long output.
+    /// A line takes memory only once it is filled.
+    static let historyLines = 20_000
+
     // All on the main thread.
     var onOutput: (@MainActor (String) -> Void)?
     var onEnd: (@MainActor (Int32?) -> Void)?
