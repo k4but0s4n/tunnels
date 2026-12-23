@@ -175,6 +175,31 @@ and installs and runs it on Ubuntu, Debian 11 and Fedora.
 `linux/get.sh` always installs the newest full release (it follows
 `releases/latest`), so it needs no change per release.
 
+### Signing the Linux downloads
+
+A `.sha256` file only shows that a download is complete: whoever could
+replace the download could replace it too. So the downloads are also signed,
+with a key that never goes to GitHub. Once, on your own Mac:
+
+```sh
+ssh-keygen -t ed25519 -C "Tunnels releases" -f ~/.ssh/tunnels-release   # with a passphrase; keep a backup
+```
+
+Put the first two words of `~/.ssh/tunnels-release.pub` (`ssh-ed25519 AAAA…`)
+in `releaseKey` in `Sources/TunnelsCore/UpdateCheck.swift` and in
+`release_key` in `linux/get.sh`. From then on `get.sh` and `tunnels update`
+refuse a download without a good signature. While both are empty, only the
+SHA-256 is checked.
+
+For each release, once the workflow has attached the files:
+
+```sh
+scripts/sign-linux.sh X.Y.Z    # downloads, checks, signs, and attaches the .sig files
+```
+
+Until that is done, `get.sh` and `tunnels update` say that the release isn't
+signed yet.
+
 Then update the AUR package:
 
 ```sh

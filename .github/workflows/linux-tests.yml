@@ -20,9 +20,9 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    container: swift:6.0-noble
+    container: swift:6.0-noble@sha256:2534616661192dcd95b129fa6f6a2b776ec1b3f38e31ef758f20f5b986d4f222
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Install OpenSSH
         run: |
           apt-get update -qq
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Model tests
         run: node linux/tests/model.test.js
       - name: Manifest
@@ -55,7 +55,7 @@ jobs:
         run: |
           bash -n linux/install.sh
           shellcheck -S warning linux/install.sh linux/get.sh scripts/build-linux.sh scripts/package-linux.sh \
-            scripts/get-nfpm.sh scripts/update-aur.sh
+            scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh
 
   # The .deb, built as a release builds it (Ubuntu 20.04, for an old glibc),
   # installed on the newest Ubuntu and on Debian 11, then run.
@@ -63,10 +63,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build the download and the packages
         run: |
-          docker run --rm -v "$PWD":/w -w /w swift:6.0-focal bash -c '
+          docker run --rm -v "$PWD":/w -w /w swift:6.0-focal@sha256:15e5e7926b465d58efef5870e67fffe30b68c8c3b7f79f83d3b383e1db74bb07 bash -c '
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null
             scripts/build-linux.sh && PATH="$(scripts/get-nfpm.sh):$PATH" scripts/package-linux.sh'
       - name: Install and run

@@ -337,12 +337,13 @@ public final class Supervisor {
     public func terminalPlan(for t: Tunnel, command: String? = nil, saved: SavedHost? = nil) -> TerminalPlan {
         sync {
             if let pre = terminalPreflight(t, saved: saved) { return .refused(pre) }
-            if let open = runners.values.map(\.tunnel).first(where: { $0.host == t.host && $0.port == t.port && $0.user == t.user }),
-               let via = openConnection(for: open), let cp = builder.controlPath(for: via) {
+            let wanted = t.connectionIdentity(saved: saved)
+            if let via = runners.values.map(\.tunnel).filter({ $0.connectionIdentity() == wanted }).lazy
+                .compactMap({ self.openConnection(for: $0) }).first, let cp = builder.controlPath(for: via) {
                 return .reuse(arguments: builder.interactiveArguments(for: t, reuse: cp, command: command, saved: saved),
                               via: "the \(via.name) tunnel's login", controlPath: cp)
             }
-            let master = builder.terminalControlPath(for: t)
+            let master = builder.terminalControlPath(for: t, saved: saved)
             if let m = master, Self.isSocket(m) {
                 return .reuse(arguments: builder.interactiveArguments(for: t, reuse: m, command: command, saved: saved),
                               via: "an open tab's login", controlPath: m)
@@ -395,7 +396,7 @@ public final class Supervisor {
 
     private func openConnection(for t: Tunnel) -> Tunnel? {
         guard let r = runners[t.id], r.state.isUp, r.child != nil,
-              r.tunnel.host == t.host, r.tunnel.port == t.port, r.tunnel.user == t.user,
+              r.tunnel.connectionIdentity() == t.connectionIdentity(),
               let cp = builder.controlPath(for: r.tunnel) else { return nil }
         var st = stat()
         guard lstat(cp, &st) == 0, (st.st_mode & S_IFMT) == S_IFSOCK else { return nil }
@@ -932,8 +933,7 @@ public final class Supervisor {
     private func writePIDs() {
         guard let f = pidFile else { return }
         let pids = runners.values.compactMap { $0.child?.pid }
-        try? FileManager.default.createDirectory(at: f.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? (pids.map(String.init).joined(separator: "\n") + "\n").write(to: f, atomically: true, encoding: .utf8)
+        try? AppPaths.writePrivate(Data((pids.map(String.init).joined(separator: "\n") + "\n").utf8), to: f)
     }
 
     static let timeFormatter: DateFormatter = {

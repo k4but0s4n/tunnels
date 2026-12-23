@@ -17,6 +17,21 @@ public struct Problem: Equatable, Sendable {
 
 /// The checks made before saving a tunnel.
 public enum TunnelValidator {
+    /// An address or user name (the server's or a jump host's) that ssh could
+    /// read as an option or as more than one word, or nil.
+    static func loginProblem(_ t: Tunnel) -> String? {
+        for h in [t.host] + t.jumpChain.map(\.host) {
+            let trimmed = h.trimmingCharacters(in: .whitespaces)
+            if trimmed.hasPrefix("-") || trimmed.contains(where: \.isWhitespace) || SafeText.hasControl(h) {
+                return "The address can't contain spaces or start with \u{201C}-\u{201D}."
+            }
+        }
+        for u in [t.user] + t.jumpChain.map(\.user) where u.hasPrefix("-") || SafeText.hasControl(u) {
+            return "The user name can't start with \u{201C}-\u{201D}."
+        }
+        return nil
+    }
+
     /// - Parameters:
     ///   - others: the other saved tunnels (to catch two tunnels on one port).
     ///   - portsHeldByThisTunnel: local ports the tunnel being edited holds
@@ -29,6 +44,7 @@ public enum TunnelValidator {
         if t.host.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("Enter the server's address.")) }
         if !(1...65535).contains(t.port) { p.append(Problem("The SSH port must be between 1 and 65535 (usually 22).")) }
         if t.user.trimmingCharacters(in: .whitespaces).isEmpty { p.append(Problem("Enter the user name to log in with.")) }
+        if let problem = loginProblem(t) { p.append(Problem(problem)) }
         if t.forwards.isEmpty { p.append(Problem("Add at least one forward.")) }
         if let c = t.healthCheck {
             let localPorts = t.forwards.filter { $0.kind == .local }.map(\.listenPort)

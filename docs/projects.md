@@ -27,7 +27,7 @@ Each `[[tunnel]]` takes:
 | `port` | The SSH port, if not 22 or in `server`. |
 | `forward` / `forwards` | One or more `LOCAL:HOST:PORT` (or `LOCAL:PORT` for the server itself). |
 | `socks` | A SOCKS proxy on this local port. |
-| `env` | Variables `tunnels run` sets for your command. `{port}` is the tunnel's port on this computer. |
+| `env` | Variables `tunnels run` sets for your command. `{port}` is the tunnel's port on this computer. You see each value before you approve the file. `PATH`, `BASH_ENV`, `LD_…` and `DYLD_…` can't be set. |
 | `key` | Optional: the path of the key file to use, such as `"~/.ssh/acme_ed25519"`, if each person has it. Never the key itself. |
 
 ## Terminal snippets

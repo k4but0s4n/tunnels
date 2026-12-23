@@ -175,10 +175,9 @@ public final class AgentGate: @unchecked Sendable {
     /// Call with the lock held.
     private func save() {
         guard let file else { return }
-        try? FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? enc.encode(allowances).write(to: file, options: .atomic)
+        if let d = try? enc.encode(allowances) { try? AppPaths.writePrivate(d, to: file) }
     }
 }
 

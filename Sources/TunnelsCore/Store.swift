@@ -20,6 +20,23 @@ public enum AppPaths {
         return base.appendingPathComponent("Tunnels", isDirectory: true)
         #endif
     }
+
+    /// Makes a folder only this user can open. The app's own folder is also
+    /// closed to others when an earlier version left it open.
+    public static func makePrivateFolder(_ dir: URL) throws {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let own = directory.standardizedFileURL.path, path = dir.standardizedFileURL.path
+        if path == own || path.hasPrefix(own + "/") { chmod(own, 0o700) }
+    }
+
+    /// Writes one of the app's files so only this user can read it. Every
+    /// file Tunnels keeps goes through here.
+    public static func writePrivate(_ data: Data, to url: URL) throws {
+        try makePrivateFolder(url.deletingLastPathComponent())
+        try data.write(to: url, options: .atomic)
+        try FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+    }
+
     public static var tunnelsFile: URL { directory.appendingPathComponent("tunnels.json") }
     public static var socket: URL {
         #if os(Linux)
@@ -196,33 +213,43 @@ public struct TunnelStore {
     }
 
     public func save(_ tunnels: [Tunnel]) throws {
-        let dir = url.deletingLastPathComponent()
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
-                                                attributes: [.posixPermissions: 0o700])
-        try Self.encode(tunnels).write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try AppPaths.writePrivate(try Self.encode(tunnels), to: url)
     }
 
     /// Export: the same format; tunnels never contain keys, only key paths.
+    /// A share's password is left out: it is written as "", and importing
+    /// makes a new one, so the share never comes back without a password.
     public static func export(_ tunnels: [Tunnel], to url: URL) throws {
         var list = tunnels
-        for i in list.indices { list[i].paused = false }
+        for i in list.indices {
+            list[i].paused = false
+            if list[i].sharePassword != nil { list[i].sharePassword = "" }
+        }
         try encode(list).write(to: url, options: .atomic)
+        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
     }
 
     /// Import: tunnels from a file, with fresh ids so they never clash.
     public static func importTunnels(from url: URL) throws -> [Tunnel] {
         let data = try Data(contentsOf: url)
+        let list: [Tunnel]
         do {
-            return try decode(data).map { t in
+            list = try decode(data).map { t in
                 var n = t
                 n.id = UUID()
                 n.forwards = n.forwards.map { var f = $0; f.id = UUID(); return f }
+                if n.sharePassword == "" { n.sharePassword = ShareGate.newPassword() }
                 return n
             }
         } catch {
             throw StoreError.unreadable("\(url.lastPathComponent) is not a tunnel list exported by Tunnels.")
         }
+        for t in list {
+            if let p = TunnelValidator.loginProblem(t) {
+                throw StoreError.unreadable("\(SafeText.line(t.name, limit: 80)) in \(url.lastPathComponent) can't be used: \(p)")
+            }
+        }
+        return list
     }
 }
 
@@ -259,10 +286,7 @@ public struct RemovedStore {
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         enc.dateEncodingStrategy = .iso8601
         guard let data = try? enc.encode(list) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                 attributes: [.posixPermissions: 0o700])
-        try? data.write(to: url, options: .atomic)
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        try? AppPaths.writePrivate(data, to: url)
     }
 
     /// Newest first, nothing older than 30 days, at most 50.

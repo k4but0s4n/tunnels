@@ -257,8 +257,7 @@ public struct SavedHostStore: Sendable {
     public func save(_ list: [SavedHost]) throws {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try e.encode(list).write(to: url, options: .atomic)
+        try AppPaths.writePrivate(try e.encode(list), to: url)
     }
 
     /// Adds or replaces (by id).

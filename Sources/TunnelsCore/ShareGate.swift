@@ -21,13 +21,16 @@ import Glibc
 ///
 /// Wrong passwords are counted: after `maxFailures` in `failureWindow`,
 /// every new request gets "429 Too many tries" until the window passes,
-/// so a password can't be guessed quickly.
+/// so a password can't be guessed quickly. Someone who already got in from
+/// the same address still does, so a stranger's guesses don't lock them out.
 public final class ShareGate: @unchecked Sendable {
     public static let realm = "Tunnels share"
     /// How long a visitor has to send the request's first lines.
     public var headTimeout: TimeInterval = 15
     public var maxFailures = 20
     public var failureWindow: TimeInterval = 60
+    /// Connections open at once; more are told to come back.
+    public var maxConnections = 200
 
     private let lock = NSLock()
     private var _password: String?
@@ -35,6 +38,10 @@ public final class ShareGate: @unchecked Sendable {
     private var stopped = false
     private var clients: Set<Int32> = []
     private var failures: [Date] = []
+    private var connections = 0
+    /// Visitors (`visitor(_:)`) who gave the right password.
+    private var known: Set<String> = []
+    private static let maxKnown = 500
     private let targetPort: Int
     private let now: () -> Date
 
@@ -57,7 +64,7 @@ public final class ShareGate: @unchecked Sendable {
     /// Changing it takes effect for the next request. nil: no password.
     public var password: String? {
         get { lock.lock(); defer { lock.unlock() }; return _password }
-        set { lock.lock(); _password = newValue; lock.unlock() }
+        set { lock.lock(); if _password != newValue { known = [] }; _password = newValue; lock.unlock() }
     }
 
     /// Starts listening on a free port.
@@ -115,6 +122,10 @@ public final class ShareGate: @unchecked Sendable {
         body: "This share needs a password.\n")
     static let tooManyResponse = response("429 Too Many Requests", headers: ["Retry-After: 60"],
         body: "Too many wrong passwords. Try again in a minute.\n")
+    static let busyResponse = response("503 Service Unavailable", headers: ["Retry-After: 10"],
+        body: "Too many people are using this share right now. Try again in a moment.\n")
+    static let badRequestResponse = response("400 Bad Request",
+        body: "The request says in two different ways how long it is.\n")
     static let notReachableResponse = response("502 Bad Gateway",
         body: "The shared port isn't answering on the computer that shares it.\n")
 
@@ -139,6 +150,13 @@ public final class ShareGate: @unchecked Sendable {
             DemandRelay.noSigPipe(c)
             lock.lock()
             if stopped { lock.unlock(); DemandRelay.closeFD(c); return }
+            if connections >= maxConnections {
+                lock.unlock()
+                Wire.write(c, Self.busyResponse)
+                DemandRelay.closeFD(c)
+                continue
+            }
+            connections += 1
             clients.insert(c)
             lock.unlock()
             let t = Thread { [weak self] in self?.serve(c) }
@@ -150,7 +168,7 @@ public final class ShareGate: @unchecked Sendable {
     private func serve(_ client: Int32) {
         var upstream: Int32 = -1
         defer {
-            lock.lock(); clients.remove(client); if upstream >= 0 { clients.remove(upstream) }; lock.unlock()
+            lock.lock(); connections -= 1; clients.remove(client); if upstream >= 0 { clients.remove(upstream) }; lock.unlock()
             if upstream >= 0 { DemandRelay.closeFD(upstream) }
             DemandRelay.closeFD(client)
         }
@@ -158,8 +176,15 @@ public final class ShareGate: @unchecked Sendable {
         var upReader: SocketReader?
         var first = true
         while true {
-            fromClient.setTimeout(first ? headTimeout : idleTimeout)
-            guard let headData = fromClient.readHead() else { return }
+            // In all, not per read: a visitor who sends a byte at a time
+            // doesn't hold the connection open.
+            let timeout = first ? headTimeout : idleTimeout
+            guard let headData = fromClient.readHead(within: timeout) else { return }
+            fromClient.setTimeout(timeout)
+            if let h = HTTPHead.parse(headData), h.isRequest, h.hasAmbiguousLength {
+                Wire.write(client, Self.badRequestResponse)
+                return
+            }
             guard var head = HTTPHead.parse(headData), head.isRequest, let framing = head.requestFraming else {
                 // Not HTTP: as it is, unless a password is asked.
                 if first, password == nil, let up = connectTarget() {
@@ -174,7 +199,7 @@ public final class ShareGate: @unchecked Sendable {
             let started = now()
             let given = Self.password(in: head)
             head.remove("authorization")
-            switch check(given) {
+            switch check(given, visitor: Self.visitor(head)) {
             case .tooMany:
                 Wire.write(client, Self.tooManyResponse)
                 record(head, framing: .none, reader: nil, status: 429, started: started, refused: true)
@@ -243,17 +268,38 @@ public final class ShareGate: @unchecked Sendable {
 
     /// Whether a request with this password (nil: none) may go through.
     /// A wrong one counts toward the limit; a missing one doesn't.
-    func check(_ given: String?) -> Check {
+    /// Once there are too many, only a visitor who got in before may go on,
+    /// and a wrong password from them ends that too.
+    func check(_ given: String?, visitor: String? = nil) -> Check {
         lock.lock()
         defer { lock.unlock() }
         guard let pw = _password else { return .ok }
         let t = now()
         failures.removeAll { t.timeIntervalSince($0) >= failureWindow }
-        if failures.count >= maxFailures { return .tooMany }
+        if failures.count >= maxFailures {
+            guard let given, let visitor, known.contains(visitor) else { return .tooMany }
+            if Self.same(given, pw) { return .ok }
+            known.remove(visitor)
+            return .tooMany
+        }
         guard let given else { return .ask }
-        if Self.same(given, pw) { return .ok }
+        if Self.same(given, pw) {
+            if let visitor {
+                if known.count >= Self.maxKnown { known = [] }
+                known.insert(visitor)
+            }
+            return .ok
+        }
         failures.append(t)
         return .ask
+    }
+
+    /// Who is asking, as the web server or relay in front says: the address
+    /// and the browser. Nil when nothing in front says (a direct share).
+    static func visitor(_ head: HTTPHead) -> String? {
+        let from = head.values("x-forwarded-for")
+        guard !from.isEmpty else { return nil }
+        return from.joined(separator: ",") + "\n" + (head.value("user-agent") ?? "")
     }
 
     static func password(in head: HTTPHead) -> String? {

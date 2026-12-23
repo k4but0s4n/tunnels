@@ -27,15 +27,28 @@ Claude Code asking to start "Staging DB".
 
 On the Mac, a window asks: **Allow once**, **Always allow in this project**
 (start only), or **Deny**. On Linux, `tunnels agents` lists the questions and
-`tunnels agents allow|always|deny ID` answers. A question nobody answers in 2
+`tunnels agents allow|always|deny ID` answers, and asks you to type yes. On
+the Mac the command can only say no: yes comes from the window. A question nobody answers in 2
 minutes is dropped, and nothing starts.
 
 `tunnels agents forget` takes back every *always allow*.
 
-## What an agent can't do
+## What an agent can't do with these tools
 
 - See or choose a key, a password, or a server's address beyond the tunnel's
   name and route.
 - Add, edit or remove tunnels.
 - Get around the login limit or host-key checks: an allowed start is the same
   as you pressing Resume.
+
+## An agent that can run commands
+
+The questions cover the tools above. An agent that you also let run commands
+on your computer works as you: it can run `tunnels resume NAME` or any other
+`tunnels` command, or `ssh` itself, without a question from Tunnels. Have the
+agent ask before it runs `tunnels` and `ssh` commands (its own permission
+settings do this), or don't let it run commands.
+
+`list_requests` returns what visitors to a public address wrote. Tunnels
+removes control characters and tells the agent to treat it as data, but be
+careful with an agent that acts on it by itself.

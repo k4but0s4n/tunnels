@@ -107,7 +107,8 @@ You can edit the file by hand while Tunnels is closed.
 list in the same format, with every tunnel set to not paused. **Import…** adds
 tunnels from such a file, with new ids so that they never clash with the
 tunnels you have. The file holds key paths, not keys, so the keys must be at
-the same paths on the other Mac.
+the same paths on the other Mac. A share's password is left out; importing
+gives that share a new password, which you find in its details.
 
 ## Things Tunnels reads, and rarely writes
 

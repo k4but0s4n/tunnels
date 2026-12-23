@@ -44,8 +44,7 @@ public struct UptimeLog: Sendable {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         guard let data = try? enc.encode(marks) else { return }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? data.write(to: url, options: .atomic)
+        try? AppPaths.writePrivate(data, to: url)
         dirty = false
     }
 
@@ -158,7 +157,6 @@ public struct Preferences: Codable, Equatable, Sendable {
     public func save(to url: URL = file) throws {
         let enc = JSONEncoder()
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try enc.encode(self).write(to: url, options: .atomic)
+        try AppPaths.writePrivate(try enc.encode(self), to: url)
     }
 }

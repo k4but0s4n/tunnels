@@ -55,6 +55,10 @@ public struct HTTPHead: Equatable, Sendable {
         headers.first { $0.name.lowercased() == name.lowercased() }?.value
     }
 
+    public func values(_ name: String) -> [String] {
+        headers.filter { $0.name.lowercased() == name.lowercased() }.map(\.value)
+    }
+
     public mutating func remove(_ name: String) {
         headers.removeAll { $0.name.lowercased() == name.lowercased() }
     }
@@ -78,6 +82,21 @@ public struct HTTPHead: Equatable, Sendable {
 
     /// How the body that follows this head ends.
     public enum Framing: Equatable { case none, length(Int), chunked, untilClose }
+
+    /// Whether two programs could read this request's length differently (two
+    /// lengths, a length and chunks, a stray line break): the port behind the
+    /// gate could then see a second request that the gate never checked.
+    public var hasAmbiguousLength: Bool {
+        let lengths = values("content-length"), encodings = values("transfer-encoding")
+        if !encodings.isEmpty {
+            let codings = encodings.joined(separator: ",").lowercased().split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+            if !lengths.isEmpty || codings.last != "chunked" || codings.filter({ $0 == "chunked" }).count != 1 { return true }
+        }
+        if Set(lengths).count > 1 { return true }
+        if let l = lengths.first, l.isEmpty || !l.utf8.allSatisfy({ (48...57).contains($0) }) || Int(l) == nil { return true }
+        let stray: (String) -> Bool = { $0.unicodeScalars.contains { $0 == "\r" || $0 == "\n" || $0 == "\0" } }
+        return stray(startLine) || headers.contains { stray($0.name) || stray($0.value) }
+    }
 
     public var requestFraming: Framing? {
         if (value("transfer-encoding") ?? "").lowercased().contains("chunked") { return .chunked }
@@ -110,7 +129,7 @@ final class SocketReader {
 
     /// Waits at most `timeout` seconds for each read (0: no limit).
     func setTimeout(_ timeout: TimeInterval) {
-        var tv = timeval(tv_sec: Int(timeout), tv_usec: 0)
+        var tv = timeval(tv_sec: Int(timeout), tv_usec: suseconds_t((timeout - timeout.rounded(.down)) * 1_000_000))
         setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &tv, socklen_t(MemoryLayout<timeval>.size))
     }
 
@@ -127,16 +146,24 @@ final class SocketReader {
     }
 
     /// The bytes up to a blank line, without it. nil on EOF, timeout, or a
-    /// head over `limit`.
-    func readHead(limit: Int = 32 * 1024) -> Data? {
+    /// head over `limit`. With `within`, the whole head must arrive in that
+    /// many seconds.
+    func readHead(limit: Int = 32 * 1024, within: TimeInterval? = nil) -> Data? {
         let end = Data("\r\n\r\n".utf8)
+        let deadline = within.map { ProcessInfo.processInfo.systemUptime + $0 }
         while true {
             if let r = buffer.range(of: end) {
                 let head = Data(buffer[buffer.startIndex..<r.lowerBound])
                 buffer = Data(buffer[r.upperBound...])
                 return head
             }
-            if buffer.count > limit || !fill() { return nil }
+            if buffer.count > limit { return nil }
+            if let deadline {
+                let left = deadline - ProcessInfo.processInfo.systemUptime
+                if left <= 0 { return nil }
+                setTimeout(max(left, 0.001))
+            }
+            if !fill() { return nil }
         }
     }
 

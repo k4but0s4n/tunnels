@@ -127,12 +127,12 @@ public struct SSHCommandBuilder: Sendable {
     }
 
     /// The shared connection a terminal tab opens when it logs in itself,
-    /// one per server (user, host, port), so more tabs and the file browser
-    /// on that server go over it instead of logging in again.
-    public func terminalControlPath(for t: Tunnel) -> String? {
+    /// one per login (`Tunnel.connectionIdentity`), so more tabs and the file
+    /// browser on that server go over it instead of logging in again.
+    public func terminalControlPath(for t: Tunnel, saved: SavedHost? = nil) -> String? {
         guard let dir = controlDirectory else { return nil }
         var h: UInt64 = 0xcbf29ce484222325
-        for b in "\(t.user)@\(t.host.lowercased()):\(t.port)".utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
+        for b in t.connectionIdentity(saved: saved).utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
         return dir + "/t" + String(String(h, radix: 16).suffix(11))
     }
 
@@ -164,6 +164,7 @@ public struct SSHCommandBuilder: Sendable {
         a += sessionOptions(for: t, reuse: controlPath)
         a += ["-P", String(t.port)]
         a.append((t.user.isEmpty ? "" : t.user + "@") + (t.host.contains(":") ? "[\(t.host)]" : t.host))
+        a.insert("--", at: a.count - 1)
         return a
     }
 
@@ -244,6 +245,28 @@ public struct SSHCommandBuilder: Sendable {
 
     public static func bracket(_ host: String) -> String {
         host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
+    }
+}
+
+extension Tunnel {
+    /// What makes two connections the same one: the account, the server, the
+    /// way there (every jump host, or a saved host's proxy) and what it logs
+    /// in with. The same private address behind two jump hosts is two
+    /// servers, so a session may only go over a connection with the same
+    /// identity.
+    public func connectionIdentity(saved: SavedHost? = nil) -> String {
+        var parts = [user, host.lowercased(), String(port)]
+        if saved?.auth == .password {
+            parts.append("password")
+        } else if let k = agent {
+            parts += ["agent", k.socketPath, k.blob]
+        } else {
+            parts += ["key", AgentKey.expand(keyPath)]
+        }
+        for j in jumpChain { parts += ["jump", j.user, j.host.lowercased(), String(j.port), AgentKey.expand(j.keyPath)] }
+        if jumpChain.isEmpty, let p = saved?.proxy { parts += ["proxy", p.proxyCommand] }
+        // Each part with its length, so no two lists read the same.
+        return parts.map { "\($0.utf8.count):\($0)" }.joined()
     }
 }
 

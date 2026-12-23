@@ -95,6 +95,13 @@ final class AgentGateTests: XCTestCase {
         let id = try XCTUnwrap(r.agentRequest)
         XCTAssertTrue(m.handle(ControlRequest(command: "agents")).message!.contains("Claude Code wants to start “Staging DB”"))
         XCTAssertTrue(m.tunnels[0].paused)
+        m.agentsAnsweredByCommand = false // as in the Mac app
+        let refused = m.handle(ControlRequest(command: "agent-answer", name: id, answer: "once"))
+        XCTAssertFalse(refused.ok)
+        XCTAssertEqual(refused.message, Wording.answerAgentInWindow)
+        XCTAssertEqual(m.handle(ControlRequest(command: "agent-status", name: id)).agentStatus, "waiting")
+        XCTAssertTrue(m.tunnels[0].paused)
+        m.agentsAnsweredByCommand = true
         XCTAssertTrue(m.handle(ControlRequest(command: "agent-answer", name: id, answer: "once")).ok)
         let s = m.handle(ControlRequest(command: "agent-status", name: id))
         XCTAssertEqual(s.agentStatus, "allowed")

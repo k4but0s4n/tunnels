@@ -87,7 +87,7 @@ public struct ShareRelay: Hashable, Sendable, Identifiable {
     public static func ensureKey(at path: String = ShareRelay.keyPath, keygen: String = "/usr/bin/ssh-keygen") throws -> String {
         let fm = FileManager.default
         if fm.fileExists(atPath: path) { return path }
-        try fm.createDirectory(atPath: (path as NSString).deletingLastPathComponent, withIntermediateDirectories: true)
+        try AppPaths.makePrivateFolder(URL(fileURLWithPath: path).deletingLastPathComponent())
         let p = Process()
         p.executableURL = URL(fileURLWithPath: keygen)
         p.arguments = ["-q", "-t", "ed25519", "-N", "", "-C", "tunnels share relay", "-f", path]
