@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Terminal**: ⌘+ and ⌘− make the text larger or smaller, also from the
+  **View** menu. The size is kept: for a host with a size of its own it
+  changes there, otherwise in **Settings › Appearance**.
+
 ### Fixed
 
 - **Terminal**: selecting all of a long output and copying it no longer leaves

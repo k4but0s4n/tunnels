@@ -786,6 +786,29 @@ final class TerminalModel: ObservableObject {
         restyle()
     }
 
+    /// ⌘+ and ⌘−: one size up or down for good. A host saved with a size of
+    /// its own changes that one, in all its sessions; any other session
+    /// changes the size in Settings. It never connects.
+    func resizeText(_ step: TerminalFont.Step, in tab: TerminalTab) {
+        guard let id = tab.host.saved?.id, let own = tab.host.saved?.fontSize else {
+            fontSize = TerminalFont.stepped(fontSize, step)
+            return
+        }
+        let size = TerminalFont.stepped(own, step)
+        guard size != own else { return }
+        let hosts = HostsModel.shared
+        if var file = hosts.host(id) {
+            file.fontSize = size
+            do { try SavedHostStore().upsert(file) } catch {
+                AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+                return
+            }
+            hosts.reload()
+        }
+        for t in tabs where t.host.saved?.id == id { t.host.saved?.fontSize = size }
+        restyle()
+    }
+
     func restyle() {
         for t in tabs { if let p = t.pane { style(p, host: t.host.saved) } }
         objectWillChange.send()
@@ -835,6 +858,18 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     }
 
     required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    /// ⌘ and the plus key without ⇧, which the View menu's ⌘+ doesn't catch.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if held == .command, window?.firstResponder === self,
+           let step = TerminalFont.Step(key: event.charactersIgnoringModifiers ?? ""),
+           let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }) {
+            TerminalModel.shared.resizeText(step, in: tab)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
 
     /// SwiftTerm says the title and the folder to its delegate.
     private final class Relay: LocalProcessTerminalViewDelegate {

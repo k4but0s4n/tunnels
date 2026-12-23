@@ -635,4 +635,21 @@ public enum TerminalFont {
     public static let defaultSize = 13.0
     public static let sizes = 9.0...28.0
     public static func clamp(_ size: Double) -> Double { min(max(size, sizes.lowerBound), sizes.upperBound) }
+
+    /// One step larger (⌘+) or smaller (⌘−), staying within `sizes`.
+    public enum Step: Double, Sendable {
+        case larger = 1, smaller = -1
+
+        /// What a key pressed with ⌘ means. "=" is the key with the plus on
+        /// it on many keyboards, so ⌘+ works there without ⇧.
+        public init?(key: String) {
+            switch key {
+            case "+", "=": self = .larger
+            case "-": self = .smaller
+            default: return nil
+            }
+        }
+    }
+
+    public static func stepped(_ size: Double, _ step: Step) -> Double { clamp(clamp(size) + step.rawValue) }
 }

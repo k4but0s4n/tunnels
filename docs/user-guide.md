@@ -521,6 +521,9 @@ Above a session:
   you see: its last 25,000 lines. In a program that fills the window (`less`,
   `vim`, `tmux`) they take only what's on screen, because the program keeps the
   rest to itself.
+- **⌘+** and **⌘−** make the text larger or smaller (9 to 28 pt), and the size
+  is kept. A host with a size of its own keeps it for that host only; for any
+  other session it's the size in **Settings › Appearance**.
 - The window button moves the session to a window of its own, and back.
 
 ### Split view
