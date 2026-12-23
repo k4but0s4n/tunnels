@@ -764,7 +764,7 @@ private struct HostDetails: View {
                         Fact("Group", saved?.group ?? Tunnel.cleanGroup(s.group) ?? "None")
                         if let o = host.origin { Fact("From", o) }
                         if let t = saved?.tags, !t.isEmpty { Fact("Tags", t.joined(separator: ", ")) }
-                        ForEach(host.also, id: \.self) { Fact("Also", $0) }
+                        ForEach(host.also, id: \.self) { Fact("Also", $0, lines: 3) }
                     }
                     Rule()
                     VStack(alignment: .leading, spacing: 4) {
