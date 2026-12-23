@@ -3,8 +3,8 @@ import Foundation
 import TunnelsCore
 import WidgetKit
 
-/// Ends a widget helper left over from before an update, so the widgets
-/// don't stay blank. See `WidgetHelper` for why.
+/// Ends the widget helper when Tunnels quits, and one left over from before
+/// an update, so the widgets don't stay blank. See `WidgetHelper` for why.
 @MainActor
 enum WidgetRestart {
     static func afterUpdate() {
@@ -25,6 +25,15 @@ enum WidgetRestart {
                 WidgetCenter.shared.reloadAllTimelines()
             }
         }
+    }
+
+    /// Tunnels quits before an update replaces it. Without a helper left
+    /// running, macOS has to ask the new one which widgets there are; it asks
+    /// only once per version, right when the new version opens, and an old
+    /// helper would answer with the old list. macOS starts the helper again
+    /// whenever a widget needs drawing.
+    static func beforeQuit() {
+        helpers(Bundle.main.bundlePath).forEach { _ = kill($0, SIGTERM) }
     }
 
     private nonisolated static func helpers(_ app: String) -> [Int32] {

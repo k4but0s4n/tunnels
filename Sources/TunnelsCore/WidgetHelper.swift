@@ -3,9 +3,9 @@ import Foundation
 /// macOS runs the widgets in a process of their own, the widget helper, and
 /// can leave it running when an update replaces the app. The old helper then
 /// draws for a version that is no longer installed, and macOS throws every
-/// drawing away: the widgets go blank until the helper ends. So the first
-/// time a new build of Tunnels opens, it ends the helper, and macOS starts
-/// the new one.
+/// drawing away: the widgets go blank until the helper ends. So Tunnels ends
+/// its helper when it quits, and again the first time a new build opens (for
+/// an update from a version that didn't), and macOS starts the new one.
 public enum WidgetHelper {
     /// Where the build that last ended the helper is kept (user defaults).
     public static let buildKey = "widgetHelperBuild"

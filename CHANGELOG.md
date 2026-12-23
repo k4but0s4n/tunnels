@@ -12,8 +12,8 @@ Tunnels and how a release is made.
 ### Fixed
 
 - **Widgets no longer go blank after an update.** macOS could keep running
-  the old version's widgets and refuse what they drew. Tunnels now restarts
-  them the first time a new version opens.
+  the old version's widgets and refuse what they drew. Tunnels now ends
+  them when it quits, and once more the first time a new version opens.
 
 ## [3.0.1] - 2026-12-22
 

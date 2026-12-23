@@ -238,6 +238,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Kill every ssh child so no tunnel is left holding a port.
         MainActor.assumeIsolated { AppModel.shared.shutdown() }
+        MainActor.assumeIsolated { WidgetRestart.beforeQuit() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

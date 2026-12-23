@@ -118,7 +118,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `SharePortView.swift`, `QuickShareView.swift`, `ShareView.swift`, `InspectorView.swift` | Sharing a port, and the requests to it. |
 | `AgentApprovalView.swift` | An AI agent's question. |
 | `Intents.swift`, `Hotkey.swift`, `WidgetBridge.swift` | Shortcuts actions, the hotkeys and `tunnels://` links, and the file the widgets (`Widgets/`) read. |
-| `WidgetRestart.swift` | After an update, ends the old version's widget helper so macOS starts the new one. The rules are `WidgetHelper` in TunnelsCore. |
+| `WidgetRestart.swift` | Ends the widget helper on quit and after an update, so macOS starts the new version's. The rules are `WidgetHelper` in TunnelsCore. |
 | `Updates.swift` | Sparkle. |
 | `ThemePicker.swift` | The terminal themes as samples, for Settings and for one host. |
 | `SettingsPages.swift`, `KeysSettings.swift` | Settings, inside the window, and installing the command into `~/.local/bin`. The list of pages and what search finds is `SettingsPage` in TunnelsCore. |
