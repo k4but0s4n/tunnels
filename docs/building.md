@@ -50,9 +50,9 @@ swift test                      # on a Mac or on Linux
 scripts/test-linux.sh           # everything, in Docker, including the real-sshd tests
 ```
 
-`swift test` runs the unit and integration tests, about 60 of them, in about
-10 seconds. Four end-to-end tests are skipped unless `TUNNELS_REAL_SSHD=1`
-is set. They start a real `sshd` on port 22022 and edit
+`swift test` runs the unit and integration tests, more than 300 of them, in
+about 20 seconds. The nine end-to-end tests are skipped unless
+`TUNNELS_REAL_SSHD=1` is set. They start a real `sshd` on port 22022 and edit
 `~/.ssh/known_hosts`, so run them only in Docker, through
 `scripts/test-linux.sh`, never on your own Mac.
 
@@ -72,7 +72,7 @@ Three workflows in `.github/workflows`:
 - **Mac build** (`mac-build.yml`) runs `swift test` and
   `scripts/build-app.sh` on a Mac and keeps the ad-hoc signed app for 7 days.
   It runs only when started by hand (**Actions → Mac build → Run
-  workflow**), because Mac minutes cost 10× on a private repository. It uses
+  workflow**), so it never holds up a pull request. It uses
   no secrets: signed, notarized releases are still made on a Mac with
   `scripts/release.sh`.
 

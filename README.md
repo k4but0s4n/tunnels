@@ -19,18 +19,19 @@ started, paused, resumed, edited or removed with a click, reconnects by
 itself after sleep or a network change, and **cannot get your address
 banned** by the server's fail2ban.
 
-- **macOS 14 or later**, Apple silicon and Intel: an app with a
-  window, a built-in terminal and a menu bar icon, distributed as a notarized Developer ID app (not the App Store).
+- **macOS 14 or later**, Apple silicon and Intel: an app with a window, a
+  built-in terminal and a menu bar icon, distributed as a notarized
+  Developer ID app (not the App Store).
 - **Linux**, x86_64 and arm64 (Debian 11, Ubuntu 20.04, Fedora, RHEL 9,
   openSUSE, Arch and newer): a background service with the `tunnels` command
   and a full-screen terminal interface, and on
   [Omarchy](https://omarchy.org) a panel in the top bar.
 
 Both share one core, so the rules that keep you unbanned are the same code
-on both. Two third-party libraries,
-both on the Mac: [Sparkle](https://sparkle-project.org) for signed automatic
+on both. No account, no telemetry. The Mac app uses two third-party
+libraries: [Sparkle](https://sparkle-project.org) for signed automatic
 updates and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the
-terminal; no account, no telemetry. Current version: see [VERSION](VERSION) and the
+terminal. Current version: see [VERSION](VERSION) and the
 [changelog](CHANGELOG.md).
 
 <p align="center">
@@ -51,6 +52,21 @@ terminal; no account, no telemetry. Current version: see [VERSION](VERSION) and 
 <img src="docs/images/linux-log-history.png" width="320" alt="Tunnels on Linux: a tunnel's last 24 hours, what happened, and ssh's output">
 </p>
 
+## What it does
+
+- **Keeps tunnels up:** forwards, reverse forwards and SOCKS proxies, through
+  jump hosts if needed, always on, on demand, or only on some Wi-Fi networks.
+- **Opens what's behind them:** a database in TablePlus, a web page in the
+  browser, with a button for each service. New ports on the server are
+  offered as they appear.
+- **A terminal** (Mac): sessions go over a tunnel's own connection, up to four
+  side by side, with files, ports, snippets and 31 themes.
+- **Shares a port** at a public address, through your own server or a free
+  relay, with a QR code, a password and a list of the requests that came in.
+- **Works with the rest:** the `tunnels` command, `.tunnels.toml` for a
+  project's tunnels, Shortcuts, widgets, Raycast, VS Code, and AI agents that
+  have to ask you first.
+
 ## Install
 
 ### macOS
@@ -59,6 +75,7 @@ terminal; no account, no telemetry. Current version: see [VERSION](VERSION) and 
   [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), open it
   and drag Tunnels onto Applications. It is notarized by Apple, so it opens
   without a Gatekeeper warning. Each release lists the DMG's SHA-256.
+  Tunnels then updates itself.
 - **Homebrew:** `brew trust k4but0s4n/tap` once (Homebrew asks you to
   trust a tap that isn't its own), then
   `brew install --cask k4but0s4n/tap/tunnels`. This also installs the
@@ -137,7 +154,7 @@ netlink and the boot clock on Linux).
 - **Keys with a passphrase:** run `ssh-add --apple-use-keychain ~/.ssh/key`
   once on the Mac, or `ssh-add ~/.ssh/key` once per login on Linux. Tunnels
   never asks for a passphrase or password.
-- **From Terminal:** `tunnels list | pause NAME | resume NAME | reconnect
+- **From a terminal:** `tunnels list | pause NAME | resume NAME | reconnect
   NAME | --version`. See [Command line](docs/command-line.md).
 - **Something wrong?** Every message is explained in
   [Troubleshooting](docs/troubleshooting.md).
@@ -151,6 +168,9 @@ netlink and the boot clock on Linux).
 | [User guide](docs/user-guide.md) | [Architecture](docs/architecture.md) |
 | [How it keeps you from being banned](docs/staying-unbanned.md) | [Versioning](docs/versioning.md) |
 | [Command line](docs/command-line.md) | [Releasing](docs/releasing.md) |
+| [Sharing a port](docs/sharing.md) | |
+| [Project tunnels](docs/projects.md) | |
+| [AI agents](docs/agents.md) | |
 | [Files and settings](docs/files.md) | [Contributing](CONTRIBUTING.md) |
 | [Troubleshooting](docs/troubleshooting.md) | [Roadmap](ROADMAP.md) |
 | [Privacy and security](docs/privacy-and-security.md) | [Security policy](SECURITY.md) |

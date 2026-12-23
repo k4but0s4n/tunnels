@@ -1,14 +1,15 @@
 # Contributing to Tunnels
 
-Thank you for helping. Tunnels is a small app for individual Mac users, and
-it stays that way: client only, no server, no account, no telemetry. See the
-[roadmap](ROADMAP.md) for what is planned and what is out of scope.
+Thank you for helping. Tunnels is a small app for individual Mac and Linux
+users, and it stays that way: client only, no server, no account, no telemetry.
+See the [roadmap](ROADMAP.md) for what is planned and what is out of scope.
 
 ## Reporting a bug or asking for a feature
 
-Open an issue and pick a template. For a bug, include the version (bottom of
-Settings, or `tunnels --version`), your macOS version, and the tunnel's log
-(**Show log** → **Copy log**). Never paste a private key.
+Open an issue and pick a template. For a bug, include the version (**Settings ›
+About and updates**, or `tunnels --version`), your macOS or Linux version, and
+the report from **Settings › Advanced › Diagnostics**. Never paste a private
+key.
 
 Security problems go to [SECURITY.md](SECURITY.md), not to a public issue.
 
@@ -35,19 +36,24 @@ being intercepted. A change that loosens one will not be merged:
 
 - ssh runs with `-F none` and `IdentitiesOnly=yes`, and offers exactly one
   key.
-- No password or keyboard-interactive authentication.
-- At most 3 logins per server in any 10 minutes, across all tunnels.
+- No password or keyboard-interactive authentication for a tunnel.
+- At most 3 logins per server in any 10 minutes (10 on your own network),
+  across all tunnels and terminal sessions.
 - A tunnel stops after the server refuses its key twice.
 - Host-key checking stays on, and a changed key is never accepted for the
   user.
-- The app never asks for, or stores, a password, passphrase or key.
+- The app never asks for a passphrase or stores a key. The one password it
+  can keep is a terminal host's, in the Keychain.
 
 ## Style
 
 - **Logic goes in TunnelsCore** (Foundation only), where it can be tested.
   The app and the command stay thin. See
   [docs/architecture.md](docs/architecture.md).
-- **No third-party dependencies.**
+- **No new third-party dependencies.** The Mac app has two, Sparkle and
+  SwiftTerm; the core and the command have none.
+- **A change to how the app looks** starts with a picture of it, in light and
+  dark, before the code.
 - **Words:** every sentence a person reads goes in `Wording.swift`. Use plain
   words, say what happened and what to do next, and avoid jargon where a
   plain word works.

@@ -12,7 +12,7 @@ Search your tunnels from Raycast, as in the mockup:
 Each row shows its state in words (`Up · 12 min`, `Ready · connects when
 used`, `Paused`, `Shared · 48 min left`) beside a coloured dot.
 
-It needs the `tunnels` command (Tunnels › Settings › General › Install). Set
+It needs the `tunnels` command (Tunnels › Settings › Advanced › Install). Set
 its path in the extension's preferences if it isn't `/usr/local/bin/tunnels`.
 
 ```sh

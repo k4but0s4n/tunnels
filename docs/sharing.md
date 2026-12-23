@@ -1,4 +1,4 @@
-# Sharing a port through your own server
+# Sharing a port
 
 Tunnels can give a port on your computer a public address, such as
 `https://share.example.net`, through **your own server**: a reverse forward
@@ -139,10 +139,10 @@ a Copy button.
 ## Requests to a share (webhook inspector)
 
 Every share keeps a list of the requests that reached it and what your app
-answered: click **Requests** in the share's details, or **Open inspector** in the
-Share a port window (`tunnels
-requests NAME` on the command line). **Inspect requests** in the Share a
-port window turns the list on or off for that share without restarting it.
+answered: click **Requests** in the share's details, or **Open inspector** in
+the Share a port window (`tunnels requests NAME` on the command line).
+**Inspect requests** in the Share a port window turns the list on or off for
+that share without restarting it.
 
 - Pick a request to see its headers and body, and the answer from your port.
   JSON is shown indented.
@@ -168,8 +168,8 @@ it started; helper apps on high ports are left out unless they look like a
 dev server. Every row has its own **Share** button:
 
 - **Through** (at the bottom) picks one of your own shares through a web
-  server (the first one, when you have one), or the free relay (Tunnels points that share at the new port, keeping its address and
-  server settings).
+  server (the first one, when you have one; Tunnels points that share at the new
+  port, keeping its address and server settings), or the free relay.
 - The link is copied as soon as it's up, and a QR code shows for your phone.
 - It stops after 1 hour.
 
