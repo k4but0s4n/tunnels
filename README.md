@@ -13,29 +13,28 @@
 [Changelog](CHANGELOG.md) ·
 [Roadmap](ROADMAP.md)
 
-A small app for macOS and Linux that keeps SSH tunnels up: local forwards
-(`-L`), reverse forwards (`-R`) and SOCKS proxies (`-D`). Each tunnel is
-started, paused, resumed, edited or removed with a click, reconnects by
-itself after sleep or a network change, and **cannot get your address
-banned** by the server's fail2ban.
+Your servers, one click away. Tunnels keeps SSH tunnels up, opens terminals
+on the same servers, and gives a local port a public link, all in one app for
+macOS and Linux. Everything reconnects by itself after sleep or a network
+change, and it **cannot get your address banned** by the server's fail2ban.
 
-- **macOS 14 or later**, Apple silicon and Intel: an app with a window, a
-  built-in terminal and a menu bar icon, distributed as a notarized
-  Developer ID app (not the App Store).
-- **Linux**, x86_64 and arm64 (Debian 11, Ubuntu 20.04, Fedora, RHEL 9,
+- **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
+  tunnels, a terminal with split view, files, shared links and keys in one
+  window, and a menu bar icon for a quick look. It is notarized by Apple and
+  updates itself.
+- **On Linux** (x86_64 and arm64; Debian 11, Ubuntu 20.04, Fedora, RHEL 9,
   openSUSE, Arch and newer): a background service with the `tunnels` command
-  and a full-screen terminal interface, and on
+  and a full-screen terminal interface, a menu for GNOME, KDE and Xfce, and on
   [Omarchy](https://omarchy.org) a panel in the top bar.
 
-Both share one core, so the rules that keep you unbanned are the same code
-on both. No account, no telemetry. The Mac app uses two third-party
-libraries: [Sparkle](https://sparkle-project.org) for signed automatic
-updates and [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the
-terminal. Current version: see [VERSION](VERSION) and the
-[changelog](CHANGELOG.md).
+No account and no telemetry. Both systems share one core, so the rules that
+keep you unbanned are the same code on each. The Mac app uses two open-source
+libraries: [Sparkle](https://sparkle-project.org) for signed updates and
+[SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal. See
+what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-3-demo.mp4"><img src="docs/media/tunnels-3-demo.gif" width="100%" alt="Demo of Tunnels 3.0: a new port on the server is forwarded with one click; a session opens on web-1 in the same window; sessions are dragged together until four share the view; web-1 gets its own theme; Settings shows the terminal themes and the app turns dark; a local server is shared with a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
+  <a href="docs/media/tunnels-3-tour.mp4"><img src="docs/media/tunnels-3-tour.gif" width="100%" alt="Demo of Tunnels 3.0: a new port on the server is forwarded with one click; a session opens on web-1 in the same window; sessions are dragged together until four share the view; web-1 gets its own theme; Settings shows the terminal themes and the app turns dark; a local server is shared with a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
 </p>
 
 <p>
@@ -45,8 +44,9 @@ terminal. Current version: see [VERSION](VERSION) and the
 
 ## What it does
 
-- **Keeps tunnels up:** forwards, reverse forwards and SOCKS proxies, through
-  jump hosts if needed, always on, on demand, or only on some Wi-Fi networks.
+- **Keeps tunnels up:** local forwards (`-L`), reverse forwards (`-R`) and
+  SOCKS proxies (`-D`), through jump hosts if needed, always on, on demand, or
+  only on some Wi-Fi networks.
 - **Opens what's behind them:** a database in TablePlus, a web page in the
   browser, with a button for each service. New ports on the server are
   offered as they appear.

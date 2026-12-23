@@ -1,6 +1,6 @@
 # Tunnels documentation
 
-Tunnels is a small app for macOS (a window, a built-in terminal and a menu
+Tunnels is an app for macOS (a window, a built-in terminal and a menu
 bar icon) and Linux (a background service, `tunnels ui`, and a panel in the
 Omarchy bar). It keeps your SSH tunnels up without ever getting your address
 banned by a server.

@@ -1,6 +1,6 @@
 # Contributing to Tunnels
 
-Thank you for helping. Tunnels is a small app for individual Mac and Linux
+Thank you for helping. Tunnels is an app for individual Mac and Linux
 users, and it stays that way: client only, no server, no account, no telemetry.
 See the [roadmap](ROADMAP.md) for what is planned and what is out of scope.
 

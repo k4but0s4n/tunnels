@@ -8,7 +8,7 @@ cask "tunnels" do
 
   url "https://github.com/k4but0s4n/tunnels/releases/download/v#{version}/Tunnels-#{version}.dmg"
   name "Tunnels"
-  desc "Menu bar app that keeps SSH tunnels up without getting you banned"
+  desc "SSH tunnels, terminal and port sharing that never get you banned"
   homepage "https://github.com/k4but0s4n/tunnels"
 
   livecheck do
