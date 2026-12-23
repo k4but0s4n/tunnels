@@ -137,9 +137,11 @@ final class HostsModel: ObservableObject {
         return all.filter { seen.insert($0.lowercased()).inserted }.sorted()
     }
 
+    /// The key a new host starts with.
+    var firstKey: String { keys.first { !$0.isSecurityKey }?.path ?? "" }
+
     func newHost(from quick: QuickHost? = nil) {
-        let key = keys.first(where: { !$0.isSecurityKey })?.path ?? ""
-        newHost(filled: SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: key))
+        newHost(filled: SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: firstKey))
     }
 
     /// A new host with what is already known of it, to check and save.

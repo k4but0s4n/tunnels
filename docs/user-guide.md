@@ -587,7 +587,9 @@ variables, the theme and font for this host only (a red one for production,
 say), keep alive, what Backspace sends, and the charset. Right-click a host
 to edit, duplicate or delete it. Any host can be edited, also a tunnel's
 server or one from `~/.ssh/config`: your changes are saved in Tunnels, and the
-tunnel and `~/.ssh/config` stay as they are. Deleting it takes your changes
+tunnel and `~/.ssh/config` stay as they are. An entry there without an
+`IdentityFile` says **No key**: Edit fills in your first key, and you can pick
+another before you save. Deleting it takes your changes
 away, and the original is listed again.
 
 ### Files

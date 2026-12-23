@@ -51,6 +51,12 @@ public struct HostList: Equatable, Sendable {
         /// Where a host that isn't saved in Tunnels comes from.
         public var origin: String? { saved != nil ? nil : isFromConfig ? "~/.ssh/config" : "Your tunnels" }
 
+        /// It logs in with a key file, and none is named: ~/.ssh/config has
+        /// no IdentityFile for it. It can't connect until one is picked.
+        public var needsKey: Bool {
+            saved?.auth != .password && server.agent == nil && saved?.auth != .agent && server.keyPath.isEmpty
+        }
+
         /// This host to edit: its own settings when it is saved, else new
         /// ones that log in the same way. Saving those leaves the tunnel or
         /// ~/.ssh/config as it is.

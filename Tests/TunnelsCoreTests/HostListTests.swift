@@ -73,6 +73,17 @@ final class HostListTests: XCTestCase {
         XCTAssertEqual(by["edge"]?.editNote, "Saved in Tunnels. Your ~/.ssh/config stays as it is.")
     }
 
+    func testAHostWithoutAKeySaysSo() throws {
+        var c = config("bare", "u", "bare.example.com")
+        XCTAssertFalse(try XCTUnwrap(list(config: [c]).all.first).needsKey)
+        c.keyPath = ""
+        XCTAssertTrue(try XCTUnwrap(list(config: [c]).all.first).needsKey)
+        c.agent = AgentKey(socket: "~/agent.sock", publicKey: "")
+        XCTAssertFalse(try XCTUnwrap(list(config: [c]).all.first).needsKey)
+        let pw = SavedHost(label: "pw", host: "pw.example.com", user: "u", auth: .password)
+        XCTAssertFalse(try XCTUnwrap(list([pw]).all.first).needsKey)
+    }
+
     func testGroupsComeInOrderWithNoGroupLast() {
         let l = list([SavedHost(label: "loose", host: "a.example.com", user: "u", identity: "/k"),
                       SavedHost(label: "b", host: "b.example.com", user: "u", group: "Work", identity: "/k"),

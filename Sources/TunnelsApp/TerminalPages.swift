@@ -30,6 +30,7 @@ enum TerminalWords {
 
     /// The short word on a host's card.
     static func kind(_ h: HostList.Host) -> String {
+        if h.needsKey { return "No key" }
         if let a = h.saved?.auth { return a.title }
         return h.server.agent != nil ? "Agent" : h.server.keyPath.hasSuffix("_sk") ? "Security key" : "Key"
     }
@@ -681,7 +682,11 @@ struct HostActions: View {
         if let s = h.saved, let own = hosts.host(s.id) {
             hosts.edit(own)
         } else {
-            hosts.newHost(filled: h.editable)
+            var s = h.editable
+            // ~/.ssh/config may name no key: start with the one a new host
+            // gets, shown in the settings to change before saving.
+            if h.needsKey { s.identity = hosts.firstKey }
+            hosts.newHost(filled: s)
         }
         hosts.draftSource = h
         MainNav.shared.host = h.id
@@ -783,6 +788,7 @@ private struct HostDetails: View {
     private var logIn: String {
         let kind = TerminalWords.kind(host)
         switch kind {
+        case "No key": return "No key chosen yet"
         case "Password": return "Password, in Keychain"
         case "Agent": return host.server.keyDescription
         default: return "\(kind), \(URL(fileURLWithPath: host.server.keyPath).lastPathComponent)"
