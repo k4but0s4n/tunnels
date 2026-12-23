@@ -10,8 +10,8 @@ These rules are fixed. There is no setting to loosen them.
 ## The ssh command
 
 Every tunnel runs Apple's `/usr/bin/ssh` as a child process. A local forward
-looks like this (**Copy the command** in the menu shows the real one for each
-tunnel):
+looks like this (**Copy the command** in a tunnel's **⋯** menu gives the real
+one):
 
 ```
 /usr/bin/ssh -N -F none \
@@ -53,14 +53,28 @@ on Linux, your private temporary folder on a Mac) and goes away with the
 tunnel. **Test connection** always logs in fresh, since testing the login is
 its job. Relay shares don't share their connection.
 
+### Terminal sessions
+
+A terminal session (on the Mac) follows the same rules. It goes over a running
+tunnel's connection when there is one; otherwise the first session on a
+server logs in, once, and the others go over its connection. That holds when
+several open or reconnect together, after sleep for example: one logs in and
+the others wait for it. If that login fails, they don't try too. Closing the
+session that logged in doesn't cut off the others: its connection ends with
+the last of them.
+
+A terminal host you saved with **Password** is the one exception to "keys
+only". It gets one try per login, which counts toward the limit. Tunnels
+themselves never use a password.
+
 ## At most 3 logins per server in any 10 minutes
 
 - The limit counts across **all** tunnels to the same server. A server is
   its host name plus its port. A jump host counts as its own server.
 - Every start of `ssh` counts **before** it runs, and so does **Test
   connection**. A port list or server check over a running tunnel's
-  connection is not a login and is not counted. Asking a new server for its key, so that you can check its
-  identity, counts too.
+  connection is not a login and is not counted. Asking a new server for its
+  key, so that you can check its identity, counts too.
 - An attempt is given back only when ssh never reached the server's login:
   the name was not found, the connection timed out, or it was refused or had
   no route. The server never saw a login, so its fail2ban has nothing to

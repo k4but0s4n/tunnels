@@ -68,13 +68,18 @@ public enum SSHCommandParser {
 
         while i < words.count {
             let w = words[i]
-            if host != nil {
-                // After the destination: a remote command, which a tunnel never runs.
+            if host != nil, !extraArgs.isEmpty || !w.hasPrefix("-") || w.count == 1 {
+                // After the destination: a remote command, which a tunnel never
+                // runs. Options may still come first: ssh reads those too.
                 extraArgs.append(w)
                 i += 1
                 continue
             }
-            if w == "--" { i += 1; continue }
+            if w == "--" {
+                i += 1
+                if host != nil { extraArgs += words[i...]; break }
+                continue
+            }
             if w.hasPrefix("-") && w.count > 1 {
                 var chars = Substring(w.dropFirst())
                 while let c = chars.first {

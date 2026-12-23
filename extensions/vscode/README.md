@@ -9,13 +9,13 @@ Your SSH tunnels and shares in the sidebar, next to your code.
   pauses it.
 - **Share port…**: a public HTTPS link for a local port, through the free
   relay, for an hour.
-- **Open in Tunnels**: the menu bar app.
+- **Open in Tunnels**: the Mac app's window.
 - The status bar shows `Tunnels: 2 up · 1 shared`.
 - In the command palette: **Tunnels: Start…**, **Tunnels: Stop…**,
   **Tunnels: Share port…**.
 
 It needs the `tunnels` command: install it from the Mac app (Settings ›
-General), or with `tunnelsd` on Linux. If it isn't on your `PATH`, set
+Advanced), or with `tunnelsd` on Linux. If it isn't on your `PATH`, set
 **Tunnels: Path**.
 
 The extension only runs `tunnels`; it never sees a key or a password.

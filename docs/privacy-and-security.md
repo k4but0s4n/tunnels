@@ -1,14 +1,23 @@
 # Privacy and security
 
 Tunnels is a client only. It has no server, no account and no telemetry.
-Nothing leaves your Mac except the SSH connections you set up.
+Nothing leaves your Mac except the SSH connections you set up and the check
+for updates, which you can turn off.
 
 ## What Tunnels stores
 
-Only the tunnel list, in `~/Library/Application Support/Tunnels/tunnels.json`
-(mode 600, in a folder of mode 700). For each tunnel it holds the name,
-server, port, user, the **path** of the key, the forwards, an optional jump
-host, and whether the tunnel is paused. See [Files](files.md).
+Everything is in `~/Library/Application Support/Tunnels/`, a folder only you
+can open (mode 700):
+
+- the tunnel list: for each tunnel the name, server, port, user, the **path**
+  of the key, the forwards, any jump hosts, and whether it is paused;
+- the terminal hosts, identities and snippets you saved;
+- the last 24 hours of each tunnel, which app opens what, and the projects
+  and AI agents you allowed;
+- the password of a share, if you set one. It is made to be handed out, so
+  it is in plain text.
+
+[Files](files.md) lists every file.
 
 ## What Tunnels never stores or asks for
 
@@ -27,18 +36,18 @@ host, and whether the tunnel is paused. See [Files](files.md).
 
 ## What Tunnels runs
 
-- `/usr/bin/ssh`, Apple's own, for each tunnel and for **Test connection**.
-  The arguments are listed in
-  [How Tunnels keeps you from being banned](staying-unbanned.md#the-ssh-command).
+- `/usr/bin/ssh`, Apple's own, for each tunnel and for **Test connection**. The
+  arguments are listed in [How Tunnels keeps you from being
+  banned](staying-unbanned.md#the-ssh-command).
 - `/usr/bin/ssh-keygen -l` to read a key's fingerprint, and `/usr/bin/ssh-add
   -l` and `--apple-load-keychain` to see which keys are unlocked.
 - `/usr/bin/ssh-keyscan`, only when you open **Check its identity…** for a
   new server, to show its fingerprint. It counts against the login limit.
 - `/usr/sbin/lsof`, to name the program that holds a port that you typed in
   the editor. This is local only.
-
-- `/usr/bin/ssh-keygen` to make a key (**Keychain › Generate key**) and
-  `-R` to forget a server in **Known hosts**.
+- `/usr/bin/ssh-keygen` to make a key (**Keys › Generate key**), and with
+  `-R` to forget a server under **Known servers**.
+- `/usr/bin/sftp` over a session's own connection, for **Files**.
 
 Tunnels' own connections can't ask for a password: ssh runs in batch mode,
 and the key checks run with `SSH_ASKPASS` removed. The only exception is a
@@ -50,11 +59,14 @@ terminal host you saved with **Password**, as described above.
   by Apple.
 - **Not sandboxed.** The App Sandbox cannot run `/usr/bin/ssh` with your keys
   and `known_hosts`, so Tunnels runs without it, like Terminal.
-- **One third-party library:** [Sparkle 2](https://sparkle-project.org)
-  (MIT), the standard for updating Mac apps outside the App Store. See
-  [Releasing](releasing.md#automatic-updates-sparkle). It downloads only the update feed from GitHub, and installs an
-  update only if its EdDSA signature matches the key built into the app and
-  Apple's notarization checks pass. The core and the `tunnels` command use
+- **Two third-party libraries.** [Sparkle 2](https://sparkle-project.org)
+  (MIT) is the standard for updating Mac apps outside the App Store. It
+  downloads only the update feed from GitHub, and installs an update only if
+  its EdDSA signature matches the key built into the app and Apple's
+  notarization checks pass (see
+  [Releasing](releasing.md#automatic-updates-sparkle)).
+  [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT) draws the
+  terminal and connects to nothing. The core and the `tunnels` command use
   only Apple's frameworks.
 - **Open source** under the [MIT License](../LICENSE), so anyone can read
   exactly what it does.

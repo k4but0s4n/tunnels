@@ -47,7 +47,7 @@ struct SharePortView: View {
                         Text("Your server").tag(Through.server)
                         Text("Free relay").tag(Through.relay)
                     }
-                    .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 340)
+                    .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 340, alignment: .leading)
                     .disabled(shared != nil)
                 }
                 GridRow {
@@ -56,7 +56,7 @@ struct SharePortView: View {
                         Picker("Relay", selection: .constant(relay.id)) {
                             Text("\(relay.name) (no account)").tag(relay.id)
                         }
-                        .labelsHidden().frame(maxWidth: 340)
+                        .labelsHidden().frame(maxWidth: 340, alignment: .leading)
                     } else if servers.isEmpty {
                         HStack {
                             Text("No server is set up for sharing yet.").foregroundStyle(.secondary)
@@ -71,7 +71,7 @@ struct SharePortView: View {
                                 Text("\(t.name) · \(Share.domain(of: t.publicURL ?? "") ?? t.host)").tag(Optional(t.id))
                             }
                         }
-                        .labelsHidden().frame(maxWidth: 340)
+                        .labelsHidden().frame(maxWidth: 340, alignment: .leading)
                         .disabled(shared != nil)
                     }
                 }
@@ -99,20 +99,20 @@ struct SharePortView: View {
             }
 
             if let error {
-                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(.red)
+                Label(error, systemImage: "xmark.octagon.fill").font(.callout).foregroundStyle(Tint.red)
                     .fixedSize(horizontal: false, vertical: true)
             }
 
             HStack {
                 Spacer()
                 if let id = shared {
-                    Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Close") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
                     Button("Stop sharing") { model.pause(id); shared = nil; copied = false }
-                        .buttonStyle(.borderedProminent).tint(.red)
+                        .buttonStyle(.pill(.danger))
                 } else {
-                    Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                    Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
                     Button("Share") { share() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.pill(.primary))
                         .keyboardShortcut(.defaultAction)
                         .disabled(port == nil || (through == .server && server == nil))
                 }
@@ -155,8 +155,7 @@ struct SharePortView: View {
             .padding(.horizontal, 14).padding(.vertical, 10)
         }
         .disabled(shared != nil)
-        .background(Color(nsColor: .controlBackgroundColor), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.primary.opacity(0.1)))
+        .whiteCard()
     }
 
     private func result(_ t: Tunnel) -> some View {
@@ -171,7 +170,7 @@ struct SharePortView: View {
             VStack(alignment: .leading, spacing: 8) {
                 if let url, up {
                     Label(stopsText(t), systemImage: "checkmark.circle.fill")
-                        .foregroundStyle(.green).fontWeight(.semibold)
+                        .foregroundStyle(Tint.green).fontWeight(.semibold)
                     Text(url).font(.body.monospaced()).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
                     HStack {
                         Button(copied ? "Copied" : "Copy link") {
@@ -182,7 +181,7 @@ struct SharePortView: View {
                         Button("Open inspector") { model.show(.inspector(t.id)) }
                     }
                 } else if case .failed(let m) = model.state(t.id) {
-                    Label(m, systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+                    Label(m, systemImage: "xmark.octagon.fill").foregroundStyle(Tint.red)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     HStack(spacing: 8) {
@@ -196,8 +195,8 @@ struct SharePortView: View {
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.accentColor.opacity(0.07), in: RoundedRectangle(cornerRadius: 10))
-        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.accentColor.opacity(0.25)))
+        .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 10))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Tint.blue.opacity(0.25)))
     }
 
     private func stopsText(_ t: Tunnel) -> String {
@@ -255,13 +254,14 @@ private struct OptionToggle: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        Toggle(isOn: $isOn) {
+        HStack {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).fontWeight(.medium)
                 if let detail { Text(detail).font(.caption).foregroundStyle(.secondary) }
             }
+            Spacer()
+            Toggle(title, isOn: $isOn).toggleStyle(Switch())
         }
-        .toggleStyle(.switch)
         .padding(.horizontal, 14).padding(.vertical, 10)
     }
 }

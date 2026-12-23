@@ -4,8 +4,8 @@ On Linux, `tunnels` is installed with Tunnels itself and has more commands:
 see [Tunnels on Linux](linux.md#in-a-terminal-any-desktop). This page is
 about the Mac.
 
-The Mac app contains a `tunnels` command. Install it from **Settings → General →
-Command line → Install**, which links it into `~/.local/bin`. To install it
+The Mac app contains a `tunnels` command. Install it from **Settings ›
+Advanced**, which links it into `~/.local/bin`. To install it
 for every user instead:
 
 ```bash
@@ -16,6 +16,7 @@ sudo ln -sf /Applications/Tunnels.app/Contents/Helpers/tunnels /usr/local/bin/tu
 
 ```
 tunnels list             Show each tunnel and its state, under its group
+tunnels status --json    The same, as JSON
 tunnels pause NAME       Pause a tunnel (@GROUP: every tunnel in a group)
 tunnels resume NAME      Resume a tunnel (@GROUP: a whole group)
 tunnels reconnect NAME   Reconnect now (app must be running)
@@ -27,8 +28,20 @@ tunnels ports NAME       What listens on the tunnel's server (no login if it is 
 tunnels forward NAME PORT [LOCAL]  Add a forward to PORT on the server
 tunnels ignore NAME PORT Stop offering a new port on the server
 tunnels open NAME [PORT] Open a forward in its app (psql, redis-cli, the browser…)
+tunnels ssh NAME [--tmux|--zellij]  A shell on the tunnel's server, over its own login
+tunnels test NAME        One test login (counts toward the limit)
 tunnels share-check NAME What the server allows for sharing (no login if it is up)
 tunnels share NAME PORT --url URL | --direct [--for 2h]  Share a port at a public address
+tunnels share --relay PORT [--for 2h]  Share a port through a free relay
+tunnels requests NAME    Requests that reached a share
+tunnels servers          Dev servers listening on this Mac
+tunnels run [--] COMMAND Start this project's tunnels, then run the command
+tunnels up | down        Start or pause this project's tunnels
+tunnels project          Review this project's .tunnels.toml and add its tunnels
+tunnels mcp              The server for AI agents
+tunnels agents           Questions from AI agents (allow, always or deny ID; forget)
+tunnels log NAME [-f]    History and ssh output
+tunnels diagnostics      A report for a bug report, names hidden
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days
 tunnels removed          Tunnels removed in the last 30 days
 tunnels restore NAME     Put a removed tunnel back, paused
@@ -37,6 +50,10 @@ tunnels update           Install the latest version (Linux; --check only looks)
 tunnels --version        Show the version
 tunnels --help           Show this list
 ```
+
+`tunnels --help` shows them all, with a few more for Linux. See also
+[Project tunnels](projects.md), [Sharing](sharing.md) and
+[AI agents](agents.md).
 
 `NAME` is the tunnel's name, in any case, or a unique start of it. A name
 with spaces can be typed as is or in quotes: `tunnels pause Cloud web`.
@@ -58,11 +75,11 @@ Alfred or a bookmark can drive it without a terminal:
 tunnels://pause/Cloud%20web      tunnels://resume/@Work
 tunnels://toggle/NAME            tunnels://reconnect/NAME
 tunnels://pause-all              tunnels://resume-all
-tunnels://open                   opens the panel
+tunnels://open                   opens the menu
 tunnels://copy-link/NAME         copies a share's public address
 tunnels://open-forward/NAME      opens the first forward in its app
-tunnels://shell/NAME             opens a terminal tab on its server
-tunnels://terminal               opens the terminal window
+tunnels://shell/NAME             opens a session on its server
+tunnels://terminal               opens Terminal in the window
 tunnels://quick-share            opens Quick share
 ```
 

@@ -182,15 +182,16 @@ pauses or resumes the whole group.
 
 <img src="images/linux-tui.png" width="720" alt="tunnels ui in a terminal: three tunnels up, the selected one's server, key and forward, its history, and the keys along the bottom">
 
-`tunnels ui` (or plain `tunnels` in a terminal) is the full-screen
-interface, and the way to use Tunnels on GNOME, KDE and other desktops. **n** opens the new-tunnel form (the panel's **+** opens it too):
-pick the kind, fill in the server, key and ports, or paste the ssh command
-you'd type and the fields fill in. Checks run as you type, and saving a
-tunnel to a server this computer doesn't know yet shows its fingerprint
-first. **e** edits a tunnel in the same form. **S** shares a port of this
-computer through a free relay (with a password if you want one), and **c**
-opens a shell on the selected tunnel's server, over its own login when it's up. It draws with your terminal's 16 colours, so it follows the
-Omarchy theme too. Press `?` there for every key.
+`tunnels ui` (or plain `tunnels` in a terminal) is the full-screen interface,
+and the way to use Tunnels on GNOME, KDE and other desktops. **n** opens the
+new-tunnel form (the panel's **+** opens it too): pick the kind, fill in the
+server, key and ports, or paste the ssh command you'd type and the fields fill
+in. Checks run as you type, and saving a tunnel to a server this computer
+doesn't know yet shows its fingerprint first. **e** edits a tunnel in the same
+form. **S** shares a port of this computer through a free relay (with a
+password if you want one), and **c** opens a shell on the selected tunnel's
+server, over its own login when it's up. It draws with your terminal's 16
+colours, so it follows the Omarchy theme too. Press `?` there for every key.
 
 ```
 tunnels list                  Each tunnel and its state (--json for scripts)
@@ -325,12 +326,12 @@ square in the Omarchy panel and `○` in `tunnels ui`.
 
 ## Staying unbanned
 
-The Linux service uses the same core as the Mac app, so every rule in
-[Staying unbanned](staying-unbanned.md) holds unchanged: one key per tunnel
-and no ssh config file read, at most 3 logins per server in 10 minutes (10 on your own network), a
-tunnel stops after 2 refused logins, a locked key is caught before ssh runs,
-and a server's identity is never accepted automatically (`tunnels trust`
-shows its fingerprint and asks you).
+The Linux service uses the same core as the Mac app, so every rule in [Staying
+unbanned](staying-unbanned.md) holds unchanged: one key per tunnel and no ssh
+config file read, at most 3 logins per server in 10 minutes (10 on your own
+network), a tunnel stops after 2 refused logins, a locked key is caught before
+ssh runs, and a server's identity is never accepted automatically (`tunnels
+trust` shows its fingerprint and asks you).
 
 ## Files
 

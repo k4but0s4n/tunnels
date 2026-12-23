@@ -75,6 +75,7 @@ final class TerminalExtrasTests: XCTestCase {
     func testTabsComeBackOnlyAfterALostConnection() {
         typealias R = TabReconnect
         XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 0, online: true), .now)
+        XCTAssertEqual([0, 0xff00, 0x0100, 15, 0x89].map { R.exitCode(waitStatus: $0) }, [0, 255, 1, 143, 137])
         XCTAssertEqual(R.decide(exitCode: 255, wasConnected: true, tries: 0, online: false), .whenOnline)
         XCTAssertEqual(R.decide(exitCode: 0, wasConnected: true, tries: 0, online: true), .no, "the person typed exit")
         XCTAssertEqual(R.decide(exitCode: 1, wasConnected: true, tries: 0, online: true), .no)
@@ -194,6 +195,9 @@ final class TerminalThemeTests: XCTestCase {
             for h in [t.background, t.foreground, t.cursor] + t.ansi { XCTAssertNotNil(TerminalTheme.rgb(h), "\(t.name) \(h)") }
             XCTAssertGreaterThanOrEqual(TerminalTheme.contrast(t.foreground, t.background), 4.5, "\(t.name): text must be readable")
         }
+        XCTAssertGreaterThanOrEqual(TerminalTheme.all.count, 20)
+        XCTAssertTrue(TerminalTheme.dark.allSatisfy(\.isDark))
+        XCTAssertFalse(TerminalTheme.light.contains(where: \.isDark))
         XCTAssertEqual(TerminalTheme.named("One Dark"), .oneDark)
         XCTAssertEqual(TerminalTheme.named("gone"), .tunnels)
         XCTAssertEqual(TerminalTheme.contrast("#000000", "#ffffff"), 21, accuracy: 0.01)

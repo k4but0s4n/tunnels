@@ -19,13 +19,14 @@ brew trust k4but0s4n/tap                    # once: Homebrew asks you to trust t
 brew install --cask k4but0s4n/tap/tunnels
 ```
 
-This installs the app and the `tunnels` command. Tunnels then updates itself. Or by hand:
+This installs the app and the `tunnels` command. Tunnels then updates itself.
+Or by hand:
 
 1. Download `Tunnels-VERSION.dmg` from the
    [Releases page](https://github.com/k4but0s4n/tunnels/releases).
 2. Open the DMG, then drag **Tunnels** onto **Applications**.
-3. Open Tunnels from Applications. It has no Dock icon: look for its icon in
-   the menu bar, at the top right of the screen.
+3. Open Tunnels from Applications. Its window opens, and its icon shows in the
+   menu bar, at the top right of the screen, for a glance and quick switches.
 
 The app is signed with a Developer ID certificate and notarized by Apple, so
 macOS opens it without a warning. To check that by hand:
@@ -39,21 +40,22 @@ The output should say `accepted` and `source=Notarized Developer ID`.
 On the first run, if `~/.ssh/config` lists servers, Tunnels offers to make
 tunnels for them. See [First run](user-guide.md#first-run).
 
-The first time Tunnels starts, macOS asks whether it may send notifications. See [Notifications](user-guide.md#notifications) for
-what it sends.
+The first time Tunnels starts, macOS asks whether it may send notifications.
+See [Notifications](user-guide.md#notifications) for what it sends.
 
 ## Open at login
 
-Turn on **Open at login** in the menu or in Settings. Tunnels registers itself
-with macOS, and you can also see it in System Settings → General → Login
+Turn on **Open at login** in **Settings › General**, or under the gear in the
+menu. Your tunnels then come up without opening the window. Tunnels registers
+itself with macOS, and you can also see it in System Settings → General → Login
 Items.
 
 ## The `tunnels` command (optional)
 
-The app contains a command-line tool. Open **Settings → General → Command
-line** and press **Install**. This puts a link in `~/.local/bin`, and needs
-no password. If that folder is not on your `PATH`, Settings shows the line to
-add to `~/.zshrc`. Or, to install it for every user:
+The app contains a command-line tool. Open **Settings › Advanced** and press
+**Install** next to **The tunnels command**. This puts a link in
+`~/.local/bin`, and needs no password. If that folder is not on your `PATH`,
+Settings shows the line to add to `~/.zshrc`. Or, to install it for every user:
 
 ```bash
 sudo ln -sf /Applications/Tunnels.app/Contents/Helpers/tunnels /usr/local/bin/tunnels
@@ -73,17 +75,23 @@ ssh-add --apple-use-keychain ~/.ssh/your_key
 
 ## Updating
 
-Download the new DMG and drag Tunnels onto Applications again, replacing the
-old copy. Quit Tunnels first. Your tunnels are kept, because they live in
-`~/Library/Application Support/Tunnels/`, not inside the app. The
-[changelog](../CHANGELOG.md) lists what changed in each version.
+Tunnels looks for a new version by itself and says so in the menu and in the
+sidebar; one click installs it. **Settings › About and updates** has **Check
+now** and the switch for the automatic check. An update ends your open
+terminal sessions, and your tunnels come back by themselves.
 
-To see which version you have, look at the bottom of Settings, or run
+By hand: quit Tunnels, download the new DMG and drag Tunnels onto
+Applications again, replacing the old copy. Your tunnels are kept, because
+they live in `~/Library/Application Support/Tunnels/`, not inside the app.
+The [changelog](../CHANGELOG.md) lists what changed in each version.
+
+To see which version you have, open **Settings › About and updates**, or run
 `tunnels --version`.
 
 ## Removing
 
-1. Quit Tunnels from its menu. Any tunnel it started closes.
+1. Quit Tunnels (⌘Q, or the gear in its menu). Every tunnel and session it
+   started closes.
 2. Drag `/Applications/Tunnels.app` to the Trash.
 3. Optionally, remove your tunnel list and the command link:
 
@@ -92,7 +100,11 @@ To see which version you have, look at the bottom of Settings, or run
    rm ~/.local/bin/tunnels     # or: sudo rm /usr/local/bin/tunnels
    ```
 
-Tunnels never writes to `~/.ssh/config` or to your keys. The one file in
-`~/.ssh` that can change is `known_hosts`. Tunnels adds a server there only
-when you confirm its fingerprint, and those lines stay after you remove the
-app, just as they would for ssh.
+   With Homebrew, `brew uninstall --cask tunnels` removes the app and the
+   command. A terminal host's password, if you saved one, is in the Keychain
+   as "Tunnels terminal password"; delete it in Keychain Access.
+
+Tunnels never writes to `~/.ssh/config` or changes a key you have. In
+`~/.ssh`, `known_hosts` changes only when you confirm a server's fingerprint
+or forget a server, and a new key appears only when you press **Generate
+key**. Both stay after you remove the app, just as they would for ssh.

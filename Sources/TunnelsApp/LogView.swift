@@ -10,26 +10,27 @@ struct LogView: View {
     @State var selection: UUID?
 
     var body: some View {
-        NavigationSplitView {
-            List(model.tunnels, selection: $selection) { t in
-                let look = StatusLook.of(model.state(t.id), now: model.now)
-                Label {
-                    Text(t.name)
-                } icon: {
-                    Image(systemName: look.symbol).foregroundStyle(look.color)
+        HStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(model.tunnels) { t in
+                        LogRow(tunnel: t, on: t.id == selection) { selection = t.id }
+                    }
                 }
-                .tag(t.id)
+                .padding(10)
             }
-            .navigationSplitViewColumnWidth(min: 190, ideal: 220)
-        } detail: {
+            .frame(width: 236)
+            .background(Tint.side)
+            .overlay(alignment: .trailing) { Tint.line.frame(width: 1) }
             if let id = selection, let t = model.tunnels.first(where: { $0.id == id }) {
-                LogDetail(tunnel: t)
+                LogDetail(tunnel: t).id(t.id)
             } else {
                 Text(model.tunnels.isEmpty ? "No tunnels yet." : "Pick a tunnel.")
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(Tint.dim)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
+        .frame(minWidth: 820, minHeight: 480)
         .navigationTitle("Log and history")
         .onAppear {
             if selection == nil || !model.tunnels.contains(where: { $0.id == selection }) {
@@ -37,6 +38,33 @@ struct LogView: View {
             }
             NSApp.activate(ignoringOtherApps: true)
         }
+    }
+}
+
+private struct LogRow: View {
+    @EnvironmentObject private var model: AppModel
+    let tunnel: Tunnel
+    let on: Bool
+    let pick: () -> Void
+
+    var body: some View {
+        let look = Status.of(model.state(tunnel.id), now: model.now)
+        Button(action: pick) {
+            HStack(spacing: 10) {
+                Badge(status: look, size: 24)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tunnel.name).font(.system(size: 13, weight: on ? .semibold : .medium))
+                    Text(look.words).font(.system(size: 11.5)).monospacedDigit().foregroundStyle(Tint.dim)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 10).frame(height: 44)
+            .background(on ? Tint.selected : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 }
 
@@ -56,7 +84,10 @@ struct LogDetail: View {
                             .foregroundStyle(.secondary)
                     }
                     Spacer()
-                    StatusPill(state: model.state(tunnel.id), now: model.now, retryStart: model.waitStart(tunnel.id))
+                    let look = Status.of(model.state(tunnel.id), now: model.now)
+                    HStack(spacing: 6) { Icon(look.glyph, 13, weight: 2.4); Text(look.words).monospacedDigit() }
+                        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(look.color)
+                        .padding(.horizontal, 10).frame(height: 26).background(look.back, in: Capsule())
                 }
                 if let p = info?.lastProblem, !model.state(tunnel.id).isUp {
                     Text(p).font(.callout).textSelection(.enabled).padding(10).card()
@@ -156,7 +187,7 @@ struct LogDetail: View {
                 Button("Copy") { model.copy(lines.joined(separator: "\n"), toast: "Copied the ssh output") }
                 Button("Save as…") { saveAs(lines) }
             }
-            .controlSize(.small)
+            .buttonStyle(.pill(.soft, 28))
             ScrollView {
                 Text(shown.isEmpty ? (lines.isEmpty ? "No output yet." : "Nothing matches.") : shown.joined(separator: "\n"))
                     .font(.system(.caption, design: .monospaced))
@@ -165,7 +196,7 @@ struct LogDetail: View {
             }
             .frame(height: 220)
             .padding(8)
-            .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 8).fill(Tint.well))
             Text("The output names your servers and users. Check it before you share it.")
                 .font(.caption)
                 .foregroundStyle(.secondary)

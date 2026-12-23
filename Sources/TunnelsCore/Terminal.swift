@@ -35,6 +35,40 @@ public struct HostList: Equatable, Sendable {
             self.server = server
             self.saved = saved
         }
+
+        static let configPrefix = "config:"
+        static func savedID(_ id: UUID) -> String { "saved:" + id.uuidString }
+
+        /// It is only in ~/.ssh/config.
+        public var isFromConfig: Bool { id.hasPrefix(Self.configPrefix) }
+
+        /// The tunnel to this server: the one it came from, else one to the
+        /// same address, as for a host saved in Tunnels.
+        public func tunnel(in tunnels: [Tunnel]) -> Tunnel? {
+            tunnels.first { $0.id == server.id }
+                ?? tunnels.first { !$0.isShare && $0.host.lowercased() == server.host.lowercased() && $0.port == server.port && $0.user == server.user }
+        }
+
+        /// This host with a theme of its own; nil is the one in Settings. A
+        /// host that isn't saved yet becomes a saved one, with a new id. Nil
+        /// when there is nothing to change.
+        public func themed(_ theme: String?) -> Host? {
+            guard saved?.theme != theme else { return nil }
+            var h = self
+            if saved == nil {
+                let s = SavedHost(from: server, name: name)
+                h.saved = s
+                h.id = Self.savedID(s.id)
+            }
+            h.saved?.theme = theme
+            return h
+        }
+
+        /// What picking a theme for it does, in words.
+        public var themeNote: String {
+            if saved != nil { return "Changes this host only, also in sessions that are open." }
+            return "Picking one saves this host in Tunnels." + (isFromConfig ? " Your ~/.ssh/config stays as it is." : "")
+        }
     }
 
     public struct Section: Equatable, Sendable {
@@ -54,14 +88,26 @@ public struct HostList: Equatable, Sendable {
     public static func make(tunnels: [Tunnel], config: [Tunnel], up: Set<UUID>, recents: [String],
                             saved: [SavedHost] = []) -> HostList {
         func rank(_ id: String) -> Int { recents.firstIndex(of: id) ?? Int.max }
+        func key(_ t: Tunnel) -> String { "\(t.user)@\(t.host.lowercased()):\(t.port)" }
         // One entry per server (host, port, user): a saved host names it,
-        // else the first tunnel.
+        // else the first tunnel. Only the names that ~/.ssh/config has for a
+        // server each keep theirs, also when one of them is saved.
         var seen = Set<String>()
+        let aliases = Dictionary(grouping: config, by: key).mapValues { Set($0.map { $0.sshConfigHost ?? $0.name }) }
+        var savedAliases: [String: Set<String>] = [:]
+        var otherwise = Set(tunnels.filter { $0.shareRelay == nil }.map(key))
         var byGroup: [String: [Host]] = [:]
         var order: [String] = []
         for h in saved {
             let key = "\(h.user)@\(h.host.lowercased()):\(h.port)"
-            guard seen.insert(key).inserted else { continue }
+            let isAlias = aliases[key]?.contains(h.name) == true
+            let isNew = seen.insert(key).inserted
+            if isAlias {
+                guard savedAliases[key, default: []].insert(h.name).inserted else { continue }
+            } else {
+                guard isNew else { continue }
+                otherwise.insert(key)
+            }
             let upName = tunnels.first { up.contains($0.id) && $0.host == h.host && $0.port == h.port && $0.user == h.user }?.name
             var detail = h.address
             if !h.jumps.isEmpty { detail += " · via " + h.jumps.map(\.host).joined(separator: ", ") }
@@ -69,7 +115,7 @@ public struct HostList: Equatable, Sendable {
             if let u = upName { detail += " · \(u) up" }
             let g = h.group ?? "Personal"
             if byGroup[g] == nil { order.append(g) }
-            byGroup[g, default: []].append(Host(id: "saved:" + h.id.uuidString, name: h.name, detail: detail,
+            byGroup[g, default: []].append(Host(id: Host.savedID(h.id), name: h.name, detail: detail,
                                                 tunnelUp: upName, server: h.server, saved: h))
         }
         for t in tunnels where t.shareRelay == nil {
@@ -86,8 +132,10 @@ public struct HostList: Equatable, Sendable {
         var sections = order.map { Section(title: $0, hosts: byGroup[$0]!.enumerated().sorted {
             (rank($0.element.id), $0.offset) < (rank($1.element.id), $1.offset)
         }.map(\.element)) }
-        let extra = config.filter { c in !seen.contains("\(c.user)@\(c.host.lowercased()):\(c.port)") }
-            .map { c in Host(id: "config:" + (c.sshConfigHost ?? c.name), name: c.sshConfigHost ?? c.name,
+        let extra = config.filter { c in
+            !otherwise.contains(key(c)) && savedAliases[key(c)]?.contains(c.sshConfigHost ?? c.name) != true
+        }
+            .map { c in Host(id: Host.configPrefix + (c.sshConfigHost ?? c.name), name: c.sshConfigHost ?? c.name,
                              detail: "\(c.user)@\(c.host)" + (c.port == 22 ? "" : ":\(c.port)"), tunnelUp: nil, server: c) }
             .sorted { (rank($0.id), $0.name) < (rank($1.id), $1.name) }
         if !extra.isEmpty { sections.append(Section(title: configTitle, hosts: extra)) }
@@ -307,6 +355,17 @@ public struct TerminalRecents: Sendable {
     public func add(_ id: String, at: Date = Date()) {
         let list = [Entry(id: id, at: at)] + entries().filter { $0.id != id }
         try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        write(list)
+    }
+
+    /// A host got another id, by being saved: it keeps its place and time.
+    public func rename(_ id: String, to new: String) {
+        let list = entries()
+        guard id != new, list.contains(where: { $0.id == id }) else { return }
+        write(list.filter { $0.id != new }.map { $0.id == id ? Entry(id: new, at: $0.at) : $0 })
+    }
+
+    private func write(_ list: [Entry]) {
         try? JSONEncoder().encode(Array(list.prefix(20))).write(to: url, options: .atomic)
     }
 }
@@ -406,6 +465,12 @@ public enum TabReconnect {
         case whenOnline
         /// Try again after a short pause.
         case now
+    }
+
+    /// The exit code in what `waitpid` gives: 255 from 65280, as a shell
+    /// would say it, with 128 and the signal's number for a killed program.
+    public static func exitCode(waitStatus s: Int32) -> Int32 {
+        s & 0x7f == 0 ? (s >> 8) & 0xff : 128 + (s & 0x7f)
     }
 
     public static func decide(exitCode: Int32?, wasConnected: Bool, tries: Int, online: Bool) -> Decision {
@@ -519,12 +584,27 @@ public struct TerminalTheme: Equatable, Sendable, Identifiable {
         name: "One Dark", background: "#282c34", foreground: "#abb2bf", cursor: "#528bff",
         ansi: ["#282c34", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf",
                "#5c6370", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#ffffff"])
-    public static let light = TerminalTheme(
+    public static let plainLight = TerminalTheme(
         name: "Light", background: "#ffffff", foreground: "#1f2328", cursor: "#0969da",
         ansi: ["#24292f", "#cf222e", "#116329", "#4d2d00", "#0969da", "#8250df", "#1b7c83", "#6e7781",
                "#57606a", "#a40e26", "#1a7f37", "#633c01", "#218bff", "#a475f9", "#3192aa", "#8c959f"])
 
-    public static let all: [TerminalTheme] = [.tunnels, .oneDark, .solarizedDark, .solarizedLight, .light]
+    /// "Same as the app": light text area in a light window, dark in a dark
+    /// one. It has no colours of its own: `named(_:dark:)` picks them.
+    public static let sameAsApp = "Same as the app"
+    public static let appLight = TerminalTheme(
+        name: "Tunnels Light", background: "#fbfbfc", foreground: "#1d1d1f", cursor: "#1d1d1f",
+        ansi: ["#1d1d1f", "#b3261e", "#1b7a3d", "#8a5200", "#0a50b0", "#7a3fb8", "#0f6f7c", "#5f6068",
+               "#5f6068", "#c4372d", "#1e7d3a", "#9a6200", "#0a62d6", "#8f55cc", "#157f8d", "#1d1d1f"])
+    public static let appDark = TerminalTheme(
+        name: "Tunnels Dark", background: "#17181a", foreground: "#f2f2f4", cursor: "#f2f2f4",
+        ansi: ["#2c2d32", "#ffa39c", "#86dba0", "#efc67a", "#8fbcff", "#d2a8ff", "#7fd6df", "#d7d8dc",
+               "#a9abb3", "#ffb8b2", "#a3e6b7", "#f5d79c", "#a9ccff", "#e0c4ff", "#a0e4eb", "#ffffff"])
+
+    /// The colours for a chosen theme; "Same as the app" follows `dark`.
+    public static func named(_ name: String, dark: Bool) -> TerminalTheme {
+        all.first { $0.name == name } ?? (dark ? .appDark : .appLight)
+    }
 
     /// The theme called `name`, else Tunnels' own.
     public static func named(_ name: String) -> TerminalTheme { all.first { $0.name == name } ?? .tunnels }

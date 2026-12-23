@@ -51,10 +51,10 @@ final class AppModel: ObservableObject {
     /// Held while a share is up, so the Mac doesn't fall asleep under it.
     private var awake: NSObjectProtocol?
 
-    /// When each tunnel began its current wait, for the countdown ring.
-    private(set) var waitStarted: [UUID: Date] = [:]
-    /// Set by the menu bar label, which is alive for the whole run.
-    var openWindow: OpenWindowAction?
+    /// Set by the app's menus, which are alive for the whole run.
+    private(set) var openWindow: OpenWindowAction?
+    /// The window opens with the app, but not when it starts at login.
+    var opensAtStart = true
 
     private var server: ControlServer?
     private var pathMonitor: NWPathMonitor?
@@ -141,11 +141,15 @@ final class AppModel: ObservableObject {
         refresh()
     }
 
-    /// Called once the menu bar label exists (so windows can be opened).
-    func labelAppeared(_ open: OpenWindowAction) {
+    /// Called once the app's menus or its menu bar icon exist (so windows can
+    /// be opened).
+    func canOpenWindows(_ open: OpenWindowAction) {
         let first = openWindow == nil
         openWindow = open
         guard first else { return }
+        if opensAtStart {
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.show(.main(nil)) } }
+        }
         if tunnels.isEmpty && !didOnboard && !SSHConfig.load().hostAliases.isEmpty {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
                 MainActor.assumeIsolated { self?.show(.onboarding) }
@@ -173,23 +177,53 @@ final class AppModel: ObservableObject {
         case inspector(UUID)
         case quickShare
         case agentApproval
+        /// The app's window, on a page; nil: where it was.
+        case main(MainNav.Place?)
         case trust(TrustTarget)
         case forwardEditor(ForwardTarget)
+        /// A new session on a tunnel's server; nil: the Terminal page.
         case terminal(UUID?)
-        /// A tunnel's server, with Files open as soon as the tab connects.
+        /// A tunnel's server's files.
         case terminalFiles(UUID)
-        /// The terminal window with Quick connect (⌘K) open.
+        /// The window with ⌘K open.
         case quickConnect
-        /// A host from the Shells list.
+        /// A host from the open sessions.
         case shell(HostList.Host)
+
+        /// The id of its window in `TunnelsApp`.
+        var windowID: String {
+            switch self {
+            case .editor: return "editor"
+            case .log: return "log"
+            case .onboarding: return "onboarding"
+            case .test: return "test"
+            case .ports: return "ports"
+            case .share: return "share"
+            case .relayShare: return "relay-share"
+            case .inspector: return "inspector"
+            case .quickShare: return "quick-share"
+            case .agentApproval: return "agent-approval"
+            case .trust: return "trust"
+            case .forwardEditor: return "forward-editor"
+            case .main, .terminal, .terminalFiles, .quickConnect, .shell: return "main"
+            }
+        }
     }
 
     func show(_ d: Destination) {
+        PanelOpener.close()
         if #available(macOS 14.0, *) { NSApp.activate() } else { NSApp.activate(ignoringOtherApps: true) }
         guard let openWindow else { return }
         // A window that is already open does not appear again: raise it.
-        defer { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainActor.assumeIsolated { WindowRaiser.raise() } } }
+        defer {
+            let id = d.windowID
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { MainActor.assumeIsolated { WindowRaiser.raise(matching: id) } }
+        }
+        let nav = MainNav.shared
+        let terminal = TerminalModel.shared
+        if d.windowID == "main" { openWindow(id: "main") }
         switch d {
+        case .main(let place): if let place { nav.go(place) }
         case .editor(let t): openWindow(id: "editor", value: t)
         case .log(let id): openWindow(id: "log", value: id ?? tunnels.first?.id ?? UUID())
         case .onboarding: openWindow(id: "onboarding")
@@ -203,28 +237,33 @@ final class AppModel: ObservableObject {
         case .trust(let t): openWindow(id: "trust", value: t)
         case .forwardEditor(let t): openWindow(id: "forward-editor", value: t)
         case .terminal(let id):
-            openWindow(id: "terminal")
-            if let id { openShell(id) }
-        case .terminalFiles(let id):
-            openWindow(id: "terminal")
-            openShell(id)
-            TerminalModel.shared.current?.filesWhenConnected = true
-        case .quickConnect:
-            openWindow(id: "terminal")
-            TerminalModel.shared.quickConnect = true
+            if let h = id.flatMap(server) {
+                terminal.open(h)
+                nav.go(.session)
+            } else {
+                nav.go(terminal.current == nil ? .terminal : .session)
+            }
+        case .terminalFiles(let id): if let h = server(id) { terminal.showFiles(h) }
+        case .quickConnect: nav.finding = true
         case .shell(let h):
-            openWindow(id: "terminal")
-            TerminalModel.shared.reopen(h)
+            terminal.reopen(h)
+            nav.go(.session)
         }
     }
 
-    /// A new tab on a tunnel's server (over the tunnel's login when it's up).
-    private func openShell(_ id: UUID) {
-        guard let t = tunnels.first(where: { $0.id == id }) else { return }
+    /// The window showing this tunnel, or this share.
+    func reveal(_ t: Tunnel) {
+        if t.isShare { MainNav.shared.share = t.id } else { MainNav.shared.tunnel = t.id }
+        show(.main(t.isShare ? .shares : .tunnels))
+    }
+
+    /// A tunnel's server as a terminal host (over the tunnel's login when
+    /// it's up).
+    private func server(_ id: UUID) -> HostList.Host? {
+        guard let t = tunnels.first(where: { $0.id == id }) else { return nil }
         let list = TerminalModel.shared.hostList().all
-        let h = list.first { $0.server.host == t.host && $0.server.port == t.port && $0.server.user == t.user }
+        return list.first { $0.server.host == t.host && $0.server.port == t.port && $0.server.user == t.user }
             ?? HostList.Host(id: t.id.uuidString, name: t.name, detail: "\(t.user)@\(t.host)", tunnelUp: nil, server: t)
-        TerminalModel.shared.open(h)
     }
 
     // MARK: Reading state
@@ -264,6 +303,15 @@ final class AppModel: ObservableObject {
     var overall: OverallState { OverallState.from(tunnels.map { state($0.id) }) }
     var iconStatus: IconStatus { IconStatus.from(tunnels.map { state($0.id) }) }
 
+    /// "5 of 6 up"; "" without tunnels. Shares are counted on their own page.
+    var upLine: String {
+        let mine = tunnels.filter { !$0.isShare }
+        return mine.isEmpty ? "" : "\(mine.filter { state($0.id).isUp }.count) of \(mine.count) up"
+    }
+
+    /// The server refused this tunnel's key twice.
+    func keyRefused(_ id: UUID) -> Bool { state(id) == .failed(message: Wording.refusedStop) }
+
     var anyRunning: Bool { tunnels.contains { !$0.paused } }
     var anyPaused: Bool { tunnels.contains { $0.paused } }
 
@@ -286,8 +334,6 @@ final class AppModel: ObservableObject {
         if failed > 0 { parts.append("\(failed) need\(failed == 1 ? "s" : "") you") }
         return parts.joined(separator: " · ")
     }
-
-    func waitStart(_ id: UUID) -> Date? { waitStarted[id] }
 
     /// The kind of host-key problem a failed tunnel has, if any.
     func hostKeyProblem(_ id: UUID) -> TrustTarget.Kind? {
@@ -317,24 +363,12 @@ final class AppModel: ObservableObject {
         now = Date()
         for t in tunnels {
             let s = state(t.id)
-            if case .waiting = s {
-                if waitStarted[t.id] == nil || !(isWaiting(previous[t.id])) { waitStarted[t.id] = now }
-            } else {
-                waitStarted[t.id] = nil
-            }
-            previous[t.id] = s
             history.record(t.id, s, at: now)
         }
         history.forget(except: Set(tunnels.map(\.id)))
         refreshAwake()
         if !tunnels.isEmpty { didOnboard = true }
         WidgetBridge.shared.update(self)
-    }
-
-    private var previous: [UUID: TunnelState] = [:]
-    private func isWaiting(_ s: TunnelState?) -> Bool {
-        if case .waiting = s { return true }
-        return false
     }
 
     // MARK: Actions
@@ -570,6 +604,13 @@ final class AppModel: ObservableObject {
     /// The forward a tunnel's "Open" button opens: the first web page on this Mac.
     func webForward(_ t: Tunnel) -> Forward? {
         t.forwards.first { $0.localURL != nil }
+    }
+
+    /// Its first service, in its app; a tunnel that isn't up says so.
+    func openFirst(_ t: Tunnel) {
+        guard let f = t.forwards.first(where: { $0.kind == .local }) else { return }
+        guard state(t.id).isUp else { showToast("\(t.name) isn't up, so there's nothing to open"); return }
+        openInApp(f)
     }
 
     func copyAddress(_ f: Forward) {
@@ -816,6 +857,14 @@ final class UptimeHistory {
         return (0..<count).map { i in
             kind(id, at: now.addingTimeInterval(-24 * 3600 + (Double(i) + 0.5) * slice))
         }
+    }
+
+    /// When it went from up to down, in the last 24 hours.
+    func drops(_ id: UUID, now: Date) -> [Date] {
+        let list = marks[id] ?? []
+        return zip(list, list.dropFirst())
+            .filter { $0.kind == "up" && $1.kind == "down" && now.timeIntervalSince($1.date) < 86_400 }
+            .map { $1.date }
     }
 
     struct Summary {

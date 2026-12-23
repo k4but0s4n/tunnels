@@ -2,7 +2,7 @@
 
 Every message below is shown by Tunnels exactly as written. Find yours, then
 do what the **What to do** column says. If none fits, open the tunnel's
-[log](user-guide.md#the-log). It shows ssh's own output.
+[log](user-guide.md#log-and-history). It shows ssh's own output.
 
 ## The tunnel stopped
 
@@ -10,7 +10,7 @@ do what the **What to do** column says. If none fits, open the tunnel's
 | --- | --- | --- |
 | The server refused the key. Check the key and user, then press Reconnect. | The server refused the key twice within 10 minutes. Tunnels stopped trying, to avoid a ban. | Check the user name, and that the key's public half is in `~/.ssh/authorized_keys` on the server. Then press **Reconnect now**. |
 | The server's identity (host key) has changed. … | The server shows a different key than the one in `~/.ssh/known_hosts`. This can mean the server was reinstalled, or that someone is intercepting the connection. | Check with whoever runs the server. Only if the change is expected, run the `ssh-keygen -R …` command from the message, connect once in Terminal to accept the new key, then press **Reconnect now**. |
-| This Mac does not know the server's identity (host key) yet. … | The server is not in `~/.ssh/known_hosts`. | Press **Check its identity…** on the card, compare the fingerprint with the server's, then press **It matches**. Behind a jump host, run the `ssh -J … -p …` command from the message in Terminal instead. |
+| This Mac does not know the server's identity (host key) yet. … | The server is not in `~/.ssh/known_hosts`. | Press **Check its identity** in the tunnel's details, compare the fingerprint with the server's, then press **It matches**. Behind a jump host, run the `ssh -J … -p …` command from the message in Terminal instead. |
 | The key id_ed25519 has a passphrase and is not unlocked. … | The key has a passphrase, and neither the agent nor the Keychain has it. | Run `ssh-add --apple-use-keychain ~/.ssh/id_ed25519` once, then press **Reconnect now**. |
 | No key file is chosen. Edit the tunnel and pick one. | The tunnel has no key. | **Edit…** the tunnel, then choose a key. |
 | The key file … is missing or cannot be read. … | The key was moved, deleted, or its permissions changed. | **Edit…** the tunnel and choose the key again. Check it with `ls -l`; it should be mode 600. |
@@ -47,8 +47,9 @@ This Mac doesn't know the server yet, and ssh would refuse it. Press **Check
 its identity…**.
 
 **The menu bar icon is missing.** If the menu bar is full, macOS hides some
-icons. Quit a few other menu bar apps, or hold ⌘ and drag icons to make
-room.
+icons. Open Tunnels from Applications, or press ⌃⌥K, to get its window. Quit a
+few other menu bar apps, or hold ⌘ and drag icons to make room. **Settings ›
+Appearance** can also keep Tunnels in the Dock all the time.
 
 **"The tunnel list could not be read, so it was set aside …"** The file
 `tunnels.json` was damaged. The old file is kept beside the new one as
@@ -63,21 +64,21 @@ needs `GatewayPorts` in its SSH settings. See
 command and the app must use the same folder. If you set `TUNNELS_HOME` for
 one, set it for the other too.
 
+**A terminal session says "Not connected".** The line below says why: the
+login limit is reached, the server's identity isn't known yet, or another
+session's login to the same server just failed (then this one doesn't try
+too, so one mistake costs one login). Press **Try again** once it's fixed.
+
+**Split is greyed out.** Four sessions fit in one view. Take one out with the
+window button in its bar, or open the new one on its own.
+
+**Dragging a session does nothing.** Drop it on a session that is open on the
+right, on one of its halves. Without dragging: right-click a session and pick
+the one to show it beside.
+
 **Notifications do not appear.** Allow them in System Settings →
 Notifications → Tunnels. Tunnels only notifies about
-[two kinds of events](user-guide.md#notifications).
-
-## Reporting a bug
-
-Open an issue at <https://github.com/k4but0s4n/tunnels/issues>. Include:
-
-- the version (**Settings → About**, or `tunnels --version`);
-- your macOS version;
-- the tunnel's log (**Show log** → **Copy log**), with server and user
-  names replaced if you prefer.
-
-Never paste a private key. Tunnels never needs one to diagnose a problem.
-For a security problem, see [SECURITY.md](../SECURITY.md) instead.
+[a few kinds of events](user-guide.md#notifications).
 
 ## Keys from an ssh agent
 
@@ -90,7 +91,16 @@ For a security problem, see [SECURITY.md](../SECURITY.md) instead.
 
 ## Reporting a bug
 
-Settings → General → **Troubleshooting → Copy** (or **Copy diagnostics** in
-the panel's **⋯** menu) copies a report to paste into an issue. Names, IP
-addresses, key paths and fingerprints are hidden unless you turn on **Include
-tunnel, server and user names**.
+Open an issue at <https://github.com/k4but0s4n/tunnels/issues>. Include:
+
+- the version (**Settings › About and updates**, or `tunnels --version`);
+- your macOS version;
+- the report from **Settings › Advanced › Diagnostics** (or **Help › Copy
+  Diagnostics** in the menus). Names, IP addresses, key paths and
+  fingerprints are hidden unless you turn on **Include tunnel, server and
+  user names**;
+- if it's about one tunnel, what its log says (**Log** › **Copy**), with
+  server and user names replaced if you prefer.
+
+Never paste a private key. Tunnels never needs one to diagnose a problem.
+For a security problem, see [SECURITY.md](../SECURITY.md) instead.

@@ -136,4 +136,15 @@ final class SSHCommandParserTests: XCTestCase {
 
 private extension Swift.Result {
     var failureValue: Failure? { if case .failure(let e) = self { return e }; return nil }
+
+    /// ssh reads options after the server too, up to the remote command.
+    func testOptionsAfterTheServer() throws {
+        let t = try XCTUnwrap(try? SSHCommandParser.parse("ssh deploy@db -p 2222 -L 5432:localhost:5432 psql -p 1").get()).tunnel
+        XCTAssertEqual(t.host, "db")
+        XCTAssertEqual(t.port, 2222)
+        XCTAssertEqual(t.forwards.map(\.listenPort), [5432])
+        let r = try XCTUnwrap(try? SSHCommandParser.parse("ssh deploy@db -- -p 2222").get())
+        XCTAssertEqual(r.tunnel.port, 22)
+        XCTAssertTrue(r.notes.contains { $0.contains("-p 2222") }, "after --, it is the remote command")
+    }
 }

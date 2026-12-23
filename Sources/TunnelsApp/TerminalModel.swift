@@ -1,0 +1,870 @@
+import AppKit
+import Network
+import SwiftTerm
+import SwiftUI
+import TunnelsCore
+
+// The sessions of the built-in terminal. Every session is /usr/bin/ssh with
+// Tunnels' own rules: one key, host key checked, and over a running tunnel's
+// connection when there is one, so no new login is counted. A session
+// belongs to the app, not to a window: it keeps running while another page
+// is shown and while the window is closed. The views are in TerminalPages.
+
+/// One session: a terminal on a host. Where it shows is its layout's to say
+/// (`TerminalModel.layouts`).
+@MainActor
+final class TerminalTab: ObservableObject, Identifiable {
+    enum Phase: Equatable { case connecting, connected, ended(Int32?), refused(String) }
+
+    let id = UUID()
+    @Published var host: HostList.Host
+    @Published var phase: Phase = .connecting
+    @Published var note: String?
+    @Published var offers: [Int] = []
+    @Published var pane: TunnelsTerminalView?
+    /// The folder and command the server's shell says it is in.
+    @Published var says = SessionTitle()
+    /// The shared connection this session goes over (for Files).
+    @Published var controlPath: String?
+    /// Its own ssh logged in, and the others on that server go over it.
+    var sharesLogin = false
+    /// Opened with Split: its shell exiting closes it, as long as it is in a
+    /// split, and the host's startup snippet has run already.
+    var fromSplit = false
+    /// For reopening by itself after a dropped connection (TabReconnect).
+    var everConnected = false
+    var tries = 0
+    var connectedAt: Date?
+    /// ssh has put its terminal in raw mode, as it does while a shell runs.
+    var wasRaw = false
+    /// Opened from a Files button: show Files once connected.
+    var filesWhenConnected = false
+
+    init(host: HostList.Host) { self.host = host }
+
+    var title: String { host.name }
+    /// The server's address, under or beside the name.
+    var hostname: String { host.server.host }
+
+    /// The sidebar's third line: "~/app · npm run dev". Empty when the
+    /// server's shell says nothing about itself.
+    var subtitle: String {
+        switch phase {
+        case .connecting: return "Connecting…"
+        case .ended: return "Ended"
+        case .refused: return "Not connected"
+        case .connected: return says.line(fallback: "")
+        }
+    }
+
+    var isLive: Bool { phase == .connected || phase == .connecting }
+}
+
+@MainActor
+final class TerminalModel: ObservableObject {
+    static let shared = TerminalModel()
+
+    @Published var tabs: [TerminalTab] = []
+    /// The session the main window shows, with those it is split with.
+    @Published var selected: UUID? {
+        didSet {
+            guard let s = selected, let i = index(of: s), layouts[i].focus != s else { return }
+            layouts[i].focus(on: s)
+        }
+    }
+    /// What is shown together: every session is in exactly one of these.
+    @Published private(set) var layouts: [PaneLayout] = []
+    /// The layouts in a window of their own instead of the main one.
+    @Published private(set) var ownWindows: Set<UUID> = []
+    @Published var snippets: [Snippet] = SnippetStore().load()
+    /// The session whose files the Files page shows.
+    @Published var filesFor: UUID?
+    private var filesModels: [UUID: FilesModel] = [:]
+    @AppStorage("terminalReattach") var reattach: Reattach = UserDefaults.standard.bool(forKey: "terminalTmux") ? .tmux : .off
+
+    @AppStorage("terminalTheme") var themeName = TerminalTheme.sameAsApp { didSet { restyle() } }
+    @AppStorage("terminalFont") var fontName = "" { didSet { restyle() } }
+    @AppStorage("terminalFontSize") var fontSize = TerminalFont.defaultSize { didSet { restyle() } }
+
+    private let recents = TerminalRecents()
+    private var monitor: NWPathMonitor?
+    private var online = true
+    /// Pending automatic reopens, each tied to one tab and attempt.
+    private var retries = TabRetryBook()
+
+    private var lookObservation: NSKeyValueObservation?
+
+    private init() {
+        watchNetworkAndSleep()
+        // "Same as the app" follows light and dark as they change.
+        lookObservation = NSApp.observe(\.effectiveAppearance) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { TerminalModel.shared.restyle() } }
+        }
+    }
+
+    /// Tabs dropped by sleep or a network change come back when it does.
+    private func watchNetworkAndSleep() {
+        let m = NWPathMonitor()
+        m.pathUpdateHandler = { path in
+            let up = path.status == .satisfied
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let cameBack = up && !TerminalModel.shared.online
+                    TerminalModel.shared.online = up
+                    if cameBack { TerminalModel.shared.networkBack() }
+                }
+            }
+        }
+        m.start(queue: DispatchQueue(label: "tunnels.terminal.network"))
+        monitor = m
+        // A pause that is cut by sleep would end before Wi-Fi is back and
+        // spend a login for nothing: wait for the network instead.
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.willSleepNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated {
+                let m = TerminalModel.shared
+                m.retries.willSleep()
+                for t in m.tabs where m.retries.isWaitingForNetwork(t.id) {
+                    t.note = "Connection lost · opens again when the network is back"
+                }
+            }
+        }
+        NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { _ in
+            // Give Wi-Fi a moment to join after waking.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) {
+                MainActor.assumeIsolated { TerminalModel.shared.networkBack() }
+            }
+        }
+    }
+
+    private func networkBack() {
+        guard online else { return }
+        let due = Set(retries.networkBack(open: tabs.map(\.id)))
+        for t in tabs where due.contains(t.id) { reconnect(t) }
+    }
+
+    /// A tab's terminal ended: open it again by itself when the connection
+    /// was lost, rather than the shell exiting.
+    func ended(_ tab: TerminalTab, code: Int32?) {
+        tab.phase = .ended(code)
+        tab.wasRaw = false
+        objectWillChange.send()
+        // Only a tab still in the window: a pane of a tab that was closed or
+        // replaced ending late schedules nothing.
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        let decision = TabReconnect.decide(exitCode: code, wasConnected: tab.everConnected, tries: tab.tries, online: online)
+        let attempt = retries.dropped(tab: tab.id, decision: decision)
+        if retries.isWaitingForNetwork(tab.id) {
+            tab.note = "Connection lost · opens again when the network is back"
+        } else if let attempt {
+            tab.note = "Connection lost · opening again…"
+            let id = tab.id
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                MainActor.assumeIsolated {
+                    // Tied to this tab and this attempt: does nothing if the
+                    // tab was closed, reopened, or the Mac slept meanwhile.
+                    guard self.retries.pauseOver(tab: id, attempt: attempt),
+                          let t = self.tabs.first(where: { $0.id == id }), case .ended = t.phase else { return }
+                    self.reconnect(t)
+                }
+            }
+        }
+    }
+
+    /// Opens `tab` again in the same place. `byHand` starts the count afresh.
+    func reconnect(_ tab: TerminalTab, byHand: Bool = false) {
+        guard let i = tabs.firstIndex(where: { $0 === tab }) else { return }
+        retries.forget(tab: tab.id)
+        letGo(tab)
+        let fresh = TerminalTab(host: tab.host)
+        fresh.fromSplit = tab.fromSplit
+        fresh.everConnected = tab.everConnected
+        fresh.tries = byHand ? 0 : tab.tries + 1
+        fresh.filesWhenConnected = tab.filesWhenConnected
+        filesModels[tab.id]?.stopWatching()
+        filesModels[tab.id] = nil
+        if filesFor == tab.id { filesFor = fresh.id }
+        waiting.removeAll { $0 == tab.id }
+        for (k, v) in leading where v == tab.id { leading[k] = fresh.id }
+        tabs[i] = fresh
+        if let l = index(of: tab.id) { layouts[l].replace(tab.id, with: fresh.id) }
+        if selected == tab.id { selected = fresh.id }
+        start(fresh)
+    }
+
+    var current: TerminalTab? { tab(selected) }
+
+    func tab(_ id: UUID?) -> TerminalTab? { id.flatMap { i in tabs.first { $0.id == i } } }
+
+    /// The session with the keyboard in a window of its own, when that is
+    /// the window in front.
+    var inFront: TerminalTab? { windows.first { $0.value.isKey }.flatMap { layout($0.key) }.flatMap { tab($0.focus) } }
+
+    /// The session with the keyboard.
+    var active: TerminalTab? { inFront ?? current }
+
+    func hostList() -> HostList {
+        let app = AppModel.shared
+        let config = SSHConfig.load()
+        let fromConfig = config.hostAliases.map { config.tunnel(from: $0).0 }
+        let up = Set(app.tunnels.filter { app.state($0.id).isUp }.map(\.id))
+        let hosts = HostsModel.shared
+        return HostList.make(tunnels: app.tunnels, config: fromConfig, up: up, recents: recents.load(),
+                             saved: hosts.hosts.map { $0.resolved(hosts.identities) })
+    }
+
+    /// Opens a new session on `host`: on its own, or beside the current one.
+    @discardableResult
+    func open(_ host: HostList.Host, split: Bool = false, files: Bool = false) -> TerminalTab {
+        recents.add(host.id)
+        let tab = TerminalTab(host: host)
+        tab.filesWhenConnected = files
+        tabs.append(tab)
+        if split, let now = current, !isInOwnWindow(now) {
+            if !show(tab, beside: now) { layouts.append(PaneLayout(tab.id)) }
+        } else {
+            layouts.append(PaneLayout(tab.id))
+        }
+        selected = tab.id
+        start(tab)
+        return tab
+    }
+
+    // MARK: Splits
+
+    /// The least a pane is dragged down to: a few columns and lines.
+    static let least = (width: 180.0, height: 110.0)
+    /// The size each layout was last shown at.
+    private var sizes: [UUID: CGSize] = [:]
+
+    private func index(of session: UUID) -> Int? { layouts.firstIndex { $0.contains(session) } }
+    func layout(_ id: UUID) -> PaneLayout? { layouts.first { $0.id == id } }
+    func layout(with tab: TerminalTab) -> PaneLayout? { index(of: tab.id).map { layouts[$0] } }
+    func isInOwnWindow(_ tab: TerminalTab) -> Bool { layout(with: tab).map { ownWindows.contains($0.id) } ?? false }
+    /// Another session fits beside this one.
+    func hasRoom(beside tab: TerminalTab) -> Bool { layout(with: tab).map { !$0.isFull } ?? false }
+
+    func shown(_ layout: UUID, at size: CGSize) { sizes[layout] = size }
+
+    /// Another session on the same server beside this one, over the same
+    /// connection: no second login.
+    func split(_ tab: TerminalTab) {
+        guard tab.phase == .connected else { return }
+        let new = TerminalTab(host: tab.host)
+        new.fromSplit = true
+        tabs.append(new)
+        guard show(new, beside: tab) else { tabs.removeAll { $0 === new }; return }
+        if !isInOwnWindow(tab) { selected = new.id }
+        start(new)
+    }
+
+    /// Shows a session beside another: in the half it was dropped on, or
+    /// where there is most room. False, with a word why, when four are there.
+    @discardableResult
+    func show(_ tab: TerminalTab, beside other: TerminalTab, edge: PaneLayout.Edge? = nil) -> Bool {
+        guard tab !== other, let to = index(of: other.id) else { return false }
+        let target = layouts[to].id
+        var next = layouts[to]
+        guard next.insert(tab.id, beside: other.id, edge: edge ?? roomiest(other)) else {
+            AppModel.shared.showToast("Four sessions fit in one view. Take one out first.")
+            return false
+        }
+        let wasSelected = selected == tab.id
+        if let from = index(of: tab.id), layouts[from].id != target { leave(tab.id, layout: from) }
+        if let i = layouts.firstIndex(where: { $0.id == target }) { layouts[i] = next }
+        if !ownWindows.contains(target) {
+            selected = tab.id
+        } else if wasSelected {
+            // It went to another window: the main one keeps what it showed.
+            selected = tabs.first { !isInOwnWindow($0) }?.id ?? tab.id
+        }
+        return true
+    }
+
+    /// Right of a wide pane, under a narrow one.
+    private func roomiest(_ tab: TerminalTab) -> PaneLayout.Edge {
+        guard let l = layout(with: tab) else { return .right }
+        let size = sizes[l.id] ?? CGSize(width: 1000, height: 680)
+        guard let r = l.frames(width: size.width, height: size.height, gap: 10)[tab.id] else { return .right }
+        return r.width / 2 < 300 && r.height / 2 >= Self.least.height ? .bottom : .right
+    }
+
+    /// Out of a layout, which goes away with its window when it was the last.
+    private func leave(_ session: UUID, layout i: Int) {
+        if layouts[i].remove(session) { return }
+        let id = layouts.remove(at: i).id
+        sizes[id] = nil
+        ownWindows.remove(id)
+        windows.removeValue(forKey: id)?.close()
+    }
+
+    /// Its own entry in the sidebar again, still running. The view stays on
+    /// the sessions it was with.
+    func takeOut(_ tab: TerminalTab) {
+        guard let i = index(of: tab.id), layouts[i].isSplit else { return }
+        layouts[i].remove(tab.id)
+        let rest = layouts[i].focus
+        layouts.insert(PaneLayout(tab.id), at: i + 1)
+        if selected == tab.id { selected = rest }
+    }
+
+    /// The keyboard went to a session. In a window of its own that changes
+    /// nothing in the main one.
+    func focus(_ tab: TerminalTab) {
+        guard let i = index(of: tab.id) else { return }
+        if layouts[i].focus != tab.id { layouts[i].focus(on: tab.id) }
+        if !ownWindows.contains(layouts[i].id), selected != tab.id { selected = tab.id }
+    }
+
+    func drag(_ divider: UUID, in layout: UUID, from start: Double, by points: Double, size: CGSize) {
+        guard let i = layouts.firstIndex(where: { $0.id == layout }) else { return }
+        layouts[i].drag(divider, from: start, by: points, width: size.width, height: size.height, gap: 10,
+                        minWidth: Self.least.width, minHeight: Self.least.height)
+    }
+
+    func evenOut(_ divider: UUID, in layout: UUID) {
+        guard let i = layouts.firstIndex(where: { $0.id == layout }) else { return }
+        layouts[i].evenOut(divider)
+    }
+
+    /// When each host was last used, for the start page.
+    func lastUsed() -> [String: Date] {
+        Dictionary(recents.entries().compactMap { e in e.at.map { (e.id, $0) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    func recentIDs() -> [String] { recents.load() }
+
+    /// A session on `host` that is still connected (or connecting).
+    func live(on hostID: String) -> TerminalTab? { tabs.first { $0.host.id == hostID && $0.isLive } }
+
+    var liveCount: Int { tabs.filter(\.isLive).count }
+
+    // MARK: Files
+
+    /// The files of a connected session, kept while it is open so a file
+    /// being edited still saves back after you look at another page.
+    func files(_ tab: TerminalTab) -> FilesModel? {
+        if let m = filesModels[tab.id] { return m }
+        guard tab.phase == .connected, let m = FilesModel(tab: tab) else { return nil }
+        filesModels[tab.id] = m
+        return m
+    }
+
+    /// Shows a host's files: over its open session, or a new one.
+    func showFiles(_ host: HostList.Host) {
+        let tab = live(on: host.id) ?? open(host)
+        filesFor = tab.id
+        MainNav.shared.go(.files)
+    }
+
+    // MARK: Windows of their own
+
+    /// By layout.
+    private var windows: [UUID: SessionWindow] = [:]
+
+    /// The session alone: it leaves the split it is in.
+    func moveToOwnWindow(_ tab: TerminalTab) {
+        takeOut(tab)
+        guard let l = layout(with: tab), windows[l.id] == nil else { return }
+        ownWindows.insert(l.id)
+        let w = SessionWindow(layout: l.id, title: tab.title)
+        windows[l.id] = w
+        w.show()
+    }
+
+    /// Back into the main window: its button, or closing its window.
+    func bringBack(_ layout: UUID) {
+        guard let w = windows.removeValue(forKey: layout) else { return }
+        // Its window lets go of the terminals before the main one takes them.
+        w.close()
+        ownWindows.remove(layout)
+    }
+
+    func bringBack(_ tab: TerminalTab) { if let l = layout(with: tab) { bringBack(l.id) } }
+
+    func raiseWindow(_ tab: TerminalTab) { if let l = layout(with: tab) { windows[l.id]?.show() } }
+
+    // MARK: Terminals
+
+    // One login for each server at a time. Several sessions on a server that
+    // open together (after sleep, say) would each find no connection to go
+    // over and each log in: the first one leads, and the others wait for its
+    // connection. When its login fails, they don't try too.
+
+    /// The session logging in to each server now.
+    private var leading: [String: UUID] = [:]
+    /// Sessions waiting for one.
+    private var waiting: [UUID] = []
+    /// Terminals of closed sessions whose ssh holds the connection that
+    /// others still go over, by its path. They end with the last of those.
+    private var holders: [String: TunnelsTerminalView] = [:]
+    private var watch: Timer?
+
+    private func serverKey(_ t: TerminalTab) -> String {
+        let s = t.host.server
+        return "\(s.user)@\(s.host.lowercased()):\(s.port)"
+    }
+
+    private func start(_ tab: TerminalTab) {
+        startWatch()
+        let key = serverKey(tab)
+        settle(key)
+        if let l = leading[key], l != tab.id {
+            tab.note = "Waiting for another session's login to this server"
+            waiting.append(tab.id)
+        } else {
+            addTerminal(tab)
+        }
+    }
+
+    /// Looks at how the login to a server went, and lets go those waiting.
+    private func settle(_ key: String) {
+        guard let id = leading[key] else { return }
+        var works = true
+        if let t = tab(id) {
+            switch t.phase {
+            case .connecting, .connected:
+                // The connection's socket is there once the login is through.
+                let there = t.controlPath.map(Self.isSocket) ?? false
+                let never = t.phase == .connected && -(t.connectedAt ?? Date()).timeIntervalSinceNow > 3
+                guard there || never else { return }
+            case .ended:
+                // It tries again by itself: the others wait for that.
+                if retries.pending[id] != nil { return }
+                works = false
+            case .refused:
+                works = false
+            }
+        }
+        leading[key] = nil
+        let mine = waiting.compactMap { tab($0) }.filter { serverKey($0) == key }
+        waiting.removeAll { id in mine.contains { $0.id == id } }
+        for t in mine {
+            if works { start(t) } else {
+                t.phase = .refused("Another session's login to \(t.hostname) didn't work, so this one didn't try.")
+            }
+        }
+    }
+
+    private static func isSocket(_ path: String) -> Bool {
+        (try? FileManager.default.attributesOfItem(atPath: path)[.type] as? FileAttributeType) == .typeSocket
+    }
+
+    private func startWatch() {
+        guard watch == nil else { return }
+        let t = Timer(timeInterval: 0.3, repeats: true) { _ in MainActor.assumeIsolated { TerminalModel.shared.look() } }
+        RunLoop.main.add(t, forMode: .common)
+        watch = t
+    }
+
+    private func look() {
+        for k in Array(leading.keys) { settle(k) }
+        for t in tabs { if let v = t.pane { lookIfConnected(t, v) } }
+        for t in tabs where t.sharesLogin && t.phase == .connected {
+            guard let v = t.pane, let raw = Self.isRaw(v.process.childfd) else { continue }
+            if raw {
+                t.wasRaw = true
+            } else if t.wasRaw, isShared(t) {
+                // Its shell exited, but ssh stays for the sessions that go
+                // over it, so nothing else would say so.
+                t.wasRaw = false
+                hold(t)
+                finished(t, code: 0)
+            }
+        }
+        if tabs.isEmpty && holders.isEmpty { watch?.invalidate(); watch = nil }
+    }
+
+    /// Whether ssh has its terminal in raw mode: from when a shell is open on
+    /// the server until it ends. Nil when ssh is gone.
+    private static func isRaw(_ fd: Int32) -> Bool? {
+        var t = termios()
+        guard fd >= 0, tcgetattr(fd, &t) == 0 else { return nil }
+        return t.c_lflag & tcflag_t(ICANON) == 0
+    }
+
+    /// Words alone don't mean it is connected: "Permission denied" is words
+    /// too, and a login that never worked must not be tried again by itself.
+    private func lookIfConnected(_ tab: TerminalTab, _ v: TunnelsTerminalView) {
+        if tab.phase == .connecting, Self.isRaw(v.process.childfd) == true { connected(tab, v) }
+    }
+
+    /// Other sessions go over this one's connection.
+    private func isShared(_ tab: TerminalTab) -> Bool {
+        guard tab.sharesLogin, let cp = tab.controlPath else { return false }
+        return tabs.contains { $0 !== tab && $0.isLive && $0.controlPath == cp }
+    }
+
+    private func hold(_ tab: TerminalTab) {
+        guard let v = tab.pane, let cp = tab.controlPath else { return }
+        v.onOutput = nil
+        v.onTitle = nil
+        v.onFolder = nil
+        v.onEnd = { [weak self, weak v] _ in if let self, self.holders[cp] === v { self.holders[cp] = nil } }
+        holders[cp] = v
+    }
+
+    /// Ends a session's ssh, unless others go over its connection: then it
+    /// stays out of sight until the last of them is gone.
+    private func letGo(_ tab: TerminalTab) {
+        guard let v = tab.pane, !holders.values.contains(where: { $0 === v }) else { return }
+        if isShared(tab), v.process.running { hold(tab); return }
+        v.onEnd = nil
+        v.terminate()
+    }
+
+    private func sweep() {
+        for (cp, v) in holders where !tabs.contains(where: { $0.isLive && $0.controlPath == cp }) {
+            holders[cp] = nil
+            v.onEnd = nil
+            v.terminate()
+        }
+    }
+
+    /// A session's shell ended. One opened with Split closes, like a pane.
+    private func finished(_ tab: TerminalTab, code: Int32?) {
+        if tab.fromSplit, tab.phase == .connected, code != 255, layout(with: tab)?.isSplit == true { close(tab) } else { ended(tab, code: code) }
+        sweep()
+    }
+
+    /// Starts a session's terminal.
+    private func addTerminal(_ tab: TerminalTab) {
+        let v = TunnelsTerminalView(frame: NSRect(x: 0, y: 0, width: 800, height: 500))
+        style(v, host: tab.host.saved)
+        var sniffer = PortSniffer()
+        v.onOutput = { [weak self, weak tab, weak v] text in
+            guard let self, let tab, let v else { return }
+            self.lookIfConnected(tab, v)
+            let isTunnel = tab.host.tunnel(in: AppModel.shared.tunnels) != nil
+            for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
+        }
+        v.onEnd = { [weak self, weak tab] code in
+            if let self, let tab { self.finished(tab, code: code) }
+        }
+        v.onTitle = { [weak tab] t in tab?.says.title(t) }
+        v.onFolder = { [weak tab] d in tab?.says.directory(d, home: tab?.host.server.user ?? "") }
+        tab.pane = v
+        guard let args = plan(for: tab) else { return }
+        if tab.sharesLogin { leading[serverKey(tab)] = tab.id }
+        var env = ProcessInfo.processInfo.environment
+        env["TERM"] = "xterm-256color"
+        env["LANG"] = env["LANG"] ?? "en_US.UTF-8"
+        if let h = tab.host.saved {
+            if h.charset != "UTF-8" { env["LANG"] = "en_US." + h.charset; env["LC_CTYPE"] = "en_US." + h.charset }
+            for (k, val) in SSHCommandBuilder.askpassEnvironment(for: h, helper: Bundle.main.executablePath ?? "") { env[k] = val }
+        }
+        v.startProcess(executable: SSHCommandBuilder.systemSSH, args: args,
+                       environment: env.map { "\($0.key)=\($0.value)" }, execName: "ssh")
+    }
+
+    private func connected(_ tab: TerminalTab, _ v: TunnelsTerminalView) {
+        tab.phase = .connected
+        tab.connectedAt = Date()
+        objectWillChange.send()  // the sidebar's and the menu's counts
+        // The host's settings were open to connect: close them.
+        HostsModel.shared.closeIfUnchanged(for: tab.host.id)
+        if !tab.everConnected && !tab.fromSplit {
+            // Let the prompt appear first.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak tab, weak v] in
+                MainActor.assumeIsolated {
+                    if let self, let tab, let v { self.startup(tab, pane: v) }
+                }
+            }
+        }
+        tab.everConnected = true
+        tab.tries = 0
+        if tab.filesWhenConnected, tab.controlPath != nil {
+            tab.filesWhenConnected = false
+            filesFor = tab.id
+            MainNav.shared.go(.files)
+        }
+    }
+
+    /// The menu's open sessions: hosts with tabs open, then recent ones.
+    /// Only tabs still connected (or connecting) count as open.
+    func shellRows(limit: Int = 3, recent: Bool = false) -> [ShellList.Row] {
+        let live = tabs.filter { $0.phase == .connected || $0.phase == .connecting }
+        if !recent && live.isEmpty { return [] }
+        return ShellList.make(hosts: hostList().all, openTabs: live.map(\.host.id), recents: recents.entries(),
+                              limit: limit, recent: recent)
+    }
+
+    /// From the panel or the Dock: the host's open tab if it has one, else a new tab.
+    func reopen(_ host: HostList.Host) {
+        if let t = tabs.first(where: { $0.host.id == host.id }) {
+            selected = t.id
+            if isInOwnWindow(t) { raiseWindow(t) }
+        } else { open(host) }
+    }
+
+    /// From the panel: end every tab on this host.
+    func disconnect(hostID: String) {
+        for t in tabs where t.host.id == hostID { close(t) }
+    }
+
+    func close(_ tab: TerminalTab) {
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        retries.forget(tab: tab.id)
+        letGo(tab)
+        waiting.removeAll { $0 == tab.id }
+        filesModels[tab.id]?.stopWatching()
+        filesModels[tab.id] = nil
+        if filesFor == tab.id { filesFor = nil }
+        var next: UUID?
+        if let i = index(of: tab.id) {
+            let id = layouts[i].id
+            leave(tab.id, layout: i)
+            next = layout(id)?.focus
+        }
+        tabs.removeAll { $0 === tab }
+        if selected == tab.id { selected = next ?? layouts.last { !ownWindows.contains($0.id) }?.focus ?? layouts.last?.focus }
+        sweep()
+    }
+
+    /// A saved host's own session choice wins over the one in Settings.
+    func reattach(for host: HostList.Host) -> Reattach {
+        host.saved.map(\.reattachMode).flatMap { $0 == .off ? nil : $0 } ?? reattach
+    }
+
+    /// "tmux session kept", when closing the session leaves it on the server.
+    func sessionKept(_ host: HostList.Host) -> String? {
+        let r = reattach(for: host)
+        return r == .off ? nil : "\(r.rawValue) session kept"
+    }
+
+    /// The ssh arguments for one terminal of `tab`, or nil (with the reason
+    /// on the tab) when it can't connect now.
+    func plan(for tab: TerminalTab) -> [String]? {
+        let saved = tab.host.saved
+        let reattach = reattach(for: tab.host)
+        let command = reattach.command
+        if let h = saved, h.auth == .password, !TerminalKeychain.has(h.keychainAccount) {
+            tab.phase = .refused("No password saved for \(h.name). Edit the host and type it: it goes to your Mac's Keychain.")
+            return nil
+        }
+        switch AppModel.shared.supervisor.terminalPlan(for: tab.host.server, command: command, saved: saved) {
+        case .reuse(let args, let via, let cp):
+            tab.note = reattach.note + "reused " + via
+            tab.controlPath = cp
+            return args
+        case .login(let args, let cp):
+            let s = tab.host.server
+            let toward = Wording.showsLogins(s) ? " (\(Wording.countsToward(AppModel.shared.supervisor.loginLimit(for: s))))" : ""
+            tab.note = reattach.note + (saved?.auth == .password ? "one password login, one try" : "one login") + toward
+            tab.controlPath = cp
+            tab.sharesLogin = cp != nil
+            return args
+        case .refused(let why):
+            tab.phase = .refused(why)
+            return nil
+        }
+    }
+
+    /// Forwards a port that started in a tab, then opens it.
+    func forward(_ port: Int, in tab: TerminalTab) {
+        tab.offers.removeAll { $0 == port }
+        let app = AppModel.shared
+        guard let tunnel = tab.host.tunnel(in: app.tunnels)?.id else { return }
+        let r = app.manager.handle(ControlRequest(command: "forward", name: tunnel.uuidString, port: port))
+        if let m = r.message { app.showToast(m) }
+        guard r.ok else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+            MainActor.assumeIsolated {
+                if let t = app.manager.tunnels.first(where: { $0.id == tunnel }),
+                   let f = t.forwards.last(where: { $0.kind == .local && $0.targetPort == port }) {
+                    app.open(f)
+                }
+            }
+        }
+    }
+
+    func send(_ snippet: Snippet, to tab: TerminalTab? = nil) {
+        guard let tab = tab ?? active, let pane = tab.pane else { return }
+        if snippet.asksFirst {
+            let alert = NSAlert()
+            alert.messageText = "Run \u{201C}\(snippet.name)\u{201D} on \(tab.host.name)?"
+            alert.informativeText = snippet.command + (snippet.project.map { "\n\nFrom \($0)'s \(ProjectFile.fileName), not written by you." } ?? "")
+            alert.addButton(withTitle: "Run")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        pane.send(txt: snippet.typed)
+        pane.window?.makeFirstResponder(pane)
+    }
+
+    func saveSnippets() { try? SnippetStore().save(snippets) }
+
+    // MARK: Look
+
+    /// Fixed-width fonts installed here, for the font menu.
+    var monospacedFonts: [String] {
+        (NSFontManager.shared.availableFontFamilies.filter { family in
+            guard let f = NSFont(name: family, size: 13) else { return false }
+            return f.isFixedPitch || NSFontManager.shared.traits(of: f).contains(.fixedPitchFontMask)
+        }).sorted()
+    }
+
+    var font: NSFont { font(for: nil) }
+
+    func font(for host: SavedHost?) -> NSFont {
+        let size = CGFloat(TerminalFont.clamp(host?.fontSize ?? fontSize))
+        let name = host?.font ?? fontName
+        if !name.isEmpty, let f = NSFont(name: name, size: size) { return f }
+        return NSFont.monospacedSystemFont(ofSize: size, weight: .regular)
+    }
+
+    /// A saved host's startup snippet, once its shell is up.
+    func startup(_ tab: TerminalTab, pane: TunnelsTerminalView) {
+        guard let id = tab.host.saved?.startupSnippet, let s = snippets.first(where: { $0.id == id }) else { return }
+        if s.asksFirst {
+            let alert = NSAlert()
+            alert.messageText = "Run \u{201C}\(s.name)\u{201D} on \(tab.host.name)?"
+            alert.informativeText = s.command + "\n\nThis host's startup snippet."
+            alert.addButton(withTitle: "Run")
+            alert.addButton(withTitle: "Cancel")
+            guard alert.runModal() == .alertFirstButtonReturn else { return }
+        }
+        pane.send(txt: s.typed)
+    }
+
+    /// The colours for a host. "Same as the app" is light in a light app and
+    /// dark in a dark one; the app's look never follows the terminal's.
+    private func theme(for host: SavedHost?) -> TerminalTheme {
+        let dark = NSApp.effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+        return TerminalTheme.named(host?.theme ?? themeName, dark: dark)
+    }
+
+    /// Puts the chosen theme and font on a terminal: the host's own, when
+    /// it was saved with one, else the window's.
+    func style(_ v: TunnelsTerminalView, host: SavedHost? = nil) {
+        let theme = theme(for: host)
+        func ns(_ h: String) -> NSColor {
+            let c = TerminalTheme.rgb(h) ?? (0, 0, 0)
+            return NSColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
+        }
+        v.font = font(for: host)
+        v.lineSpacing = 1.25
+        v.backspaceSendsControlH = host?.backspace == .controlH
+        v.nativeBackgroundColor = ns(theme.background)
+        v.nativeForegroundColor = ns(theme.foreground)
+        v.caretColor = ns(theme.cursor)
+        v.installColors(theme.ansi.map { h in
+            let c = TerminalTheme.rgb(h) ?? (0, 0, 0)
+            return SwiftTerm.Color(red: UInt16(c.r) * 257, green: UInt16(c.g) * 257, blue: UInt16(c.b) * 257)
+        })
+    }
+
+    /// The terminal's background, to pad around it in the same colour.
+    func background(for host: SavedHost?) -> SwiftUI.Color {
+        let c = TerminalTheme.rgb(theme(for: host).background) ?? (0, 0, 0)
+        return SwiftUI.Color(.sRGB, red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+    }
+
+    /// A theme for one host only, also in its open sessions; nil goes back to
+    /// the one in Settings. It never connects.
+    func setTheme(_ theme: String?, for host: HostList.Host) {
+        guard let new = host.themed(theme), let shown = new.saved else { return }
+        let hosts = HostsModel.shared
+        // As it is in the file: `shown` may have its identity's login filled in.
+        var file = hosts.host(shown.id) ?? shown
+        file.theme = theme
+        do { try SavedHostStore().upsert(file) } catch {
+            AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+            return
+        }
+        recents.rename(host.id, to: new.id)
+        for t in tabs where t.host.id == host.id {
+            if t.host.saved == nil {
+                t.host.saved = shown
+                t.host.id = new.id
+            } else {
+                t.host.saved?.theme = theme
+            }
+        }
+        hosts.reload()
+        // The same host stays picked under its new id.
+        MainNav.shared.host = new.id
+        restyle()
+    }
+
+    func restyle() {
+        for t in tabs { if let p = t.pane { style(p, host: t.host.saved) } }
+        objectWillChange.send()
+    }
+
+    /// ⌘F: SwiftTerm's own find bar on the current terminal, which searches
+    /// the scrollback too.
+    func find(in tab: TerminalTab? = nil) {
+        guard let pane = (tab ?? active)?.pane else { return }
+        let item = NSMenuItem()
+        item.tag = NSTextFinder.Action.showFindInterface.rawValue
+        pane.window?.makeFirstResponder(pane)
+        pane.performTextFinderAction(item)
+    }
+
+    /// Snippets from the `.tunnels.toml` of projects added here.
+    var projectSnippets: [Snippet] { AppModel.shared.projects.compactMap(\.file).flatMap(\.snippets) }
+
+    /// What the current tab offers: the person's own, then its projects'
+    /// ones meant for this server (or any server).
+    var offeredSnippets: [Snippet] { current.map(offered) ?? snippets }
+
+    func offered(on tab: TerminalTab) -> [Snippet] {
+        Snippet.offered(own: snippets, projects: projectSnippets, host: tab.host.server.host)
+    }
+}
+
+/// SwiftTerm's local-process terminal, running ssh, watching its output
+/// for dev servers starting.
+final class TunnelsTerminalView: LocalProcessTerminalView {
+    // All on the main thread.
+    var onOutput: (@MainActor (String) -> Void)?
+    var onEnd: (@MainActor (Int32?) -> Void)?
+    var onTitle: (@MainActor (String) -> Void)?
+    var onFolder: (@MainActor (String?) -> Void)?
+    private lazy var relay = Relay(self)
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        processDelegate = relay
+    }
+
+    required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    /// SwiftTerm says the title and the folder to its delegate.
+    private final class Relay: LocalProcessTerminalViewDelegate {
+        weak var view: TunnelsTerminalView?
+        init(_ v: TunnelsTerminalView) { view = v }
+        func sizeChanged(source: LocalProcessTerminalView, newCols: Int, newRows: Int) {}
+        func processTerminated(source: TerminalView, exitCode: Int32?) {}
+        func setTerminalTitle(source: LocalProcessTerminalView, title: String) {
+            DispatchQueue.main.async { [weak view] in MainActor.assumeIsolated { view?.onTitle?(title) } }
+        }
+        func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {
+            DispatchQueue.main.async { [weak view] in MainActor.assumeIsolated { view?.onFolder?(directory) } }
+        }
+    }
+
+    /// The scroll bar shows only when there is something to scroll to.
+    private func showScroller() {
+        for case let bar as NSScroller in subviews { bar.alphaValue = canScroll ? 1 : 0 }
+    }
+
+    override func layout() {
+        super.layout()
+        showScroller()
+    }
+
+    override func dataReceived(slice: ArraySlice<UInt8>) {
+        super.dataReceived(slice: slice)
+        showScroller()
+        let text = String(decoding: slice, as: UTF8.self)
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onOutput?(text) } }
+    }
+
+    override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {
+        super.processTerminated(source, exitCode: exitCode)
+        // SwiftTerm passes on what waitpid gave, not the code itself.
+        let exitCode = exitCode.map(TabReconnect.exitCode(waitStatus:))
+        DispatchQueue.main.async { MainActor.assumeIsolated { self.onEnd?(exitCode) } }
+    }
+}

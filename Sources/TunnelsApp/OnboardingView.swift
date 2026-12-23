@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 import TunnelsCore
 
@@ -23,7 +24,7 @@ struct OnboardingView: View {
             steps
                 .frame(width: 240)
                 .frame(maxHeight: .infinity, alignment: .top)
-                .background(Color.primary.opacity(0.03))
+                .background(Tint.side)
             Divider()
             main
         }
@@ -33,9 +34,7 @@ struct OnboardingView: View {
 
     private var steps: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Image(systemName: "point.3.filled.connected.trianglepath.dotted")
-                .font(.system(size: 30))
-                .foregroundStyle(Color.accentColor)
+            Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56).accessibilityHidden(true)
                 .padding(.bottom, 4)
             step(1, "Bring your servers", active: true)
             step(2, "Make a tunnel", active: false)
@@ -54,7 +53,7 @@ struct OnboardingView: View {
             Text("\(n)")
                 .font(.callout.weight(.bold))
                 .frame(width: 26, height: 26)
-                .background(Circle().fill(active ? Color.accentColor : Color.primary.opacity(0.08)))
+                .background(Circle().fill(active ? Tint.blue : Color.primary.opacity(0.08)))
                 .foregroundStyle(active ? Color.white : Color.secondary)
             Text(title)
                 .font(.callout.weight(active ? .semibold : .regular))
@@ -114,7 +113,7 @@ struct OnboardingView: View {
             HStack(spacing: 12) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(on ? Color.accentColor : Color.secondary)
+                    .foregroundStyle(on ? Tint.blue : Color.secondary)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(h.alias).font(.body.weight(.semibold))
                     Text(h.detail).font(.caption).foregroundStyle(.secondary).lineLimit(2)
@@ -122,9 +121,9 @@ struct OnboardingView: View {
                 Spacer()
                 if h.jump { badge("Jump host", "arrow.triangle.branch", .blue) }
                 switch h.status {
-                case .ready: badge("Ready", "checkmark.circle.fill", .green)
-                case .passphrase: badge("Key has a passphrase", "key.fill", .orange)
-                case .noKey: badge("Needs a key", "exclamationmark.triangle.fill", .red)
+                case .ready: badge("Ready", "checkmark.circle.fill", Tint.green)
+                case .passphrase: badge("Key has a passphrase", "key.fill", Tint.amber)
+                case .noKey: badge("Needs a key", "exclamationmark.triangle.fill", Tint.red)
                 }
             }
             .padding(12)

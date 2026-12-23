@@ -38,9 +38,16 @@ enum Main {
 struct TunnelsApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var model = AppModel.shared
+    @StateObject private var presence = Presence.shared
+
+    /// SwiftUI writes this back while it updates the scenes. Storing the same
+    /// value again would publish a change and update them again, without end.
+    private var menuIcon: Binding<Bool> {
+        Binding(get: { presence.menuIcon }, set: { if $0 != presence.menuIcon { presence.menuIcon = $0 } })
+    }
 
     var body: some Scene {
-        MenuBarExtra {
+        MenuBarExtra(isInserted: menuIcon) {
             PanelView()
                 .environmentObject(model)
         } label: {
@@ -132,10 +139,15 @@ struct TunnelsApp: App {
         // tunnels:// links go to the app delegate; never open this window for one.
         .handlesExternalEvents(matching: [])
 
-        Window("Terminal", id: "terminal") {
-            TerminalWindow()
+        Window("Tunnels", id: "main") {
+            MainWindow()
+                .opensInFront()
                 .environmentObject(model)
         }
+        .handlesExternalEvents(matching: [])
+        .windowStyle(.hiddenTitleBar)
+        .defaultSize(width: 1280, height: 800)
+        .commands { AppCommands() }
 
         Window("AI agent", id: "agent-approval") {
             AgentApprovalView()
@@ -164,17 +176,9 @@ struct TunnelsApp: App {
                 .environmentObject(model)
         }
         .windowResizability(.contentSize)
-
-        Settings {
-            SettingsView()
-                .opensInFront()
-                .environmentObject(model)
-        }
     }
 }
 
-/// The menu bar icon. It is alive for the whole run, so it also hands the
-/// window opener to the model.
 struct MenuBarLabel: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var look = MenuBarLook.shared
@@ -184,7 +188,7 @@ struct MenuBarLabel: View {
         Image(nsImage: MenuBarIcon.image(model.iconStatus, dark: look.dark))
             .accessibilityLabel(model.iconStatus.accessibilityText)
             .onAppear {
-                model.labelAppeared(openWindow)
+                model.canOpenWindows(openWindow)
                 look.start()
             }
     }
@@ -192,10 +196,18 @@ struct MenuBarLabel: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
-        // No Dock icon (also set by LSUIElement in Info.plist).
-        NSApp.setActivationPolicy(.accessory)
-        // While a window is open, show in Cmd-Tab and the Dock.
-        MainActor.assumeIsolated { DockPresence.shared.start() }
+        // Started at login, Tunnels stays in the menu bar.
+        if let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication),
+           e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) {
+            MainActor.assumeIsolated { AppModel.shared.opensAtStart = false }
+        }
+        // The Dock icon, as chosen in Settings (LSUIElement in Info.plist
+        // keeps it from flashing by at login).
+        MainActor.assumeIsolated {
+            NSApp.setActivationPolicy(.accessory)
+            DockPresence.shared.start()
+            DockPresence.shared.update()
+        }
         // System, Light or Dark, as chosen in Settings.
         MainActor.assumeIsolated { Appearance.current.apply() }
         // Signed automatic updates, only in builds that carry a feed and key.
@@ -205,7 +217,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
         // child is stopped (applicationWillTerminate), not left running.
         stopSources = [SIGTERM, SIGINT, SIGHUP].map { sig in
-            signal(sig, SIG_IGN)
+            // Handled, not ignored: a program started from here would inherit
+            // that, and a session's ssh could then not be told to end.
+            signal(sig) { _ in }
             let s = DispatchSource.makeSignalSource(signal: sig, queue: .main)
             s.setEventHandler { MainActor.assumeIsolated { NSApp.terminate(nil) } }
             s.resume()
@@ -227,8 +241,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 
-    /// Right-click on the Dock icon (shown while a window is open): the
-    /// shells, a new tab, Quick connect, and the panel.
+    /// The Dock icon, or opening Tunnels again: its window.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows: Bool) -> Bool {
+        MainActor.assumeIsolated {
+            if !NSApp.windows.contains(where: DockPresence.isAppWindow) { AppModel.shared.show(.main(nil)); return false }
+            return true
+        }
+    }
+
+    /// Right-click on the Dock icon: the sessions, a new one, ⌘K, and the
+    /// tunnels.
     func applicationDockMenu(_ sender: NSApplication) -> NSMenu? {
         MainActor.assumeIsolated { DockMenu.make() }
     }
@@ -257,7 +279,7 @@ enum DockMenu {
         let model = AppModel.shared
         let rows = TerminalModel.shared.shellRows(limit: 5, recent: true)
         if !rows.isEmpty {
-            let title = NSMenuItem(title: "Shells", action: nil, keyEquivalent: "")
+            let title = NSMenuItem(title: "Sessions", action: nil, keyEquivalent: "")
             title.isEnabled = false
             menu.addItem(title)
             for r in rows {
@@ -267,10 +289,10 @@ enum DockMenu {
             }
             menu.addItem(.separator())
         }
-        menu.addItem(item("New tab…") { model.show(.quickConnect) })
-        menu.addItem(item("Quick connect…") { model.show(.quickConnect) })
+        menu.addItem(item("New session…") { model.show(.main(.terminal)) })
+        menu.addItem(item("Connect or find anything…") { model.show(.quickConnect) })
         menu.addItem(.separator())
-        menu.addItem(item("Show tunnels") { PanelOpener.toggle() })
+        menu.addItem(item("Show tunnels") { model.show(.main(.tunnels)) })
         return menu
     }
 }

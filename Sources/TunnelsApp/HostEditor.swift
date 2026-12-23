@@ -5,7 +5,7 @@ import SwiftUI
 import TunnelsCore
 
 // The host editor ("Hosts with every option" mockup): a panel on the right
-// of the Terminal window with the address, how to log in, and the session
+// of the Terminal page with the address, how to log in, and the session
 // options. Passwords are for terminal hosts only and live in the Mac's
 // Keychain; Tunnels never shows one again once saved.
 
@@ -91,15 +91,9 @@ enum Askpass {
 final class HostsModel: ObservableObject {
     static let shared = HostsModel()
 
-    enum Page: String, CaseIterable, Identifiable {
-        case hosts = "Hosts", keychain = "Keychain", snippets = "Snippets", knownHosts = "Known hosts"
-        var id: String { rawValue }
-    }
-
     @Published private(set) var hosts: [SavedHost] = SavedHostStore().load()
     @Published private(set) var identities: [SavedIdentity] = SavedIdentityStore().load()
     @Published private(set) var keys: [SSHKeyFile] = SSHKeys.list()
-    @Published var page: Page = .hosts
     /// The host in the editor panel (a copy until saved).
     @Published var draft: SavedHost?
     @Published var draftIsNew = false
@@ -129,9 +123,14 @@ final class HostsModel: ObservableObject {
     }
 
     func newHost(from quick: QuickHost? = nil) {
-        draftSource = nil
         let key = keys.first(where: { !$0.isSecurityKey })?.path ?? ""
-        draft = SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: key)
+        newHost(filled: SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: key))
+    }
+
+    /// A new host with what is already known of it, to check and save.
+    func newHost(filled h: SavedHost) {
+        draftSource = nil
+        draft = h
         draftIsNew = true
         draftPassword = ""
     }
@@ -410,7 +409,7 @@ struct HostEditorPanel: View {
             }
             .box()
             if usesIdentity {
-                Text("Uses the \(identityName) identity: \(resolved.user), \(resolved.auth.title.lowercased()). Change it in Keychain.")
+                Text("Uses the \(identityName) identity: \(resolved.user), \(resolved.auth.title.lowercased()). Change it in Keys.")
                     .font(.system(size: 12)).foregroundStyle(Look.dim)
             } else {
                 Segments(selection: $host.auth)
@@ -429,7 +428,7 @@ struct HostEditorPanel: View {
                     if shown.isEmpty { Text(host.auth == .securityKey ? "No security keys in ~/.ssh" : "No keys in ~/.ssh") }
                     Divider()
                     Button("Choose file…", action: chooseKeyFile)
-                    Button("Generate a key in Keychain…") { model.page = .keychain }
+                    Button("Generate a key in Keys…") { MainNav.shared.go(.keys) }
                 } label: {
                     HStack {
                         Text(host.identity.isEmpty ? "Choose a key" : (host.identity as NSString).lastPathComponent)
@@ -463,7 +462,7 @@ struct HostEditorPanel: View {
                     if let saved = model.host(host.id) { model.keySetup = saved }
                     else { problem = "Save the host first, then set up a key." }
                 }
-                .buttonStyle(.borderedProminent)
+                .buttonStyle(.pill(.primary, 28))
                 .controlSize(.small)
             }
             .padding(.horizontal, 10)
@@ -566,7 +565,7 @@ struct HostEditorPanel: View {
                       set: host.reattachMode != .off) { detail = .sessions }
             OptionRow(label: "Environment", value: host.environment.isEmpty ? "None" : host.environment.map(\.name).joined(separator: ", "),
                       set: !host.environment.isEmpty) { detail = .environment }
-            OptionRow(label: "Theme and font", value: "\(host.theme ?? "Same as Terminal") · \(host.fontSize.map { "\(Int($0)) pt" } ?? "default size")",
+            OptionRow(label: "Theme and font", value: "\(host.theme ?? "Same as in Settings") · \(host.fontSize.map { "\(Int($0)) pt" } ?? "default size")",
                       set: host.theme != nil || host.font != nil || host.fontSize != nil) { detail = .look }
             OptionRow(label: "Keep alive · Backspace · Charset",
                       value: "\(host.keepAlive) s · \(host.backspace == .delete ? "Default" : "^H") · \(host.charset)",
@@ -592,17 +591,18 @@ struct HostEditorPanel: View {
                 } else if let src = model.draftSource {
                     Button("Save") { save(connect: false) }
                     Button("Connect") { model.cancel(); TerminalModel.shared.open(src) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.pill(.primary, 28))
                         .keyboardShortcut(.defaultAction)
                 } else {
                     Button("Save") { save(connect: false) }
                 }
                 if model.draftSource == nil || model.draftSource?.saved == nil {
                     Button("Save and connect") { save(connect: true) }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(.pill(.primary, 28))
                         .keyboardShortcut(.defaultAction)
                 }
             }
+            .buttonStyle(.pill(.soft, 28))
             .fixedSize(horizontal: false, vertical: true)
             .lineLimit(1)
         }
@@ -618,50 +618,43 @@ struct HostEditorPanel: View {
     }
 }
 
-/// The mockup's colours for the Terminal window's panels, with a light
-/// version of each so the window follows Appearance (System, Light, Dark).
+/// The host editor's and the key page's names for the app's colours.
 enum Look {
-    private static func pair(_ dark: (Double, Double, Double), _ light: (Double, Double, Double)) -> Color {
-        Color(nsColor: NSColor(name: nil) { a in
-            let d = a.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
-            let c = d ? dark : light
-            return NSColor(srgbRed: c.0, green: c.1, blue: c.2, alpha: 1)
-        })
-    }
-    static let window = pair((0.110, 0.114, 0.125), (0.965, 0.965, 0.973))   // #1c1d20
-    static let panel = pair((0.133, 0.137, 0.153), (0.945, 0.945, 0.953))    // #222327
-    static let sidebar = pair((0.125, 0.129, 0.141), (0.961, 0.961, 0.969))  // #202124
-    static let card = pair((0.165, 0.169, 0.188), (1, 1, 1))                 // #2a2b30
-    static let field = pair((0.102, 0.106, 0.118), (0.976, 0.976, 0.980))   // #1a1b1e
-    static let edge = pair((0.267, 0.275, 0.298), (0.80, 0.80, 0.82))       // #44464c
-    static let line = pair((0.23, 0.23, 0.25), (0.88, 0.88, 0.90))
-    static let text = pair((0.925, 0.925, 0.941), (0.11, 0.11, 0.12))
-    static let soft = pair((0.77, 0.78, 0.80), (0.27, 0.28, 0.30))
-    static let dim = pair((0.639, 0.647, 0.671), (0.42, 0.43, 0.46))        // #a3a5ab
-    static let green = pair((0.56, 0.88, 0.64), (0.10, 0.50, 0.24))         // #8fe0a4
-    static let amber = pair((0.91, 0.77, 0.42), (0.62, 0.42, 0.0))
-    static let red = pair((1.0, 0.61, 0.58), (0.75, 0.15, 0.13))
-    static let blue = Color(red: 0.184, green: 0.435, blue: 0.871)           // #2f6fde
-    static let selected = pair((0.165, 0.227, 0.333), (0.86, 0.91, 0.99))
-    static let selectedEdge = pair((0.24, 0.36, 0.54), (0.55, 0.69, 0.93))
-    static let banner = pair((0.14, 0.20, 0.31), (0.90, 0.94, 1.0))
-    static let bannerText = pair((0.81, 0.88, 1.0), (0.10, 0.22, 0.45))
+    static let window = Tint.window
+    static let panel = Tint.side
+    static let card = Tint.card
+    static let field = Tint.window
+    static let edge = Tint.edge
+    static let line = Tint.line
+    static let text = Tint.text
+    static let soft = Tint.text
+    static let dim = Tint.dim
+    static let green = Tint.green
+    static let amber = Tint.amber
+    static let red = Tint.red
+    static let blue = Tint.blue
+    static let selected = Tint.selected
+    static let selectedEdge = Tint.blue
+    static let banner = Tint.blueBack
+    static let bannerText = Tint.blueText
 }
 
-/// System, Light or Dark for Tunnels' windows (Settings › General, and Aa
-/// in the terminal).
+/// How the app looks (Settings › Appearance): like the Mac, light or dark.
+/// The terminal's theme is a setting of its own and never changes this.
 enum Appearance: String, CaseIterable, Identifiable {
     case system, light, dark
     var id: String { rawValue }
-    var title: String { self == .system ? "System" : self == .light ? "Light" : "Dark" }
-    var scheme: ColorScheme? { self == .system ? nil : self == .light ? .light : .dark }
-    static let key = "appearance"
+    var title: String { self == .system ? "Match the Mac" : self == .light ? "Light" : "Dark" }
+    /// Before Tunnels 3 the terminal's own menu changed this too, under
+    /// another name, so a dark terminal left the whole app dark. That choice
+    /// isn't carried over: the app matches the Mac until you choose here.
+    static let key = "look"
 
     static var current: Appearance {
         Appearance(rawValue: UserDefaults.standard.string(forKey: key) ?? "") ?? .system
     }
 
-    /// Every window of Tunnels, the panel included.
+    /// Every window of Tunnels, the menu included.
     @MainActor func apply() {
         NSApp.appearance = self == .system ? nil : NSAppearance(named: self == .light ? .aqua : .darkAqua)
     }
@@ -674,7 +667,7 @@ struct Card<Content: View>: View {
         VStack(alignment: .leading, spacing: 8) { content }
             .padding(12)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Look.card, in: RoundedRectangle(cornerRadius: 10))
+            .whiteCard(12)
     }
 }
 
@@ -847,14 +840,14 @@ private struct DetailSheet: View {
                 Text("%h is the server and %p its port.").font(.caption).foregroundStyle(.secondary)
             }
             if !host.jumps.isEmpty && proxyKind != 0 {
-                Text("Choosing a proxy removes the jump hosts.").font(.caption).foregroundStyle(.orange)
+                Text("Choosing a proxy removes the jump hosts.").font(.caption).foregroundStyle(Tint.amber)
             }
         case .forwarding:
             Text("Agent forwarding").font(.headline)
             Toggle("Forward my ssh agent to this server", isOn: $host.agentForwarding)
             Label("While you're connected, anyone with root on this server can use your keys to log in elsewhere as you. Turn it on only for servers you trust, and prefer a jump host when you can.",
                   systemImage: "exclamationmark.triangle")
-                .font(.caption).foregroundStyle(.orange)
+                .font(.caption).foregroundStyle(Tint.amber)
         case .snippet:
             Text("Startup snippet").font(.headline)
             Text("Typed once the shell is up. A snippet that asks first still asks.").font(.caption).foregroundStyle(.secondary)
@@ -886,16 +879,16 @@ private struct DetailSheet: View {
         case .look:
             Text("Theme and font").font(.headline)
             Picker("Theme", selection: $host.theme) {
-                Text("Same as Terminal").tag(String?.none)
+                Text("Same as in Settings").tag(String?.none)
                 ForEach(TerminalTheme.all, id: \.name) { t in Text(t.name).tag(String?.some(t.name)) }
             }
             Picker("Font", selection: $host.font) {
-                Text("Same as Terminal").tag(String?.none)
+                Text("Same as in Settings").tag(String?.none)
                 ForEach(terminal.monospacedFonts, id: \.self) { f in Text(f).tag(String?.some(f)) }
             }
             Stepper(value: Binding(get: { host.fontSize ?? terminal.fontSize }, set: { host.fontSize = $0 }),
                     in: TerminalFont.sizes, step: 1) {
-                Text("Size: \(Int(host.fontSize ?? terminal.fontSize)) pt" + (host.fontSize == nil ? " (Terminal's)" : ""))
+                Text("Size: \(Int(host.fontSize ?? terminal.fontSize)) pt" + (host.fontSize == nil ? " (from Settings)" : ""))
             }
             Text("Tip: a red theme for production servers makes them hard to mistake.").font(.caption).foregroundStyle(.secondary)
         case .advanced:
