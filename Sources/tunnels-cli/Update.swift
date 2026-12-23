@@ -181,6 +181,21 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         return problem("The download's SHA-256 does not match its .sha256 file. Nothing changed.")
     }
     print("Checksum OK.")
+    if !UpdateCheck.releaseKey.isEmpty {
+        // The checksum comes from the same place as the download; the
+        // signature is made with a key GitHub never has.
+        guard let keygen = Spawn.which("ssh-keygen") else { return problem("Checking the download's signature needs ssh-keygen (openssh-client).") }
+        guard runAttached(curl, ["-fsSL", "-o", "\(tmp)/\(asset).sig", "\(base)/\(asset).sig"]) == 0 else {
+            return problem("This release isn't signed yet, so it can't be checked. Nothing changed. Try again later.")
+        }
+        do { try "\(UpdateCheck.releaseSigner) \(UpdateCheck.releaseKey)\n".write(toFile: "\(tmp)/signers", atomically: true, encoding: .utf8) }
+        catch { return problem("Could not check the download's signature. Nothing changed.") }
+        guard Spawn.run("/bin/sh", ["-c", "cd \"$0\" && \"$1\" -Y verify -f signers -I \"$3\" -n \"$4\" -s \"$2.sig\" <\"$2\"", tmp, keygen, asset,
+                                    UpdateCheck.releaseSigner, UpdateCheck.releaseNamespace])?.status == 0 else {
+            return problem("The download's signature is not from Tunnels. Nothing changed.")
+        }
+        print("Signature OK.")
+    }
 
     let file = "\(tmp)/\(asset)"
     let pluginDir = (env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory() + "/.config")

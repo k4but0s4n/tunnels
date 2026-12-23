@@ -9,6 +9,36 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.0.1] - 2026-12-22
+
+A security release: it fixes what a full review of 3.0.0 found. Please update.
+You don't have to do anything by hand afterwards.
+
+### Security
+
+- **Files, Edit**: a file from the server always opens in a text editor
+  (TextEdit when no code editor is installed) and can never run. A server
+  can't choose a name that puts the copy anywhere else.
+- **Terminal and Files** go over an open connection only when it takes the
+  same way to the server (jump hosts and proxy) and uses the same login. A
+  host with another key or a password now logs in by itself, which counts
+  toward the login limit.
+- **AI agents**: on a Mac only Tunnels' window can allow a request; on Linux
+  `tunnels agents allow` asks you to type yes. The guide now says what an
+  agent that can run commands can do.
+- **Requests**: `tunnels requests` and the agents' `list_requests` write out
+  control characters instead of passing them on.
+- **Shares**: at most 200 connections at once, a time limit for a whole
+  request head, and someone's wrong guesses no longer lock out a visitor who
+  is already in. Requests with two different lengths are refused.
+- **Project files**: you see the values of `env` before you approve, and a
+  file can't set `PATH`, `BASH_ENV`, `LD_…` or `DYLD_…`.
+- **Export** leaves share passwords out; importing gives the share a new one.
+- Every file Tunnels keeps is readable only by you.
+- An address or user name that ssh could read as an option is refused.
+- **Privacy and security** in the guide now says what Tunnels doesn't trust,
+  and what the check of a Linux download does and doesn't show.
+
 ## [3.0.0] - 2026-12-22
 
 Tunnels for the Mac is now a full app, not only a menu.
@@ -667,7 +697,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.0.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.0.1...HEAD
+[3.0.1]: https://github.com/k4but0s4n/tunnels/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/k4but0s4n/tunnels/compare/v2.2.0...v3.0.0
 [2.2.0]: https://github.com/k4but0s4n/tunnels/compare/v2.1.0...v2.2.0
 [2.1.0]: https://github.com/k4but0s4n/tunnels/compare/v2.0.0...v2.1.0

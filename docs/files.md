@@ -7,7 +7,8 @@ All of Tunnels' files are in one folder:
 ~/.config/tunnels/                         on Linux ($XDG_CONFIG_HOME/tunnels)
 ```
 
-The folder can be read only by you (mode 700).
+The folder can be read only by you (mode 700), and so can each file in it
+(mode 600).
 
 | File | What it is |
 | --- | --- |
@@ -107,7 +108,8 @@ You can edit the file by hand while Tunnels is closed.
 list in the same format, with every tunnel set to not paused. **Import…** adds
 tunnels from such a file, with new ids so that they never clash with the
 tunnels you have. The file holds key paths, not keys, so the keys must be at
-the same paths on the other Mac.
+the same paths on the other Mac. A share's password is left out; importing
+gives that share a new password, which you find in its details.
 
 ## Things Tunnels reads, and rarely writes
 

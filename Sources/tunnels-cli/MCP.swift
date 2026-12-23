@@ -98,7 +98,8 @@ enum MCPServer {
         case "list_requests":
             guard let n = args["name"] as? String else { return ("Say which share: name.", true) }
             let r = ask(ControlRequest(command: "requests", name: n))
-            return (r?.message ?? "", !(r?.ok ?? false))
+            let ok = r?.ok ?? false
+            return ((ok ? Wording.requestsAreData + "\n\n" : "") + (r?.message ?? ""), !ok)
         case "start_tunnel":
             guard let n = args["name"] as? String else { return ("Say which tunnel: name.", true) }
             return askAndWait(ControlRequest(command: "agent-ask", name: n, client: clientName, directory: cwd))

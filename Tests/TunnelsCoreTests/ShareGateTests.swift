@@ -56,6 +56,7 @@ final class Client {
     let reader: SocketReader
     init?(_ port: Int) {
         guard let fd = DemandRelay.connectLocal(port: port) else { return nil }
+        DemandRelay.noSigPipe(fd) // writing after the gate hangs up must fail, not end the tests
         self.fd = fd
         reader = SocketReader(fd)
         reader.setTimeout(5)
@@ -105,6 +106,57 @@ final class ShareGateTests: XCTestCase {
         t += 61
         XCTAssertEqual(g.check("right-one"), .ok)
         for _ in 0..<5 { XCTAssertEqual(g.check(nil), .ask, "no password at all is not a wrong try") }
+    }
+
+    func testGuessesDontLockOutSomeoneWhoIsAlreadyIn() {
+        let g = ShareGate(password: "right-one", targetPort: 1)
+        g.maxFailures = 3
+        XCTAssertEqual(g.check("right-one", visitor: "friend"), .ok)
+        for _ in 0..<3 { XCTAssertEqual(g.check("wrong", visitor: "stranger"), .ask) }
+        XCTAssertEqual(g.check("right-one", visitor: "friend"), .ok)
+        XCTAssertEqual(g.check("right-one", visitor: "stranger"), .tooMany, "no more guesses, right or wrong")
+        XCTAssertEqual(g.check("wrong", visitor: "friend"), .tooMany)
+        XCTAssertEqual(g.check("right-one", visitor: "friend"), .tooMany, "one wrong guess ends it")
+        let head = HTTPHead.parse(Data("GET / HTTP/1.1\r\nUser-Agent: x".utf8))!
+        XCTAssertNil(ShareGate.visitor(head), "nobody in front says who it is")
+    }
+
+    func testAmbiguousLengths() {
+        func bad(_ h: String) -> Bool { HTTPHead.parse(Data("POST / HTTP/1.1\r\n\(h)".utf8))!.hasAmbiguousLength }
+        for h in ["Content-Length: 5\r\nContent-Length: 6", "Content-Length: 5\r\nTransfer-Encoding: chunked", "Content-Length: +5",
+                  "Content-Length: 5, 5", "Content-Length: -1", "Transfer-Encoding: identity", "Transfer-Encoding: chunked, gzip",
+                  "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked", "X: a\nContent-Length: 5"] {
+            XCTAssertTrue(bad(h), h)
+        }
+        for h in ["Host: x", "Content-Length: 0", "Content-Length: 5\r\nContent-Length: 5", "Transfer-Encoding: Chunked",
+                  "Transfer-Encoding: gzip, chunked"] {
+            XCTAssertFalse(bad(h), h)
+        }
+    }
+
+    func testLimitsOnTheRealGate() throws {
+        let server = EchoHTTPServer()
+        defer { server.stop() }
+        let g = ShareGate(password: nil, targetPort: server.port)
+        g.maxConnections = 1
+        g.headTimeout = 0.6
+        try g.start()
+        defer { g.stop() }
+        // One byte at a time doesn't keep the connection past the limit.
+        let slow = try XCTUnwrap(Client(g.port))
+        Wire.write(slow.fd, Data("G".utf8))
+        usleep(100_000)
+        let extra = try XCTUnwrap(Client(g.port))
+        XCTAssertEqual(extra.reader.readHead().flatMap(HTTPHead.parse)?.status, 503)
+        let start = Date()
+        for _ in 0..<5 { usleep(200_000); Wire.write(slow.fd, Data("E".utf8)) }
+        XCTAssertNil(slow.reader.readHead())
+        XCTAssertLessThan(Date().timeIntervalSince(start), 3)
+        var last = 0
+        waitUntil(3, "free again") { last = Client(g.port)?.send("GET", "/").0 ?? 0; return last == 200 }
+        let odd = try XCTUnwrap(Client(g.port))
+        XCTAssertEqual(odd.send("POST", "/", ["Content-Length: 1", "Transfer-Encoding: chunked"]).0, 400)
+        XCTAssertEqual(server.heads.map(\.target), ["/"], "never reached the port")
     }
 
     func testPasswordChangesForTheNextRequest() {
@@ -300,6 +352,15 @@ final class ShareGateTests: XCTestCase {
         ]
         XCTAssertEqual(ShareInspector.listing(list, timeZone: TimeZone(identifier: "UTC")!),
                        "01:00:00  POST    500    212 ms  /hook\n01:00:05  GET     401      0 ms  /  (no or wrong password)")
+    }
+
+    func testListingIsSafeToPrint() {
+        let e = ShareInspector.Exchange(time: Date(), method: "G\u{1B}[2J", path: "/\u{1B}]52;c;eA==\u{7}\u{202E}" + String(repeating: "a", count: 500),
+                                        requestHeaders: [], requestBody: Data(), status: 401, refused: true)
+        let s = ShareInspector.listing([e])
+        XCTAssertFalse(SafeText.hasInvisible(s), s)
+        XCTAssertTrue(s.contains("/\\u{1B}]52;c;eA==\\u{7}\\u{202E}aaa"), s)
+        XCTAssertLessThan(s.count, 420)
     }
 
     func testCurlAndWire() {

@@ -10,6 +10,13 @@ import Foundation
 /// releases page.
 public enum UpdateCheck {
     public static let repository = "k4but0s4n/tunnels"
+    /// The public half of the key that signs the Linux downloads (one
+    /// "ssh-ed25519 AAAA…" line, the same as `release_key` in linux/get.sh).
+    /// Once it is set, `tunnels update` installs nothing without a good
+    /// signature. Empty until the key is made: see docs/releasing.md.
+    public static let releaseKey = ""
+    public static let releaseSigner = "release@tunnels"
+    public static let releaseNamespace = "tunnels-release"
     public static var latestURL: URL { URL(string: "https://github.com/\(repository)/releases/latest")! }
     /// How often the services check, at most.
     public static let interval: TimeInterval = 24 * 3600
@@ -114,8 +121,7 @@ public struct UpdateState: Codable, Equatable, Sendable {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try? enc.encode(self).write(to: url, options: .atomic)
+        if let d = try? enc.encode(self) { try? AppPaths.writePrivate(d, to: url) }
     }
 
     public func due(now: Date = Date()) -> Bool {

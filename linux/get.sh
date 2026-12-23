@@ -12,6 +12,10 @@
 set -eu
 
 repo=k4but0s4n/tunnels
+# The public half of the key that signs the downloads, the same as releaseKey
+# in Sources/TunnelsCore/UpdateCheck.swift. Once set, nothing unsigned is
+# installed. Empty until the key is made: see docs/releasing.md.
+release_key=""
 case $(uname -m) in
 x86_64 | amd64) arch=x86_64 ;;
 aarch64 | arm64) arch=aarch64 ;;
@@ -39,5 +43,12 @@ echo "Downloading Tunnels $version for $arch…"
 curl -fsSL -o "$tmp/$name.tar.gz" "$base/$name.tar.gz"
 curl -fsSL -o "$tmp/$name.tar.gz.sha256" "$base/$name.tar.gz.sha256"
 (cd "$tmp" && sha256sum -c --quiet "$name.tar.gz.sha256") || { echo "The download's checksum does not match; nothing was installed." >&2; exit 1; }
+if [ -n "$release_key" ]; then
+  command -v ssh-keygen >/dev/null || { echo "get.sh needs ssh-keygen (openssh-client) to check the signature." >&2; exit 1; }
+  curl -fsSL -o "$tmp/$name.tar.gz.sig" "$base/$name.tar.gz.sig" || { echo "This release isn't signed yet; nothing was installed." >&2; exit 1; }
+  printf 'release@tunnels %s\n' "$release_key" >"$tmp/signers"
+  ssh-keygen -Y verify -f "$tmp/signers" -I release@tunnels -n tunnels-release -s "$tmp/$name.tar.gz.sig" <"$tmp/$name.tar.gz" >/dev/null ||
+    { echo "The download's signature is not from Tunnels; nothing was installed." >&2; exit 1; }
+fi
 tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
 "$tmp/$name/install.sh" "$@"

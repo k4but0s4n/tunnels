@@ -35,6 +35,33 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(reuse.last, "tmux new -A -s dev")
     }
 
+    /// The same private address behind two jump hosts is two servers: they
+    /// never share a connection.
+    func testASharedConnectionIsForOneRouteAndLogin() {
+        let b = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: "/tmp/cm")
+        let direct = t("a", host: "10.0.0.5")
+        var viaA = direct, viaB = direct, twoHops = direct, otherKey = direct
+        viaA.jump = JumpHost(host: "bastion-a.example.com", user: "ops", keyPath: "/k/id")
+        viaB.jump = JumpHost(host: "bastion-b.example.com", user: "ops", keyPath: "/k/id")
+        twoHops.jump = viaA.jump
+        twoHops.viaJumps = [viaB.jump!]
+        otherKey.keyPath = "/k/other"
+        let paths = [direct, viaA, viaB, twoHops, otherKey].map { b.terminalControlPath(for: $0)! }
+        XCTAssertEqual(Set(paths).count, 5)
+        XCTAssertTrue(paths.allSatisfy { $0.count == paths[0].count && $0.hasPrefix("/tmp/cm/t") })
+        var saved = SavedHost(host: "10.0.0.5", user: "deploy", identity: "/k/id")
+        XCTAssertEqual(saved.server.connectionIdentity(saved: saved), direct.connectionIdentity(), "a host saved from the tunnel")
+        saved.proxy = .socks5(host: "127.0.0.1", port: 1080)
+        XCTAssertNotEqual(saved.server.connectionIdentity(saved: saved), direct.connectionIdentity())
+        saved.proxy = nil
+        saved.auth = .password
+        XCTAssertNotEqual(saved.server.connectionIdentity(saved: saved), direct.connectionIdentity())
+        var home = direct
+        home.keyPath = "~/.ssh/id"
+        otherKey.keyPath = NSHomeDirectory() + "/.ssh/id"
+        XCTAssertEqual(home.connectionIdentity(), otherKey.connectionIdentity(), "~ is the same key")
+    }
+
     func testHostListGroupsAndRecentsAndSearch() {
         let staging = t("staging", host: "staging.acme.dev", group: "Acme web")
         let db = t("Staging DB", host: "staging.acme.dev", group: "Acme web") // same server: listed once
@@ -112,6 +139,39 @@ final class RemoteFilesTests: XCTestCase {
         XCTAssertEqual(files[1].modified, "Dec 21 12:01")
         XCTAssertTrue(files[3].isLink)
         XCTAssertEqual(files[3].modified, "Dec 10 2025")
+    }
+
+    /// The server writes the listing, so a name can't lead out of the folder
+    /// a copy goes to.
+    func testHostileNamesAreNotListed() {
+        let text = """
+        -rw-r--r--    1 u   u   10 Dec 18 10:02 ../../../.zshrc/
+        -rw-r--r--    1 u   u   10 Dec 18 10:02 ../../evil
+        -rw-r--r--    1 u   u   10 Dec 18 10:02 a/..
+        -rw-r--r--    1 u   u   10 Dec 18 10:02 bell\u{7}
+        -rw-r--r--    1 u   u   10 Dec 18 10:02 ..notes
+        """
+        XCTAssertEqual(RemoteFiles.parseListing(text).map(\.name).sorted(), ["..notes", "evil"])
+        let dir = URL(fileURLWithPath: "/tmp/tunnels-edit-1")
+        XCTAssertEqual(RemoteFiles.localCopy(of: "a b.txt", in: dir)?.path, "/tmp/tunnels-edit-1/a b.txt")
+        for n in ["", ".", "..", "../x", "../../x/", "/etc/passwd", "x/", "a\nb", "a\0b"] {
+            XCTAssertNil(RemoteFiles.localCopy(of: n, in: dir), n)
+        }
+    }
+
+    func testAnEditedCopyIsNeverExecutable() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let f = dir.appendingPathComponent("notes.command")
+        try "#!/bin/sh\n".write(to: f, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: f.path)
+        XCTAssertTrue(EditCopy.makeEditable(f))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: f.path)[.posixPermissions] as? Int, 0o600)
+        let link = dir.appendingPathComponent("link")
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: f)
+        XCTAssertFalse(EditCopy.makeEditable(link))
+        XCTAssertFalse(EditCopy.makeEditable(dir))
     }
 
     func testPathsAndQuoting() {

@@ -249,6 +249,22 @@ func shareThroughRelay(_ args: [String]) -> Never {
     fail("\(relay.name) didn't give an address within 45 seconds. See: tunnels log \"\(share.name)\"")
 }
 
+/// Shows what an AI agent asks for and has the person type yes, in a
+/// terminal: the command alone, as an agent would run it, isn't an answer.
+func confirmAgent(_ id: String) {
+    guard isatty(0) == 1, isatty(1) == 1 else { fail("Only you can allow this. Run tunnels agents allow \(id) in a terminal yourself.") }
+    guard let r = ask(ControlRequest(command: "agents")) else { requireRunning("an answer") }
+    let lines = (r.message ?? "").components(separatedBy: "\n")
+    guard id.count >= 6, let i = lines.firstIndex(where: { l in
+        let shown = l.prefix(8).lowercased()
+        return shown.count == 8 && id.lowercased().hasPrefix(shown.prefix(id.count))
+    }) else { fail("That request isn't waiting any more.") }
+    print(lines[i...].prefix(2).joined(separator: "\n"))
+    print("Allow it? Type yes: ", terminator: "")
+    fflush(stdout)
+    guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Not allowed."); exit(1) }
+}
+
 /// The project file near this folder, approved by the person (asking once,
 /// and again when it changed). Exits when there is none or they say no.
 func approvedProject(askIfNeeded: Bool) -> ProjectFile {
@@ -843,6 +859,9 @@ case "agents":
     // tunnels agents [allow|always|deny ID]: AI agents waiting for an answer.
     if args.count == 2, ["allow", "once", "always", "deny"].contains(args[0]) {
         let answer = args[0] == "allow" ? "once" : args[0]
+        #if !os(macOS)
+        if answer != "deny" { confirmAgent(args[1]) }
+        #endif
         guard let r = ask(ControlRequest(command: "agent-answer", name: args[1], answer: answer)) else { requireRunning("an answer") }
         finish(r)
     }
@@ -852,7 +871,13 @@ case "agents":
     }
     guard let r = ask(ControlRequest(command: "agents")) else { requireRunning("the list") }
     print(r.message ?? "")
-    if r.message?.contains("wants to") == true { print("\nAnswer with: tunnels agents allow|always|deny ID") }
+    if r.message?.contains("wants to") == true {
+        #if os(macOS)
+        print("\nAnswer in the window Tunnels opened, or say no with: tunnels agents deny ID")
+        #else
+        print("\nAnswer with: tunnels agents allow|always|deny ID")
+        #endif
+    }
     exit(0)
 
 case "project":

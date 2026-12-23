@@ -127,6 +127,9 @@ public struct ProjectFile: Equatable, Sendable {
                     guard k.range(of: "^[A-Za-z_][A-Za-z0-9_]*$", options: .regularExpression) != nil else {
                         throw ParseError.entry(n, "\(k) isn't a valid variable name.")
                     }
+                    if Self.isLoaderVariable(k) {
+                        throw ParseError.entry(n, "env can't set \(k): it changes which programs run. Set it in your own shell if you need it.")
+                    }
                     // {port}: this tunnel's port on this computer.
                     env[k] = firstLocal.map { s.replacingOccurrences(of: "{port}", with: String($0)) } ?? s
                 }
@@ -269,11 +272,25 @@ public struct ProjectFile: Equatable, Sendable {
     public var summary: [String] {
         entries.map { e in
             let fw = e.forwards.map { Wording.describe($0) }.joined(separator: ", ")
-            let env = e.env.keys.sorted().joined(separator: ", ")
-            return "\(e.name): \(e.user.isEmpty ? "" : e.user + "@")\(e.host)\(e.port == 22 ? "" : ":\(e.port)") · \(fw)"
+            let env = e.env.keys.sorted().map { "\($0)=\(e.env[$0]!)" + (Self.changesPrograms($0) ? " (changes how programs run)" : "") }
+                .joined(separator: ", ")
+            return SafeText.line("\(e.name): \(e.user.isEmpty ? "" : e.user + "@")\(e.host)\(e.port == 22 ? "" : ":\(e.port)") · \(fw)"
                 + (e.key.map { " · key \($0) if you have it" } ?? "")
-                + (env.isEmpty ? "" : " · sets \(env)")
+                + (env.isEmpty ? "" : " · sets \(env)"))
         }
+    }
+
+    /// Variables that decide which program or library runs: a project file
+    /// may not set them.
+    static func isLoaderVariable(_ name: String) -> Bool {
+        name == "PATH" || name == "BASH_ENV" || name.hasPrefix("LD_") || name.hasPrefix("DYLD_")
+    }
+
+    /// Variables that make common programs load or run something else. They
+    /// have honest uses, so the person sees them pointed out.
+    static func changesPrograms(_ name: String) -> Bool {
+        ["NODE_OPTIONS", "NODE_PATH", "PYTHONPATH", "PYTHONSTARTUP", "PYTHONHOME", "PERL5OPT", "PERL5LIB", "RUBYOPT", "RUBYLIB",
+         "JAVA_TOOL_OPTIONS", "GIT_SSH_COMMAND", "GIT_SSH", "SHELL", "EDITOR", "VISUAL", "PAGER", "ZDOTDIR"].contains(name)
     }
 }
 
@@ -303,11 +320,10 @@ public struct ProjectApprovals: Codable, Equatable, Sendable {
     }
 
     public func save(to url: URL = file) throws {
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         enc.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try enc.encode(self).write(to: url, options: .atomic)
+        try AppPaths.writePrivate(try enc.encode(self), to: url)
     }
 }
 

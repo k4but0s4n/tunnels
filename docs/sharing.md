@@ -128,13 +128,23 @@ a Copy button.
 - Tunnels checks it on this computer, on every request, before anything
   reaches your port, and takes it out of the request, so your app never sees
   it.
-- After 20 wrong passwords in a minute, every visitor waits a minute.
+- After 20 wrong passwords in a minute, new visitors wait a minute. Someone
+  who already gave the right password through your web server or a relay can
+  go on, unless they get it wrong.
 - A webhook sender can put it in the address:
   `https://any:PASSWORD@4f2a9c.lhr.life/hook`.
 - Changing the password applies to the next visitor at once. The share stays
   up, and a relay share keeps its address.
 - The password is saved with the share in Tunnels' settings file, in plain
-  text: it's made to be handed out, so don't reuse a real password.
+  text: it's made to be handed out, so don't reuse a real password. The file
+  can be read only by you. **Export** leaves the password out, and importing
+  the list gives the share a new one.
+
+### Limits on visitors
+
+A share takes at most 200 connections at once; the next visitor is asked to try again in a moment (503).
+A visitor has to send the start of a request within a time limit, and a
+request that gives its length in two different ways is refused (400).
 
 ## Requests to a share (webhook inspector)
 
@@ -158,6 +168,9 @@ that share without restarting it.
 - The last 200 requests are kept, in memory only, and only the first 256 KB of
   each body. Authorization, cookies, and signature or token headers are
   shown masked.
+- Anyone who has the address can send a request, so treat what's in the list
+  as text from a stranger. `tunnels requests` writes out control characters
+  instead of passing them on to your terminal.
 
 ## Quick share (⌃⌥S)
 

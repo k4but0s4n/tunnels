@@ -29,6 +29,10 @@ For example:
 - A way to make Tunnels accept a changed or unknown host key.
 - Another local user being able to control Tunnels, or read its list.
 - Tunnels storing or logging a passphrase, password or private key.
+- A file or a name from a server running a program on your computer, or being
+  written outside its folder.
+- An AI agent answering Tunnels' question for you through Tunnels' own tools.
+- A way past a share's password.
 - Command or option injection through a tunnel's fields, `~/.ssh/config`, or
   an imported list.
 

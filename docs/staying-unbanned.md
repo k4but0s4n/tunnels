@@ -56,7 +56,10 @@ its job. Relay shares don't share their connection.
 ### Terminal sessions
 
 A terminal session (on the Mac) follows the same rules. It goes over a running
-tunnel's connection when there is one; otherwise the first session on a
+tunnel's connection when there is one that logs in the same way: the same user,
+server and port, the same key, agent or password, and the same jump hosts and
+proxy. A host that differs in any of these makes its own login, which counts
+toward the limit. Without a connection to use, the first session on a
 server logs in, once, and the others go over its connection. That holds when
 several open or reconnect together, after sleep for example: one logs in and
 the others wait for it. If that login fails, they don't try too. Closing the

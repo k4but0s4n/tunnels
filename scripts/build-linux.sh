@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ ${1:-} == --docker ]]; then
-  exec docker run --rm -v "$PWD":/w -w /w swift:6.0-focal scripts/build-linux.sh
+  exec docker run --rm -v "$PWD":/w -w /w swift:6.0-focal@sha256:15e5e7926b465d58efef5870e67fffe30b68c8c3b7f79f83d3b383e1db74bb07 scripts/build-linux.sh
 fi
 
 version=$(cat VERSION)
@@ -16,6 +16,11 @@ arch=$(uname -m)
 name="tunnels-$version-linux-$arch"
 out="build/$name"
 
+# The Linux build has no dependencies, so SwiftPM removes Package.resolved,
+# which the Mac build needs. Put it back afterwards.
+saved=$(mktemp)
+cp -p Package.resolved "$saved"
+trap 'cp -p "$saved" Package.resolved; rm -f "$saved"' EXIT
 swift build -c release --static-swift-stdlib -Xswiftc -suppress-warnings
 rm -rf "$out"
 mkdir -p "$out/bin"

@@ -330,8 +330,7 @@ public struct SnippetStore: Sendable {
     public func save(_ list: [Snippet]) throws {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try e.encode(list).write(to: url, options: .atomic)
+        try AppPaths.writePrivate(try e.encode(list), to: url)
     }
 }
 
@@ -354,7 +353,6 @@ public struct TerminalRecents: Sendable {
     public func load() -> [String] { entries().map(\.id) }
     public func add(_ id: String, at: Date = Date()) {
         let list = [Entry(id: id, at: at)] + entries().filter { $0.id != id }
-        try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
         write(list)
     }
 
@@ -366,7 +364,7 @@ public struct TerminalRecents: Sendable {
     }
 
     private func write(_ list: [Entry]) {
-        try? JSONEncoder().encode(Array(list.prefix(20))).write(to: url, options: .atomic)
+        if let d = try? JSONEncoder().encode(Array(list.prefix(20))) { try? AppPaths.writePrivate(d, to: url) }
     }
 }
 

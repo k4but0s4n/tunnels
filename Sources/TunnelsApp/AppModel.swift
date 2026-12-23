@@ -75,6 +75,7 @@ final class AppModel: ObservableObject {
         supervisor = Supervisor(pidFile: AppPaths.pidFile)
         manager = TunnelManager(supervisor: supervisor)
         manager.localNames = LocalNames.shared
+        manager.agentsAnsweredByCommand = false
         notice = manager.loadWarning
         tunnels = manager.tunnels
         recentlyRemoved = manager.recentlyRemoved()
@@ -834,8 +835,7 @@ final class UptimeHistory {
         let enc = JSONEncoder()
         enc.dateEncodingStrategy = .iso8601
         if let data = try? enc.encode(marks) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try? data.write(to: url, options: .atomic)
+            try? AppPaths.writePrivate(data, to: url)
         }
         dirty = false
         lastSave = Date()

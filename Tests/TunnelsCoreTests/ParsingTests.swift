@@ -242,6 +242,46 @@ final class StoreTests: XCTestCase {
         XCTAssertTrue(names.contains { $0.hasPrefix("tunnels.unreadable-") })
     }
 
+    func testExportLeavesTheSharePasswordOut() throws {
+        var t = Tunnel(name: "S", host: "a", user: "u", keyPath: "/k", forwards: [.remote(8000, to: "localhost", 3000)])
+        t.sharePassword = "abcd-efgh-jkmn"
+        let url = dir.appendingPathComponent("export.json")
+        try TunnelStore.export([t], to: url)
+        XCTAssertFalse(try String(contentsOf: url, encoding: .utf8).contains("abcd-efgh-jkmn"))
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        let back = try XCTUnwrap(TunnelStore.importTunnels(from: url).first?.sharePassword)
+        XCTAssertEqual(back.count, 14, "a new password, never none")
+        XCTAssertNotEqual(back, "abcd-efgh-jkmn")
+    }
+
+    func testImportRefusesAnAddressThatReadsAsAnOption() throws {
+        let url = dir.appendingPathComponent("bad.json")
+        for (host, user) in [("-oProxyCommand=x", "u"), ("a b", "u"), ("a", "-x")] {
+            try TunnelStore.export([Tunnel(name: "A", host: host, user: user, keyPath: "/k", forwards: [.local(1, 2)])], to: url)
+            XCTAssertThrowsError(try TunnelStore.importTunnels(from: url), host + user)
+        }
+        var t = Tunnel(name: "A", host: "a", user: "u", keyPath: "/k", forwards: [.local(1, 2)])
+        XCTAssertNil(TunnelValidator.loginProblem(t))
+        t.jump = JumpHost(host: "-x", user: "u", keyPath: "/k")
+        XCTAssertNotNil(TunnelValidator.loginProblem(t))
+    }
+
+    func testFilesArePrivate() throws {
+        let sub = dir.appendingPathComponent("new/folder")
+        let url = sub.appendingPathComponent("f.json")
+        try AppPaths.writePrivate(Data("{}".utf8), to: url)
+        try AppPaths.writePrivate(Data("[]".utf8), to: url)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: sub.path)[.posixPermissions] as? Int, 0o700)
+    }
+
+    /// `tunnels update` and get.sh must trust the same release key.
+    func testReleaseKeyIsTheSameInGetSh() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        let sh = try String(contentsOf: root.appendingPathComponent("linux/get.sh"), encoding: .utf8)
+        XCTAssertTrue(sh.contains("\nrelease_key=\"\(UpdateCheck.releaseKey)\"\n"))
+    }
+
     func testExportImport() throws {
         let t = Tunnel(name: "A", host: "a", user: "u", keyPath: "/k", forwards: [.local(1, 2)], paused: true)
         let url = dir.appendingPathComponent("export.json")

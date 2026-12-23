@@ -81,6 +81,9 @@ cd tunnels-X.Y.Z-linux-x86_64
 ./install.sh
 ```
 
+The `.sha256` shows that the download is complete, not who made it: see
+[Downloads](privacy-and-security.md#downloads).
+
 Swift is built into the binaries, so nothing else is needed. `install.sh`
 puts everything in your home folder:
 

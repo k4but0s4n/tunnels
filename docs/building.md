@@ -50,6 +50,10 @@ swift test                      # on a Mac or on Linux
 scripts/test-linux.sh           # everything, in Docker, including the real-sshd tests
 ```
 
+On Linux, `swift build` and `swift test` remove `Package.resolved`, because the
+Linux build has no dependencies. The Mac build needs it: run
+`git checkout Package.resolved` before you commit.
+
 `swift test` runs the unit and integration tests, more than 300 of them, in
 about 20 seconds. The nine end-to-end tests are skipped unless
 `TUNNELS_REAL_SSHD=1` is set. They start a real `sshd` on port 22022 and edit

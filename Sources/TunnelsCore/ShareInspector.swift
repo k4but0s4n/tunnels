@@ -112,7 +112,9 @@ public final class ShareInspector: @unchecked Sendable {
         }
     }
 
-    /// One line per request, oldest first, for `tunnels requests`.
+    /// One line per request, oldest first, for `tunnels requests`. Anyone
+    /// who reaches the share writes the method and path, also without the
+    /// password, so they are made safe to print.
     public static func listing(_ list: [Exchange], timeZone: TimeZone = .current) -> String {
         let f = DateFormatter()
         f.dateFormat = "HH:mm:ss"
@@ -120,8 +122,8 @@ public final class ShareInspector: @unchecked Sendable {
         return list.reversed().map { e in
             let status = e.status == 0 ? "---" : String(e.status)
             let note = e.refused ? "  (no or wrong password)" : e.replayed ? "  (sent again)" : ""
-            return "\(f.string(from: e.time))  \(e.method.padding(toLength: 7, withPad: " ", startingAt: 0)) \(status)  "
-                + "\(String(Int((e.duration * 1000).rounded())).leftPadded(5)) ms  \(e.path)\(note)"
+            return "\(f.string(from: e.time))  \(SafeText.line(e.method, limit: 12).padding(toLength: 7, withPad: " ", startingAt: 0)) \(status)  "
+                + "\(String(Int((e.duration * 1000).rounded())).leftPadded(5)) ms  \(SafeText.line(e.path, limit: 300))\(note)"
         }.joined(separator: "\n")
     }
 

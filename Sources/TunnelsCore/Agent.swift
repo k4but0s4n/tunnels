@@ -66,7 +66,7 @@ public struct AgentKey: Codable, Hashable, Sendable {
     public func writeIdentityFile() -> String? {
         let url = identityFile
         do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try AppPaths.makePrivateFolder(url.deletingLastPathComponent())
             let text = publicKey + "\n"
             if (try? String(contentsOf: url, encoding: .utf8)) != text {
                 try text.write(to: url, atomically: true, encoding: .utf8)

@@ -381,6 +381,10 @@ public final class TunnelManager {
     /// A newer version to offer in the status (the Linux service's daily check).
     public var updateAvailable: (() -> String?)?
     /// Commands the service adds on top of these (tunnelsd: "update-reload").
+    /// Whether `tunnels agents allow` may answer an AI agent's question. The
+    /// Mac app turns it off: there only its own window can say yes, since an
+    /// agent with a shell could run the command itself. "No" always works.
+    public var agentsAnsweredByCommand = true
     public var extraCommands: [String: (ControlRequest) -> ControlResponse] = [:]
 
     /// What "list", "status" and "watch" send.
@@ -651,6 +655,9 @@ public final class TunnelManager {
             guard let id = req.name, let a = req.answer.flatMap(AgentGate.Answer.init(rawValue:)) else {
                 return ControlResponse(ok: false, message: "Say which request, and once, always or deny.")
             }
+            guard a == .deny || agentsAnsweredByCommand else {
+                return ControlResponse(ok: false, message: Wording.answerAgentInWindow)
+            }
             guard agents.answer(id, a) else { return ControlResponse(ok: false, message: "That request isn't waiting any more.") }
             return ControlResponse(ok: true, message: a == .deny ? "Denied." : a == .always ? "Allowed, and always in that project." : "Allowed once.")
         case "agent-forget":
@@ -660,7 +667,7 @@ public final class TunnelManager {
             let w = agents.waiting
             if w.isEmpty { return ControlResponse(ok: true, message: "No AI agent is waiting for an answer.") }
             return ControlResponse(ok: true, message: w.map { r in
-                "\(r.id.prefix(8))  \(r.client) wants to \(r.what)\n          from \(r.directory)"
+                "\(r.id.prefix(8))  " + SafeText.line("\(r.client) wants to \(r.what)") + "\n          from " + SafeText.line(r.directory)
             }.joined(separator: "\n"))
         case "requests":
             guard let name = req.name else { return ControlResponse(ok: false, message: "Say which share.") }

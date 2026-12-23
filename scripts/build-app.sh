@@ -35,6 +35,8 @@ SPM_FLAGS=()
 if swift build --help 2>/dev/null | grep -q -- '--build-system'; then
   SPM_FLAGS=(--build-system native)
 fi
+# Exactly the dependency versions in Package.resolved, never newer ones.
+SPM_FLAGS+=(--force-resolved-versions)
 bins=()
 for a in $ARCHS; do
   swift build ${SPM_FLAGS[@]+"${SPM_FLAGS[@]}"} -c "$CONFIG" --arch "$a" --product Tunnels

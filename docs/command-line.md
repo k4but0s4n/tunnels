@@ -39,7 +39,7 @@ tunnels run [--] COMMAND Start this project's tunnels, then run the command
 tunnels up | down        Start or pause this project's tunnels
 tunnels project          Review this project's .tunnels.toml and add its tunnels
 tunnels mcp              The server for AI agents
-tunnels agents           Questions from AI agents (allow, always or deny ID; forget)
+tunnels agents           Questions from AI agents (allow, always or deny ID; forget). On a Mac, yes comes from the window
 tunnels log NAME [-f]    History and ssh output
 tunnels diagnostics      A report for a bug report, names hidden
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days

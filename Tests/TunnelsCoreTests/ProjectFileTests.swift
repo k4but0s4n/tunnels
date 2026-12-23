@@ -39,7 +39,7 @@ final class ProjectFileTests: XCTestCase {
         XCTAssertEqual(redis.forwards.flatMap(SSHCommandBuilder.forwardArgument), ["-L", "6380:cache:6379", "-L", "8025:localhost:8025"])
         XCTAssertEqual(p.environment, ["DATABASE_URL": "postgres://app@localhost:5433/app",
                                        "REDIS_URL": "redis://localhost:6380", "MAIL_UI": "http://localhost:8025"])
-        XCTAssertEqual(p.summary[0], "Staging DB: deploy@db.staging.example.net · \(Wording.describe(db.forwards[0])) · sets DATABASE_URL")
+        XCTAssertEqual(p.summary[0], "Staging DB: deploy@db.staging.example.net · \(Wording.describe(db.forwards[0])) · sets DATABASE_URL=postgres://app@localhost:5433/app")
     }
 
     func testProjectFilesCantDoUnsafeThings() {
@@ -55,6 +55,18 @@ final class ProjectFileTests: XCTestCase {
         XCTAssertThrowsError(try parse("[[tunnel]]\nforward = \"1:2\"")) { XCTAssertTrue("\($0)".contains("say which server")) }
         XCTAssertThrowsError(try parse("[[tunnel]]\nserver = \"a@b\"\nforward = \"1:2\"\nenv = { \"BAD NAME\" = \"x\" }"))
         XCTAssertThrowsError(try parse("# nothing")) { XCTAssertTrue("\($0)".contains("no [[tunnel]]")) }
+    }
+
+    func testEnvValuesAreShownAndLoadersRefused() throws {
+        func file(_ env: String) -> String { "[[tunnel]]\nserver = \"a@b\"\nforward = \"1:2\"\nenv = { \(env) }" }
+        for k in ["PATH", "LD_PRELOAD", "LD_LIBRARY_PATH", "DYLD_INSERT_LIBRARIES", "BASH_ENV"] {
+            XCTAssertThrowsError(try parse(file("\(k) = \"/tmp/x\""))) { XCTAssertTrue("\($0)".contains("can't set \(k)"), "\($0)") }
+        }
+        XCTAssertTrue(try parse(file("NODE_OPTIONS = \"--require ./x.js\"")).summary[0]
+            .hasSuffix("sets NODE_OPTIONS=--require ./x.js (changes how programs run)"))
+        let odd = try parse(file("A = \"\u{1B}[2Jx\"")).summary[0]
+        XCTAssertFalse(odd.contains("\u{1B}"))
+        XCTAssertTrue(odd.hasSuffix("A=\\u{1B}[2Jx"), odd)
     }
 
     func testKeyPathAndPortPlaceholder() throws {

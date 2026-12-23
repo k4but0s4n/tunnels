@@ -159,10 +159,9 @@ public enum OpenWith {
         }
 
         public func save(to url: URL = file) throws {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             let e = JSONEncoder()
             e.outputFormatting = [.prettyPrinted, .sortedKeys]
-            try e.encode(self).write(to: url, options: .atomic)
+            try AppPaths.writePrivate(try e.encode(self), to: url)
         }
     }
 

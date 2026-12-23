@@ -84,22 +84,28 @@ final class FilesModel: ObservableObject {
     func edit(_ item: RemoteFile) {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("tunnels-edit-\(UUID().uuidString.prefix(8))")
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
-        let local = dir.appendingPathComponent(item.name)
+        guard let local = RemoteFiles.localCopy(of: item.name, in: dir) else {
+            problem = "Tunnels can't open a file with that name."
+            return
+        }
+        // Always a text editor, never the Mac's default app for the file:
+        // that would run a script the server calls "notes.command".
+        guard let editor = Self.editor() else { problem = "No text editor was found on this Mac. Download the file instead."; return }
         let f = files, remote = RemoteFiles.join(path, item.name)
-        background("Opening \(item.name)…", { f.download(remote, to: local) }) { _ in
-            let editor = Self.editor()
-            if let e = editor {
-                NSWorkspace.shared.open([local], withApplicationAt: e, configuration: NSWorkspace.OpenConfiguration())
-            } else {
-                NSWorkspace.shared.open(local)
+        background("Opening \(item.name)…", {
+            f.download(remote, to: local).flatMap {
+                EditCopy.makeEditable(local) ? .success(()) : .failure(.failed("The downloaded copy can't be opened safely."))
             }
-            self.editing[remote] = editor.map { FileManager.default.displayName(atPath: $0.path).replacingOccurrences(of: ".app", with: "") } ?? "your editor"
+        }) { _ in
+            NSWorkspace.shared.open([local], withApplicationAt: editor, configuration: NSWorkspace.OpenConfiguration())
+            self.editing[remote] = FileManager.default.displayName(atPath: editor.path).replacingOccurrences(of: ".app", with: "")
             self.watch(local, remote: remote, expected: item)
         }
     }
 
     static func editor() -> URL? {
-        for id in ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "dev.zed.Zed", "com.sublimetext.4"] {
+        for id in ["com.microsoft.VSCode", "com.todesktop.230313mzl4w4u92", "dev.zed.Zed", "com.sublimetext.4",
+                   "com.apple.TextEdit"] {
             if let u = NSWorkspace.shared.urlForApplication(withBundleIdentifier: id) { return u }
         }
         return nil

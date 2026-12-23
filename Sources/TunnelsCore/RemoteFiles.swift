@@ -1,4 +1,12 @@
 import Foundation
+#if canImport(Darwin)
+import Darwin
+#elseif canImport(Glibc)
+import Glibc
+#endif
+#if os(macOS)
+import CoreServices
+#endif
 
 /// The file browser of a terminal tab (Files mockup): sftp in batch mode
 /// over the tab's shared connection, so browsing, uploads and downloads
@@ -55,16 +63,33 @@ public struct RemoteFiles: Sendable {
             var name = f[8]
             let isLink = first == "l"
             if isLink, let arrow = name.range(of: " -> ") { name = String(name[..<arrow.lowerBound]) }
-            if let slash = name.lastIndex(of: "/"), slash != name.index(before: name.endIndex) {
+            if let slash = name.lastIndex(of: "/") {
                 name = String(name[name.index(after: slash)...])  // sftp may print the full path
             }
-            guard name != ".", name != ".." else { continue }
+            // The server writes this line, so the name is not to be trusted:
+            // it becomes a file name on this computer.
+            guard isPlainName(name) else { continue }
             out.append(RemoteFile(name: name, isDirectory: first == "d", isLink: isLink, size: size,
                                   modified: "\(f[5]) \(f[6]) \(f[7])"))
         }
         return out.sorted { a, b in
             a.isDirectory != b.isDirectory ? a.isDirectory : a.name.localizedStandardCompare(b.name) == .orderedAscending
         }
+    }
+
+    /// One file's own name: no folder part, not "." or "..", nothing that
+    /// can't be seen.
+    public static func isPlainName(_ n: String) -> Bool {
+        !n.isEmpty && n != "." && n != ".." && n.utf8.count <= 255 && !n.utf8.contains(UInt8(ascii: "/")) && !SafeText.hasControl(n)
+    }
+
+    /// Where a copy of the server's file `name` goes inside `dir`, or nil
+    /// when the name would put it anywhere else.
+    public static func localCopy(of name: String, in dir: URL) -> URL? {
+        guard isPlainName(name) else { return nil }
+        let u = dir.appendingPathComponent(name, isDirectory: false)
+        guard u.standardizedFileURL.deletingLastPathComponent().path == dir.standardizedFileURL.path else { return nil }
+        return u
     }
 
     /// A path as one sftp argument.
@@ -84,6 +109,10 @@ public struct RemoteFiles: Sendable {
     /// Runs sftp commands; the output, or why not.
     public func run(_ commands: [String]) -> Result<String, Failure> {
         guard SupervisorSocket.exists(controlPath) else { return .failure(.connectionGone) }
+        // One command per line: a name with a line break in it can't be sent.
+        guard !commands.contains(where: { $0.unicodeScalars.contains { $0 == "\n" || $0 == "\r" || $0 == "\0" } }) else {
+            return .failure(.failed("That name has a line break in it, so Tunnels can't use it."))
+        }
         let batch = FileManager.default.temporaryDirectory.appendingPathComponent("tunnels-sftp-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: batch) }
         do { try (commands.joined(separator: "\n") + "\n").write(to: batch, atomically: true, encoding: .utf8) }
@@ -145,6 +174,26 @@ public struct RemoteFiles: Sendable {
 
     public func makeFolder(_ path: String) -> Result<Void, Failure> {
         run(["mkdir " + Self.quote(path)]).map { _ in () }
+    }
+}
+
+/// A server's file opened in an editor on this computer.
+public enum EditCopy {
+    /// Makes a downloaded copy something to read and edit, never to run:
+    /// sftp keeps the server's permissions, execute included. False when it
+    /// isn't a plain file, or can't be changed.
+    public static func makeEditable(_ local: URL) -> Bool {
+        var st = stat()
+        guard lstat(local.path, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, chmod(local.path, 0o600) == 0 else { return false }
+        #if os(macOS)
+        // As a browser marks a download: macOS asks before ever running it.
+        var values = URLResourceValues()
+        values.quarantineProperties = [kLSQuarantineAgentNameKey as String: "Tunnels",
+                                       kLSQuarantineTypeKey as String: kLSQuarantineTypeOtherDownload as String]
+        var u = local
+        try? u.setResourceValues(values)
+        #endif
+        return true
     }
 }
 

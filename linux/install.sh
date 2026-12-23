@@ -115,7 +115,10 @@ else
     exit 1
   }
   say "Building (swift build -c release)…"
+  # The Linux build removes Package.resolved, which the Mac build needs: put it back.
+  resolved=$(cat "$root/Package.resolved" 2>/dev/null || true)
   (cd "$root" && swift build -c release --static-swift-stdlib -Xswiftc -suppress-warnings)
+  [[ -z $resolved ]] || printf '%s\n' "$resolved" >"$root/Package.resolved"
   src_tunnels=$root/.build/release/tunnels-cli
   src_tunnelsd=$root/.build/release/tunnelsd
 fi
