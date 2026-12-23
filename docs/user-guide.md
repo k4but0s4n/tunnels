@@ -517,6 +517,10 @@ Above a session:
 - **Split** opens another session on the same server beside this one, over the
   same connection. See [Split view](#split-view).
 - **Find** (⌘F) searches the terminal and its scrollback.
+- **Select All** (⌘A) and **Copy** (⌘C) take the whole session, not only what
+  you see: its last 25,000 lines. In a program that fills the window (`less`,
+  `vim`, `tmux`) they take only what's on screen, because the program keeps the
+  rest to itself.
 - The window button moves the session to a window of its own, and back.
 
 ### Split view
