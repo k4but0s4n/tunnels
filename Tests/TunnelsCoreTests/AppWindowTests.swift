@@ -104,7 +104,7 @@ final class AppWindowTests: XCTestCase {
 
     func testLoginsAreNotShownOnYourOwnNetwork() {
         func t(_ host: String) -> Tunnel { Tunnel(name: "t", host: host, user: "u", keyPath: "~/.ssh/id_ed25519", forwards: []) }
-        for h in ["10.0.4.12", "192.168.1.20", "172.16.0.5", "nas.lan", "homelab"] { XCTAssertFalse(Wording.showsLogins(t(h)), h) }
+        for h in ["10.0.4.12", "192.168.1.20", "172.16.0.5", "nas.lan", "nas"] { XCTAssertFalse(Wording.showsLogins(t(h)), h) }
         for h in ["203.0.113.7", "172.32.0.1", "web-1.example.com"] { XCTAssertTrue(Wording.showsLogins(t(h)), h) }
     }
 
