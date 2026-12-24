@@ -739,6 +739,7 @@ private struct HostRow: View {
 struct HostActions: View {
     let host: HostList.Host
     @ObservedObject private var hosts = HostsModel.shared
+    @ObservedObject private var asking = Asking.shared
 
     var body: some View {
         Button("Connect") { TerminalModel.shared.open(host); MainNav.shared.go(.session) }
@@ -752,7 +753,11 @@ struct HostActions: View {
             if s.auth == .password { Button("Set up a key…") { hosts.keySetup = own } }
         }
         HostLabelMenus(list: [host])
-        if HostMarks.added(host) { Button("Remove the command marks") { HostMarks.remove(from: host) } }
+        if HostMarks.added(host) {
+            Button("Remove the command marks") { HostMarks.remove(from: host) }
+        } else if HostMarks.refused(host) {
+            Button("Mark commands on \(SafeText.line(host.name, limit: 60))…") { Asking.shared.marks(on: host) }
+        }
         Divider()
         if hosts.hidden.contains(host.id) {
             Button("Show in the list again") { hosts.setHidden(false, host) }

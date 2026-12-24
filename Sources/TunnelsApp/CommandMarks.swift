@@ -302,6 +302,7 @@ struct CommandOverlay: View {
 struct JumpPill: View {
     @ObservedObject var tab: TerminalTab
     @ObservedObject var marks: CommandMarks
+    @ObservedObject private var asking = Asking.shared
 
     var body: some View {
         if marks.heard || tab.phase == .connected && !HostMarks.refused(tab.host) {

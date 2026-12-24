@@ -561,8 +561,9 @@ The server's shell has to say where its commands start and end. fish 4 does.
 For bash (4.4 or later) and zsh, click an arrow: Tunnels shows a small file it
 can add on that server, and adds it only when you click **Add it**. It works
 from the next session. To take it out, right-click the host and choose
-**Remove the command marks**. This needs a connection that Tunnels can share,
-so it isn't possible for a session without one.
+**Remove the command marks**. If you said no on a host, **Mark commands on…** in
+the same menu asks again. This needs a connection that Tunnels can share, so it
+isn't possible for a session without one.
 
 A session you aren't looking at shows **Done** in the sidebar when a long
 command ends, and **Needs you** when a program there rings the bell or asks for

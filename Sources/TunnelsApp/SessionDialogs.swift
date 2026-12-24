@@ -13,6 +13,8 @@ enum HostMarks {
     private static func set(_ key: String, _ h: HostList.Host, _ on: Bool) {
         var all = (UserDefaults.standard.stringArray(forKey: key) ?? []).filter { $0 != h.id }
         if on { all.append(h.id) }
+        // The menus and the arrows that show it are drawn again.
+        Asking.shared.objectWillChange.send()
         UserDefaults.standard.set(all, forKey: key)
     }
 
@@ -144,6 +146,15 @@ final class Asking: ObservableObject {
     }
 
     // MARK: The commands' marks
+
+    /// After "Not on web-1", from the host's menu. It never logs in for this.
+    func marks(on h: HostList.Host) {
+        let tabs = TerminalModel.shared.tabs.filter { $0.host.id == h.id }
+        guard let tab = tabs.first(where: { HostMarks.script(over: $0) != nil }) else {
+            return AppModel.shared.showToast("Open a session on \(SafeText.line(h.name, limit: 60)) first")
+        }
+        marks(tab)
+    }
 
     func marks(_ tab: TerminalTab) {
         guard let s = HostMarks.script(over: tab) else {
@@ -296,6 +307,7 @@ private struct MarksAsk: View {
     @Environment(\.dismiss) private var dismiss
 
     private var name: String { SafeText.line(host.name, limit: 60) }
+    private var asks: Bool { if case .ask = step { return true }; return false }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -315,7 +327,7 @@ private struct MarksAsk: View {
             }
         }
         .padding(22)
-        .frame(width: 540)
+        .frame(width: asks ? 540 : 440)
         .onAppear {
             HostMarks.run(script, ShellMarks.askCommand) { out in
                 switch out.map(ShellMarks.answer) {
