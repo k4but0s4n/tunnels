@@ -1,10 +1,9 @@
 # Builds the Linux downloads for x86_64 and arm64: the .tar.gz (static
-# binaries, the systemd unit, the Omarchy plugin and install.sh, for any
-# distribution and for linux/get.sh), and the .deb and .rpm made from it. They
-# are built on Ubuntu 20.04 (glibc 2.29), so they run on Debian 11, Ubuntu
-# 20.04, Fedora, RHEL 9, openSUSE and newer. On a published release it
-# attaches them, with their SHA-256 files, to that release; run by hand it
-# only keeps them as workflow artifacts.
+# binaries, the systemd unit, the Omarchy plugin and install.sh, for Omarchy,
+# Arch and linux/get.sh), and the .deb made from it. They are built on Ubuntu
+# 22.04 (glibc 2.35), so they run on that, Debian 12 and newer. On a published
+# release it attaches them, with their SHA-256 files, to that release; run by
+# hand it only keeps them as workflow artifacts.
 name: Linux release
 
 on:
@@ -22,12 +21,12 @@ jobs:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 30
-    container: swift:6.0-focal@sha256:15e5e7926b465d58efef5870e67fffe30b68c8c3b7f79f83d3b383e1db74bb07
+    container: swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Build
         run: scripts/build-linux.sh
-      - name: Packages (.deb and .rpm)
+      - name: Package (.deb)
         run: |
           apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null
           PATH="$(scripts/get-nfpm.sh):$PATH" scripts/package-linux.sh
@@ -37,7 +36,6 @@ jobs:
           path: |
             build/*.tar.gz
             build/*.deb
-            build/*.rpm
             build/*.sha256
 
   attach:

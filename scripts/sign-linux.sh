@@ -19,15 +19,15 @@ trusted=$(sed -n 's/^release_key="\(.*\)"$/\1/p' linux/get.sh)
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 gh release download "v$v" --repo "$repo" --dir "$tmp" \
-  --pattern '*.tar.gz' --pattern '*.deb' --pattern '*.rpm' --pattern '*.sha256'
+  --pattern '*.tar.gz' --pattern '*.deb' --pattern '*.sha256'
 cd "$tmp"
 files=()
-for f in *.tar.gz *.deb *.rpm; do
+for f in *.tar.gz *.deb; do
   [ -f "$f" ] || { echo "The release has no $f yet: is the Linux release workflow done?" >&2; exit 1; }
   shasum -a 256 -c "$f.sha256"
   files+=("$f")
 done
-[ "${#files[@]}" -eq 6 ] || { echo "Expected 6 downloads (3 for each processor), found ${#files[@]}." >&2; exit 1; }
+[ "${#files[@]}" -eq 4 ] || { echo "Expected 4 downloads (2 for each processor), found ${#files[@]}." >&2; exit 1; }
 ssh-keygen -Y sign -f "$key" -n tunnels-release "${files[@]}"
 gh release upload "v$v" --clobber --repo "$repo" "${files[@]/%/.sig}"
 echo "Signed and attached: ${files[*]}"

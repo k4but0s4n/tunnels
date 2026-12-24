@@ -2,13 +2,13 @@
 # Builds the Linux release download: static binaries (no Swift needed on the
 # machine), the systemd unit, the Omarchy plugin and the install script, as
 # build/tunnels-VERSION-linux-ARCH.tar.gz. Run on Linux with Swift 6, or on
-# any machine with Docker: scripts/build-linux.sh --docker (Ubuntu 20.04, so
-# the binaries need only glibc 2.29, like the release ones)
+# any machine with Docker: scripts/build-linux.sh --docker (Ubuntu 22.04, so
+# the binaries need only glibc 2.35, like the release ones)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ ${1:-} == --docker ]]; then
-  exec docker run --rm -v "$PWD":/w -w /w swift:6.0-focal@sha256:15e5e7926b465d58efef5870e67fffe30b68c8c3b7f79f83d3b383e1db74bb07 scripts/build-linux.sh
+  exec docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 scripts/build-linux.sh
 fi
 
 version=$(cat VERSION)

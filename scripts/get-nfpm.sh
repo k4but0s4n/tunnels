@@ -1,5 +1,5 @@
 #!/bin/bash
-# Downloads a pinned nfpm (the .deb/.rpm packager) to build/tools and checks
+# Downloads a pinned nfpm (the .deb packager) to build/tools and checks
 # its SHA-256 against the values below, from nfpm's checksums.txt. Prints the
 # folder to put in PATH. To update: change the version and both checksums.
 set -euo pipefail

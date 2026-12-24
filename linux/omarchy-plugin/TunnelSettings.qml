@@ -70,7 +70,6 @@ FocusScope {
     switch (String(method || "")) {
       case "aur": return "It came from the AUR: update it with your AUR helper (yay -Syu tunnels-bin)."
       case "deb": return "Update downloads the new .deb, checks it and installs it with apt (asks for your password)."
-      case "rpm": return "Update downloads the new .rpm, checks it and installs it with dnf or zypper (asks for your password)."
       case "unknown": return "It's in a system folder: update it the way you installed it."
       default: return "Update downloads the new release, checks it and installs it in your home folder, no sudo."
     }

@@ -1,9 +1,8 @@
 #!/bin/bash
-# Makes the .deb and .rpm from a release download built by
+# Makes the .deb from a release download built by
 # scripts/build-linux.sh (build/tunnels-VERSION-linux-ARCH), with nfpm:
 #   scripts/package-linux.sh [build/tunnels-1.1.0-linux-x86_64]
-# Writes build/tunnels_VERSION-1_ARCH.deb and build/tunnels-VERSION-1.ARCH.rpm,
-# each with a .sha256 beside it. nfpm must be in PATH (the release workflow
+# Writes build/tunnels_VERSION-1_ARCH.deb, with a .sha256 beside it. nfpm must be in PATH (the release workflow
 # downloads a pinned, checksummed copy).
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -39,8 +38,7 @@ POST
 # nfpm doesn't expand variables in file paths, so fill them in here.
 sed -e "s|\${VERSION}|$version|g" -e "s|\${PKG_ARCH}|$pkg_arch|g" \
   -e "s|\${SRC}|$PWD/$src|g" -e "s|\${STAGE}|$stage|g" packaging/linux/nfpm.yaml >"$stage/nfpm.yaml"
-for packager in deb rpm; do
-  nfpm package --config "$stage/nfpm.yaml" --packager "$packager" --target build/
-done
-(cd build && for f in tunnels_"$version"-1_"$pkg_arch".deb tunnels-"$version"-1."$(basename "$src" | sed "s/.*-linux-//")".rpm; do sha256sum "$f" >"$f.sha256"; done)
-ls -1 build/*.deb build/*.rpm
+nfpm package --config "$stage/nfpm.yaml" --packager deb --target build/
+deb="tunnels_$version-1_$pkg_arch.deb"
+(cd build && sha256sum "$deb" >"$deb.sha256")
+echo "Wrote build/$deb"

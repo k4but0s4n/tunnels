@@ -11,11 +11,11 @@ Tunnels on Linux is three small pieces:
 
 <img src="images/linux-panel.png" width="460" alt="The Tunnels panel in the Omarchy bar: five tunnels with their state, route and a switch each; the selected one shows its server, its service check and the Reconnect, Open, Edit and Log buttons">
 
-It runs on any x86_64 or arm64 distribution with systemd and OpenSSH:
-Debian 11, Ubuntu 20.04, Fedora, RHEL 9, openSUSE, Arch and newer. The bar
-plugin needs Omarchy 4.6 or later (the Quickshell bar); on other desktops
-(GNOME, KDE, Xfce, Cinnamon…) Tunnels puts a menu in the top bar instead
-(see [The tray menu](#the-tray-menu-gnome-kde-xfce)).
+It runs on x86_64 and arm64, with systemd and OpenSSH, on Omarchy, Arch,
+Ubuntu 22.04, Debian 12 and newer. Every change is installed and run on each
+of those Ubuntu and Debian versions, and run on Arch. The bar plugin needs
+Omarchy 4.6 or later (the Quickshell bar); on other desktops (GNOME, KDE,
+Xfce, Cinnamon…) Tunnels puts a menu in the top bar instead (see [The tray menu](#the-tray-menu-gnome-kde-xfce)).
 
 ## Install
 
@@ -25,10 +25,9 @@ and `tunnelsd`; only where the files go differs.
 | System | Install with |
 | --- | --- |
 | Ubuntu, Debian, Mint, Pop!_OS | the `.deb` |
-| Fedora, RHEL, Rocky, Alma, openSUSE | the `.rpm` |
 | Omarchy | the one-line installer (it adds the bar panel too) |
-| Arch | the AUR, or the one-line installer |
-| Anything else with systemd | the one-line installer, or the `.tar.gz` |
+| Arch | the one-line installer |
+| Another system with systemd and glibc 2.35 | the one-line installer or the `.tar.gz` may work, but we don't test it |
 
 ### Ubuntu and Debian (.deb)
 
@@ -40,23 +39,26 @@ sudo apt install ./tunnels_X.Y.Z-1_amd64.deb
 systemctl --user enable --now tunnels
 ```
 
-### Fedora, RHEL and openSUSE (.rpm)
-
-Download `tunnels-X.Y.Z-1.x86_64.rpm` (or `.aarch64.rpm`), then:
-
-```bash
-sudo dnf install ./tunnels-X.Y.Z-1.x86_64.rpm      # openSUSE: sudo zypper install ./tunnels-…rpm
-systemctl --user enable --now tunnels
-```
-
-Both packages put `tunnels` and `tunnelsd` in `/usr/bin` and the unit in
-`/usr/lib/systemd/user`, and pull in the OpenSSH client. The service runs as
+It puts `tunnels` and `tunnelsd` in `/usr/bin` and the unit in
+`/usr/lib/systemd/user`, and pulls in the OpenSSH client. The service runs as
 you, with your keys, so each person who uses Tunnels on the computer starts
 it for themselves with the `systemctl --user` line (no sudo). To remove it:
-`sudo apt remove tunnels` or `sudo dnf remove tunnels` (your
-`~/.config/tunnels` stays).
+`sudo apt remove tunnels` (your `~/.config/tunnels` stays).
 
-### Any distribution, in one line
+### From the .rpm
+
+Up to 3.4.1 there was an `.rpm` for Fedora, RHEL and openSUSE. There is no
+newer one, and `tunnels update` can't update it. To move to the one-line
+installer, which should run on a current Fedora but isn't tested there:
+
+```bash
+systemctl --user disable --now tunnels
+sudo dnf remove tunnels        # openSUSE: sudo zypper remove tunnels
+```
+
+Then install it as below. Your tunnels stay in `~/.config/tunnels`.
+
+### Omarchy and Arch, in one line
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh
@@ -102,7 +104,7 @@ updates everything in place and restarts the service.
 
 ### Omarchy with a package
 
-Installed with the `.deb`, the `.rpm` or the AUR? Omarchy only loads bar
+Installed with the `.deb` or the AUR? Omarchy only loads bar
 plugins from your home folder, so add the panel with:
 
 ```bash
@@ -113,6 +115,9 @@ It copies the plugin and adds the key and the window rule, and nothing
 else. Run it again after an upgrade to update the panel.
 
 ### On Arch, from the AUR
+
+Not published yet: the AUR isn't accepting new accounts at the moment. Once
+it is there:
 
 ```bash
 yay -S tunnels-bin
@@ -248,7 +253,7 @@ port…**, **Pause all**, **Open Tunnels** (`tunnels ui` in your terminal) and
 **Quit**. Every state has a symbol as well as a colour: ✓ up, ❙❙ paused,
 ! failed, … waiting.
 
-`install.sh` and the .deb/.rpm packages start it at each login (an entry in
+`install.sh` and the .deb package start it at each login (an entry in
 `~/.config/autostart` or `/etc/xdg/autostart`). It only shows what the
 service knows and sends it the same requests as `tunnels`, so quitting the
 menu stops no tunnel.
@@ -282,7 +287,6 @@ It updates the way you installed Tunnels:
 | --- | --- |
 | `get.sh` or the `.tar.gz` | Downloads the new release, checks its SHA-256 and runs its `install.sh`, in your home folder, without sudo |
 | The `.deb` | Downloads the new `.deb`, checks its SHA-256 and installs it with `apt-get` (sudo asks for your password) |
-| The `.rpm` | The same with the `.rpm`, through `dnf`, `zypper` or `rpm` |
 | The AUR | Tells you to use your AUR helper (`yay -Syu tunnels-bin`) |
 
 After a package update it restarts the service and, on Omarchy, updates the
@@ -350,7 +354,6 @@ trust` shows its fingerprint and asks you).
 ## Uninstall
 
 - **.deb:** `systemctl --user disable --now tunnels`, then `sudo apt remove tunnels`
-- **.rpm:** `systemctl --user disable --now tunnels`, then `sudo dnf remove tunnels`
 - **The one-line installer or the .tar.gz:** `./install.sh --uninstall`
   from the download folder, or in one line:
   `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh -s -- --uninstall`.
@@ -370,8 +373,8 @@ Your tunnels stay in `~/.config/tunnels` either way.
 - **"This computer doesn't know the server yet".** Run `tunnels trust NAME`
   (or press `i` in `tunnels ui`) and compare the fingerprint with the one
   your server's admin gives you.
-- **"version `GLIBC_2.29' not found".** The system is older than Debian 11
-  or Ubuntu 20.04, which Tunnels doesn't support.
+- **"version `GLIBC_2.35' not found".** The system is older than Debian 12
+  or Ubuntu 22.04, which Tunnels doesn't support.
 - **The panel doesn't show up in the bar.** `omarchy plugin list` should list
   `k4but0s4n.tunnels` as enabled; if not, `omarchy plugin enable
   k4but0s4n.tunnels`.

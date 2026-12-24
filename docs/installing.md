@@ -1,6 +1,6 @@
 # Installing Tunnels
 
-This page is about the Mac. For Linux (the .deb, the .rpm, the one-line
+This page is about the Mac. For Linux (the .deb, the one-line
 installer and the Omarchy panel), see [Tunnels on Linux](linux.md).
 
 ## What you need

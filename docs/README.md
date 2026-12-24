@@ -10,7 +10,7 @@ banned by a server.
 | Page | What it covers |
 | --- | --- |
 | [Installing](installing.md) | On the Mac: system requirements, installing, the `tunnels` command, updating and removing |
-| [Tunnels on Linux](linux.md) | On Linux: the .deb, the .rpm and the one-line installer, the Omarchy bar panel, `tunnels ui`, the service and the ssh agent |
+| [Tunnels on Linux](linux.md) | On Linux: the .deb and the one-line installer, the Omarchy bar panel, `tunnels ui`, the service and the ssh agent |
 | [User guide](user-guide.md) | The window and the menu, creating tunnels, the terminal and its split view, files, themes, sharing, keys, the log, notifications and settings |
 | [How Tunnels keeps you from being banned](staying-unbanned.md) | The exact ssh command, the login limits, reconnect timing and host keys |
 | [Command line](command-line.md) | The `tunnels` command, on both systems |

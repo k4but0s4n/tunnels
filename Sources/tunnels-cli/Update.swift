@@ -8,9 +8,8 @@ import Darwin
 
 // `tunnels update`: finds the latest release and installs it the way this
 // copy was installed. A release download (get.sh, install.sh) is updated in
-// place, in your home folder, without sudo. A .deb or .rpm is downloaded,
-// checked against its SHA-256 and handed to apt, dnf or zypper (with sudo,
-// or pkexec from the panel). The AUR's tunnels-bin is left to your AUR
+// place, in your home folder, without sudo. A .deb is downloaded, checked
+// against its SHA-256 and handed to apt (with sudo, or pkexec from the panel). The AUR's tunnels-bin is left to your AUR
 // helper. `tunnels update --check` only looks.
 //
 // Updating restarts tunnelsd, so each running tunnel logs in once more:
@@ -19,7 +18,7 @@ import Darwin
 /// How this copy of `tunnels` got here.
 enum InstallMethod: Equatable {
     case release(bindir: String)   // get.sh / install.sh, in the person's home
-    case deb, rpm, aur
+    case deb, aur
     case unknown(path: String)     // a system folder no package owns
 
     static func detect(selfPath: String = Spawn.selfPath) -> InstallMethod {
@@ -28,7 +27,6 @@ enum InstallMethod: Equatable {
         if access(dir, W_OK) == 0 && !path.hasPrefix("/usr/") { return .release(bindir: dir) }
         if let pacman = Spawn.which("pacman"), Spawn.run(pacman, ["-Qqo", path])?.status == 0 { return .aur }
         if let dpkg = Spawn.which("dpkg-query"), Spawn.run(dpkg, ["-S", path])?.status == 0 { return .deb }
-        if let rpm = Spawn.which("rpm"), Spawn.run(rpm, ["-qf", path])?.status == 0 { return .rpm }
         if access(dir, W_OK) == 0 { return .release(bindir: dir) }
         return .unknown(path: path)
     }
@@ -36,9 +34,9 @@ enum InstallMethod: Equatable {
 
 enum Arch {
     #if arch(arm64)
-    static let release = "aarch64", deb = "arm64", rpm = "aarch64"
+    static let release = "aarch64", deb = "arm64"
     #else
-    static let release = "x86_64", deb = "amd64", rpm = "x86_64"
+    static let release = "x86_64", deb = "amd64"
     #endif
 }
 
@@ -47,7 +45,6 @@ func updateAssetName(_ version: String, _ method: InstallMethod) -> String? {
     switch method {
     case .release: return "tunnels-\(version)-linux-\(Arch.release).tar.gz"
     case .deb: return "tunnels_\(version)-1_\(Arch.deb).deb"
-    case .rpm: return "tunnels-\(version)-1.\(Arch.rpm).rpm"
     case .aur, .unknown: return nil
     }
 }
@@ -146,8 +143,7 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
     let how: String
     switch method {
     case .release(let dir): how = "the release download in \(dir)"
-    case .deb: how = "the .deb package (needs your password)"
-    default: how = "the .rpm package (needs your password)"
+    default: how = "the .deb package (needs your password)"
     }
     bold("Update Tunnels \(current) → \(latest)")
     print("From \(UpdateCheck.releasePage(latest))\nUpdating \(how). Your tunnels reconnect once.")
@@ -217,18 +213,8 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         guard runAttached("/bin/bash", ["\(folder)/install.sh"] + extra) == 0 else {
             return problem("install.sh failed (see above). Your earlier version may still be in place.")
         }
-    case .deb, .rpm:
-        let install: [String]
-        if method == .deb {
-            install = Spawn.which("apt-get").map { [$0, "install", "-y", file] }
-                ?? ["dpkg", "-i", file]
-        } else if let dnf = Spawn.which("dnf") {
-            install = [dnf, "install", "-y", file]
-        } else if let zypper = Spawn.which("zypper") {
-            install = [zypper, "--non-interactive", "install", "--allow-unsigned-rpm", file]
-        } else {
-            install = ["rpm", "-U", file]
-        }
+    case .deb:
+        let install = Spawn.which("apt-get").map { [$0, "install", "-y", file] } ?? ["dpkg", "-i", file]
         let asRoot: [String]
         if getuid() == 0 { asRoot = install }
         else if let sudo = Spawn.which("sudo") { asRoot = [sudo] + install }
