@@ -19,6 +19,8 @@ final class ServerSaysTests: XCTestCase {
     func testCopiedTextLosesItsControlCharacters() {
         XCTAssertEqual(ServerSays.clipboard(osc52("a\u{1b}[201~b\u{0}\u{7}\u{9b}c")), "a[201~bc")
         XCTAssertNil(ServerSays.clipboard(osc52("\u{1b}")))
+        XCTAssertEqual(ServerSays.clipboard(osc52("rm \u{202e}x\u{200b}y\u{2066}\u{feff}\u{e0041}")), "rm xy")
+        XCTAssertEqual(ServerSays.clipboard(osc52("👩‍💻")), "👩‍💻")
     }
 
     func testBrokenOrHugeCopiesDoNothing() {
