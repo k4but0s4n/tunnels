@@ -9,6 +9,13 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.3.0] - 2026-12-24
+
+Tunnels tells you when a long command is done or a program needs you, jumps
+between commands, and opens a server's folder in VS Code or Cursor. It also
+closes a hole that let a server read your clipboard: please update. There was
+no 3.2 release; what it would have brought is here.
+
 ### Security
 
 - **Terminal**: a program on a server could read your Mac's clipboard through
@@ -792,7 +799,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.1.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...HEAD
+[3.3.0]: https://github.com/k4but0s4n/tunnels/compare/v3.1.0...v3.3.0
 [3.1.0]: https://github.com/k4but0s4n/tunnels/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/k4but0s4n/tunnels/compare/v3.0.0...v3.0.1
 [3.0.0]: https://github.com/k4but0s4n/tunnels/compare/v2.2.0...v3.0.0
