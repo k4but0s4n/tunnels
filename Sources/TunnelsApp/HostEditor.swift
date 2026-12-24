@@ -102,8 +102,28 @@ final class HostsModel: ObservableObject {
     /// Typed in the editor; goes to the Keychain on save and is then cleared.
     @Published var draftPassword = ""
     @Published var keySetup: SavedHost?
+    /// Hosts put away with "Hide", by their id in the host list.
+    @Published private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenHosts") ?? [])
+    /// Groups folded shut on the Terminal page, lowercased.
+    @Published private(set) var folded = Set(UserDefaults.standard.stringArray(forKey: "foldedHostGroups") ?? [])
+
+    /// The Terminal page's filter, until you quit.
+    @Published var filter = HostFilter()
+    /// Hosts picked together on the Terminal page, by id: none or several.
+    @Published var selection: Set<String> = []
 
     private init() {}
+
+    func setHidden(_ hide: Bool, _ host: HostList.Host) {
+        if hide { hidden.insert(host.id) } else { hidden.remove(host.id) }
+        UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts")
+    }
+
+    func toggleFolded(_ group: String) {
+        let g = group.lowercased()
+        if !folded.insert(g).inserted { folded.remove(g) }
+        UserDefaults.standard.set(folded.sorted(), forKey: "foldedHostGroups")
+    }
 
     func reload() {
         hosts = SavedHostStore().load()
@@ -122,9 +142,55 @@ final class HostsModel: ObservableObject {
         return all.filter { seen.insert($0.lowercased()).inserted }.sorted()
     }
 
+    /// Tags in use, for the Tags menu.
+    var tags: [String] {
+        var seen = Set<String>()
+        return hosts.flatMap(\.tags).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.sorted { $0.lowercased() < $1.lowercased() }
+    }
+
+    func group(of h: HostList.Host) -> String? { h.saved != nil ? h.saved?.group : Tunnel.cleanGroup(h.server.group) }
+
+    func setGroup(_ group: String?, for list: [HostList.Host]) {
+        change(list.filter { self.group(of: $0) != Tunnel.cleanGroup(group) }) { $0.group = Tunnel.cleanGroup(group) }
+    }
+
+    func setTag(_ tag: String, _ on: Bool, for list: [HostList.Host]) {
+        change(list.filter { $0.has(tag: tag) != on }) { h in
+            if on { h.tags.append(tag) } else { h.tags.removeAll { $0.lowercased() == tag.lowercased() } }
+        }
+    }
+
+    /// Changes hosts without opening their settings. One from a tunnel or
+    /// ~/.ssh/config is saved in Tunnels by it, and stays picked and hidden
+    /// under its new id. It never connects.
+    private func change(_ list: [HostList.Host], _ edit: (inout SavedHost) -> Void) {
+        guard !list.isEmpty else { return }
+        for h in list {
+            // As it is in the file: the list has its identity's login filled in.
+            var s = h.saved.flatMap { host($0.id) } ?? h.editable
+            edit(&s)
+            do { try SavedHostStore().upsert(s) } catch {
+                AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+                break
+            }
+            if h.saved == nil {
+                let id = HostList.Host.savedID(s.id)
+                if selection.remove(h.id) != nil { selection.insert(id) }
+                if hidden.contains(h.id) { setHidden(false, h); hidden.insert(id); UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts") }
+                if MainNav.shared.host == h.id { MainNav.shared.host = id }
+                TerminalModel.shared.saved(h, as: s)
+            } else {
+                TerminalModel.shared.relabel(s)
+            }
+        }
+        reload()
+    }
+
+    /// The key a new host starts with.
+    var firstKey: String { keys.first { !$0.isSecurityKey }?.path ?? "" }
+
     func newHost(from quick: QuickHost? = nil) {
-        let key = keys.first(where: { !$0.isSecurityKey })?.path ?? ""
-        newHost(filled: SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: key))
+        newHost(filled: SavedHost(host: quick?.host ?? "", port: quick?.port ?? 22, user: quick?.user ?? NSUserName(), identity: firstKey))
     }
 
     /// A new host with what is already known of it, to check and save.
@@ -145,7 +211,10 @@ final class HostsModel: ObservableObject {
         var c = h
         c.id = UUID()
         c.label = h.name + " copy"
+        // The copy is a host of its own, not the one from ~/.ssh/config.
+        c.configAlias = nil
         if h.identityID == nil { c.auth = h.auth == .password ? .key : h.auth }
+        draftSource = nil
         draft = c
         draftIsNew = true
         draftPassword = ""
@@ -192,10 +261,16 @@ final class HostsModel: ObservableObject {
             TerminalKeychain.delete(h.id.uuidString)
         }
         do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
+        let source = draftSource
         draftPassword = ""
         draft = nil
         draftSource = nil
         reload()
+        if let source, source.saved == nil {
+            if hidden.contains(source.id) { setHidden(false, source) }
+            TerminalModel.shared.saved(source, as: h.resolved(identities))
+        }
+        MainNav.shared.host = HostList.Host.savedID(h.id)
         return nil
     }
 
@@ -278,9 +353,8 @@ struct HostEditorPanel: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(model.draftSource != nil ? model.draftSource!.name : model.draftIsNew ? "New host" : host.name)
                         .font(.system(size: 15, weight: .bold))
-                    if let src = model.draftSource, src.saved == nil {
-                        Text(src.id.hasPrefix("config:") ? "From ~/.ssh/config · save it to keep these settings"
-                                                         : "A tunnel's server · save it to keep these settings")
+                    if let note = model.draftSource?.editNote {
+                        Text(note)
                             .font(.system(size: 11)).foregroundStyle(Look.dim)
                     }
                 }

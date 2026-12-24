@@ -2,6 +2,7 @@ import AppKit
 import Combine
 import Foundation
 import Sparkle
+import TunnelsCore
 
 /// Automatic updates through Sparkle 2: signed (EdDSA), verified, and
 /// installed by Sparkle itself.
@@ -39,8 +40,32 @@ final class Updates: ObservableObject {
         }
     }
 
-    /// The notice to show, if any (respects the setting).
-    var notice: Available? { notifyUpdates ? available : nil }
+    private var rules: UpdateNotice {
+        let d = UserDefaults.standard
+        return UpdateNotice(version: available?.version, wanted: notifyUpdates,
+                            notified: d.string(forKey: Self.notifiedKey), dismissed: d.string(forKey: Self.dismissedKey))
+    }
+
+    /// The line in the menu, if any (respects the setting).
+    var notice: Available? { rules.showsLine ? available : nil }
+
+    /// The sidebar's card and the menu bar icon's dot: until "Not now".
+    var card: Available? { rules.showsCard ? available : nil }
+
+    /// "Not now": the card and the dot go until the next version. The menu
+    /// keeps its line.
+    func notNow() {
+        UserDefaults.standard.set(available?.version, forKey: Self.dismissedKey)
+        objectWillChange.send()
+    }
+
+    /// Sends the notification for the version on offer, once, and only when
+    /// macOS lets it through. Called again when notifications are allowed.
+    func notifyIfDue() {
+        guard let a = available, rules.notifies(allowed: Notifier.shared.allowed) else { return }
+        UserDefaults.standard.set(a.version, forKey: Self.notifiedKey)
+        Notifier.shared.postUpdate(version: a.version)
+    }
 
     /// True when this build can update itself.
     static var isConfigured: Bool {
@@ -70,14 +95,14 @@ final class Updates: ObservableObject {
 
     /// "What's new": the release notes of the version on offer.
     func openNotes() {
-        let url = available?.notes ?? URL(string: "https://github.com/k4but0s4n/tunnels/releases/latest")!
-        NSWorkspace.shared.open(url)
+        NSWorkspace.shared.open(UpdateCheck.notesPage(available?.notes))
     }
 
     // MARK: The found update
 
     private static let savedKey = "availableUpdate"
     private static let notifiedKey = "notifiedUpdateVersion"
+    private static let dismissedKey = "dismissedUpdateVersion"
 
     /// This copy's build, to tell whether a saved notice is out of date.
     private static var currentBuild: Int {
@@ -90,11 +115,8 @@ final class Updates: ObservableObject {
         guard (Int(a.build) ?? 0) > Self.currentBuild else { return clear() }
         available = a
         if let data = try? JSONEncoder().encode(a) { UserDefaults.standard.set(data, forKey: Self.savedKey) }
-        // One notification per new version, never repeated.
-        if notifyUpdates, UserDefaults.standard.string(forKey: Self.notifiedKey) != a.version {
-            UserDefaults.standard.set(a.version, forKey: Self.notifiedKey)
-            Notifier.shared.postUpdate(version: a.version)
-        }
+        // The person may have changed the permission since the last look.
+        Notifier.shared.refreshPermission()
     }
 
     func clear() {
@@ -128,6 +150,12 @@ final class SparkleBridge: NSObject, SPUUpdaterDelegate, SPUStandardUserDriverDe
     }
 
     func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        DispatchQueue.main.async { MainActor.assumeIsolated { Updates.shared.clear() } }
+    }
+
+    /// "Skip This Version" in Sparkle's window: Tunnels stops offering it too.
+    func updater(_ updater: SPUUpdater, userDidMake choice: SPUUserUpdateChoice, forUpdate updateItem: SUAppcastItem, state: SPUUserUpdateState) {
+        guard choice == .skip else { return }
         DispatchQueue.main.async { MainActor.assumeIsolated { Updates.shared.clear() } }
     }
 

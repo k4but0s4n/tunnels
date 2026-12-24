@@ -29,6 +29,8 @@ final class MainNav: ObservableObject {
     @Published var share: UUID?
     @Published var host: String?
     @AppStorage("sidebarHidden") var sidebarHidden = false
+    /// As the person dragged it; `SidebarWidth.fitted` says what fits.
+    @AppStorage("sidebarWidth") var sidebarWidth = SidebarWidth.usual
     private var beforeSettings: Place = .tunnels
 
     var inSettings: Bool { if case .settings = place { return true }; return false }
@@ -53,15 +55,24 @@ struct MainWindow: View {
     @ObservedObject private var nav = MainNav.shared
     @ObservedObject private var hosts = HostsModel.shared
     @ObservedObject private var terminal = TerminalModel.shared
+    @ObservedObject private var asking = Asking.shared
 
     var body: some View {
-        HStack(spacing: 0) {
-            if case .settings(let page) = nav.place {
-                SettingsSidebar(page: page)
-            } else if !nav.sidebarHidden {
-                Sidebar()
+        GeometryReader { window in
+            let width = SidebarWidth.fitted(nav.sidebarWidth, window: window.size.width)
+            HStack(spacing: 0) {
+                if case .settings(let page) = nav.place {
+                    SettingsSidebar(page: page)
+                } else if !nav.sidebarHidden {
+                    Sidebar(width: width)
+                }
+                page.frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            page.frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay(alignment: .topLeading) {
+                if !nav.sidebarHidden && !nav.inSettings {
+                    SidebarEdge(width: width, window: window.size.width)
+                }
+            }
         }
         .overlay(alignment: .topLeading) {
             if nav.sidebarHidden && !nav.inSettings {
@@ -76,6 +87,7 @@ struct MainWindow: View {
         .ignoresSafeArea()
         .frame(minWidth: 1060, minHeight: 620)
         .background(WindowSetup().frame(width: 0, height: 0))
+        .sheet(item: $asking.ask) { AskSheet(ask: $0) }
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .onChange(of: terminal.selected) { _, _ in nav.sessionClosed() }
     }
@@ -159,6 +171,7 @@ struct NavRow: View {
 }
 
 private struct Sidebar: View {
+    let width: Double
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var nav = MainNav.shared
     @ObservedObject private var terminal = TerminalModel.shared
@@ -193,21 +206,106 @@ private struct Sidebar: View {
                 }
             }
             .scrollIndicators(.never)
+            if let a = updates.card { UpdateCard(version: a.version).padding(.bottom, 10) }
             Rule().padding(.bottom, 8)
-            if let a = updates.notice {
-                NavRow(glyph: .download, title: "Update to \(a.version)") { updates.checkNow() }
-            }
             NavRow(glyph: .gear, title: "Settings", hint: "⌘,", color: Tint.dim) { nav.go(.settings(.general)) }
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 10)
-        .frame(width: 236)
+        .frame(width: width)
         .background(Tint.side)
         .overlay(alignment: .trailing) { Tint.line.frame(width: 1) }
     }
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {
         NavRow(glyph: g, title: title, hint: hint, on: nav.place == p, color: color) { nav.go(p) }
+    }
+}
+
+/// The sidebar's edge: drag it to make the sidebar wider or narrower,
+/// double-click it for the usual width. Nothing is drawn on the line that is
+/// already there; only the pointer changes.
+private struct SidebarEdge: View {
+    let width: Double
+    let window: Double
+
+    private func set(_ w: Double) { MainNav.shared.sidebarWidth = SidebarWidth.fitted(max(w, SidebarWidth.least), window: window) }
+
+    var body: some View {
+        Handle(width: width, set: set)
+            .frame(width: 9)
+            .frame(maxHeight: .infinity)
+            .accessibilityElement()
+            .accessibilityLabel("Sidebar width")
+            .accessibilityValue("\(Int(width.rounded())) points")
+            .accessibilityAdjustableAction { d in set(width + (d == .increment ? 20 : -20)) }
+            .offset(x: width - 5)
+    }
+
+    /// The mouse part, which draws nothing.
+    private struct Handle: NSViewRepresentable {
+        let width: Double
+        let set: (Double) -> Void
+
+        func makeNSView(context: Context) -> Hook { Hook() }
+        func updateNSView(_ v: Hook, context: Context) {
+            v.width = width
+            v.set = set
+        }
+
+        final class Hook: NSView {
+            var width = SidebarWidth.usual
+            var set: (Double) -> Void = { _ in }
+            private var start: (width: Double, x: CGFloat)?
+
+            override init(frame: NSRect) {
+                super.init(frame: frame)
+                toolTip = "Drag to resize, double-click for the usual width"
+            }
+
+            required init?(coder: NSCoder) { fatalError("made in code only") }
+
+            override var mouseDownCanMoveWindow: Bool { false }
+            override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+            override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+
+            override func mouseDown(with event: NSEvent) {
+                start = (width, event.locationInWindow.x)
+                if event.clickCount == 2 { set(SidebarWidth.usual); start = nil }
+            }
+
+            override func mouseDragged(with event: NSEvent) {
+                guard let start else { return }
+                set(start.width + event.locationInWindow.x - start.x)
+            }
+
+            override func mouseUp(with event: NSEvent) { start = nil }
+        }
+    }
+}
+
+/// "Tunnels 3.2.0 is here", above Settings, until it is installed or "Not now".
+private struct UpdateCard: View {
+    let version: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Icon(.download, 17).foregroundStyle(Tint.blueText)
+                Text(Wording.updateCard(version)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { Updates.shared.notNow() } label: { Icon(.close, 13) }
+                    .buttonStyle(.round(.ghost, 22)).help("Not now").accessibilityLabel("Not now")
+            }
+            HStack(spacing: 6) {
+                Button("Install…") { Updates.shared.checkNow() }.buttonStyle(.pill(.primary, 28, wide: true, padding: 6))
+                Button("What's new") { Updates.shared.openNotes() }.buttonStyle(.pill(.soft, 28, wide: true, padding: 6))
+            }
+        }
+        .padding(10)
+        .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }
 
@@ -243,6 +341,26 @@ private struct SessionList: View {
     }
 }
 
+/// "Done" or "Needs you", beside a session that isn't being looked at.
+private struct MarkPill: View {
+    let mark: SessionWatch.Mark
+
+    static func words(_ m: SessionWatch.Mark) -> String { m == .done ? Wording.markDone : Wording.markNeedsYou }
+
+    var body: some View {
+        let done = mark == .done
+        HStack(spacing: 4) {
+            Icon(done ? .check : .bell, 11, weight: 2.4)
+            Text(Self.words(mark)).font(.system(size: 11, weight: .semibold)).fixedSize()
+        }
+        .foregroundStyle(done ? Tint.green : Tint.amber)
+        .padding(.horizontal, 7)
+        .frame(height: 18)
+        .background(done ? Tint.greenBack : Tint.amberBack, in: Capsule())
+        .accessibilityHidden(true)
+    }
+}
+
 /// An open session: its dot, its name, its server, and what it is doing.
 private struct SessionRow: View {
     @ObservedObject var tab: TerminalTab
@@ -253,6 +371,7 @@ private struct SessionRow: View {
     @State private var over = false
 
     private var on: Bool { nav.place == .session && terminal.selected == tab.id }
+    private var pill: SessionWatch.Mark? { over && split == nil ? nil : tab.mark }
 
     private func select() {
         terminal.selected = tab.id
@@ -267,7 +386,9 @@ private struct SessionRow: View {
             HStack(alignment: .top, spacing: 9) {
                 Dot(on: tab.phase == .connected, busy: tab.phase == .connecting).padding(.top, 4)
                 VStack(alignment: .leading, spacing: 1) {
+                    // The pill is beside the name only: the address keeps its line.
                     Text(tab.title).font(.system(size: 13, weight: on ? .semibold : .medium)).foregroundStyle(Tint.text)
+                        .padding(.trailing, pill == nil ? 0 : pill == .done ? 62 : 92)
                     Text(tab.hostname).font(.system(size: 11.5)).foregroundStyle(Tint.dim)
                     if !tab.subtitle.isEmpty { Text(tab.subtitle).font(.system(size: 11)).foregroundStyle(Tint.dim) }
                 }
@@ -276,6 +397,7 @@ private struct SessionRow: View {
                 if let split { SplitPicture(layout: split, session: tab.id).opacity(over ? 0 : 1) }
             }
             .padding(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 10))
+            .overlay(alignment: .topTrailing) { if let pill { MarkPill(mark: pill).padding(.trailing, split == nil ? 8 : 46).padding(.top, 7) } }
             .background(on && !taken ? Tint.selected : over ? Tint.text.opacity(0.05) : .clear, in: shape)
             .overlay { if taken { shape.strokeBorder(Tint.edge, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3])) } }
             .contentShape(Rectangle())
@@ -293,7 +415,7 @@ private struct SessionRow: View {
         }
         .onHover { over = $0 }
         .help("Drag it onto another session to see both")
-        .accessibilityValue(TerminalWords.state(tab.phase))
+        .accessibilityValue([TerminalWords.state(tab.phase), tab.mark.map(MarkPill.words)].compactMap { $0 }.joined(separator: ", "))
         .accessibilityAddTraits(on ? .isSelected : [])
         .contextMenu { SessionActions(tab: tab) }
     }

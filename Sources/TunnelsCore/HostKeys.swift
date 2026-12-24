@@ -39,6 +39,22 @@ public enum HostKeys {
         return fingerprints(in: out)
     }
 
+    /// The keys that are this server's own: without a certificate authority's
+    /// (many servers share one) and without a key marked as revoked. Two
+    /// addresses that have one of these in common are the same server.
+    public static func ownFingerprints(host: String, port: Int, file: String = knownHostsPath) -> [String] {
+        guard FileManager.default.fileExists(atPath: file),
+              let out = run("/usr/bin/ssh-keygen", ["-F", knownHostsName(host: host, port: port), "-l", "-E", "sha256", "-f", file])
+        else { return [] }
+        var own: [String] = [], revoked: Set<String> = [], mark = ""
+        // "# Host web-1 found: line 3 CA", then the key of that line.
+        for l in out.split(whereSeparator: \.isNewline).map(String.init) {
+            if l.hasPrefix("#") { mark = l.split(separator: " ").last.map(String.init) ?? ""; continue }
+            if mark == "REVOKED" { revoked.formUnion(fingerprints(in: l)) } else if mark != "CA" { own += fingerprints(in: l) }
+        }
+        return own.filter { !revoked.contains($0) }
+    }
+
     /// Every `SHA256:…` token in ssh-keygen's output.
     public static func fingerprints(in output: String) -> [String] {
         output.split(whereSeparator: \.isNewline)

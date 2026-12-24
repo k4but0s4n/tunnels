@@ -132,7 +132,7 @@ struct FindOverlay: View {
         let list = terminal.hostList()
         let recent = terminal.recentIDs()
         let all = list.all.sorted { (recent.firstIndex(of: $0.id) ?? .max) < (recent.firstIndex(of: $1.id) ?? .max) }
-        let found = FindText.ranked(all, q, name: { $0.name }, also: { [$0.detail] + ($0.saved?.tags ?? []) }).prefix(q.isEmpty ? 4 : 5)
+        let found = (q.isEmpty ? all : list.find(q)).prefix(q.isEmpty ? 4 : 5)
         var out = found.map { h in
             Item(id: "host" + h.id, section: "Terminal", glyph: .terminal, title: h.name, text: h.detail, act: "Connect", isHost: true) { how in
                 HostActions.connect(.host(h), split: how == .split, files: how == .files)

@@ -72,11 +72,11 @@ final class TerminalTests: XCTestCase {
         var share = t("Share :3000", host: "localhost.run"); share.shareRelay = "localhost.run"
         let list = HostList.make(tunnels: [staging, db, prod, nas, share], config: [cfgPi, cfgDup],
                                  up: [db.id], recents: [prod.id.uuidString])
-        XCTAssertEqual(list.sections.map(\.title), ["Acme web", "Personal", HostList.configTitle])
+        XCTAssertEqual(list.sections.map(\.title), ["Acme web", HostList.noGroup])
         XCTAssertEqual(list.sections[0].hosts.map(\.name), ["production", "staging"])
         XCTAssertEqual(list.sections[0].hosts[1].tunnelUp, "Staging DB")
         XCTAssertEqual(list.sections[0].hosts[1].detail, "deploy@staging.acme.dev · Staging DB up")
-        XCTAssertEqual(list.sections[2].hosts.map(\.name), ["pi"])
+        XCTAssertEqual(list.sections[1].hosts.map(\.name), ["nas", "pi"], "hosts without a group are together, wherever they come from")
         XCTAssertEqual(list.search("acme prod").map(\.name), ["production"])
         XCTAssertEqual(list.search("").count, 4)
     }

@@ -10,7 +10,9 @@ Three goals, for every version:
 1. **It feels great.** An app that looks and moves like it belongs on the
    system it runs on, with a clear state at a glance.
 2. **It never gets you banned and never surprises you.** The rules in
-   [Staying unbanned](docs/staying-unbanned.md) are untouchable.
+   [Staying unbanned](docs/staying-unbanned.md) are untouchable. What a
+   server sends is never trusted: each new feature says what it could do with
+   it, and has tests for that, before it ships.
 3. **Anyone can install it, trust it and contribute.** Signed and notarized
    releases, Homebrew, a clear licence, public checks.
 
@@ -26,13 +28,24 @@ Three goals, for every version:
 | 2.1 | Saved terminal hosts, identities, snippets, new widgets |
 | 2.2 | A higher login limit on your own network |
 | 3.0 | A full Mac app with one window: split view, 31 terminal themes, a theme for each host |
+| 3.1 | One list of hosts, each of them editable, with a filter for groups and tags, text size with ⌘+ and ⌘−, and long terminal output copied whole |
+| 3.3 | Done and Needs you for sessions, jumping between commands, VS Code and Cursor, a wider sidebar, a clear notice of new versions, and stricter limits on what a server's output can do |
 
 The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
-- **A sidebar you can make wider** (Mac): drag its edge, so long host names
-  fit.
+**3.4**
+
+- **Widgets that keep working after an update** (Mac): some go blank until they
+  are added again.
+- **Type in several sessions at once**, with a clear warning while it's on
+  (Mac).
+- **Project tunnels that start in their folder**, once you have approved the
+  project's file.
+
+**Also next**
+
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
 - **Package repositories for Linux**, so updates come with the system's own:
@@ -46,6 +59,7 @@ The [changelog](CHANGELOG.md) has the details.
 ## Later, if people ask
 
 - **The terminal on Linux**, in a window like the Mac's.
+- **Kubernetes:** forwards that come back when a pod restarts.
 - **Translations** by the community.
 - **Security keys:** say plainly when a key is waiting for a touch.
 - **Pictures of the app compared in the checks**, so a change to how it looks

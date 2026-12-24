@@ -170,7 +170,7 @@ private struct UpdateLine: View {
     @ObservedObject private var updates = Updates.shared
     var body: some View {
         if let a = updates.notice {
-            NoteBar(text: "Tunnels \(a.version) is available") {
+            NoteBar(text: Wording.updateReady(a.version)) {
                 LinkButton("What's new") { updates.openNotes() }
                 Button("Install…") { updates.checkNow() }.buttonStyle(.pill(.primary, 28))
             }

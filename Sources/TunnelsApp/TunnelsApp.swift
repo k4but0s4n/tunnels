@@ -182,11 +182,12 @@ struct TunnelsApp: App {
 struct MenuBarLabel: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var look = MenuBarLook.shared
+    @ObservedObject private var updates = Updates.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Image(nsImage: MenuBarIcon.image(model.iconStatus, dark: look.dark))
-            .accessibilityLabel(model.iconStatus.accessibilityText)
+        Image(nsImage: MenuBarIcon.image(model.iconStatus, dark: look.dark, update: updates.card != nil))
+            .accessibilityLabel(model.iconStatus.accessibilityText + (updates.card == nil ? "" : ", " + Wording.updateDot))
             .onAppear {
                 model.canOpenWindows(openWindow)
                 look.start()

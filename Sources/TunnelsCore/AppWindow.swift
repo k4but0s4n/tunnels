@@ -272,7 +272,10 @@ public enum ConnectText: Equatable, Sendable {
     case new(QuickHost)
     case unknown
 
-    public static func resolve(_ text: String, in list: HostList) -> ConnectText {
+    /// `shown`: the hosts a filter leaves for the text, best first. Only one
+    /// of those is picked by part of its name; a whole name or address
+    /// finds any host.
+    public static func resolve(_ text: String, in list: HostList, shown: [HostList.Host]? = nil) -> ConnectText {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return .unknown }
         let all = list.all
@@ -288,11 +291,30 @@ public enum ConnectText: Equatable, Sendable {
             guard let q = QuickHost.parse(t) else { return .unknown }
             return known(q, all).map { .host($0) } ?? .new(q)
         }
-        if let h = FindText.ranked(all, t, name: { $0.name }, also: { [$0.detail] + ($0.saved?.tags ?? []) }).first { return .host(h) }
+        let found = list.find(t)
+        if let h = (shown ?? found).first { return .host(h) }
+        // Known, but outside the filter: not a new server.
+        if !found.isEmpty { return .unknown }
         return QuickHost.parse(t).map { .new($0) } ?? .unknown
     }
 
     private static func known(_ q: QuickHost, _ all: [HostList.Host]) -> HostList.Host? {
         all.first { $0.server.host.lowercased() == q.host.lowercased() && $0.server.user == q.user && $0.server.port == q.port }
+    }
+}
+
+/// The width of the main window's sidebar, which its edge can be dragged to.
+public enum SidebarWidth {
+    public static let usual: Double = 236
+    public static let least: Double = 200
+    public static let most: Double = 460
+    /// What the page beside it always keeps.
+    public static let page: Double = 720
+
+    /// `width` within the limits, for a window this wide. A stored value that
+    /// makes no sense gives the usual width.
+    public static func fitted(_ width: Double, window: Double) -> Double {
+        guard width.isFinite, width > 0 else { return usual }
+        return min(max(width, least), max(usual, min(most, window - page)))
     }
 }

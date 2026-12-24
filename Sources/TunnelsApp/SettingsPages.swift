@@ -95,11 +95,14 @@ struct SettingsContent: View {
 /// A heading over a white box of settings.
 struct SetGroup<Rows: View>: View {
     let title: String
+    /// Said above the settings, when something keeps them from working.
+    var note: AnyView?
     @ViewBuilder let rows: Rows
-    init(_ title: String, @ViewBuilder rows: () -> Rows) { self.title = title; self.rows = rows() }
+    init(_ title: String, note: AnyView? = nil, @ViewBuilder rows: () -> Rows) { self.title = title; self.note = note; self.rows = rows() }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            note
             VStack(spacing: 0) { rows }.whiteCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,20 +173,42 @@ struct SetSwitch: View {
 private struct GeneralPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var updates = Updates.shared
+    @ObservedObject private var notifier = Notifier.shared
 
     var body: some View {
         SetGroup("Starting") {
             SetSwitch("Open at login", "Your tunnels come up when you log in, without opening the window", last: true,
                       on: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
         }
-        SetGroup("Notifications") {
+        SetGroup("Notifications", note: notifier.blocked ? AnyView(BlockedNotifications()) : nil) {
             SetSwitch("When a tunnel stops for good", "A refused key, a changed server identity, or a port that's taken", on: $model.notifyStops)
-            SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", last: !updates.isOn, on: $model.notifyBack)
+            SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", on: $model.notifyBack)
+            SetRow("When a long command ends", "In a session you aren't looking at. The server needs command marks: click an arrow at the top of its session to add them.") {
+                HStack(spacing: 12) {
+                    PickMenu("After " + Self.span(model.watchSettings.longerThan)) {
+                        Picker("Longer than", selection: $model.notifyCommandsAfter) {
+                            ForEach(SessionWatch.Settings.choices, id: \.self) { Text("After " + Self.span($0)).tag($0) }
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    }
+                    .disabled(!model.notifyCommands)
+                    Toggle("When a long command ends", isOn: $model.notifyCommands).toggleStyle(Switch())
+                }
+            }
+            SetSwitch("When a program on a server needs you", "A coding agent waiting for an answer, for example. At most one a minute for each session.",
+                      last: !updates.isOn, on: $model.notifyNeedsYou)
             if updates.isOn {
-                SetSwitch("When an update is available", "Once per version, and a quiet line in the menu, instead of a window popping up", last: true,
+                SetSwitch("When an update is available", Wording.updateSwitch, last: true,
                           on: Binding(get: { updates.notifyUpdates }, set: { updates.notifyUpdates = $0 }))
             }
         }
+        HStack(alignment: .top, spacing: 10) {
+            Icon(.shield, 15)
+            Text("A notification from a session shows the host's name and the time only. Never the command, its output, or words the server sent.")
+                .font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(Tint.dim)
+        .padding(.horizontal, 4)
         SetGroup("Your tunnel list") {
             SetRow("Import tunnels", "From a file made with Export. They start paused.") { Button("Import…") { TunnelFiles.importList() }.buttonStyle(.pill()) }
             SetRow("Export tunnels", "Names, servers and key paths. Never the keys.") { Button("Export…") { TunnelFiles.exportList() }.buttonStyle(.pill()) }
@@ -192,6 +217,31 @@ private struct GeneralPage: View {
             }
         }
         if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
+    }
+}
+
+extension GeneralPage {
+    /// "30 seconds", "1 minute".
+    fileprivate static func span(_ s: TimeInterval) -> String {
+        s < 60 ? "\(Int(s)) seconds" : s < 120 ? "1 minute" : "\(Int(s / 60)) minutes"
+    }
+}
+
+/// macOS blocks Tunnels' notifications: say so, and open the place to allow them.
+private struct BlockedNotifications: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Icon(.warning, 18)
+            (Text(Wording.notificationsBlocked).fontWeight(.semibold) + Text(" " + Wording.notificationsBlockedEffect))
+                .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Open System Settings…") { Notifier.shared.openSystemSettings() }.buttonStyle(.pill())
+        }
+        .foregroundStyle(Tint.amber)
+        .padding(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 10))
+        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .onAppear { Notifier.shared.refreshPermission() }
     }
 }
 
@@ -484,7 +534,7 @@ private struct AboutPage: View {
         SetGroup("Updates") {
             if updates.isOn {
                 if let a = updates.available {
-                    SetRow("Tunnels \(a.version) is available", "Your tunnels restart for a few seconds while it installs") {
+                    SetRow(Wording.updateReady(a.version), "Your tunnels restart for a few seconds while it installs") {
                         HStack(spacing: 6) {
                             Button("What's new") { updates.openNotes() }.buttonStyle(.pill())
                             Button("Install…") { updates.checkNow() }.buttonStyle(.pill(.primary))

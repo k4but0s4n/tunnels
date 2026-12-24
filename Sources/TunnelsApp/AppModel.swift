@@ -37,6 +37,10 @@ final class AppModel: ObservableObject {
 
     @AppStorage("notifyStops") var notifyStops = true
     @AppStorage("notifyBack") var notifyBack = true
+    @AppStorage("notifyCommands") var notifyCommands = true
+    @AppStorage("notifyCommandsAfter") var notifyCommandsAfter = 30.0
+    @AppStorage("notifyNeedsYou") var notifyNeedsYou = true
+    var watchSettings: SessionWatch.Settings { .init(commands: notifyCommands, longerThan: notifyCommandsAfter, attention: notifyNeedsYou) }
     @AppStorage("didOnboard") var didOnboard = false
     @AppStorage("keepAwakeWhileSharing") var keepAwakeWhileSharing = true { didSet { refreshAwake() } }
     /// Which app each kind of forward opens in (Settings › Open with).
@@ -903,8 +907,11 @@ final class UptimeHistory {
 /// after more than 5 minutes down (the supervisor decides). Several at once
 /// become one. "Reconnect" and "Show log" work from the notification.
 @MainActor
-final class Notifier: NSObject, UNUserNotificationCenterDelegate {
+final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = Notifier()
+    /// What macOS allows. Neither is true until the person has answered.
+    @Published private(set) var allowed = false
+    @Published private(set) var blocked = false
     private var pending: [Notice] = []
     private var flushScheduled = false
 
@@ -919,8 +926,41 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
             UNNotificationCategory(identifier: "update",
                                    actions: [UNNotificationAction(identifier: "install", title: "Install…", options: [.foreground])],
                                    intentIdentifiers: []),
+            UNNotificationCategory(identifier: "session",
+                                   actions: [UNNotificationAction(identifier: "show", title: "Show", options: [.foreground])],
+                                   intentIdentifiers: []),
         ])
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { Notifier.shared.refreshPermission() } }
+        }
+        refreshPermission()
+        // Back from System Settings, the answer may be another one.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Notifier.shared.refreshPermission() }
+        }
+    }
+
+    /// Asks macOS whether it lets Tunnels' notifications through, then sends
+    /// the update's notification if that one is still due.
+    func refreshPermission() {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let status = s.authorizationStatus
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let me = Notifier.shared
+                    let allowed = status == .authorized || status == .provisional
+                    if me.allowed != allowed { me.allowed = allowed }
+                    if me.blocked != (status == .denied) { me.blocked = status == .denied }
+                    Updates.shared.notifyIfDue()
+                }
+            }
+        }
+    }
+
+    /// System Settings, at Tunnels' own notifications.
+    func openSystemSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)")!)
     }
 
     func post(_ n: Notice) {
@@ -956,14 +996,29 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// "Tunnels 1.2.0 is available": once per version (see Updates.found).
+    /// "Tunnels 1.2.0 is available": once per version (see Updates.notifyIfDue).
     func postUpdate(version: String) {
-        deliver(title: "Tunnels \(version) is available",
+        deliver(title: Wording.updateReady(version),
                 body: "Click to see what's new and install it. Your tunnels restart for a few seconds.",
                 category: "update", id: nil, extra: ["update": version])
     }
 
-    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:]) {
+    /// A command is done, or a program needs the person: the host's name in
+    /// the person's own list and the time, and nothing the server wrote. A
+    /// newer one takes the place of the last one from the same session.
+    func post(_ n: SessionWatch.Notice, session: UUID, host: String) {
+        let w = Wording.session(n, host: host)
+        deliver(title: w.title, body: w.body, category: "session", id: nil, extra: ["session": session.uuidString], replacing: Self.request(session))
+    }
+
+    /// The person is looking at the session: its notification has done its job.
+    func withdraw(session: UUID) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.request(session)])
+    }
+
+    private static func request(_ session: UUID) -> String { "session-" + session.uuidString }
+
+    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:], replacing: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -971,7 +1026,7 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         var info: [String: String] = extra
         if let id { info["tunnel"] = id.uuidString }
         content.userInfo = info
-        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        let req = UNNotificationRequest(identifier: replacing ?? UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
     }
 
@@ -985,11 +1040,17 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         let action = response.actionIdentifier
         let id = (response.notification.request.content.userInfo["tunnel"] as? String).flatMap(UUID.init(uuidString:))
         let isUpdate = response.notification.request.content.userInfo["update"] != nil
+        let session = response.notification.request.content.userInfo["session"] as? String
         Task { @MainActor in
             let model = AppModel.shared
             if isUpdate {
                 // The notification itself or its Install… button: Sparkle's update window.
                 Updates.shared.checkNow()
+                completionHandler()
+                return
+            }
+            if let session {
+                if let id = UUID(uuidString: session) { TerminalModel.shared.reveal(session: id) }
                 completionHandler()
                 return
             }

@@ -34,7 +34,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-3-tour.mp4"><img src="docs/media/tunnels-3-tour.gif" width="100%" alt="Demo of Tunnels 3.0: a new port on the server is forwarded with one click; a session opens on web-1 in the same window; sessions are dragged together until four share the view; web-1 gets its own theme; Settings shows the terminal themes and the app turns dark; a local server is shared with a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
+  <a href="docs/media/tunnels-3-tour.mp4"><img src="docs/media/tunnels-3-tour.gif" width="100%" alt="Demo of Tunnels 3: a new port on the server is forwarded with one click; the hosts are filtered by a tag, and a session opens on web-1 in the same window; sessions are dragged together until four share the view; web-1 gets its own theme; Settings shows the terminal themes and the app turns dark; a local server is shared with a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
 </p>
 
 <p>
@@ -50,8 +50,9 @@ what's new in the [changelog](CHANGELOG.md).
 - **Opens what's behind them:** a database in TablePlus, a web page in the
   browser, with a button for each service. New ports on the server are
   offered as they appear.
-- **A terminal** (Mac): sessions go over a tunnel's own connection, up to four
-  side by side, with files, ports, snippets and 31 themes.
+- **A terminal** (Mac): all your hosts in one list, to filter by group and tag.
+  Sessions go over a tunnel's own connection, up to four side by side, with
+  files, ports, snippets and 31 themes.
 - **Shares a port** at a public address, through your own server or a free
   relay, with a QR code, a password and a list of the requests that came in.
 - **Works with the rest:** the `tunnels` command, `.tunnels.toml` for a

@@ -76,7 +76,7 @@ ssh-add --apple-use-keychain ~/.ssh/your_key
 ## Updating
 
 Tunnels looks for a new version by itself and says so in the menu and in the
-sidebar; one click installs it. **Settings › About and updates** has **Check
+sidebar, also when macOS blocks notifications. **Settings › About and updates** has **Check
 now** and the switch for the automatic check. An update ends your open
 terminal sessions, and your tunnels come back by themselves.
 

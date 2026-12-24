@@ -7,6 +7,8 @@ import Foundation
 /// It is one ordinary login with the tunnel's own key, inside the login
 /// limit, like Test connection. The command is fixed (below) and only reads:
 /// `ss`, else `netstat`, else `lsof`, then `docker ps` if Docker answers.
+/// macOS has no `ss`, and its `netstat -ltn` succeeds without listing a
+/// single listening port, so that one counts only when it names one.
 /// Its output goes to stderr with a marker in front, because that is the
 /// stream Tunnels reads from ssh.
 public enum ServerPorts {
@@ -16,7 +18,7 @@ public enum ServerPorts {
     /// The listing itself, each part ending in ";", for other commands to
     /// include (see `Share.checkCommand`).
     static let body: String = {
-        let ports = "(ss -Hltnp 2>/dev/null || ss -Hltn 2>/dev/null || netstat -ltnp 2>/dev/null || netstat -ltn 2>/dev/null || lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null)"
+        let ports = "(ss -Hltnp 2>/dev/null || ss -Hltn 2>/dev/null || netstat -ltnp 2>/dev/null || netstat -ltn 2>/dev/null | grep LISTEN || lsof +c 0 -nP -iTCP -sTCP:LISTEN 2>/dev/null)"
         let docker = "(docker ps --format '{{.Names}}\\t{{.Ports}}\\t{{.Image}}' 2>/dev/null)"
         return "echo '\(marker)begin'; \(ports) | sed 's/^/\(marker)L /'; \(docker) | sed 's/^/\(marker)D /'; echo '\(marker)end';"
     }()
@@ -82,8 +84,8 @@ public enum ServerPorts {
             } else if body.hasPrefix("D ") {
                 docker = true
                 let parts = body.dropFirst(2).split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false).map(String.init)
-                guard let name = parts.first, !name.isEmpty else { continue }
-                let image = parts.count > 2 && !parts[2].isEmpty ? parts[2] : nil
+                guard let name = parts.first.flatMap(plainName) else { continue }
+                let image = parts.count > 2 ? plainName(parts[2]) : nil
                 for hp in publishedPorts(parts.count > 1 ? parts[1] : "") { containers.append((name, hp, image)) }
             }
         }
@@ -113,13 +115,30 @@ public enum ServerPorts {
             process = String(line[u.upperBound...].prefix { $0 != "\"" })
         } else if f.last == "(LISTEN)" {
             // lsof: postgres 812 me 5u IPv4 … TCP 127.0.0.1:5432 (LISTEN)
-            process = f.first
+            // It writes a space in a name as \x20.
+            process = f.first?.replacingOccurrences(of: "\\x20", with: " ")
         } else if f.count > index + 2, f[f.count - 2] == "LISTEN", let slash = f.last?.firstIndex(of: "/") {
             // netstat -p: … LISTEN 812/postgres
             process = String(f.last![f.last!.index(after: slash)...])
         }
-        if process?.isEmpty == true || process == "-" { process = nil }
-        return (addr, port, process)
+        if process == "-" { process = nil }
+        return (addr, port, process.flatMap(plainName))
+    }
+
+    /// A program's or container's name as the server gave it, safe to show.
+    /// Anyone with an account on the server can choose a program's name, and
+    /// `tunnels ports` prints it in a terminal: without this, control
+    /// characters in it would reach that terminal, and invisible or
+    /// right-to-left ones could make it read as another name.
+    static func plainName(_ s: String) -> String? {
+        let kept = s.unicodeScalars.filter {
+            switch $0.properties.generalCategory {
+            case .control, .format, .lineSeparator, .paragraphSeparator, .surrogate, .privateUse, .unassigned: return false
+            default: return true
+            }
+        }
+        let name = String(String(String.UnicodeScalarView(kept)).trimmingCharacters(in: .whitespaces).prefix(100))
+        return name.isEmpty ? nil : name
     }
 
     /// "127.0.0.1:5432", "[::1]:5432", "*:80", "0.0.0.0:80", ":::22".
