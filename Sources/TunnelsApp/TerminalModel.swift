@@ -786,6 +786,24 @@ final class TerminalModel: ObservableObject {
         restyle()
     }
 
+    /// A host from a tunnel or ~/.ssh/config was edited and saved as `new`:
+    /// it keeps its last use, and its open sessions stay with it.
+    func saved(_ host: HostList.Host, as new: SavedHost) {
+        recents.rename(host.id, to: HostList.Host.savedID(new.id))
+        for t in tabs where t.host.id == host.id {
+            if let h = t.host.adopting(new) { t.host = h }
+        }
+        restyle()
+    }
+
+    /// A saved host's open sessions get its new group and tags.
+    func relabel(_ new: SavedHost) {
+        for t in tabs where t.host.saved?.id == new.id {
+            t.host.saved?.group = new.group
+            t.host.saved?.tags = new.tags
+        }
+    }
+
     /// ⌘+ and ⌘−: one size up or down for good. A host saved with a size of
     /// its own changes that one, in all its sessions; any other session
     /// changes the size in Settings. It never connects.

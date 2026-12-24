@@ -12,9 +12,9 @@ public enum TerminalPlan: Equatable, Sendable {
     case refused(String)
 }
 
-/// The terminal's host list, as in the Terminal mockup: the servers of your
-/// tunnels by group, then hosts only in ~/.ssh/config, recent ones first in
-/// each section.
+/// The terminal's host list: every host once, by group, the ones used last
+/// first in each. It holds the hosts saved in Tunnels, the servers of your
+/// tunnels and the hosts in ~/.ssh/config; the ones without a group come last.
 public struct HostList: Equatable, Sendable {
     public struct Host: Equatable, Sendable, Identifiable {
         /// The tunnel it came from, or the ~/.ssh/config alias.
@@ -26,6 +26,9 @@ public struct HostList: Equatable, Sendable {
         public var server: Tunnel
         /// Set for a host from the host editor: its login and session options.
         public var saved: SavedHost?
+        /// Entries of the same name that go somewhere else, in words. They
+        /// aren't listed themselves: "root@10.0.0.4 in ~/.ssh/config".
+        public var also: [String] = []
 
         public init(id: String, name: String, detail: String, tunnelUp: String?, server: Tunnel, saved: SavedHost? = nil) {
             self.id = id
@@ -37,10 +40,51 @@ public struct HostList: Equatable, Sendable {
         }
 
         static let configPrefix = "config:"
-        static func savedID(_ id: UUID) -> String { "saved:" + id.uuidString }
+        public static func savedID(_ id: UUID) -> String { "saved:" + id.uuidString }
 
         /// It is only in ~/.ssh/config.
         public var isFromConfig: Bool { id.hasPrefix(Self.configPrefix) }
+
+        /// "deploy@web-1.example.com:2222"
+        public var address: String { HostList.address(server) }
+
+        /// Where a host that isn't saved in Tunnels comes from.
+        public var origin: String? { saved != nil ? nil : isFromConfig ? "~/.ssh/config" : "Your tunnels" }
+
+        /// It logs in with a key file, and none is named: ~/.ssh/config has
+        /// no IdentityFile for it. It can't connect until one is picked.
+        public var needsKey: Bool {
+            saved?.auth != .password && server.agent == nil && saved?.auth != .agent && server.keyPath.isEmpty
+        }
+
+        /// This host to edit: its own settings when it is saved, else new
+        /// ones that log in the same way. Saving those leaves the tunnel or
+        /// ~/.ssh/config as it is.
+        public var editable: SavedHost {
+            if let saved { return saved }
+            var s = SavedHost(from: server, name: name)
+            if isFromConfig { s.configAlias = String(id.dropFirst(Self.configPrefix.count)) }
+            return s
+        }
+
+        /// What saving an edit of it does, in words; nil when it is saved already.
+        public var editNote: String? {
+            if saved != nil { return nil }
+            return "Saved in Tunnels. " + (isFromConfig ? "Your ~/.ssh/config stays as it is." : "The tunnel stays as it is.")
+        }
+
+        /// This host once it is saved as `s`, for its open sessions; nil when
+        /// `s` goes to another server. A changed login counts from the next
+        /// session: an open one keeps what it logged in with.
+        public func adopting(_ s: SavedHost) -> Host? {
+            guard s.host.lowercased() == server.host.lowercased(), s.port == server.port, s.user == server.user else { return nil }
+            var h = self
+            h.id = Self.savedID(s.id)
+            h.name = s.name
+            let was = editable
+            if s.auth == was.auth, s.identity == was.identity, s.agent == was.agent, s.jumps == was.jumps, s.proxy == was.proxy { h.saved = s }
+            return h
+        }
 
         /// The tunnel to this server: the one it came from, else one to the
         /// same address, as for a host saved in Tunnels.
@@ -56,7 +100,7 @@ public struct HostList: Equatable, Sendable {
             guard saved?.theme != theme else { return nil }
             var h = self
             if saved == nil {
-                let s = SavedHost(from: server, name: name)
+                let s = editable
                 h.saved = s
                 h.id = Self.savedID(s.id)
             }
@@ -83,63 +127,96 @@ public struct HostList: Equatable, Sendable {
 
     public var sections: [Section]
 
-    public static let configTitle = "From ~/.ssh/config"
+    /// The hosts without a group, last in the list.
+    public static let noGroup = "No group"
+
+    static func address(_ t: Tunnel) -> String { "\(t.user)@\(t.host)" + (t.port == 22 ? "" : ":\(t.port)") }
+    private static func key(_ t: Tunnel) -> String { "\(t.user)@\(t.host.lowercased()):\(t.port)" }
 
     public static func make(tunnels: [Tunnel], config: [Tunnel], up: Set<UUID>, recents: [String],
                             saved: [SavedHost] = []) -> HostList {
-        func rank(_ id: String) -> Int { recents.firstIndex(of: id) ?? Int.max }
-        func key(_ t: Tunnel) -> String { "\(t.user)@\(t.host.lowercased()):\(t.port)" }
-        // One entry per server (host, port, user): a saved host names it,
-        // else the first tunnel. Only the names that ~/.ssh/config has for a
-        // server each keep theirs, also when one of them is saved.
-        var seen = Set<String>()
-        let aliases = Dictionary(grouping: config, by: key).mapValues { Set($0.map { $0.sshConfigHost ?? $0.name }) }
-        var savedAliases: [String: Set<String>] = [:]
-        var otherwise = Set(tunnels.filter { $0.shareRelay == nil }.map(key))
-        var byGroup: [String: [Host]] = [:]
-        var order: [String] = []
+        var hosts: [Host] = []
+        var groups: [String?] = []
+        // Servers that are listed already, so that a tunnel to one, or
+        // another name for it in ~/.ssh/config, isn't a host of its own.
+        var servers = Set<String>()
+        var byName: [String: Int] = [:]
+
+        func add(_ h: Host, group: String?) {
+            hosts.append(h)
+            groups.append(Tunnel.cleanGroup(group))
+            if byName[h.name.lowercased()] == nil { byName[h.name.lowercased()] = hosts.count - 1 }
+        }
+        /// An entry with a listed host's name belongs to that host.
+        func fold(_ t: Tunnel, _ i: Int, _ place: String) {
+            let words = address(t) + " in " + place
+            if key(t) != key(hosts[i].server), !hosts[i].also.contains(words) { hosts[i].also.append(words) }
+        }
+        func upName(_ s: Tunnel) -> String? { tunnels.first { up.contains($0.id) && $0.host == s.host && $0.port == s.port && $0.user == s.user }?.name }
+
+        // Every saved host is listed: only here can it be edited or deleted.
+        let aliases = Dictionary(config.map { (($0.sshConfigHost ?? $0.name).lowercased(), key($0)) }, uniquingKeysWith: { a, _ in a })
+        var standsFor: [String: Int] = [:]
         for h in saved {
-            let key = "\(h.user)@\(h.host.lowercased()):\(h.port)"
-            let isAlias = aliases[key]?.contains(h.name) == true
-            let isNew = seen.insert(key).inserted
-            if isAlias {
-                guard savedAliases[key, default: []].insert(h.name).inserted else { continue }
-            } else {
-                guard isNew else { continue }
-                otherwise.insert(key)
-            }
-            let upName = tunnels.first { up.contains($0.id) && $0.host == h.host && $0.port == h.port && $0.user == h.user }?.name
+            let server = h.server
+            let up = upName(server)
             var detail = h.address
             if !h.jumps.isEmpty { detail += " · via " + h.jumps.map(\.host).joined(separator: ", ") }
             if let p = h.proxy { detail += " · " + p.summary }
-            if let u = upName { detail += " · \(u) up" }
-            let g = h.group ?? "Personal"
-            if byGroup[g] == nil { order.append(g) }
-            byGroup[g, default: []].append(Host(id: Host.savedID(h.id), name: h.name, detail: detail,
-                                                tunnelUp: upName, server: h.server, saved: h))
+            if let up { detail += " · \(up) up" }
+            add(Host(id: Host.savedID(h.id), name: h.name, detail: detail, tunnelUp: up, server: server, saved: h), group: h.group)
+            // It takes the place of its own ~/.ssh/config entry only: other
+            // names there for the same server stay. Any other saved host
+            // stands for the server under every name.
+            if let a = h.configAlias?.lowercased(), aliases[a] != nil {
+                if standsFor[a] == nil { standsFor[a] = hosts.count - 1 }
+            } else if aliases[h.name.lowercased()] != key(server) {
+                servers.insert(key(server))
+            }
         }
+        let savedServers = Set(hosts.map { key($0.server) })
         for t in tunnels where t.shareRelay == nil {
-            let key = "\(t.user)@\(t.host.lowercased()):\(t.port)"
-            guard seen.insert(key).inserted else { continue }
-            let upName = tunnels.first { up.contains($0.id) && $0.host == t.host && $0.port == t.port && $0.user == t.user }?.name
-            var detail = "\(t.user)@\(t.host)" + (t.port == 22 ? "" : ":\(t.port)")
+            // A server with a tunnel is listed under that name, not also
+            // under the ones in ~/.ssh/config.
+            let known = !servers.insert(key(t)).inserted || savedServers.contains(key(t))
+            if known { continue }
+            // Two tunnels may share a name and go to two servers.
+            if let i = byName[t.name.lowercased()], hosts[i].saved != nil { fold(t, i, "your tunnels"); continue }
+            let up = upName(t)
+            var detail = address(t)
             if !t.jumpChain.isEmpty { detail += " · via " + t.jumpChain.map(\.host).joined(separator: ", ") }
-            if let u = upName { detail += " · \(u) up" }
-            let g = Tunnel.cleanGroup(t.group) ?? "Personal"
-            if byGroup[g] == nil { order.append(g) }
-            byGroup[g, default: []].append(Host(id: t.id.uuidString, name: t.name, detail: detail, tunnelUp: upName, server: t))
+            if let up { detail += " · \(up) up" }
+            add(Host(id: t.id.uuidString, name: t.name, detail: detail, tunnelUp: up, server: t), group: t.group)
         }
-        var sections = order.map { Section(title: $0, hosts: byGroup[$0]!.enumerated().sorted {
-            (rank($0.element.id), $0.offset) < (rank($1.element.id), $1.offset)
-        }.map(\.element)) }
-        let extra = config.filter { c in
-            !otherwise.contains(key(c)) && savedAliases[key(c)]?.contains(c.sshConfigHost ?? c.name) != true
+        for c in config {
+            let alias = c.sshConfigHost ?? c.name
+            if let i = standsFor[alias.lowercased()] ?? byName[alias.lowercased()] { fold(c, i, "~/.ssh/config"); continue }
+            if servers.contains(key(c)) { continue }
+            add(Host(id: Host.configPrefix + alias, name: alias, detail: address(c), tunnelUp: nil, server: c), group: c.group)
         }
-            .map { c in Host(id: Host.configPrefix + (c.sshConfigHost ?? c.name), name: c.sshConfigHost ?? c.name,
-                             detail: "\(c.user)@\(c.host)" + (c.port == 22 ? "" : ":\(c.port)"), tunnelUp: nil, server: c) }
-            .sorted { (rank($0.id), $0.name) < (rank($1.id), $1.name) }
-        if !extra.isEmpty { sections.append(Section(title: configTitle, hosts: extra)) }
+
+        func rank(_ id: String) -> Int { recents.firstIndex(of: id) ?? Int.max }
+        var sections: [Section] = []
+        var place: [String: Int] = [:]
+        for (h, g) in zip(hosts, groups) {
+            let title = g ?? noGroup
+            if place[title.lowercased()] == nil {
+                place[title.lowercased()] = sections.count
+                sections.append(Section(title: title, hosts: []))
+            }
+            sections[place[title.lowercased()]!].hosts.append(h)
+        }
+        for i in sections.indices {
+            sections[i].hosts.sort { (rank($0.id), $0.name.lowercased(), $0.id) < (rank($1.id), $1.name.lowercased(), $1.id) }
+        }
+        if let i = place[noGroup.lowercased()] { sections.append(sections.remove(at: i)) }
         return HostList(sections: sections)
+    }
+
+    /// The list without the hosts put away with "Hide", and those hosts.
+    public func hiding(_ ids: Set<String>) -> (shown: HostList, hidden: [Host]) {
+        let shown = sections.map { Section(title: $0.title, hosts: $0.hosts.filter { !ids.contains($0.id) }) }.filter { !$0.hosts.isEmpty }
+        return (HostList(sections: shown), all.filter { ids.contains($0.id) })
     }
 
     public var all: [Host] { sections.flatMap(\.hosts) }
@@ -341,6 +418,8 @@ public struct TerminalRecents: Sendable {
         public var at: Date?
         public init(id: String, at: Date?) { self.id = id; self.at = at }
     }
+    /// Enough for the list to say of every host when it was last used.
+    static let kept = 500
     public let url: URL
     public init(url: URL = AppPaths.directory.appendingPathComponent("terminal-recents.json")) { self.url = url }
 
@@ -364,7 +443,7 @@ public struct TerminalRecents: Sendable {
     }
 
     private func write(_ list: [Entry]) {
-        if let d = try? JSONEncoder().encode(Array(list.prefix(20))) { try? AppPaths.writePrivate(d, to: url) }
+        if let d = try? JSONEncoder().encode(Array(list.prefix(Self.kept))) { try? AppPaths.writePrivate(d, to: url) }
     }
 }
 

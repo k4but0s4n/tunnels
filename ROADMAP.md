@@ -26,7 +26,7 @@ Three goals, for every version:
 | 2.1 | Saved terminal hosts, identities, snippets, new widgets |
 | 2.2 | A higher login limit on your own network |
 | 3.0 | A full Mac app with one window: split view, 31 terminal themes, a theme for each host |
-| 3.1 | Text size with ⌘+ and ⌘−, and long terminal output copied whole |
+| 3.1 | One list of hosts, each of them editable, with a filter for groups and tags, text size with ⌘+ and ⌘−, and long terminal output copied whole |
 
 The [changelog](CHANGELOG.md) has the details.
 

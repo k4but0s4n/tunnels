@@ -291,11 +291,12 @@ struct Rule: View {
 struct Fact: View {
     let name: String
     let value: String
-    init(_ name: String, _ value: String) { self.name = name; self.value = value }
+    var lines = 1
+    init(_ name: String, _ value: String, lines: Int = 1) { self.name = name; self.value = value; self.lines = lines }
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Text(name).foregroundStyle(Tint.dim).frame(width: 92, alignment: .leading)
-            Text(value).fontWeight(.medium).foregroundStyle(Tint.text).lineLimit(1).truncationMode(.middle)
+            Text(value).fontWeight(.medium).foregroundStyle(Tint.text).lineLimit(lines).truncationMode(.middle)
                 .textSelection(.enabled).help(value)
             Spacer(minLength: 0)
         }

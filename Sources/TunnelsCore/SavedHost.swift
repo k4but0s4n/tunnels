@@ -98,6 +98,9 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     public var keepAlive: Int
     public var backspace: Backspace
     public var charset: String
+    /// The ~/.ssh/config `Host` it was made from by editing that entry: this
+    /// one is listed in its place, whatever its name and address are now.
+    public var configAlias: String?
 
     public static let defaultKeepAlive = 30
 
@@ -133,7 +136,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, label, host, port, user, group, tags, auth, identity, agent, identityID, jumps, proxy, agentForwarding
-        case startupSnippet, reattach, environment, theme, font, fontSize, keepAlive, backspace, charset
+        case startupSnippet, reattach, environment, theme, font, fontSize, keepAlive, backspace, charset, configAlias
     }
 
     public init(from decoder: Decoder) throws {
@@ -161,6 +164,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         keepAlive = try c.decodeIfPresent(Int.self, forKey: .keepAlive) ?? Self.defaultKeepAlive
         backspace = try c.decodeIfPresent(Backspace.self, forKey: .backspace) ?? .delete
         charset = try c.decodeIfPresent(String.self, forKey: .charset) ?? "UTF-8"
+        configAlias = try c.decodeIfPresent(String.self, forKey: .configAlias)
     }
 
     public var reattachMode: Reattach { Reattach(rawValue: reattach) ?? .off }

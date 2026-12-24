@@ -489,10 +489,33 @@ counted.
 
 **Terminal** in the sidebar (⌘T) is where you connect to a server. Type a
 host's name, `user@server` or a whole ssh command and press ↵, or pick a host
-below: the ones you used last, then those of your tunnels by group, the ones
-you saved, and the hosts in `~/.ssh/config`. Click one for its details,
-double-click to connect; a right-click also opens it beside the session you
-have open (**Open as a split**) or shows its files.
+in the list: the ones you saved, the servers of your tunnels and the hosts in
+`~/.ssh/config`, each on one line, by group, the ones used last first. Click a
+group's name to fold it.
+
+Every line has a pencil to edit the host and a button to connect. Click the
+line for its details, double-click to connect; a right-click also opens it
+beside the session you have open (**Open as a split**) or shows its files.
+**Hide from this list** puts a host you never open (a Git server, say) under
+**Hidden** at the end of the list; you still find it by typing its name.
+
+![Your hosts, filtered by the tag prod: the Filter menu lists the groups and tags](images/hosts.png)
+
+**Filter** in the search field shows only some groups or tags. Tick them in
+its menu, or click a tag on a host's line. With two groups you see the hosts
+of either; with two tags, the hosts that have both. What you picked stays in
+the field: click one to take it off, or type to look further in those hosts.
+Typing the name of a group or a tag, without the filter, lists its hosts
+first. The filter lasts until you quit Tunnels.
+
+Set groups and tags by right-clicking a host, or on several at once: ⌘-click
+the hosts (⇧-click for a range), then right-click one of them or use the panel
+on the right. A host from `~/.ssh/config` or a tunnel is saved in Tunnels when
+you do; the original stays as it is.
+
+A host is listed once. When one you saved has the same name as a tunnel's
+server or an entry in `~/.ssh/config`, the saved one is used, and its details
+show the other address under **Also**.
 
 A session opens in the same window, and is listed under **Terminal** with its
 server's address, the folder it is in and what is running. It keeps running
@@ -576,8 +599,12 @@ login, then forgets the password. The rows below set jump hosts or a proxy
 snippet typed once the shell is up, tmux or zellij sessions, environment
 variables, the theme and font for this host only (a red one for production,
 say), keep alive, what Backspace sends, and the charset. Right-click a host
-to edit, duplicate or delete it, or to save a tunnel's server or a
-`~/.ssh/config` host as one.
+to edit, duplicate or delete it. Any host can be edited, also a tunnel's
+server or one from `~/.ssh/config`: your changes are saved in Tunnels, and the
+tunnel and `~/.ssh/config` stay as they are. An entry there without an
+`IdentityFile` says **No key**: Edit fills in your first key, and you can pick
+another before you save. Deleting it takes your changes
+away, and the original is listed again.
 
 ### Files
 
