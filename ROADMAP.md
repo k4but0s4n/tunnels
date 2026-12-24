@@ -10,7 +10,9 @@ Three goals, for every version:
 1. **It feels great.** An app that looks and moves like it belongs on the
    system it runs on, with a clear state at a glance.
 2. **It never gets you banned and never surprises you.** The rules in
-   [Staying unbanned](docs/staying-unbanned.md) are untouchable.
+   [Staying unbanned](docs/staying-unbanned.md) are untouchable. What a
+   server sends is never trusted: each new feature says what it could do with
+   it, and has tests for that, before it ships.
 3. **Anyone can install it, trust it and contribute.** Signed and notarized
    releases, Homebrew, a clear licence, public checks.
 
@@ -32,8 +34,26 @@ The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
+**3.3, for the work itself**
+
 - **A sidebar you can make wider** (Mac): drag its edge, so long host names
   fit.
+- **Tell me when it's done, or needs me** (Mac): a notification when a long
+  command ends, or an agent on the server waits for an answer, in a session
+  you aren't looking at.
+- **Open a server's folder in VS Code or Cursor** (Mac).
+- **Jump between commands** in a session, and copy one command's output (Mac).
+- **New ports on a server that is a Mac.**
+
+**3.4**
+
+- **Type in several sessions at once**, with a clear warning while it's on
+  (Mac).
+- **Project tunnels that start in their folder**, once you have approved the
+  project's file.
+
+**Also next**
+
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
 - **Package repositories for Linux**, so updates come with the system's own:
@@ -47,6 +67,7 @@ The [changelog](CHANGELOG.md) has the details.
 ## Later, if people ask
 
 - **The terminal on Linux**, in a window like the Mac's.
+- **Kubernetes:** forwards that come back when a pod restarts.
 - **Translations** by the community.
 - **Security keys:** say plainly when a key is waiting for a touch.
 - **Pictures of the app compared in the checks**, so a change to how it looks

@@ -873,6 +873,24 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         super.init(frame: frame)
         changeScrollback(Self.keptLines)
         processDelegate = relay
+        // SwiftTerm would let a server read the clipboard as well as write it
+        // (OSC 52). Only writing is allowed, and only for the session in use.
+        getTerminal().registerOscHandler(code: 52) { [weak self] data in
+            guard let text = ServerSays.clipboard(data) else { return }
+            DispatchQueue.main.async { MainActor.assumeIsolated { self?.copyForServer(text) } }
+        }
+    }
+
+    private func copyForServer(_ text: String) {
+        guard NSApp.isActive, let window, window.isKeyWindow, window.firstResponder === self else { return }
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// A ⌘-click on a link: web pages only, never a file or another app.
+    override func requestOpenLink(source: TerminalView, link: String, params: [String: String]) {
+        guard let url = ServerSays.link(link) else { return NSSound.beep() }
+        NSWorkspace.shared.open(url)
     }
 
     required init?(coder: NSCoder) { fatalError("made in code only") }

@@ -95,8 +95,7 @@ final class Updates: ObservableObject {
 
     /// "What's new": the release notes of the version on offer.
     func openNotes() {
-        let url = available?.notes ?? URL(string: "https://github.com/k4but0s4n/tunnels/releases/latest")!
-        NSWorkspace.shared.open(url)
+        NSWorkspace.shared.open(UpdateCheck.notesPage(available?.notes))
     }
 
     // MARK: The found update
