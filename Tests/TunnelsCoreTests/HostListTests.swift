@@ -174,7 +174,7 @@ final class HostListTests: XCTestCase {
 
     func testTagsThatFitAfterAnAddress() {
         XCTAssertEqual(TagFit.count(["prod", "web"], address: "ops@web-1.example.com", width: 400), 2)
-        XCTAssertEqual(TagFit.count(["prod", "web", "staging", "backup"], address: "ops@web-1.example.com", width: 220), 1)
+        XCTAssertEqual(TagFit.count(["prod", "web", "staging", "backup"], address: "ops@web-1.example.com", width: 220), 2)
         XCTAssertEqual(TagFit.count(["a-very-long-tag-name"], address: "ops@web-1.example.com", width: 90), 0)
         XCTAssertEqual(TagFit.count([], address: "x", width: 90), 0)
     }
@@ -185,5 +185,11 @@ final class HostListTests: XCTestCase {
         let r = TerminalRecents(url: url)
         for i in 0..<60 { r.add("h\(i)") }
         XCTAssertEqual(r.load().count, 60)
+    }
+
+    func testATagStillShowsInANarrowColumn() {
+        let tags = ["prod", "web"], address = "deploy@web-1.example.com"
+        XCTAssertEqual(TagFit.count(tags, address: address, width: 145), 1)
+        XCTAssertEqual(TagFit.count(["a-rather-long-tag"], address: address, width: 145), 0)
     }
 }

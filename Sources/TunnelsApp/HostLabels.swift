@@ -176,9 +176,10 @@ struct AddressAndTags: View {
     var body: some View {
         let fits = TagFit.count(host.tags, address: host.address, width: width)
         HStack(spacing: 5) {
-            Text(host.address).truncationMode(.middle).padding(.trailing, fits > 0 ? 5 : 0)
+            Text(host.address).truncationMode(.middle).padding(.trailing, host.tags.isEmpty ? 0 : 5)
                 .opacity(part == .address ? 1 : 0).allowsHitTesting(false).accessibilityHidden(true)
-            if fits > 0 {
+            // Also when none fits: "+2" says that it has some.
+            if !host.tags.isEmpty {
                 HStack(spacing: 5) {
                     ForEach(Array(host.tags.prefix(fits)), id: \.self) { HostTag(name: $0) }
                     if fits < host.tags.count {

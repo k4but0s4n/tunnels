@@ -91,7 +91,8 @@ public enum TagFit {
     public static func count(_ tags: [String], address: String, width: Double) -> Int {
         let room = max(width - Double(address.count) * 6.8, width / 2)
         for n in stride(from: tags.count, to: 0, by: -1) {
-            let more = n < tags.count ? Self.width("+9") : 0
+            // "+3" is plain text, without a tag's border.
+            let more = n < tags.count ? Double("+\(tags.count - n)".count) * 7 + 5 : 0
             if tags.prefix(n).map(Self.width).reduce(more, +) <= room { return n }
         }
         return 0
