@@ -106,7 +106,7 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
 
     /// How it logs in, as lines that let ssh try nothing else.
     private static func login(_ s: Tunnel, password: Bool) -> [String]? {
-        if password { return ["  PubkeyAuthentication no", "  PreferredAuthentications password,keyboard-interactive"] }
+        if password { return ["  PubkeyAuthentication no"] }
         guard let k = s.agent else { return key(s.keyPath) }
         // The agent's key, by the public key file Tunnels gives ssh too.
         guard let socket = line(short(k.socketPath)), let file = key(short(k.identityFile.path)) else { return nil }

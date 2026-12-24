@@ -78,12 +78,12 @@ final class RemoteEditorTests: XCTestCase {
     func testAPasswordHostGetsLinesThatTryNoKey() throws {
         let t = server(key: "")
         guard case .missing(_, let lines?, nil) = RemoteEditor.check(t, name: "web-1", password: true, config: try config(""), keys: { _, _ in [] }) else { return XCTFail() }
-        XCTAssertEqual(lines, ["Host web-1", "  HostName 192.0.2.10", "  User deploy", "  PubkeyAuthentication no", "  PreferredAuthentications password,keyboard-interactive"])
+        XCTAssertEqual(lines, ["Host web-1", "  HostName 192.0.2.10", "  User deploy", "  PubkeyAuthentication no"])
         XCTAssertEqual(RemoteEditor.check(t, name: "web-1", password: true, config: try config(lines.joined(separator: "\n")), keys: { _, _ in [] }), .ready(alias: "web-1", address: nil))
         // Its entry without them would offer every key.
         guard case .manyKeys(_, let add) = RemoteEditor.check(t, name: "web-1", password: true, config: try config("Host web-1\n  HostName 192.0.2.10\n  User deploy\n"), keys: { _, _ in [] })
         else { return XCTFail() }
-        XCTAssertEqual(add, Array(lines.suffix(2)))
+        XCTAssertEqual(add, ["  PubkeyAuthentication no"])
     }
 
     func testAnAgentsKey() throws {
