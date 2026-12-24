@@ -154,8 +154,14 @@ final class ShareGateTests: XCTestCase {
         XCTAssertLessThan(Date().timeIntervalSince(start), 3)
         var last = 0
         waitUntil(3, "free again") { last = Client(g.port)?.send("GET", "/").0 ?? 0; return last == 200 }
-        let odd = try XCTUnwrap(Client(g.port))
-        XCTAssertEqual(odd.send("POST", "/", ["Content-Length: 1", "Transfer-Encoding: chunked"]).0, 400)
+        // The gate takes a moment to see that the one before has left, and is
+        // still full until then.
+        var odd = 503
+        waitUntil(3, "free once more") {
+            odd = Client(g.port)?.send("POST", "/", ["Content-Length: 1", "Transfer-Encoding: chunked"]).0 ?? 503
+            return odd != 503
+        }
+        XCTAssertEqual(odd, 400)
         XCTAssertEqual(server.heads.map(\.target), ["/"], "never reached the port")
     }
 
