@@ -14,6 +14,8 @@ Tunnels and how a release is made.
 - **Linux: an APT repository** for Ubuntu and Debian, so Tunnels updates with
   the rest of your system. [Add it once](docs/linux.md#ubuntu-and-debian);
   `tunnels update` uses it too.
+- **Linux downloads are signed**, with a key that is not on GitHub.
+  The one-line installer and `tunnels update` refuse anything else.
 - **Linux**: each download has a public record of the workflow and the commit
   that built it.
 

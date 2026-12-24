@@ -196,8 +196,12 @@ ssh-keygen -t ed25519 -C "Tunnels releases" -f ~/.ssh/tunnels-release   # with a
 Put the first two words of `~/.ssh/tunnels-release.pub` (`ssh-ed25519 AAAA…`)
 in `releaseKey` in `Sources/TunnelsCore/UpdateCheck.swift` and in
 `release_key` in `linux/get.sh`. From then on `get.sh` and `tunnels update`
-refuse a download without a good signature. While both are empty, only the
-SHA-256 is checked.
+refuse a download without a good signature. The keys in use since 3.5.0:
+
+| Key | Fingerprint |
+| --- | --- |
+| Linux downloads | `SHA256:bzW/2cn7FEHwWd80mfxAp20DGxtVoe8ZYkRq7K1gbvc` |
+| APT repository | `E27631AAE5232687F07AEE2EBFBCFD118C5B43D0` |
 
 For each release, once the workflow has attached the files:
 
@@ -209,8 +213,17 @@ It first checks GitHub's record (an attestation) that the **Linux release**
 workflow built each file from the commit your copy has as `vX.Y.Z`, and signs
 nothing without it.
 
-Until that is done, `get.sh` and `tunnels update` say that the release isn't
-signed yet.
+So that nobody meets a release without signatures, publish it as a pre-release
+first. The Linux files are built and signed while the version before it is
+still the latest, and the last step makes it the latest for everyone, on the
+Mac too:
+
+```sh
+gh release create vX.Y.Z --prerelease …    # then wait for the Linux release workflow
+scripts/sign-linux.sh X.Y.Z
+scripts/sign-apt.sh X.Y.Z
+gh release edit vX.Y.Z --prerelease=false --latest
+```
 
 ### The APT repository
 
@@ -220,6 +233,7 @@ key of its own. Once, on your own Mac:
 
 ```sh
 brew install gnupg
+export GPG_TTY=$(tty)
 gpg --quick-generate-key "Tunnels APT repository" ed25519 sign never    # with a passphrase
 gpg --armor --export "Tunnels APT repository" > packaging/apt/tunnels.asc    # the public half: commit it
 gpg --armor --export-secret-keys "Tunnels APT repository" > tunnels-apt-secret.asc    # a backup: keep it off this Mac, then delete it here

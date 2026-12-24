@@ -81,7 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh
 ```
 
 [`get.sh`](../linux/get.sh) downloads the latest release for your processor,
-checks its SHA-256 and runs its `install.sh`, which works in your home
+checks its signature and SHA-256, and runs its `install.sh`, which works in your home
 folder only and never asks for sudo. On Omarchy it also adds the bar panel.
 Run the same line again, or `tunnels update`, to update. Options go after `sh -s --`, for example
 `… | sh -s -- --no-omarchy`.
@@ -99,7 +99,8 @@ cd tunnels-X.Y.Z-linux-x86_64
 ./install.sh
 ```
 
-The `.sha256` shows that the download is complete, not who made it: see
+The `.sha256` shows that the download is complete, not who made it. For that,
+check its `.sig`, as `get.sh` does: see
 [Downloads](privacy-and-security.md#downloads).
 
 Swift is built into the binaries, so nothing else is needed. `install.sh`
@@ -301,9 +302,9 @@ It updates the way you installed Tunnels:
 
 | Installed with | `tunnels update` |
 | --- | --- |
-| `get.sh` or the `.tar.gz` | Downloads the new release, checks its SHA-256 and runs its `install.sh`, in your home folder, without sudo |
+| `get.sh` or the `.tar.gz` | Downloads the new release, checks its signature and runs its `install.sh`, in your home folder, without sudo |
 | The APT repository | Runs `apt-get update` and installs the new version with `apt-get` (sudo asks for your password) |
-| The `.deb` | Downloads the new `.deb`, checks its SHA-256 and installs it with `apt-get` (sudo asks for your password) |
+| The `.deb` | Downloads the new `.deb`, checks its signature and installs it with `apt-get` (sudo asks for your password) |
 | The AUR | Tells you to use your AUR helper (`yay -Syu tunnels-bin`) |
 
 After a package update it restarts the service and, on Omarchy, updates the

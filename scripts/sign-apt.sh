@@ -43,6 +43,8 @@ done
 python3 scripts/apt-index.py make "$tmp/site" "$tmp"/debs/*.deb
 d="$tmp/site/dists/stable"
 echo "Signing the repository with ${before:+$before and }$v. gpg asks for the repository key's passphrase."
+GPG_TTY=$(tty) || true # where gpg asks
+export GPG_TTY
 gpg --local-user "$fingerprint!" --digest-algo SHA512 --clearsign --output "$d/InRelease" "$d/Release"
 gpg --local-user "$fingerprint!" --digest-algo SHA512 --armor --detach-sign --output "$d/Release.gpg" "$d/Release"
 out="$tmp/apt-dists-$v.tar"
