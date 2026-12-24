@@ -197,6 +197,21 @@ struct SessionPanes: View {
     }
 }
 
+/// A terminal with its commands' ticks and times. It gets room for them at the
+/// left once its shell marks its commands.
+private struct MarkedTerminal: View {
+    let tab: TerminalTab
+    @ObservedObject var marks: CommandMarks
+    let focused: Bool
+
+    var body: some View {
+        let room: CGFloat = marks.heard ? 14 : 0
+        TerminalPane(tab: tab, focused: focused)
+            .overlay { if marks.heard { CommandOverlay(marks: marks, left: 13 + room, right: 10) } }
+            .padding(.leading, room)
+    }
+}
+
 /// One session: its bar when there are others, its terminal, and the ports
 /// that opened in it.
 private struct PaneView: View {
@@ -222,7 +237,11 @@ private struct PaneView: View {
                     .contentShape(Rectangle())
                     .onTapGesture { model.focus(tab) }
                 } else {
-                    TerminalPane(tab: tab, focused: focused)
+                    if let v = tab.pane {
+                        MarkedTerminal(tab: tab, marks: v.marks, focused: focused)
+                    } else {
+                        TerminalPane(tab: tab, focused: focused)
+                    }
                 }
                 ForEach(tab.offers, id: \.self) { PortOffer(tab: tab, port: $0) }
             }

@@ -24,6 +24,10 @@ final class TerminalTab: ObservableObject, Identifiable {
     @Published var pane: TunnelsTerminalView?
     /// The folder and command the server's shell says it is in.
     @Published var says = SessionTitle()
+    /// When to say that a command is done, or that a program needs the person.
+    var watch = SessionWatch()
+    /// "Done" or "Needs you" beside it, until it is looked at.
+    @Published var mark: SessionWatch.Mark?
     /// The shared connection this session goes over (for Files).
     @Published var controlPath: String?
     /// Its own ssh logged in, and the others on that server go over it.
@@ -96,6 +100,11 @@ final class TerminalModel: ObservableObject {
 
     private init() {
         watchNetworkAndSleep()
+        for n in [NSWindow.didBecomeKeyNotification, NSApplication.didBecomeActiveNotification] {
+            NotificationCenter.default.addObserver(forName: n, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { TerminalModel.shared.lookedAt() }
+            }
+        }
         // "Same as the app" follows light and dark as they change.
         lookObservation = NSApp.observe(\.effectiveAppearance) { _, _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { TerminalModel.shared.restyle() } }
@@ -147,6 +156,7 @@ final class TerminalModel: ObservableObject {
     func ended(_ tab: TerminalTab, code: Int32?) {
         tab.phase = .ended(code)
         tab.wasRaw = false
+        tab.watch.ended()
         objectWillChange.send()
         // Only a tab still in the window: a pane of a tab that was closed or
         // replaced ending late schedules nothing.
@@ -497,6 +507,7 @@ final class TerminalModel: ObservableObject {
     private func hold(_ tab: TerminalTab) {
         guard let v = tab.pane, let cp = tab.controlPath else { return }
         v.onOutput = nil
+        v.onSignal = nil
         v.onTitle = nil
         v.onFolder = nil
         v.onEnd = { [weak self, weak v] _ in if let self, self.holders[cp] === v { self.holders[cp] = nil } }
@@ -540,6 +551,7 @@ final class TerminalModel: ObservableObject {
         v.onEnd = { [weak self, weak tab] code in
             if let self, let tab { self.finished(tab, code: code) }
         }
+        v.onSignal = { [weak self, weak tab] s in if let self, let tab { self.signal(s, in: tab) } }
         v.onTitle = { [weak tab] t in tab?.says.title(t) }
         v.onFolder = { [weak tab] d in tab?.says.directory(d, home: tab?.host.server.user ?? "") }
         tab.pane = v
@@ -741,8 +753,17 @@ final class TerminalModel: ObservableObject {
             let c = TerminalTheme.rgb(h) ?? (0, 0, 0)
             return NSColor(srgbRed: CGFloat(c.r) / 255, green: CGFloat(c.g) / 255, blue: CGFloat(c.b) / 255, alpha: 1)
         }
-        v.font = font(for: host)
-        v.lineSpacing = 1.25
+        let f = font(for: host)
+        if v.font != f || v.lineSpacing != 1.25 {
+            // With a size, SwiftTerm would also reset the terminal here: a
+            // running program would lose its modes, and the commands' marks
+            // would go. Getting the size back only fits the text again.
+            let size = v.frame.size
+            v.setFrameSize(.zero)
+            v.font = f
+            v.lineSpacing = 1.25
+            v.setFrameSize(size)
+        }
         v.backspaceSendsControlH = host?.backspace == .controlH
         v.nativeBackgroundColor = ns(theme.background)
         v.nativeForegroundColor = ns(theme.foreground)
@@ -832,6 +853,38 @@ final class TerminalModel: ObservableObject {
         objectWillChange.send()
     }
 
+    // MARK: Done, and needs you
+
+    /// The person is looking at this session: it is on the screen, in the
+    /// window they are using.
+    private func isWatched(_ tab: TerminalTab) -> Bool {
+        guard NSApp.isActive, let w = tab.pane?.window else { return false }
+        return w.isKeyWindow
+    }
+
+    private func signal(_ s: SessionSignal, in tab: TerminalTab) {
+        guard tabs.contains(where: { $0 === tab }) else { return }
+        let notice = tab.watch.take(s, at: Date(), watching: isWatched(tab), settings: AppModel.shared.watchSettings)
+        if tab.mark != tab.watch.mark { tab.mark = tab.watch.mark }
+        if let notice { Notifier.shared.post(notice, session: tab.id, host: tab.host.name) }
+    }
+
+    /// Takes the marks off the sessions now in view.
+    func lookedAt() {
+        for t in tabs where t.mark != nil && isWatched(t) {
+            t.watch.seen()
+            t.mark = nil
+            Notifier.shared.withdraw(session: t.id)
+        }
+    }
+
+    /// From a notification: brings the session forward. One that is gone is ignored.
+    func reveal(session id: UUID) {
+        guard let t = tab(id) else { return }
+        selected = t.id
+        if isInOwnWindow(t) { raiseWindow(t) } else { AppModel.shared.show(.main(.session)) }
+    }
+
     /// ⌘F: SwiftTerm's own find bar on the current terminal, which searches
     /// the scrollback too.
     func find(in tab: TerminalTab? = nil) {
@@ -860,6 +913,9 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     // All on the main thread.
     var onOutput: (@MainActor (String) -> Void)?
     var onEnd: (@MainActor (Int32?) -> Void)?
+    var onSignal: (@MainActor (SessionSignal) -> Void)?
+    private(set) lazy var marks = MainActor.assumeIsolated { CommandMarks(self) }
+    private var scanner = SignalScanner()
     var onTitle: (@MainActor (String) -> Void)?
     var onFolder: (@MainActor (String?) -> Void)?
     private lazy var relay = Relay(self)
@@ -895,9 +951,20 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
 
     required init?(coder: NSCoder) { fatalError("made in code only") }
 
-    /// ⌘ and the plus key without ⇧, which the View menu's ⌘+ doesn't catch.
+    /// ⌘ and the plus key without ⇧, which the View menu's ⌘+ doesn't catch,
+    /// and the keys to go between commands.
     override func performKeyEquivalent(with event: NSEvent) -> Bool {
         let held = event.modifierFlags.intersection([.command, .option, .control, .shift])
+        if window?.firstResponder === self, marks.heard, !getTerminal().isCurrentBufferAlternate {
+            if held == .command, let up = [126: true, 125: false][event.keyCode] {
+                marks.jump(up: up)
+                return true
+            }
+            if held == [.command, .shift], event.charactersIgnoringModifiers?.lowercased() == "c" {
+                marks.copyOutput()
+                return true
+            }
+        }
         if held == .command, window?.firstResponder === self,
            let step = TerminalFont.Step(key: event.charactersIgnoringModifiers ?? ""),
            let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }) {
@@ -929,13 +996,41 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     override func layout() {
         super.layout()
         showScroller()
+        marks.refresh()
     }
 
     override func dataReceived(slice: ArraySlice<UInt8>) {
-        super.dataReceived(slice: slice)
+        feed(watching: slice)
         showScroller()
         let text = String(decoding: slice, as: UTF8.self)
         DispatchQueue.main.async { MainActor.assumeIsolated { self.onOutput?(text) } }
+    }
+
+    /// Feeds the terminal, stopping at each mark so that the cursor is where
+    /// the mark is. SwiftTerm still reads every byte itself. A bell needs no
+    /// stop, and many at once count as one.
+    private func feed(watching slice: ArraySlice<UInt8>) {
+        MainActor.assumeIsolated {
+            var from = slice.startIndex, rang = false
+            for (end, signal) in scanner.scan(slice) {
+                if signal == .attention { rang = true; continue }
+                let to = slice.startIndex + end
+                super.dataReceived(slice: slice[from..<to])
+                from = to
+                // Full-screen programs have no commands; SwiftTerm skips these too.
+                guard !getTerminal().isCurrentBufferAlternate, !marks.stopped else { continue }
+                marks.take(signal, at: Date())
+                onSignal?(signal)
+            }
+            if from < slice.endIndex { super.dataReceived(slice: slice[from...]) }
+            if rang { onSignal?(.attention) }
+            marks.refresh()
+        }
+    }
+
+    override func scrolled(source: TerminalView, position: Double) {
+        super.scrolled(source: source, position: position)
+        MainActor.assumeIsolated { marks.refresh() }
     }
 
     override func processTerminated(_ source: LocalProcess, exitCode: Int32?) {

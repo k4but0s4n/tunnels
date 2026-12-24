@@ -2,11 +2,11 @@ import Foundation
 
 /// Text that came from somewhere else (a visitor's request, a project file)
 /// made safe to print in a terminal or hand to an AI agent.
-enum SafeText {
+public enum SafeText {
     /// `s` on one line: control characters, escape sequences and invisible
     /// direction marks are written out (`\u{1B}`), and anything past `limit`
     /// characters is cut.
-    static func line(_ s: String, limit: Int = .max) -> String {
+    public static func line(_ s: String, limit: Int = .max) -> String {
         var out = ""
         var n = 0
         for u in s.unicodeScalars {

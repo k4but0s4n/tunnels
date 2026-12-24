@@ -64,9 +64,10 @@ Tunnels is one window with a sidebar:
 - **Settings**, at the bottom, opens in the same window (⌘,). **Back to
   Tunnels**, or esc, returns to where you were.
 
-⌘1 to ⌘4 switch between the first four, and ⌃⌘S hides the sidebar. Closing
-the window stops nothing: tunnels and sessions keep running, and the menu
-bar icon or the Dock icon opens it again.
+⌘1 to ⌘4 switch between the first four, and ⌃⌘S hides the sidebar. Drag the
+sidebar's edge to make it wider or narrower; double-click it for the usual
+width. Closing the window stops nothing: tunnels and sessions keep running,
+and the menu bar icon or the Dock icon opens it again.
 
 **Each tunnel is a row**: its name, its route such as "localhost:5432 →
 db-staging", its status in words, and a switch. On, Tunnels keeps it up;
@@ -550,6 +551,37 @@ Above a session:
   other session it's the size in **Settings › Appearance**.
 - The window button moves the session to a window of its own, and back.
 
+### Commands
+
+**⌘↑** and **⌘↓**, or the two arrows in the bar, go from one command to the
+next. Each command shows a tick or a cross and how long it took. The one you
+went to has a frame, with **Copy output** (⇧⌘C) and **Copy command**.
+
+The server's shell has to say where its commands start and end. fish 4 does.
+For bash (4.4 or later) and zsh, click an arrow: Tunnels shows a small file it
+can add on that server, and adds it only when you click **Add it**. It works
+from the next session. To take it out, right-click the host and choose
+**Remove the command marks**. If you said no on a host, **Mark commands on…** in
+the same menu asks again. This needs a connection that Tunnels can share, so it
+isn't possible for a session without one.
+
+A session you aren't looking at shows **Done** in the sidebar when a long
+command ends, and **Needs you** when a program there rings the bell or asks for
+attention, as coding agents do. See [Notifications](#notifications).
+
+### Open in VS Code or Cursor
+
+Right-click a host, or a folder in **Files**, and choose **Open in VS Code…**
+or **Open in Cursor…**. The menu lists the ones on your Mac. A host opens in the
+folder its session is in, so it needs an open session.
+
+Tunnels first tells you what this means: a server open in these editors can
+run commands on your Mac, and the editor logs in by itself. The host must be in
+your `~/.ssh/config` with one key, or with a password and no key; its jump
+hosts too. If it isn't, Tunnels shows the lines to add. An entry with the host's
+name but another address counts only when your `known_hosts` has the same host
+key for both.
+
 ### Split view
 
 ![Four sessions in one view](images/terminal.png)
@@ -726,6 +758,11 @@ Tunnels notifies you only when it matters:
 - **A tunnel stopped for good**, for example because the server refused the
   key twice. The notification has **Reconnect** and **Show log** buttons.
 - **A tunnel is back** after being down for more than 5 minutes.
+- **A long command ended** in a session you aren't looking at. You choose how
+  long: 10 or 30 seconds, 1 or 5 minutes. This needs a shell that marks its
+  commands: see [Commands](#commands).
+- **A program on a server needs you**, such as a coding agent waiting for an
+  answer. At most one a minute for each session.
 - **An update is available**, once per version. If macOS blocks it, Tunnels
   sends it once you allow notifications.
 

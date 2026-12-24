@@ -168,6 +168,14 @@ public struct SSHCommandBuilder: Sendable {
         return a
     }
 
+    /// `sh` on the server, over an open connection only (see RemoteScript).
+    public func scriptArguments(for t: Tunnel, over controlPath: String) -> [String] {
+        var a: [String] = ["-T", "-F", "none"]
+        a += sessionOptions(for: t, reuse: controlPath)
+        a += ["-p", String(t.port), "--", (t.user.isEmpty ? "" : t.user + "@") + t.host, "sh"]
+        return a
+    }
+
     private func sessionOptions(for t: Tunnel, reuse: String?, saved: SavedHost? = nil) -> [String] {
         var a: [String] = []
         let changes = saved.map { savedHostOptions($0, reuse: reuse) }

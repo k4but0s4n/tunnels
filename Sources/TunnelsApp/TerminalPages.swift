@@ -60,6 +60,7 @@ private struct SessionPage: View {
 
     private var title: some View {
         PageBar(tab.title, tab.hostname) {
+            if let v = tab.pane { JumpPill(tab: tab, marks: v.marks) }
             tools
             if alone {
                 Button { model.bringBack(layout.id) } label: { Icon(.window, 16) }
@@ -312,12 +313,14 @@ struct SessionActions: View {
         }
         if model.layout(with: tab)?.isSplit == true { Button("Take out of the split") { model.takeOut(tab) } }
         Button("Files") { model.showFiles(tab.host) }
+        EditorButtons(host: tab.host)
         if model.isInOwnWindow(tab) {
             Button("Move back into the main window") { model.bringBack(tab) }
         } else {
             Button("Move to its own window") { model.moveToOwnWindow(tab) }
         }
         Button("Edit host…") { HostActions.edit(tab.host) }
+        MarkButtons(host: tab.host)
         Divider()
         if !tab.isLive { Button("Reconnect") { model.reconnect(tab, byHand: true) } }
         Button(tab.isLive ? "Disconnect and close" : "Close") { model.close(tab) }
@@ -742,6 +745,7 @@ struct HostActions: View {
         Button("Connect") { TerminalModel.shared.open(host); MainNav.shared.go(.session) }
         Button("Open as a split") { TerminalModel.shared.open(host, split: true); MainNav.shared.go(.session) }
         Button("Files") { TerminalModel.shared.showFiles(host) }
+        EditorButtons(host: host)
         Divider()
         Button("Edit host…") { Self.edit(host) }
         if let s = host.saved, let own = hosts.host(s.id) {
@@ -749,6 +753,7 @@ struct HostActions: View {
             if s.auth == .password { Button("Set up a key…") { hosts.keySetup = own } }
         }
         HostLabelMenus(list: [host])
+        MarkButtons(host: host)
         Divider()
         if hosts.hidden.contains(host.id) {
             Button("Show in the list again") { hosts.setHidden(false, host) }
@@ -938,6 +943,7 @@ struct TerminalPane: NSViewRepresentable {
             v.frame = bounds
             v.autoresizingMask = [.width, .height]
             addSubview(v)
+            lookedAt()
         }
 
         /// Takes the keyboard when its session gets it.
@@ -945,6 +951,9 @@ struct TerminalPane: NSViewRepresentable {
             defer { focused = on }
             if on, !focused { takeKeyboard() }
         }
+
+        /// Its session is on the screen now.
+        private func lookedAt() { DispatchQueue.main.async { MainActor.assumeIsolated { TerminalModel.shared.lookedAt() } } }
 
         private func takeKeyboard() {
             DispatchQueue.main.async { [weak self] in
@@ -963,6 +972,7 @@ struct TerminalPane: NSViewRepresentable {
             super.viewDidMoveToWindow()
             // Moving to another place in the view takes the keyboard away.
             if window != nil, focused { takeKeyboard() }
+            lookedAt()
             watching = window?.observe(\.firstResponder) { [weak self] _, _ in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {

@@ -234,6 +234,7 @@ struct FilesView<Servers: View>: View {
             if let f = model.items.first(where: { $0.id == ids.first }) {
                 if f.isDirectory {
                     Button("Open") { model.open(RemoteFiles.join(model.path, f.name)) }
+                    EditorButtons(host: model.tab.host, folder: RemoteFiles.join(model.path, f.name))
                 } else {
                     if f.size < 5_000_000 { Button("Open in editor") { model.edit(f) } }
                     Button("Download…") { model.download(f) }

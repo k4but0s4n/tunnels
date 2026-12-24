@@ -29,24 +29,16 @@ Three goals, for every version:
 | 2.2 | A higher login limit on your own network |
 | 3.0 | A full Mac app with one window: split view, 31 terminal themes, a theme for each host |
 | 3.1 | One list of hosts, each of them editable, with a filter for groups and tags, text size with ⌘+ and ⌘−, and long terminal output copied whole |
+| 3.3 | Done and Needs you for sessions, jumping between commands, VS Code and Cursor, a wider sidebar, a clear notice of new versions, and stricter limits on what a server's output can do |
 
 The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
-**3.3, for the work itself**
-
-- **A sidebar you can make wider** (Mac): drag its edge, so long host names
-  fit.
-- **Tell me when it's done, or needs me** (Mac): a notification when a long
-  command ends, or an agent on the server waits for an answer, in a session
-  you aren't looking at.
-- **Open a server's folder in VS Code or Cursor** (Mac).
-- **Jump between commands** in a session, and copy one command's output (Mac).
-- **New ports on a server that is a Mac.**
-
 **3.4**
 
+- **Widgets that keep working after an update** (Mac): some go blank until they
+  are added again.
 - **Type in several sessions at once**, with a clear warning while it's on
   (Mac).
 - **Project tunnels that start in their folder**, once you have approved the
