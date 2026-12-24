@@ -215,6 +215,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Updates.shared.start() }
         MainActor.assumeIsolated { AppModel.shared.start() }
         MainActor.assumeIsolated { PanelHotkey.shared.start() }
+        MainActor.assumeIsolated { WidgetRestart.afterUpdate() }
         // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
         // child is stopped (applicationWillTerminate), not left running.
         stopSources = [SIGTERM, SIGINT, SIGHUP].map { sig in
@@ -238,6 +239,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         // Kill every ssh child so no tunnel is left holding a port.
         MainActor.assumeIsolated { AppModel.shared.shutdown() }
+        MainActor.assumeIsolated { WidgetRestart.beforeQuit() }
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }

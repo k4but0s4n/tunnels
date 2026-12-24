@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Widgets no longer go blank after an update.** macOS could keep running
+  the old version's widgets and refuse what they drew. Tunnels now ends
+  them when it quits, and once more the first time a new version opens.
+
 ## [3.4.0] - 2026-12-24
 
 You can type in several sessions of a split at once, and a project's tunnels

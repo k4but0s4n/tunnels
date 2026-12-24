@@ -36,8 +36,6 @@ The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
-- **Widgets that keep working after an update** (Mac): some go blank until they
-  are added again.
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
 - **Package repositories for Linux**, so updates come with the system's own:
