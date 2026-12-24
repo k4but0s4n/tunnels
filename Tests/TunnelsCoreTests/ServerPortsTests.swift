@@ -34,6 +34,63 @@ final class ServerPortsTests: XCTestCase {
         XCTAssertNil(ServerPorts.parseListen("Active Internet connections (only servers)"))
     }
 
+    func testNamesFromTheServerAreSafeToPrint() {
+        let l = ServerPorts.parse([
+            "@@tunnels begin",
+            "@@tunnels L LISTEN 0 5 127.0.0.1:3000 0.0.0.0:* users:((\"no\u{1B}]0;x\u{07}de\u{1B}[2J\",pid=1,fd=5))",
+            "@@tunnels L LISTEN 0 5 127.0.0.1:3001 0.0.0.0:* users:((\"\u{202E}edon\u{200B}\",pid=1,fd=5))",
+            "@@tunnels L LISTEN 0 5 127.0.0.1:3002 0.0.0.0:* users:((\"\u{1B}\u{9B}\",pid=1,fd=5))",
+            "@@tunnels L Code\\x20Helper 9 me 5u IPv4 0x1 0t0 TCP *:3003 (LISTEN)",
+            "@@tunnels L LISTEN 0 5 127.0.0.1:3004 0.0.0.0:* users:((\"\(String(repeating: "a", count: 5000))\",pid=1,fd=5))",
+            "@@tunnels D we\u{1B}[31mb\t0.0.0.0:8080->80/tcp\tacme/\u{08}web",
+            "@@tunnels end",
+        ])
+        XCTAssertEqual(l.ports.map(\.process).prefix(4), ["no]0;xde[2J", "edon", nil, "Code Helper"])
+        XCTAssertEqual(l.ports[4].process?.count, 100)
+        XCTAssertEqual(l.ports[5].container, "we[31mb")
+        XCTAssertEqual(l.ports[5].image, "acme/web")
+        XCTAssertEqual(ServerPorts.plainName("café-接続_1.2"), "café-接続_1.2", "ordinary names stay as they are")
+    }
+
+    /// The command as a server that is itself a Mac runs it: no `ss`, a
+    /// `netstat` that refuses `-p` and lists no listening port, then `lsof`.
+    func testAMacServerIsListedWithLsof() throws {
+        func run(_ tools: [String: String]) throws -> ServerPorts.Listing {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent("ports-\(UUID().uuidString)")
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            defer { try? FileManager.default.removeItem(at: dir) }
+            // Only these tools, so what this computer has doesn't matter.
+            for real in ["sed", "grep"] {
+                let from = ["/usr/bin/", "/bin/"].map { $0 + real }.first { FileManager.default.isExecutableFile(atPath: $0) }
+                try FileManager.default.createSymbolicLink(atPath: dir.appendingPathComponent(real).path, withDestinationPath: XCTUnwrap(from))
+            }
+            for (name, body) in tools {
+                let p = dir.appendingPathComponent(name).path
+                try ("#!/bin/sh\n" + body + "\n").write(toFile: p, atomically: true, encoding: .utf8)
+                chmod(p, 0o755)
+            }
+            let sh = Process(), err = Pipe()
+            sh.executableURL = URL(fileURLWithPath: "/bin/sh")
+            sh.arguments = ["-c", ServerPorts.command]
+            sh.environment = ["PATH": dir.path]
+            sh.standardError = err
+            try sh.run()
+            let out = err.fileHandleForReading.readDataToEndOfFile()
+            sh.waitUntilExit()
+            return ServerPorts.parse(String(decoding: out, as: UTF8.self).split(separator: "\n").map(String.init))
+        }
+        let lsof = "echo 'COMMAND PID USER FD TYPE DEVICE SIZE/OFF NODE NAME'; echo 'redis-server 7 me 6u IPv4 0x1 0t0 TCP 127.0.0.1:6379 (LISTEN)'"
+        let mac = try run(["netstat": "case \"$*\" in *p*) echo usage >&2; exit 1;; esac; echo 'Active Internet connections'; echo 'tcp4 0 0 127.0.0.1.53401 127.0.0.1.9119 ESTABLISHED'",
+                           "lsof": lsof])
+        XCTAssertTrue(mac.complete)
+        XCTAssertEqual(mac.ports.map(\.port), [6379])
+        XCTAssertEqual(mac.ports.first?.process, "redis-server", "the whole name, which picks the app that opens it")
+
+        // A Linux server without `ss` still uses its own netstat.
+        let linux = try run(["netstat": "case \"$*\" in *p*) exit 1;; esac; echo 'Proto'; echo 'tcp 0 0 0.0.0.0:80 0.0.0.0:* LISTEN'", "lsof": lsof])
+        XCTAssertEqual(linux.ports.map(\.port), [80])
+    }
+
     func testDockerNamesTheirPorts() {
         let l = ServerPorts.parse([
             "@@tunnels begin",

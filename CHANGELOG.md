@@ -15,9 +15,12 @@ Tunnels and how a release is made.
   a request hidden in its output (OSC 52). Tunnels never answers that request
   now. This affects the Mac app from 2.0.0 to 3.1.0; please update.
 - **Terminal**: a server can still copy text to your clipboard, but only from
-  the session you are typing in, and without control characters.
+  the session you are typing in, and without control or invisible characters.
 - **Terminal**: a link clicked in a session opens only web pages, not files or
   other apps on your Mac.
+- **Ports**: a program's name from the server is shown without control or
+  invisible characters. On a server you share, another user could have used
+  such a name to send control codes to your terminal through `tunnels ports`.
 - **Updates**: **What's new** opens only this project's pages on GitHub.
 
 ### Added
@@ -40,6 +43,8 @@ Tunnels and how a release is made.
   blocked it. It is now sent once you allow notifications.
 - **Updates**: **Skip This Version** also removes the version from the menu
   and the sidebar at once.
+- **Ports**: new ports are offered, and **What's on this server** lists them,
+  when the server is itself a Mac. macOS names only your own user's programs.
 
 ## [3.1.0] - 2026-12-23
 

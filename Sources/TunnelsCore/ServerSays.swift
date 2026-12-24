@@ -11,8 +11,8 @@ public enum ServerSays {
     /// nil to do nothing. The same request can ask to *read* the clipboard;
     /// that is never answered.
     ///
-    /// Control characters other than tabs and line breaks are taken out: an
-    /// escape in pasted text could end the terminal's own paste brackets.
+    /// Control and invisible characters are taken out (`isPlain`): an escape
+    /// in pasted text could end the terminal's own paste brackets.
     public static func clipboard(_ data: some Collection<UInt8>) -> String? {
         guard data.count <= clipboardLimit * 4 / 3 + 64,
               let split = data.firstIndex(of: UInt8(ascii: ";")) else { return nil }
@@ -21,10 +21,21 @@ public enum ServerSays {
               let decoded = Data(base64Encoded: payload), decoded.count <= clipboardLimit,
               let text = String(data: decoded, encoding: .utf8) else { return nil }
         var clean = String.UnicodeScalarView()
-        for u in text.unicodeScalars where u == "\n" || u == "\t" || u == "\r" || u.properties.generalCategory != .control {
-            clean.append(u)
-        }
+        for u in text.unicodeScalars where isPlain(u) { clean.append(u) }
         return clean.isEmpty ? nil : String(clean)
+    }
+
+    /// Kept in copied text: everything but control characters and those that
+    /// hide text or turn its direction around, so that what is pasted is what
+    /// was seen. The joiners inside emoji and some scripts stay.
+    static func isPlain(_ u: Unicode.Scalar) -> Bool {
+        switch u.value {
+        case 0x09, 0x0A, 0x0D, 0x200C, 0x200D: return true
+        case 0xE0000...0xE007F: return false
+        default:
+            let c = u.properties.generalCategory
+            return c != .control && c != .format && c != .lineSeparator && c != .paragraphSeparator
+        }
     }
 
     /// A link clicked in a session: only web pages open. A file path would be

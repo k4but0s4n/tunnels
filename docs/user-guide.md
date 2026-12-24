@@ -442,7 +442,8 @@ When the tunnel is connected, the listing goes over its open connection: no
 new login, nothing counted. Otherwise it is one ordinary login, so it counts
 as one of the 3 logins allowed per server in 10 minutes (10 on your own
 network). The command it runs only reads: `ss`
-(or `netstat`, or `lsof`) and `docker ps`.
+(or `netstat`, or `lsof`) and `docker ps`. A server that is itself a Mac lists
+only your own user's programs.
 
 ## New ports and Open with
 
