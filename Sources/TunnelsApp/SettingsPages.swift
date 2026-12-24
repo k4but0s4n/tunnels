@@ -95,11 +95,14 @@ struct SettingsContent: View {
 /// A heading over a white box of settings.
 struct SetGroup<Rows: View>: View {
     let title: String
+    /// Said above the settings, when something keeps them from working.
+    var note: AnyView?
     @ViewBuilder let rows: Rows
-    init(_ title: String, @ViewBuilder rows: () -> Rows) { self.title = title; self.rows = rows() }
+    init(_ title: String, note: AnyView? = nil, @ViewBuilder rows: () -> Rows) { self.title = title; self.note = note; self.rows = rows() }
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(title).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader)
+            note
             VStack(spacing: 0) { rows }.whiteCard()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -170,17 +173,18 @@ struct SetSwitch: View {
 private struct GeneralPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var updates = Updates.shared
+    @ObservedObject private var notifier = Notifier.shared
 
     var body: some View {
         SetGroup("Starting") {
             SetSwitch("Open at login", "Your tunnels come up when you log in, without opening the window", last: true,
                       on: Binding(get: { model.openAtLogin }, set: { model.setOpenAtLogin($0) }))
         }
-        SetGroup("Notifications") {
+        SetGroup("Notifications", note: notifier.blocked ? AnyView(BlockedNotifications()) : nil) {
             SetSwitch("When a tunnel stops for good", "A refused key, a changed server identity, or a port that's taken", on: $model.notifyStops)
             SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", last: !updates.isOn, on: $model.notifyBack)
             if updates.isOn {
-                SetSwitch("When an update is available", "Once per version, and a quiet line in the menu, instead of a window popping up", last: true,
+                SetSwitch("When an update is available", Wording.updateSwitch, last: true,
                           on: Binding(get: { updates.notifyUpdates }, set: { updates.notifyUpdates = $0 }))
             }
         }
@@ -192,6 +196,24 @@ private struct GeneralPage: View {
             }
         }
         if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
+    }
+}
+
+/// macOS blocks Tunnels' notifications: say so, and open the place to allow them.
+private struct BlockedNotifications: View {
+    var body: some View {
+        HStack(spacing: 12) {
+            Icon(.warning, 18)
+            (Text(Wording.notificationsBlocked).fontWeight(.semibold) + Text(" " + Wording.notificationsBlockedEffect))
+                .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            Button("Open System Settings…") { Notifier.shared.openSystemSettings() }.buttonStyle(.pill())
+        }
+        .foregroundStyle(Tint.amber)
+        .padding(EdgeInsets(top: 10, leading: 14, bottom: 10, trailing: 10))
+        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
+        .onAppear { Notifier.shared.refreshPermission() }
     }
 }
 
@@ -484,7 +506,7 @@ private struct AboutPage: View {
         SetGroup("Updates") {
             if updates.isOn {
                 if let a = updates.available {
-                    SetRow("Tunnels \(a.version) is available", "Your tunnels restart for a few seconds while it installs") {
+                    SetRow(Wording.updateReady(a.version), "Your tunnels restart for a few seconds while it installs") {
                         HStack(spacing: 6) {
                             Button("What's new") { updates.openNotes() }.buttonStyle(.pill())
                             Button("Install…") { updates.checkNow() }.buttonStyle(.pill(.primary))

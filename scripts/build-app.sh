@@ -62,8 +62,11 @@ sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" \
 # Automatic updates (Sparkle) are on only when both the feed and the public
 # key are given; otherwise the app never checks. See docs/releasing.md.
 if [ -n "${SPARKLE_FEED_URL:-}" ] && [ -n "${SPARKLE_PUBLIC_KEY:-}" ]; then
+  # Looks every 6 hours; Settings › About and updates turns it off.
   /usr/libexec/PlistBuddy -c "Add :SUFeedURL string $SPARKLE_FEED_URL" \
-                          -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" "$APP/Contents/Info.plist"
+                          -c "Add :SUPublicEDKey string $SPARKLE_PUBLIC_KEY" \
+                          -c "Add :SUEnableAutomaticChecks bool true" \
+                          -c "Add :SUScheduledCheckInterval integer 21600" "$APP/Contents/Info.plist"
   echo "Automatic updates: on ($SPARKLE_FEED_URL)"
 else
   echo "Automatic updates: off (SPARKLE_FEED_URL and SPARKLE_PUBLIC_KEY not both set)"
