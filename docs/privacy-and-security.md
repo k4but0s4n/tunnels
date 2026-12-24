@@ -94,6 +94,15 @@ terminal host you saved with **Password**, as described above.
   covers Tunnels' own tools. An agent that can run commands on your computer
   can use `ssh` by itself: see
   [AI agents](agents.md#an-agent-that-can-run-commands).
+- **What a server asks while you type in several sessions.** Each key goes only
+  to the sessions you ticked, all in view and outlined, and nothing a terminal
+  answers by itself is passed on. A session that asks for a password is left
+  out, and what you type there goes nowhere else. A server doesn't say that it
+  asks for one, so this goes by the words on the screen: look before you type
+  a password.
+- **A folder you enter.** With `tunnels hook`, your shell tells Tunnels when
+  you are in a project's folder. A file that you didn't approve for this, or
+  that isn't exactly as it was then, starts nothing.
 - **A project's `.tunnels.toml`.** You see each server, port and variable
   before you approve it, and a changed file asks again. It can't set variables
   that decide which programs run (`PATH`, `BASH_ENV`, `LD_…`, `DYLD_…`).

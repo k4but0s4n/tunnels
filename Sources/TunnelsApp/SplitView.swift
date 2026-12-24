@@ -226,6 +226,7 @@ private struct PaneView: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let ring = focused || drag.target?.session == tab.id
+        let gets = role == .here || role == .too
         VStack(spacing: 0) {
             if split { bar }
             VStack(spacing: 12) {
@@ -252,7 +253,8 @@ private struct PaneView: View {
         .clipShape(shape)
         .overlay {
             if boxed {
-                shape.inset(by: ring ? -2 : -1).strokeBorder(ring ? Tint.blue : Tint.line, lineWidth: ring ? 2 : 1).allowsHitTesting(false)
+                shape.inset(by: ring || gets ? -2 : -1)
+                    .strokeBorder(gets ? Tint.amber : ring ? Tint.blue : Tint.line, lineWidth: ring || gets ? 2 : 1).allowsHitTesting(false)
             }
         }
         .overlay(alignment: .topLeading) { if let t = drag.target, t.session == tab.id { zone(t.edge) } }
@@ -262,18 +264,53 @@ private struct PaneView: View {
         .accessibilityLabel("Session on \(tab.title)")
     }
 
+    /// What typing in several sessions means for this one.
+    private enum Role: Equatable {
+        case none, here, too, included, leftOut, no
+
+        var words: String {
+            switch self {
+            case .none: return ""
+            case .here: return "Typing here"
+            case .too: return "Typing here too"
+            case .included: return "Included"
+            case .leftOut: return Wording.typingLeftOut
+            case .no: return "Not included"
+            }
+        }
+    }
+
+    private var role: Role {
+        guard let t = model.together, t.sessions.contains(tab.id) else { return .none }
+        if t.leftOut.contains(tab.id) { return .leftOut }
+        guard t.receiving.contains(tab.id) else { return .no }
+        if focused { return .here }
+        // Typed in one that isn't included, a key goes only there.
+        return model.layout(t.layout).map { t.receiving.contains($0.focus) } == true ? .too : .included
+    }
+
     private var bar: some View {
         HStack(spacing: 7) {
             Icon(.grip, 14, weight: 2.6).foregroundStyle(Tint.dim)
             Dot(on: tab.phase == .connected, busy: tab.phase == .connecting)
             Text(tab.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.text).layoutPriority(1)
             Text(tab.hostname).font(.system(size: 11.5)).foregroundStyle(Tint.dim)
-            Spacer(minLength: 58)
+            Spacer(minLength: 4)
+            if role != .none {
+                let gets = role == .here || role == .too
+                HStack(spacing: 5) {
+                    if gets { Icon(.keyboard, 14) }
+                    Text(role.words).font(.system(size: 11.5, weight: gets ? .semibold : .medium))
+                }
+                .foregroundStyle(gets ? Tint.amber : Tint.dim)
+                .layoutPriority(2)
+            }
+            Color.clear.frame(width: 54, height: 1)
         }
         .lineLimit(1)
         .padding(.leading, 8).padding(.trailing, 6)
         .frame(height: 32)
-        .background(focused ? Tint.selected : Tint.side)
+        .background(role == .here || role == .too ? Tint.amberBack : focused ? Tint.selected : Tint.side)
         .overlay(alignment: .bottom) { Rule() }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(focused ? [.isHeader, .isSelected] : .isHeader)

@@ -62,6 +62,15 @@ public struct PaneLayout: Equatable, Sendable, Identifiable {
         return list(root)
     }
 
+    /// The sessions as they are read: row by row, from left to right.
+    public var inReadingOrder: [UUID] {
+        let at = frames(width: 1000, height: 1000, gap: 0)
+        return sessions.sorted { a, b in
+            guard let p = at[a], let q = at[b] else { return false }
+            return abs(p.y - q.y) > 1 ? p.y < q.y : p.x < q.x
+        }
+    }
+
     public var isSplit: Bool { sessions.count > 1 }
     public var isFull: Bool { sessions.count >= Self.most }
     public func contains(_ session: UUID) -> Bool { sessions.contains(session) }

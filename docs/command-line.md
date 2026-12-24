@@ -38,6 +38,7 @@ tunnels servers          Dev servers listening on this Mac
 tunnels run [--] COMMAND Start this project's tunnels, then run the command
 tunnels up | down        Start or pause this project's tunnels
 tunnels project          Review this project's .tunnels.toml and add its tunnels
+tunnels hook SHELL       Lines for bash, zsh or fish that start a project's tunnels in its folder
 tunnels mcp              The server for AI agents
 tunnels agents           Questions from AI agents (allow, always or deny ID; forget). On a Mac, yes comes from the window
 tunnels log NAME [-f]    History and ssh output

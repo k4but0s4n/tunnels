@@ -30,19 +30,11 @@ Three goals, for every version:
 | 3.0 | A full Mac app with one window: split view, 31 terminal themes, a theme for each host |
 | 3.1 | One list of hosts, each of them editable, with a filter for groups and tags, text size with ⌘+ and ⌘−, and long terminal output copied whole |
 | 3.3 | Done and Needs you for sessions, jumping between commands, VS Code and Cursor, a wider sidebar, a clear notice of new versions, and stricter limits on what a server's output can do |
+| 3.4 | Typing in several sessions at once, project tunnels that start in their folder, and a fix for a crash in the settings |
 
 The [changelog](CHANGELOG.md) has the details.
 
 ## Next
-
-**3.4**
-
-- **Type in several sessions at once**, with a clear warning while it's on
-  (Mac).
-- **Project tunnels that start in their folder**, once you have approved the
-  project's file.
-
-**Also next**
 
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.

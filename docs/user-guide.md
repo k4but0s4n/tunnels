@@ -21,6 +21,7 @@
 - [Traffic](#traffic)
 - [Terminal](#terminal)
   - [Split view](#split-view)
+  - [Type in several sessions](#type-in-several-sessions)
   - [Status and lost connections](#status-and-lost-connections)
   - [Saved hosts](#saved-hosts)
   - [Files](#files)
@@ -602,6 +603,24 @@ to show it beside.
   running. The cross ends it.
 - In the sidebar, sessions shown together are in one box, with a small
   picture of where each one is.
+
+### Type in several sessions
+
+In a split, **Type in several** (⌥⌘I) lists the sessions of the view. Tick two
+or more, and every key you press in one goes to all of them. Those that get it
+have an amber outline and say **Typing here too**; the banner names them.
+**Stop**, or ⌥⌘I again, ends it.
+
+- It starts only with that button or its key, and is never on again after a
+  restart.
+- It stops by itself when one of the sessions drops, when you open, close or
+  move a session, and when a program in one of them reads keys differently.
+- **Left out: asks for a password** means that a session seems to ask for one.
+  It gets nothing more from the others, and what you type there stays there. To
+  include it again, press **Typing in 2** and tick it. Tunnels goes by the words
+  on the screen for this, so look before you type a password.
+- Pasting several lines asks first and shows them. Snippets go only to the
+  session you run them in.
 
 ### Status and lost connections
 

@@ -15,6 +15,39 @@ Tunnels and how a release is made.
   the old version's widgets and refuse what they drew. Tunnels now ends
   them when it quits, and once more the first time a new version opens.
 
+## [3.4.0] - 2026-12-24
+
+You can type in several sessions of a split at once, and a project's tunnels
+can start when you enter its folder. It also fixes a crash in the Mac app's
+settings.
+
+### Added
+
+- **Type in several sessions at once** (Mac). In a split, **Type in several**
+  (⌥⌘I) lists its sessions; what you type then goes to all you ticked. Each
+  one is outlined and says **Typing here too**, and a banner names them. It is
+  off until you start it, and never on again after a restart. It stops when a
+  session drops, or when you open, close or move one. A session that seems to
+  ask for a password is left out, and pasting several lines asks first.
+- **A project's tunnels can start in its folder.** After you approve a
+  `.tunnels.toml` with `tunnels project`, a second yes and one line in your
+  shell file (`tunnels hook zsh`, `bash` or `fish`) start its tunnels when you
+  enter the folder, and pause them 30 seconds after you left it. Only for the
+  file exactly as you approved it. The switches are in Settings › Advanced.
+- `tunnels project` shows what is different in a file that changed since you
+  approved it.
+
+### Fixed
+
+- The Mac app could crash when you opened **Settings › Advanced**.
+
+### Security
+
+- An imported tunnel never belongs to a project, whatever its file says, so
+  entering a folder can't start it.
+- A `.tunnels.toml` is read only if it is a regular file of at most 256 KB. A
+  link to a device in a repository could make `tunnels` read without end.
+
 ## [3.3.0] - 2026-12-24
 
 Tunnels tells you when a long command is done or a program needs you, jumps
@@ -805,7 +838,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...HEAD
+[3.4.0]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/k4but0s4n/tunnels/compare/v3.1.0...v3.3.0
 [3.1.0]: https://github.com/k4but0s4n/tunnels/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/k4but0s4n/tunnels/compare/v3.0.0...v3.0.1

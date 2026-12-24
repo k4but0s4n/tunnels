@@ -62,10 +62,49 @@ paused, without running anything. On the Mac, the window shows them under the
 project's name, with the variables each one sets, and the `tunnels run` command
 to copy.
 
+## Start them in the folder
+
+A project's tunnels can start when you `cd` into its folder. That takes two
+yeses and one line:
+
+1. `tunnels project` shows the file and asks whether to add its tunnels, and
+   then whether to start them when you enter the folder.
+2. Your shell needs a line that tells Tunnels where you are. Add it yourself;
+   Tunnels never changes your shell's files:
+
+   ```sh
+   eval "$(tunnels hook zsh)"      # ~/.zshrc
+   eval "$(tunnels hook bash)"     # ~/.bashrc
+   tunnels hook fish | source      # ~/.config/fish/config.fish
+   ```
+
+```
+$ cd acme-web
+tunnels ● Staging DB, Redis: starting  (2 logins)
+$ cd ..
+tunnels ‖ Staging DB, Redis: pausing in 30 seconds
+```
+
+- It starts only tunnels that are in your list, paused, and still as the file
+  says. For one that you edited, or saved from an earlier file, run `tunnels up`.
+  What you started
+  yourself, also with `tunnels up`, isn't paused when you leave.
+- They are paused 30 seconds after the last shell left the folder or its window
+  closed, so `cd ..` and back is one login. Every start counts toward the login
+  limit.
+- It never sets a variable and never runs a command from the file. For that
+  there is `tunnels run`.
+- With a file that you haven't approved, or that changed since, it starts
+  nothing and says so once. `tunnels project` shows what is different.
+- On the Mac, **Settings › Advanced** has a switch for each project, and copies
+  the line for your shell. On Linux, run `tunnels project` again and answer no.
+
 ## Safety
 
 - **Nothing connects until you approve the file**, once, in the terminal. If
-  the file changes (a new server, a new port), Tunnels asks again.
+  the file changes in any way, Tunnels asks again.
+- **Entering a folder logs in only after a second yes**, for that file exactly
+  as it was then.
 - **The key is always yours.** A project file can only name the *path* of a
   key file, used if that file exists on your computer; otherwise Tunnels uses
   the one `~/.ssh/config` sets for the server, or `~/.ssh/id_ed25519`. You can

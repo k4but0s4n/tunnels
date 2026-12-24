@@ -953,16 +953,8 @@ public final class Supervisor {
     }
 
     static func processName(_ pid: Int32) -> String? {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/ps")
-        p.arguments = ["-o", "comm=", "-p", String(pid)]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return nil }
-        let d = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        let s = String(decoding: d, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let r = Spawn.run("/bin/ps", ["-o", "comm=", "-p", String(pid)]) else { return nil }
+        let s = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
         return s.isEmpty ? nil : (s as NSString).lastPathComponent
     }
 }

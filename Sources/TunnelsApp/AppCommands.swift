@@ -10,6 +10,7 @@ struct AppCommands: Commands {
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var model = AppModel.shared
     @ObservedObject private var nav = MainNav.shared
+    @ObservedObject private var terminal = TerminalModel.shared
 
     var body: some Commands {
         let _ = handOver()
@@ -42,6 +43,10 @@ struct AppCommands: Commands {
                 if nav.finding { nav.finding = false } else { model.show(.quickConnect) }
             }
             .keyboardShortcut("k")
+            Button(terminal.together == nil ? "Type in Several Sessions…" : "Stop Typing in Several Sessions") {
+                if terminal.together != nil { terminal.stopTyping() } else { Asking.shared.typeTogether() }
+            }
+            .keyboardShortcut("i", modifiers: [.command, .option])
         }
         CommandGroup(replacing: .sidebar) {
             Button(nav.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") { nav.sidebarHidden.toggle() }

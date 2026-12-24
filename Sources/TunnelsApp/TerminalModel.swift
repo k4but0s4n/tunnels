@@ -68,7 +68,7 @@ final class TerminalTab: ObservableObject, Identifiable {
 final class TerminalModel: ObservableObject {
     static let shared = TerminalModel()
 
-    @Published var tabs: [TerminalTab] = []
+    @Published var tabs: [TerminalTab] = [] { didSet { checkTyping() } }
     /// The session the main window shows, with those it is split with.
     @Published var selected: UUID? {
         didSet {
@@ -77,7 +77,10 @@ final class TerminalModel: ObservableObject {
         }
     }
     /// What is shown together: every session is in exactly one of these.
-    @Published private(set) var layouts: [PaneLayout] = []
+    @Published private(set) var layouts: [PaneLayout] = [] { didSet { checkTyping() } }
+    /// Typing in several sessions at once. Only here, never saved.
+    @Published private(set) var together: TypeTogether?
+    private var passwords: [UUID: PasswordWatch] = [:]
     /// The layouts in a window of their own instead of the main one.
     @Published private(set) var ownWindows: Set<UUID> = []
     @Published var snippets: [Snippet] = SnippetStore().load()
@@ -155,6 +158,7 @@ final class TerminalModel: ObservableObject {
     /// was lost, rather than the shell exiting.
     func ended(_ tab: TerminalTab, code: Int32?) {
         tab.phase = .ended(code)
+        checkTyping()
         tab.wasRaw = false
         tab.watch.ended()
         objectWillChange.send()
@@ -468,6 +472,7 @@ final class TerminalModel: ObservableObject {
 
     private func look() {
         for k in Array(leading.keys) { settle(k) }
+        checkTyping()
         for t in tabs { if let v = t.pane { lookIfConnected(t, v) } }
         for t in tabs where t.sharesLogin && t.phase == .connected {
             guard let v = t.pane, let raw = Self.isRaw(v.process.childfd) else { continue }
@@ -545,6 +550,7 @@ final class TerminalModel: ObservableObject {
         v.onOutput = { [weak self, weak tab, weak v] text in
             guard let self, let tab, let v else { return }
             self.lookIfConnected(tab, v)
+            self.lookForPasswords()
             let isTunnel = tab.host.tunnel(in: AppModel.shared.tunnels) != nil
             for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
         }
@@ -699,8 +705,113 @@ final class TerminalModel: ObservableObject {
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        pane.send(txt: snippet.typed)
+        pane.sendAlone(snippet.typed)
         pane.window?.makeFirstResponder(pane)
+    }
+
+    // MARK: Typing in several sessions
+
+    private var connected: Set<UUID> { Set(tabs.filter { $0.phase == .connected && $0.pane != nil }.map(\.id)) }
+
+    /// `picked`: the sessions the person ticked. Also to tick them again
+    /// while it is on.
+    func typeTogether(in layout: UUID, _ picked: Set<UUID>) {
+        guard let l = self.layout(layout), let t = TypeTogether(view: l, picked: picked, connected: connected, open: Set(tabs.map(\.id))) else { return }
+        passwords = [:]
+        for id in t.receiving {
+            var w = PasswordWatch()
+            w.allow(tab(id)?.pane?.lineToCursor ?? "")
+            passwords[id] = w
+        }
+        together = t
+        AccessibilityNotification.Announcement(Wording.typingBanner(here: "", receiving: t.receiving.compactMap { tab($0)?.title })).post()
+        if let v = tab(l.focus)?.pane { DispatchQueue.main.async { v.window?.makeFirstResponder(v) } }
+    }
+
+    func stopTyping() {
+        together = nil
+        passwords = [:]
+    }
+
+    private func stopTyping(_ why: TypeTogether.Stop) {
+        let words = Wording.typingStopped(why) { tab($0)?.title }
+        stopTyping()
+        AppModel.shared.showToast(words)
+    }
+
+    /// Stops it when something isn't as it was when the sessions were ticked.
+    private func checkTyping() {
+        guard let t = together, let why = t.stop(view: layout(t.layout), connected: connected, open: Set(tabs.map(\.id))) else { return }
+        stopTyping(why)
+    }
+
+    /// Whether a session asks for a password now, for the list to tick them in.
+    func asksForPassword(_ tab: TerminalTab) -> Bool {
+        var w = PasswordWatch()
+        return tab.pane.map { w.asks($0.lineToCursor) } ?? false
+    }
+
+    private func lookForPasswords() {
+        guard var t = together else { return }
+        for id in t.receiving {
+            guard let v = tab(id)?.pane, passwords[id, default: PasswordWatch()].asks(v.lineToCursor) else { continue }
+            t.leaveOut(id)
+            passwords[id] = nil
+        }
+        if t != together { together = t }
+    }
+
+    /// The other sessions for something typed in `v`, all looked at anew.
+    private func others(from v: TunnelsTerminalView) -> [TunnelsTerminalView] {
+        guard together != nil, let source = tabs.first(where: { $0.pane === v })?.id else { return [] }
+        checkTyping()
+        lookForPasswords()
+        return together?.others(from: source).compactMap { tab($0)?.pane } ?? []
+    }
+
+    /// A key typed in `v`, before it goes to its own session.
+    func typed(_ bytes: [UInt8], in v: TunnelsTerminalView) {
+        let others = others(from: v)
+        guard !others.isEmpty else { return }
+        let flags = v.getTerminal().keyboardEnhancementFlags
+        if let o = others.first(where: { $0.getTerminal().keyboardEnhancementFlags != flags }), let id = tabs.first(where: { $0.pane === o })?.id {
+            return stopTyping(.keys(id))
+        }
+        for o in others { 
+            o.sendAlone(TypeTogether.key(bytes, applicationCursor: o.getTerminal().applicationCursor,
+                                         controlH: (v.backspaceSendsControlH, o.backspaceSendsControlH)))
+        }
+        noteTyped(bytes)
+    }
+
+    private func noteTyped(_ bytes: [UInt8]) { for id in Array(passwords.keys) { passwords[id]?.typed(bytes.last) } }
+
+    /// Text pasted in `v`. False: only that session gets it, as always.
+    func paste(_ text: String, in v: TunnelsTerminalView) -> Bool {
+        guard !others(from: v).isEmpty, let t = together else { return false }
+        let clean = PasteTogether.clean(text)
+        guard !clean.isEmpty else { return true }
+        if PasteTogether.asksFirst(clean) {
+            Asking.shared.together = .init(layout: t.layout, what: .paste(clean, t.receiving))
+        } else {
+            sendPaste(clean, to: t.receiving)
+        }
+        return true
+    }
+
+    /// After the question. Only when it is still about the same sessions.
+    func pasteConfirmed(_ text: String, into sessions: [UUID]) {
+        checkTyping()
+        lookForPasswords()
+        guard together?.receiving == sessions else { return AppModel.shared.showToast("Nothing was pasted: the sessions are not the same any more") }
+        sendPaste(text, to: sessions)
+    }
+
+    private func sendPaste(_ clean: String, to sessions: [UUID]) {
+        for v in sessions.compactMap({ tab($0)?.pane }) {
+            v.sendAlone(PasteTogether.bytes(clean, bracketed: v.getTerminal().bracketedPasteMode))
+        }
+        noteTyped([UInt8](clean.utf8.suffix(1)))
     }
 
     func saveSnippets() { try? SnippetStore().save(snippets) }
@@ -735,7 +846,7 @@ final class TerminalModel: ObservableObject {
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        pane.send(txt: s.typed)
+        pane.sendAlone(s.typed)
     }
 
     /// The colours for a host. "Same as the app" is light in a light app and
@@ -950,6 +1061,85 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     }
 
     required init?(coder: NSCoder) { fatalError("made in code only") }
+
+    // MARK: Typing in several sessions
+
+    /// The terminal answers the server by itself (where the cursor is, that
+    /// it has the focus, a click in a program). That is never typed.
+    private var answering = false
+    /// Sent to this session only.
+    private var alone = false
+    private var inserting = false
+
+    override func send(source: Terminal, data: ArraySlice<UInt8>) {
+        let was = answering
+        answering = true
+        defer { answering = was }
+        super.send(source: source, data: data)
+    }
+
+    override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        MainActor.assumeIsolated { if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) } }
+        super.send(source: source, data: data)
+    }
+
+    /// Only what the keyboard sends, in the session that has it.
+    private var isTyped: Bool {
+        guard !answering, !alone, TerminalModel.shared.together != nil, let window, window.isKeyWindow, window.firstResponder === self else { return false }
+        if inserting { return true }
+        switch NSApp.currentEvent?.type {
+        case .keyDown, .keyUp, .flagsChanged: return true
+        default: return false
+        }
+    }
+
+    func sendAlone(_ bytes: [UInt8]) {
+        let was = alone
+        alone = true
+        defer { alone = was }
+        send(bytes)
+    }
+
+    func sendAlone(_ text: String) { sendAlone([UInt8](text.utf8)) }
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        // Several lines at once, from dictation or a service: like a paste.
+        if TerminalModel.shared.together != nil, let s = (string as? String) ?? (string as? NSAttributedString)?.string,
+           s.count > 1, PasteTogether.asksFirst(PasteTogether.clean(s)), TerminalModel.shared.paste(s, in: self) { return }
+        inserting = true
+        defer { inserting = false }
+        super.insertText(string, replacementRange: replacementRange)
+    }
+
+    override func paste(_ sender: Any) {
+        if let text = NSPasteboard.general.string(forType: .string), TerminalModel.shared.paste(text, in: self) { return }
+        let was = alone
+        alone = true
+        defer { alone = was }
+        super.paste(sender)
+    }
+
+    /// The text from the start of the line to the cursor, also when it was
+    /// too long for one row.
+    var lineToCursor: String {
+        let t = getTerminal(), at = t.getCursorLocation()
+        var low = 0, high = Self.keptLines + 4_096
+        while low < high {
+            let mid = (low + high) / 2
+            if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
+        }
+        var row = low - t.rows + at.y
+        guard let last = t.bufferLine(atRow: row) else { return "" }
+        var text = last.translateToString(trimRight: false, startCol: 0, endCol: min(at.x, t.cols))
+        var line = last, rows = 1
+        while line.isWrapped, rows < 4, let before = t.bufferLine(atRow: row - 1) {
+            text = before.translateToString(trimRight: false) + text
+            line = before
+            row -= 1
+            rows += 1
+        }
+        return text.replacingOccurrences(of: "\0", with: " ")
+    }
 
     /// ⌘ and the plus key without ⇧, which the View menu's ⌘+ doesn't catch,
     /// and the keys to go between commands.
