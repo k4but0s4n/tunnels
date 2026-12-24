@@ -39,7 +39,7 @@ Tunnels and how a release is made.
 - **Terminal**: the two need the server's shell to say where a command starts
   and ends. fish 4 does. For bash (4.4 or later) and zsh, Tunnels offers to add
   a small file there when you click the arrows: it shows you the file first,
-  and the host's menu takes it out again.
+  and the host's or the session's menu takes it out again.
 - **VS Code and Cursor**: open a host's folder in them, from the host's menu
   or a folder in **Files**. Tunnels first says what that lets the server do,
   and doesn't open it when the editor could try every key you have.

@@ -58,13 +58,13 @@ final class Asking: ObservableObject {
     static let shared = Asking()
 
     enum Ask: Identifiable {
-        case editor(RemoteEditor, HostList.Host, folder: String, shown: String, alias: String)
+        case editor(RemoteEditor, HostList.Host, folder: String, shown: String, alias: String, address: String?)
         case lines(RemoteEditor, title: String, body: String, lines: [String])
         case marks(TerminalTab, RemoteScript)
 
         var id: String {
             switch self {
-            case .editor(let e, let h, _, _, _): return "editor-\(e.rawValue)-\(h.id)"
+            case .editor(let e, let h, _, _, _, _): return "editor-\(e.rawValue)-\(h.id)"
             case .lines(let e, let t, _, _): return "lines-\(e.rawValue)-\(t)"
             case .marks(let t, _): return "marks-\(t.id)"
             }
@@ -107,26 +107,26 @@ final class Asking: ObservableObject {
     }
 
     func open(_ h: HostList.Host, folder: String, shown: String? = nil, in e: RemoteEditor) {
-        switch RemoteEditor.check(h.server, name: h.name, config: SSHConfig.load()) {
-        case .ready(let alias):
+        switch RemoteEditor.check(h.server, name: h.name, password: h.saved?.auth == .password, config: SSHConfig.load()) {
+        case .ready(let alias, let address):
             guard e.url(alias: alias, folder: folder) != nil else {
                 return AppModel.shared.showToast("\(e.title) can't be given that folder's name")
             }
             if isTrusted(h, e) { launch(e, h, folder: folder) } else {
-                put(.editor(e, h, folder: folder, shown: shown ?? folder, alias: alias))
+                put(.editor(e, h, folder: folder, shown: shown ?? folder, alias: alias, address: address))
             }
-        case .missing(_, let lines):
-            let w = Wording.editorMissing(e, host: h.name)
+        case .missing(_, let lines, let elsewhere):
+            let w = Wording.editorMissing(e, host: h.name, elsewhere: elsewhere, lines: lines != nil, password: h.saved?.auth == .password)
             put(.lines(e, title: w.title, body: w.body, lines: lines ?? []))
         case .manyKeys(let alias, let add):
-            let w = Wording.editorManyKeys(e, alias: alias)
+            let w = Wording.editorManyKeys(e, alias: alias, lines: !add.isEmpty)
             put(.lines(e, title: w.title, body: w.body, lines: add))
         }
     }
 
     /// Asks the file again: it may have changed while the question was open.
     func launch(_ e: RemoteEditor, _ h: HostList.Host, folder: String) {
-        guard case .ready(let alias) = RemoteEditor.check(h.server, name: h.name, config: SSHConfig.load()),
+        guard case .ready(let alias, _) = RemoteEditor.check(h.server, name: h.name, password: h.saved?.auth == .password, config: SSHConfig.load()),
               let url = e.url(alias: alias, folder: folder), let app = Self.app(e) else {
             return AppModel.shared.showToast("Couldn't open it in \(e.title)")
         }
@@ -179,6 +179,21 @@ struct EditorButtons: View {
     }
 }
 
+/// Takes the command marks off a host, or offers them again after "Not on
+/// web-1": in the host's menu and in its sessions' menus.
+struct MarkButtons: View {
+    let host: HostList.Host
+    @ObservedObject private var asking = Asking.shared
+
+    var body: some View {
+        if HostMarks.added(host) {
+            Button("Remove the command marks") { HostMarks.remove(from: host) }
+        } else if HostMarks.refused(host) {
+            Button("Mark commands on \(SafeText.line(host.name, limit: 60))…") { Asking.shared.marks(on: host) }
+        }
+    }
+}
+
 // MARK: - The dialogs
 
 struct AskSheet: View {
@@ -187,7 +202,7 @@ struct AskSheet: View {
     var body: some View {
         Group {
             switch ask {
-            case .editor(let e, let h, let folder, let shown, let alias): EditorAsk(first: e, host: h, folder: folder, shown: shown, alias: alias)
+            case .editor(let e, let h, let folder, let shown, let alias, let address): EditorAsk(first: e, host: h, folder: folder, shown: shown, alias: alias, address: address)
             case .lines(let e, let title, let text, let lines): EditorLines(editor: e, title: title, text: text, lines: lines)
             case .marks(let tab, let s): MarksAsk(host: tab.host, script: s)
             }
@@ -219,20 +234,21 @@ private extension View {
 private struct EditorAsk: View {
     @State var editor: RemoteEditor
     let host: HostList.Host
-    let folder: String, shown: String, alias: String
+    let folder: String, shown: String, alias: String, address: String?
     @State private var remember = false
     @Environment(\.dismiss) private var dismiss
 
-    init(first: RemoteEditor, host: HostList.Host, folder: String, shown: String, alias: String) {
+    init(first: RemoteEditor, host: HostList.Host, folder: String, shown: String, alias: String, address: String?) {
         _editor = State(initialValue: first)
         self.host = host
         self.folder = folder
         self.shown = shown
         self.alias = alias
+        self.address = address
     }
 
     var body: some View {
-        let trust = Wording.editorTrust(editor, host: host.name), logins = Wording.editorLogins(editor, alias: alias)
+        let trust = Wording.editorTrust(editor, host: host.name), logins = Wording.editorLogins(editor, alias: alias, address: address)
         VStack(alignment: .leading, spacing: 14) {
             Text(Wording.editorAsk(editor, folder: shown, host: host.name)).font(.system(size: 17, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)

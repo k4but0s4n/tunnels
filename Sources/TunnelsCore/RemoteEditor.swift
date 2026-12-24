@@ -31,54 +31,109 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
     }
 
     public enum Check: Equatable, Sendable {
-        /// `alias` in ~/.ssh/config goes to this host, with one key.
-        case ready(alias: String)
+        /// `alias` in ~/.ssh/config goes to this host, and it and its jump
+        /// hosts are each tried with one key, or with a password only.
+        /// `address`: the entry's own, when it isn't the one Tunnels uses.
+        case ready(alias: String, address: String?)
         /// It isn't there. The lines to add, when they can be written plainly.
-        case missing(alias: String, lines: [String]?)
-        /// It is there, but names no key, or not only that one: the editor
-        /// could offer every key there is, and get the person banned.
+        /// `elsewhere`: the entry of the same name, which goes to another place.
+        case missing(alias: String, lines: [String]?, elsewhere: String?)
+        /// It is there, but it (or a jump host of it, `alias`) names no key, or
+        /// not only that one: the editor could offer every key there is, and
+        /// get the person banned. `add` is empty when it names several keys:
+        /// then lines have to go, not come.
         case manyKeys(alias: String, add: [String])
     }
 
     /// Whether the editor would reach the same host. `name` is what the host
-    /// is called in the list.
-    public static func check(_ server: Tunnel, name: String, config: SSHConfig, currentUser: String = NSUserName()) -> Check {
+    /// is called in the list; `password`: it logs in with one, not with a key.
+    ///
+    /// An entry often has the host's short name and another address for it. A
+    /// name proves nothing, so that one counts only when known_hosts has the
+    /// same host key for both addresses: `keys` gives those of an address.
+    public static func check(_ server: Tunnel, name: String, password: Bool = false, config: SSHConfig,
+                             currentUser: String = NSUserName(),
+                             keys: (_ host: String, _ port: Int) -> [String] = { HostKeys.knownFingerprints(host: $0, port: $1) }) -> Check {
         let user = server.user.isEmpty ? currentUser : server.user
         let wanted = server.sshConfigHost ?? name
         let aliases = config.hostAliases.filter { isPlain(alias: $0) }
         // The one of the same name first.
         let ordered = aliases.filter { $0.lowercased() == wanted.lowercased() } + aliases.filter { $0.lowercased() != wanted.lowercased() }
-        let match = ordered.first { a in
-            let r = config.resolve(a, currentUser: currentUser)
-            return r.hostName.lowercased() == server.host.lowercased() && r.port == server.port && r.user == user
-                && (r.proxyJump != nil) == (server.jump != nil)
+        func leads(_ a: String, there: (SSHConfig.Resolved) -> Bool) -> Bool {
+            let r = config.resolve(a, currentUser: currentUser), hops = config.hops(for: a, currentUser: currentUser)
+            return there(r) && r.user == user
+                && hops.count == server.jumpChain.count
+                && zip(hops, server.jumpChain).allSatisfy { h, j in
+                    h.host.lowercased() == j.host.lowercased() && h.port == j.port && h.user == (j.user.isEmpty ? currentUser : j.user)
+                }
         }
+        let names = [wanted.lowercased(), server.host.lowercased()]
+        let match = ordered.first { leads($0) { $0.hostName.lowercased() == server.host.lowercased() && $0.port == server.port } }
+            ?? ordered.first { a in
+                names.contains(a.lowercased()) && leads(a) { r in
+                    !Set(keys(server.host, server.port)).isDisjoint(with: keys(r.hostName, r.port))
+                }
+            }
         if let a = match {
-            let key = config.resolve(a, currentUser: currentUser).identityFile
-            let only = config.value("identitiesonly", for: a)?.lowercased() == "yes"
-            if key != nil && only { return .ready(alias: a) }
-            var add: [String] = []
-            if key == nil { add.append("  IdentityFile \(line(server.keyPath) ?? "~/.ssh/your_key")") }
-            if !only { add.append("  IdentitiesOnly yes") }
-            return .manyKeys(alias: a, add: add)
+            if let add = missingLimit(a, login: login(server, password: password), config: config) { return .manyKeys(alias: a, add: add) }
+            for (h, j) in zip(config.hops(for: a, currentUser: currentUser), server.jumpChain) {
+                guard let add = missingLimit(h.alias, login: key(j.keyPath), config: config) else { continue }
+                let known = config.hostAliases.contains { $0.lowercased() == h.alias.lowercased() }
+                return .manyKeys(alias: h.alias, add: known || add.isEmpty ? add : ["Host \(h.alias)"] + add)
+            }
+            let address = config.resolve(a, currentUser: currentUser).hostName
+            return .ready(alias: a, address: address.lowercased() == server.host.lowercased() ? nil : address)
         }
         let taken = Set(aliases.map { $0.lowercased() })
         var alias = String(wanted.map { c in c.isASCII && (c.isLetter || c.isNumber || c == "-" || c == "." || c == "_") ? c : "-" }
             .drop { $0 == "-" || $0 == "." }.prefix(60))
         if alias.isEmpty { alias = "server" }
         if taken.contains(alias.lowercased()) { alias += "-tunnels" }
-        return .missing(alias: alias, lines: lines(server, alias: alias, user: user))
+        return .missing(alias: alias, lines: lines(server, alias: alias, user: user, login: login(server, password: password)),
+                        elsewhere: ordered.first { names.contains($0.lowercased()) })
     }
 
-    private static func lines(_ s: Tunnel, alias: String, user: String) -> [String]? {
-        guard let host = line(s.host), let u = line(user), let key = line(s.keyPath), s.jumpChain.count <= 1 else { return nil }
+    /// What an entry lacks to be tried with one key only; nil when it is.
+    private static func missingLimit(_ alias: String, login: [String]?, config: SSHConfig) -> [String]? {
+        if config.value("pubkeyauthentication", for: alias)?.lowercased() == "no" { return nil }
+        let keys = config.identityFiles(for: alias)
+        if keys.count > 1 { return [] }
+        let only = config.value("identitiesonly", for: alias)?.lowercased() == "yes"
+        if keys.count == 1 { return only ? nil : ["  IdentitiesOnly yes"] }
+        let add = login ?? ["  IdentityFile ~/.ssh/your_key", "  IdentitiesOnly yes"]
+        return only ? add.filter { !$0.contains("IdentitiesOnly") } : add
+    }
+
+    /// How it logs in, as lines that let ssh try nothing else.
+    private static func login(_ s: Tunnel, password: Bool) -> [String]? {
+        if password { return ["  PubkeyAuthentication no", "  PreferredAuthentications password,keyboard-interactive"] }
+        guard let k = s.agent else { return key(s.keyPath) }
+        // The agent's key, by the public key file Tunnels gives ssh too.
+        guard let socket = line(short(k.socketPath)), let file = key(short(k.identityFile.path)) else { return nil }
+        return ["  IdentityAgent \(socket)"] + file
+    }
+
+    private static func key(_ path: String) -> [String]? { line(path).map { ["  IdentityFile \($0)", "  IdentitiesOnly yes"] } }
+
+    private static func short(_ path: String) -> String { SSHConfig.collapseHome(path, home: NSHomeDirectory()) }
+
+    /// Each jump host gets an entry of its own: ssh logs in to it with that,
+    /// and without one it would try every key there.
+    private static func lines(_ s: Tunnel, alias: String, user: String, login: [String]?) -> [String]? {
+        guard let host = line(s.host), let u = line(user), let login else { return nil }
         var out = ["Host \(alias)", "  HostName \(host)", "  User \(u)"]
         if s.port != 22 { out.append("  Port \(s.port)") }
-        if let j = s.jump {
-            guard let jh = line(j.host), let ju = line(j.user) else { return nil }
-            out.append("  ProxyJump \(ju)@\(jh)" + (j.port == 22 ? "" : ":\(j.port)"))
+        let chain = s.jumpChain
+        let names = chain.indices.map { alias + "-jump" + (chain.count > 1 ? "\($0 + 1)" : "") }
+        if !names.isEmpty { out.append("  ProxyJump " + names.joined(separator: ",")) }
+        out += login
+        for (n, j) in zip(names, chain) {
+            guard let jh = line(j.host), let ju = line(j.user), let k = key(j.keyPath) else { return nil }
+            out += ["", "Host \(n)", "  HostName \(jh)", "  User \(ju)"]
+            if j.port != 22 { out.append("  Port \(j.port)") }
+            out += k
         }
-        return out + ["  IdentityFile \(key)", "  IdentitiesOnly yes"]
+        return out
     }
 
     /// A value for ~/.ssh/config, quoted when it has a space; nil when it
@@ -97,6 +152,33 @@ extension SSHConfig {
         }
         return nil
     }
+
+    /// Every key file `alias` names: ssh adds them up over all that matches.
+    func identityFiles(for alias: String) -> [String] {
+        var out: [String] = []
+        for b in blocks where Self.matches(b, alias) {
+            for o in b.options where o.key == "identityfile" {
+                if let f = o.args.first, f.lowercased() != "none", !out.contains(f) { out.append(f) }
+            }
+        }
+        return out
+    }
+
+    struct Hop: Equatable { var alias: String, host: String, port: Int, user: String }
+
+    /// The jump hosts of `alias`, in order, each with its own entry applied.
+    func hops(for alias: String, currentUser: String) -> [Hop] {
+        guard let v = value("proxyjump", for: alias), v.lowercased() != "none" else { return [] }
+        return v.split(separator: ",").map { part in
+            var spec = part.trimmingCharacters(in: .whitespaces)
+            if spec.hasPrefix("ssh://") { spec = String(spec.dropFirst(6)) }
+            var user: String?, port: Int?
+            if let at = spec.lastIndex(of: "@") { user = String(spec[..<at]); spec = String(spec[spec.index(after: at)...]) }
+            if spec.hasPrefix("[") || spec.filter({ $0 == ":" }).count == 1, let (h, p) = Self.splitHostPort(spec) { spec = h; port = p }
+            let r = resolve(spec, currentUser: currentUser)
+            return Hop(alias: spec, host: r.hostName, port: port ?? r.port, user: user ?? r.user)
+        }
+    }
 }
 
 extension Wording {
@@ -107,15 +189,27 @@ extension Wording {
         ("\(SafeText.line(host, limit: 60)) could run commands on this Mac",
          "\(e.title) gives a server that much trust while a window on it is open. Do this only on servers you trust like your own computer.")
     }
-    public static func editorLogins(_ e: RemoteEditor, alias: String) -> (title: String, body: String) {
-        ("\(e.title) logs in by itself", "It uses the entry \(alias) in your ~/.ssh/config. Tunnels can’t count or limit those logins.")
+    public static func editorLogins(_ e: RemoteEditor, alias: String, address: String?) -> (title: String, body: String) {
+        ("\(e.title) logs in by itself", "It uses the entry \(alias) in your ~/.ssh/config\(address.map { ", which goes to \(SafeText.line($0, limit: 80)) and has the same host key" } ?? ""). Tunnels can’t count or limit those logins.")
     }
-    public static func editorMissing(_ e: RemoteEditor, host: String) -> (title: String, body: String) {
-        ("\(SafeText.line(host, limit: 60)) isn’t in your ~/.ssh/config",
-         "\(e.title) finds servers only there. Without an entry it could try every key you have, and the server could ban you. Add these lines, then open it again. Tunnels never changes that file.")
+    /// Why it can't be opened yet, and what to do. `lines`: there are some to copy.
+    public static func editorMissing(_ e: RemoteEditor, host: String, elsewhere: String?, lines: Bool, password: Bool) -> (title: String, body: String) {
+        let name = SafeText.line(host, limit: 60)
+        let todo = lines ? "Add these lines, then open it again."
+            : "Add an entry for it with one IdentityFile and IdentitiesOnly yes, then open it again."
+        let asks = password ? " \(e.title) will ask you for the password." : ""
+        if let elsewhere {
+            return ("\(elsewhere) in your ~/.ssh/config may go to another server",
+                    "Its address, user or jump host isn’t the one Tunnels uses for \(name), and nothing shows it’s the same server. \(todo)\(asks) Tunnels never changes that file.")
+        }
+        return ("\(name) isn’t in your ~/.ssh/config",
+                "\(e.title) finds servers only there. Without an entry it could try every key you have, and the server could ban you. \(todo)\(asks) Tunnels never changes that file.")
     }
-    public static func editorManyKeys(_ e: RemoteEditor, alias: String) -> (title: String, body: String) {
-        ("\(alias) could try every key you have",
-         "Its entry in your ~/.ssh/config doesn’t keep \(e.title) to one key, and the server could ban you. Add this under Host \(alias), then open it again. Tunnels never changes that file.")
+    /// `lines` false: its entry names several keys.
+    public static func editorManyKeys(_ e: RemoteEditor, alias: String, lines: Bool = true) -> (title: String, body: String) {
+        lines ? ("\(alias) could try every key you have",
+                 "Its entry in your ~/.ssh/config doesn’t keep \(e.title) to one key, and the server could ban you. Add this under Host \(alias), then open it again. Tunnels never changes that file.")
+            : ("\(alias) tries more than one key",
+               "Your ~/.ssh/config names several keys for it, and the server could ban you after a few refused ones. Leave one IdentityFile for Host \(alias), then open it again. Tunnels never changes that file.")
     }
 }

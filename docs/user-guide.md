@@ -577,7 +577,10 @@ folder its session is in, so it needs an open session.
 
 Tunnels first tells you what this means: a server open in these editors can
 run commands on your Mac, and the editor logs in by itself. The host must be in
-your `~/.ssh/config` with one key. If it isn't, Tunnels shows the lines to add.
+your `~/.ssh/config` with one key, or with a password and no key; its jump
+hosts too. If it isn't, Tunnels shows the lines to add. An entry with the host's
+name but another address counts only when your `known_hosts` has the same host
+key for both.
 
 ### Split view
 

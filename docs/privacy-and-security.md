@@ -80,7 +80,8 @@ terminal host you saved with **Password**, as described above.
   commands on your Mac while a window on it is open. Tunnels says so before it
   opens one, and asks again when the host's address changes. They log in by
   themselves with your `~/.ssh/config`, so Tunnels opens them only for a host
-  that uses one key there. It shows you the lines to add and never changes
+  that uses one key there, and so do its jump hosts. An entry with another
+  address counts only when `known_hosts` has the same host key for both. It shows you the lines to add and never changes
   that file. A server, a link, the command line tool or an AI agent can't
   open an editor.
 - **A shared connection.** A session goes over an open connection only when it
