@@ -62,7 +62,7 @@ for img in "$@"; do
     (cd /t/site && python3 -m http.server 8080 >/dev/null 2>&1 &)
     (cd /t/bad && python3 -m http.server 8081 >/dev/null 2>&1 &)
     sleep 1
-    sed "s|https://k4but0s4n.github.io/tunnels|http://localhost:8080|; s|k4but0s4n.github.io|localhost|" /t/setup.sh >/tmp/setup.sh
+    sed "s|https://k4but0s4n.github.io/tunnels|http://localhost:8080|; s|k4but0s4n.github.io|localhost|g" /t/setup.sh >/tmp/setup.sh
     sh -e /tmp/setup.sh >/tmp/log 2>&1 || { cat /tmp/log; exit 1; }
     if grep -E "^(W|E):" /tmp/log; then exit 1; fi
     tunnels --version; tunnelsd --version
