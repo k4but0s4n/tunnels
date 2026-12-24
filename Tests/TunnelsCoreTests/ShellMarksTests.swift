@@ -103,6 +103,23 @@ final class ShellMarksTests: XCTestCase {
         XCTAssertTrue(out.contains("P3"), out)
     }
 
+    /// Also when a login file reads the shell's own file, or exports all it sets.
+    func testANewShellIsQuietOnceItIsTakenOut() throws {
+        for (shell, login) in [("zsh", ".zprofile"), ("bash", ".bash_profile")] {
+            guard let exe = path(shell) else { continue }
+            try "set -a\nPS1='> '\n".write(toFile: home + "/.\(shell)rc", atomically: true, encoding: .utf8)
+            try ". ~/.\(shell)rc\n".write(toFile: home + "/" + login, atomically: true, encoding: .utf8)
+            _ = try run("/bin/sh", ["-c", ShellMarks.addCommand], shell: exe)
+            if shell == "zsh" { XCTAssertFalse(signals(try run(exe, ["-l", "-i"], input: "true\n")).isEmpty) }
+            XCTAssertTrue(ShellMarks.removed(try run("/bin/sh", ["-c", ShellMarks.removeCommand], shell: exe)))
+            for args in [["-i"], ["-l", "-i"]] {
+                let out = try run(exe, args, input: "true\n")
+                XCTAssertEqual(signals(out), [], "\(shell) \(args)")
+                XCTAssertFalse(out.contains("tunnels"), out)
+            }
+        }
+    }
+
     func testAScriptIsNotTouchedByIt() throws {
         _ = try run("/bin/sh", ["-c", ShellMarks.addCommand])
         XCTAssertEqual(try run("/bin/bash", ["-c", ". ~/.bashrc; echo hi"]), "hi\n")
