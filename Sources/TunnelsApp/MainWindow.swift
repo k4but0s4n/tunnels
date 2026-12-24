@@ -193,10 +193,8 @@ private struct Sidebar: View {
                 }
             }
             .scrollIndicators(.never)
+            if let a = updates.card { UpdateCard(version: a.version).padding(.bottom, 10) }
             Rule().padding(.bottom, 8)
-            if let a = updates.notice {
-                NavRow(glyph: .download, title: "Update to \(a.version)") { updates.checkNow() }
-            }
             NavRow(glyph: .gear, title: "Settings", hint: "⌘,", color: Tint.dim) { nav.go(.settings(.general)) }
         }
         .padding(.horizontal, 10)
@@ -208,6 +206,31 @@ private struct Sidebar: View {
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {
         NavRow(glyph: g, title: title, hint: hint, on: nav.place == p, color: color) { nav.go(p) }
+    }
+}
+
+/// "Tunnels 3.2.0 is here", above Settings, until it is installed or "Not now".
+private struct UpdateCard: View {
+    let version: String
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack(spacing: 8) {
+                Icon(.download, 17).foregroundStyle(Tint.blueText)
+                Text(Wording.updateCard(version)).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text)
+                    .lineLimit(1).minimumScaleFactor(0.8)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { Updates.shared.notNow() } label: { Icon(.close, 13) }
+                    .buttonStyle(.round(.ghost, 22)).help("Not now").accessibilityLabel("Not now")
+            }
+            HStack(spacing: 6) {
+                Button("Install…") { Updates.shared.checkNow() }.buttonStyle(.pill(.primary, 28, wide: true, padding: 6))
+                Button("What's new") { Updates.shared.openNotes() }.buttonStyle(.pill(.soft, 28, wide: true, padding: 6))
+            }
+        }
+        .padding(10)
+        .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityElement(children: .contain)
     }
 }
 

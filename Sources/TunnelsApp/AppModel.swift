@@ -903,8 +903,11 @@ final class UptimeHistory {
 /// after more than 5 minutes down (the supervisor decides). Several at once
 /// become one. "Reconnect" and "Show log" work from the notification.
 @MainActor
-final class Notifier: NSObject, UNUserNotificationCenterDelegate {
+final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelegate {
     static let shared = Notifier()
+    /// What macOS allows. Neither is true until the person has answered.
+    @Published private(set) var allowed = false
+    @Published private(set) var blocked = false
     private var pending: [Notice] = []
     private var flushScheduled = false
 
@@ -920,7 +923,37 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
                                    actions: [UNNotificationAction(identifier: "install", title: "Install…", options: [.foreground])],
                                    intentIdentifiers: []),
         ])
-        center.requestAuthorization(options: [.alert, .sound]) { _, _ in }
+        center.requestAuthorization(options: [.alert, .sound]) { _, _ in
+            DispatchQueue.main.async { MainActor.assumeIsolated { Notifier.shared.refreshPermission() } }
+        }
+        refreshPermission()
+        // Back from System Settings, the answer may be another one.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { Notifier.shared.refreshPermission() }
+        }
+    }
+
+    /// Asks macOS whether it lets Tunnels' notifications through, then sends
+    /// the update's notification if that one is still due.
+    func refreshPermission() {
+        UNUserNotificationCenter.current().getNotificationSettings { s in
+            let status = s.authorizationStatus
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let me = Notifier.shared
+                    let allowed = status == .authorized || status == .provisional
+                    if me.allowed != allowed { me.allowed = allowed }
+                    if me.blocked != (status == .denied) { me.blocked = status == .denied }
+                    Updates.shared.notifyIfDue()
+                }
+            }
+        }
+    }
+
+    /// System Settings, at Tunnels' own notifications.
+    func openSystemSettings() {
+        let id = Bundle.main.bundleIdentifier ?? ""
+        NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.Notifications-Settings.extension?id=\(id)")!)
     }
 
     func post(_ n: Notice) {
@@ -956,9 +989,9 @@ final class Notifier: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    /// "Tunnels 1.2.0 is available": once per version (see Updates.found).
+    /// "Tunnels 1.2.0 is available": once per version (see Updates.notifyIfDue).
     func postUpdate(version: String) {
-        deliver(title: "Tunnels \(version) is available",
+        deliver(title: Wording.updateReady(version),
                 body: "Click to see what's new and install it. Your tunnels restart for a few seconds.",
                 category: "update", id: nil, extra: ["update": version])
     }

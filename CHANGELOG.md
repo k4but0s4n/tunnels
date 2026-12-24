@@ -9,6 +9,27 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Updates**: a card in the sidebar and a blue dot on the menu bar icon say
+  that a new version is ready, also when macOS blocks notifications. The × on
+  the card is **Not now**, until the next version.
+- **Settings › General** says when macOS blocks Tunnels' notifications, with a
+  button that opens the right page of System Settings.
+
+### Changed
+
+- **Updates**: Tunnels looks for a new version every 6 hours instead of once a
+  day, and no longer asks first. **Settings › About and updates** still turns
+  the check off.
+
+### Fixed
+
+- **Updates**: the notification for a new version counted as sent when macOS
+  blocked it. It is now sent once you allow notifications.
+- **Updates**: **Skip This Version** also removes the version from the menu
+  and the sidebar at once.
+
 ## [3.1.0] - 2026-12-23
 
 Your hosts are one list where every host can be edited and found by group or

@@ -725,11 +725,15 @@ Tunnels notifies you only when it matters:
 - **A tunnel stopped for good**, for example because the server refused the
   key twice. The notification has **Reconnect** and **Show log** buttons.
 - **A tunnel is back** after being down for more than 5 minutes.
-- **An update is available**, once per version.
+- **An update is available**, once per version. If macOS blocks it, Tunnels
+  sends it once you allow notifications.
 
 Short drops that fix themselves never notify. When several tunnels stop at
 once, you get one notification for all of them. You can turn each kind of
 notification off in **Settings › General**.
+
+macOS can block all of them. **Settings › General** then says so, and **Open
+System Settings…** takes you to the switch that allows them.
 
 ## Settings
 
@@ -747,5 +751,13 @@ settings on it, and ⌘K finds a single setting.
 | **Advanced** | **Keep the Mac awake while sharing**. **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
 | **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 
-When an update is available, a quiet line says so in the menu and in the
-sidebar, with one notification per new version.
+Tunnels looks for a new version every 6 hours. When there is one, you see it
+in four places, and the first three don't need macOS's notifications:
+
+- a card at the bottom of the sidebar, with **Install…** and **What's new**;
+- a blue dot at the top left of the menu bar icon;
+- a line in the menu, with the same two buttons;
+- one notification per version.
+
+The × on the card is **Not now**: the card and the dot go away until the next
+version, and the line in the menu stays.

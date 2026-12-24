@@ -7,7 +7,8 @@ import TunnelsCore
 /// without colour too: green with a check while a tunnel is up, yellow with
 /// a pause sign when everything is paused, yellow with circling arrows while
 /// reconnecting, and red with "!" when a tunnel needs you. No tunnels: no
-/// badge.
+/// badge. A plain blue dot at the top left says a newer Tunnels is ready;
+/// its own corner keeps it apart from the badge.
 ///
 /// Drawn in code (22 × 18 pt, stroke 1.75, round caps and joins). The badge
 /// has colour, so the image can't be a template: the hill is drawn in the
@@ -29,10 +30,12 @@ enum MenuBarIcon {
     static let yellow = NSColor(srgbRed: 0.95, green: 0.66, blue: 0.0, alpha: 1)
     static let red = NSColor(srgbRed: 0.90, green: 0.20, blue: 0.16, alpha: 1)
 
-    static func image(_ mark: Mark, dark: Bool) -> NSImage {
+    static let blue = NSColor(srgbRed: 0.04, green: 0.52, blue: 1.0, alpha: 1)
+
+    static func image(_ mark: Mark, dark: Bool, update: Bool = false) -> NSImage {
         let ink = dark ? NSColor.white.withAlphaComponent(0.92) : NSColor.black.withAlphaComponent(0.85)
         let img = NSImage(size: size, flipped: true) { rect in
-            draw(mark, in: rect, ink: ink)
+            draw(mark, in: rect, ink: ink, update: update)
             return true
         }
         img.isTemplate = false
@@ -73,14 +76,24 @@ enum MenuBarIcon {
     /// The gap cut around the badge, so it never touches the hill's stroke.
     static let markGap: CGFloat = 1
 
+    /// Where the update's dot sits: the top left, clear of the hill's slope.
+    static let updateCenter = NSPoint(x: 2.9, y: 3.6)
+    static let updateRadius: CGFloat = 2.4
+
     /// Draws on a y-down rect: the hill in `ink`, the badge in its colour.
-    static func draw(_ mark: Mark, in r: NSRect, ink: NSColor = .black) {
+    static func draw(_ mark: Mark, in r: NSRect, ink: NSColor = .black, update: Bool = false) {
         guard let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.beginTransparencyLayer(auxiliaryInfo: nil)
 
         ink.setStroke()
         hillPath().stroke()
+
+        if update {
+            blue.setFill()
+            NSBezierPath(ovalIn: NSRect(x: updateCenter.x - updateRadius, y: updateCenter.y - updateRadius,
+                                        width: updateRadius * 2, height: updateRadius * 2)).fill()
+        }
 
         if mark != .none {
             let c = markCenter, rad = markRadius
