@@ -107,6 +107,11 @@ final class HostsModel: ObservableObject {
     /// Groups folded shut on the Terminal page, lowercased.
     @Published private(set) var folded = Set(UserDefaults.standard.stringArray(forKey: "foldedHostGroups") ?? [])
 
+    /// The Terminal page's filter, until you quit.
+    @Published var filter = HostFilter()
+    /// Hosts picked together on the Terminal page, by id: none or several.
+    @Published var selection: Set<String> = []
+
     private init() {}
 
     func setHidden(_ hide: Bool, _ host: HostList.Host) {
@@ -135,6 +140,50 @@ final class HostsModel: ObservableObject {
         var seen = Set<String>()
         let all = hosts.compactMap(\.group) + AppModel.shared.tunnels.compactMap(\.group)
         return all.filter { seen.insert($0.lowercased()).inserted }.sorted()
+    }
+
+    /// Tags in use, for the Tags menu.
+    var tags: [String] {
+        var seen = Set<String>()
+        return hosts.flatMap(\.tags).filter { !$0.isEmpty && seen.insert($0.lowercased()).inserted }.sorted { $0.lowercased() < $1.lowercased() }
+    }
+
+    func group(of h: HostList.Host) -> String? { h.saved != nil ? h.saved?.group : Tunnel.cleanGroup(h.server.group) }
+
+    func setGroup(_ group: String?, for list: [HostList.Host]) {
+        change(list.filter { self.group(of: $0) != Tunnel.cleanGroup(group) }) { $0.group = Tunnel.cleanGroup(group) }
+    }
+
+    func setTag(_ tag: String, _ on: Bool, for list: [HostList.Host]) {
+        change(list.filter { $0.has(tag: tag) != on }) { h in
+            if on { h.tags.append(tag) } else { h.tags.removeAll { $0.lowercased() == tag.lowercased() } }
+        }
+    }
+
+    /// Changes hosts without opening their settings. One from a tunnel or
+    /// ~/.ssh/config is saved in Tunnels by it, and stays picked and hidden
+    /// under its new id. It never connects.
+    private func change(_ list: [HostList.Host], _ edit: (inout SavedHost) -> Void) {
+        guard !list.isEmpty else { return }
+        for h in list {
+            // As it is in the file: the list has its identity's login filled in.
+            var s = h.saved.flatMap { host($0.id) } ?? h.editable
+            edit(&s)
+            do { try SavedHostStore().upsert(s) } catch {
+                AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+                break
+            }
+            if h.saved == nil {
+                let id = HostList.Host.savedID(s.id)
+                if selection.remove(h.id) != nil { selection.insert(id) }
+                if hidden.contains(h.id) { setHidden(false, h); hidden.insert(id); UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts") }
+                if MainNav.shared.host == h.id { MainNav.shared.host = id }
+                TerminalModel.shared.saved(h, as: s)
+            } else {
+                TerminalModel.shared.relabel(s)
+            }
+        }
+        reload()
     }
 
     /// The key a new host starts with.

@@ -11,8 +11,9 @@ Tunnels and how a release is made.
 
 ## [3.1.0] - 2026-12-23
 
-Your hosts are one list where every host can be edited, long terminal output
-copies whole, and ⌘+ and ⌘− change the terminal's text size.
+Your hosts are one list where every host can be edited and found by group or
+tag. Long terminal output copies whole, and ⌘+ and ⌘− change the terminal's
+text size.
 
 ### Added
 
@@ -21,6 +22,11 @@ copies whole, and ⌘+ and ⌘− change the terminal's text size.
   changes there, otherwise in **Settings › Appearance**.
 - **Terminal**: hide the hosts you never open with **Hide from this list**.
   They wait under **Hidden** at the end, and typing their name finds them.
+- **Terminal**: filter the hosts by group and tag with **Filter** in the
+  search field, or by clicking a tag on a host's line. Typing a group's name
+  finds its hosts too.
+- **Terminal**: ⌘-click or ⇧-click to pick several hosts, and set their group
+  or tags together, or connect to all of them.
 
 ### Changed
 

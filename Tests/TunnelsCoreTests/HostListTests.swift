@@ -120,6 +120,65 @@ final class HostListTests: XCTestCase {
         XCTAssertNil(h.adopting(s), "that is another server")
     }
 
+    private func tagged(_ name: String, _ group: String?, _ tags: [String]) -> SavedHost {
+        SavedHost(label: name, host: name + ".example.com", user: "ops", group: group, tags: tags, identity: "/k")
+    }
+
+    private var labelled: HostList {
+        list([tagged("web-1", "Work", ["prod", "web"]), tagged("db", "Work", ["staging"]), tagged("nas", "Home", ["Prod"]),
+              tagged("loose", nil, ["prod"]), tagged("lab-door", "Home", []), tagged("oven", "Lab", [])])
+    }
+
+    func testFilteringByGroupAndTag() {
+        let l = labelled
+        func names(_ f: HostFilter) -> [String] { l.filtered(by: f).all.map(\.name).sorted() }
+        XCTAssertEqual(l.groups.map(\.name), ["Work", "Home", "Lab", "No group"])
+        XCTAssertEqual(l.groups.map(\.count), [2, 2, 1, 1])
+        XCTAssertEqual(l.tags.map(\.id), ["prod", "staging", "web"], "most used first, whatever the case")
+        XCTAssertEqual(l.tags[0].count, 3)
+        XCTAssertEqual(names(HostFilter()), l.all.map(\.name).sorted())
+        XCTAssertEqual(names(HostFilter(groups: ["work", "Lab"])), ["db", "oven", "web-1"], "of either group")
+        XCTAssertEqual(names(HostFilter(tags: ["prod"])), ["loose", "nas", "web-1"])
+        XCTAssertEqual(names(HostFilter(tags: ["prod", "web"])), ["web-1"], "with both tags")
+        XCTAssertEqual(names(HostFilter(groups: ["No group"], tags: ["prod"])), ["loose"])
+        XCTAssertEqual(l.filtered(by: HostFilter(groups: ["Lab"], tags: ["prod"])).sections, [])
+    }
+
+    func testAFilterDropsWhatIsGone() {
+        var f = HostFilter(groups: ["Work", "Old"], tags: ["prod", "old"])
+        XCTAssertEqual(f.kept(in: labelled), HostFilter(groups: ["work"], tags: ["PROD"]))
+        f.toggle(group: "WORK")
+        f.toggle(tag: "web")
+        XCTAssertEqual(f, HostFilter(groups: ["old"], tags: ["prod", "old", "web"]))
+        XCTAssertEqual(f.count, 4)
+        XCTAssertFalse(HostFilter().isOn)
+    }
+
+    func testTypingAGroupOrATagFindsItsHostsFirst() {
+        XCTAssertEqual(labelled.find("lab").map(\.name), ["oven", "lab-door"])
+        XCTAssertEqual(labelled.find("web").map(\.name), ["web-1"])
+        XCTAssertEqual(labelled.find("db").first?.name, "db")
+        XCTAssertEqual(labelled.find("no group"), [], "that is not a name")
+        XCTAssertEqual(labelled.find("work web").map(\.name), ["web-1"])
+    }
+
+    func testReturnConnectsToAHostTheFilterShows() {
+        let l = labelled
+        let home = l.filtered(by: HostFilter(groups: ["Home"]))
+        func name(_ s: String) -> String? { if case .host(let h) = ConnectText.resolve(s, in: l, shown: home.find(s)) { return h.name }; return nil }
+        XCTAssertEqual(name("example"), home.find("example").first?.name)
+        XCTAssertEqual(name("web-1"), "web-1", "its whole name is clear enough")
+        XCTAssertEqual(ConnectText.resolve("web", in: l, shown: home.find("web")), .unknown, "not a host you can't see, nor a new one")
+        XCTAssertEqual(ConnectText.resolve("new.example.net", in: l, shown: []), .new(QuickHost(user: NSUserName(), host: "new.example.net", port: 22)))
+    }
+
+    func testTagsThatFitAfterAnAddress() {
+        XCTAssertEqual(TagFit.count(["prod", "web"], address: "ops@web-1.example.com", width: 400), 2)
+        XCTAssertEqual(TagFit.count(["prod", "web", "staging", "backup"], address: "ops@web-1.example.com", width: 220), 1)
+        XCTAssertEqual(TagFit.count(["a-very-long-tag-name"], address: "ops@web-1.example.com", width: 90), 0)
+        XCTAssertEqual(TagFit.count([], address: "x", width: 90), 0)
+    }
+
     func testRecentsKeepMoreHostsThanAnyListHas() {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("recents-\(UUID().uuidString).json")
         defer { try? FileManager.default.removeItem(at: url) }

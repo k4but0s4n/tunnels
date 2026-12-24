@@ -272,7 +272,10 @@ public enum ConnectText: Equatable, Sendable {
     case new(QuickHost)
     case unknown
 
-    public static func resolve(_ text: String, in list: HostList) -> ConnectText {
+    /// `shown`: the hosts a filter leaves for the text, best first. Only one
+    /// of those is picked by part of its name; a whole name or address
+    /// finds any host.
+    public static func resolve(_ text: String, in list: HostList, shown: [HostList.Host]? = nil) -> ConnectText {
         let t = text.trimmingCharacters(in: .whitespaces)
         guard !t.isEmpty else { return .unknown }
         let all = list.all
@@ -288,7 +291,10 @@ public enum ConnectText: Equatable, Sendable {
             guard let q = QuickHost.parse(t) else { return .unknown }
             return known(q, all).map { .host($0) } ?? .new(q)
         }
-        if let h = FindText.ranked(all, t, name: { $0.name }, also: { [$0.detail] + ($0.saved?.tags ?? []) }).first { return .host(h) }
+        let found = list.find(t)
+        if let h = (shown ?? found).first { return .host(h) }
+        // Known, but outside the filter: not a new server.
+        if !found.isEmpty { return .unknown }
         return QuickHost.parse(t).map { .new($0) } ?? .unknown
     }
 

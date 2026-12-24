@@ -499,6 +499,18 @@ beside the session you have open (**Open as a split**) or shows its files.
 **Hide from this list** puts a host you never open (a Git server, say) under
 **Hidden** at the end of the list; you still find it by typing its name.
 
+**Filter** in the search field shows only some groups or tags. Tick them in
+its menu, or click a tag on a host's line. With two groups you see the hosts
+of either; with two tags, the hosts that have both. What you picked stays in
+the field: click one to take it off, or type to look further in those hosts.
+Typing the name of a group or a tag, without the filter, lists its hosts
+first. The filter lasts until you quit Tunnels.
+
+Set groups and tags by right-clicking a host, or on several at once: ⌘-click
+the hosts (⇧-click for a range), then right-click one of them or use the panel
+on the right. A host from `~/.ssh/config` or a tunnel is saved in Tunnels when
+you do; the original stays as it is.
+
 A host is listed once. When one you saved has the same name as a tunnel's
 server or an entry in `~/.ssh/config`, the saved one is used, and its details
 show the other address under **Also**.
