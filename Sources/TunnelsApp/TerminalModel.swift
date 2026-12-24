@@ -1018,7 +1018,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
                 super.dataReceived(slice: slice[from..<to])
                 from = to
                 // Full-screen programs have no commands; SwiftTerm skips these too.
-                guard !getTerminal().isCurrentBufferAlternate else { continue }
+                guard !getTerminal().isCurrentBufferAlternate, !marks.stopped else { continue }
                 marks.take(signal, at: Date())
                 onSignal?(signal)
             }

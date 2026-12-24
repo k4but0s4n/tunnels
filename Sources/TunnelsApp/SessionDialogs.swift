@@ -40,8 +40,15 @@ enum HostMarks {
         guard let s = script(on: h) else { return AppModel.shared.showToast("Open a session on \(h.name) first") }
         run(s, ShellMarks.removeCommand) { out in
             let ok = out.map(ShellMarks.removed) ?? false
-            if ok { setAdded(false, h) }
-            AppModel.shared.showToast(ok ? "Removed. New sessions on \(h.name) no longer mark commands." : "Couldn't remove it from \(h.name)")
+            if ok {
+                setAdded(false, h)
+                // The shells that are open have read the file already.
+                for t in TerminalModel.shared.tabs where t.host.id == h.id {
+                    t.pane?.marks.stop()
+                    t.watch.ended()
+                }
+            }
+            AppModel.shared.showToast(ok ? "Removed. \(SafeText.line(h.name, limit: 60)) no longer marks commands." : "Couldn't remove it from \(h.name)")
         }
     }
 

@@ -38,6 +38,9 @@ final class CommandMarks: ObservableObject {
     /// The shell says where its commands are.
     @Published private(set) var heard = false
     @Published private(set) var framed: Int?
+    /// The marks were removed from the server. Its shell goes on writing them
+    /// until it ends, and they are not shown any more.
+    private(set) var stopped = false
 
     private weak var view: TunnelsTerminalView?
     private var log = CommandLog<Line>()
@@ -46,6 +49,15 @@ final class CommandMarks: ObservableObject {
     init(_ v: TunnelsTerminalView) { view = v }
 
     private var terminal: Terminal? { view?.getTerminal() }
+
+    /// After "Remove the command marks": nothing more in this session.
+    func stop() {
+        stopped = true
+        log.clear()
+        framed = nil
+        blocks = []
+        heard = false
+    }
 
     // MARK: What the server says
 
