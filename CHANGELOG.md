@@ -29,6 +29,14 @@ Tunnels and how a release is made.
   blocked it. It is now sent once you allow notifications.
 - **Updates**: **Skip This Version** also removes the version from the menu
   and the sidebar at once.
+- **Ports**: new ports are offered, and **What's on this server** lists them,
+  when the server is itself a Mac. macOS names only your own user's programs.
+
+### Security
+
+- **Ports**: a program's name from the server is shown without control or
+  invisible characters. On a server you share, another user could have used
+  such a name to send control codes to your terminal through `tunnels ports`.
 
 ## [3.1.0] - 2026-12-23
 
