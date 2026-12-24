@@ -54,3 +54,26 @@ jobs:
     steps:
       - id: deploy
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1
+
+  # As a person would: the commands in docs/linux.md, against the real site.
+  try:
+    needs: publish
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Install from the repository
+        env:
+          VERSION: ${{ inputs.version }}
+        run: scripts/try-apt.sh "$VERSION" ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13
+      # The one-line installer's download and signature check, on the runner.
+      - name: Install with get.sh
+        env:
+          TUNNELS_VERSION: ${{ inputs.version }}
+        run: |
+          sh linux/get.sh --no-omarchy
+          test "$(~/.local/bin/tunnels --version)" = "tunnels $TUNNELS_VERSION"
