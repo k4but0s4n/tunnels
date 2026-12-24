@@ -76,8 +76,9 @@ enum MenuBarIcon {
     /// The gap cut around the badge, so it never touches the hill's stroke.
     static let markGap: CGFloat = 1
 
-    /// Where the update's dot sits: the top left, clear of the hill's slope.
-    static let updateCenter = NSPoint(x: 2.9, y: 3.6)
+    /// Where the update's dot sits: the top left, as far from the hill's
+    /// slope as the gap around the badge.
+    static let updateCenter = NSPoint(x: 2.6, y: 3.4)
     static let updateRadius: CGFloat = 2.4
 
     /// Draws on a y-down rect: the hill in `ink`, the badge in its colour.
