@@ -9,6 +9,17 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Security
+
+- **Terminal**: a program on a server could read your Mac's clipboard through
+  a request hidden in its output (OSC 52). Tunnels never answers that request
+  now. This affects the Mac app from 2.0.0 to 3.1.0; please update.
+- **Terminal**: a server can still copy text to your clipboard, but only from
+  the session you are typing in, and without control characters.
+- **Terminal**: a link clicked in a session opens only web pages, not files or
+  other apps on your Mac.
+- **Updates**: **What's new** opens only this project's pages on GitHub.
+
 ### Added
 
 - **Updates**: a card in the sidebar and a blue dot on the menu bar icon say
