@@ -9,6 +9,10 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.4.1] - 2026-12-24
+
+A fix for widgets that went blank after an update.
+
 ### Fixed
 
 - **Widgets no longer go blank after an update.** macOS could keep running
@@ -838,7 +842,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...HEAD
+[3.4.1]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...v3.4.1
 [3.4.0]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/k4but0s4n/tunnels/compare/v3.1.0...v3.3.0
 [3.1.0]: https://github.com/k4but0s4n/tunnels/compare/v3.0.1...v3.1.0
