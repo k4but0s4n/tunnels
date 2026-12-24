@@ -146,6 +146,9 @@ enum CommandLineTool {
     /// Whether a login shell finds commands in `folder` (the app's own PATH is
     /// minimal). Runs the person's zsh startup files, so never on the main thread.
     static func inShellPath(_ folder: String) async -> Bool {
-        await Task.detached { Spawn.run("/bin/zsh", ["-lc", "echo $PATH"])?.stdout.contains(folder) ?? false }.value
+        await Task.detached {
+            let path = Spawn.run("/bin/zsh", ["-lc", "echo $PATH"])?.stdout ?? ""
+            return path.split(whereSeparator: { $0 == ":" || $0.isNewline }).contains { $0 == folder }
+        }.value
     }
 }
