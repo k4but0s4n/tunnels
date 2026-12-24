@@ -302,7 +302,7 @@ private struct PaneView: View {
                     if gets { Icon(.keyboard, 14) }
                     Text(role.words).font(.system(size: 11.5, weight: gets ? .semibold : .medium))
                 }
-                .foregroundStyle(gets || role == .leftOut ? Tint.amber : Tint.dim)
+                .foregroundStyle(gets ? Tint.amber : Tint.dim)
                 .layoutPriority(2)
             }
             Color.clear.frame(width: 54, height: 1)

@@ -25,6 +25,13 @@ final class TypeTogetherTests: XCTestCase {
         XCTAssertEqual(t.others(from: elsewhere), [])
     }
 
+    func testTheyAreNamedAsTheyAreRead() throws {
+        XCTAssertEqual(view.sessions, [a, c, b, d], "column by column")
+        XCTAssertEqual(view.inReadingOrder, [a, b, c, d])
+        XCTAssertEqual(try XCTUnwrap(start([a, b, c])).receiving, [a, b, c])
+        XCTAssertEqual(PaneLayout(a).inReadingOrder, [a])
+    }
+
     func testItNeedsTwoConnectedSessionsOfThisView() {
         XCTAssertNil(start([a]))
         XCTAssertNil(start([]))
@@ -148,6 +155,7 @@ final class TypeTogetherTests: XCTestCase {
         XCTAssertTrue(PasteTogether.asksFirst(PasteTogether.clean("uptime\r")), "one line that runs by itself")
         XCTAssertEqual(PasteTogether.lines("a\nb\n"), 2)
         XCTAssertEqual(PasteTogether.lines("a\nb"), 2)
+        XCTAssertEqual(PasteTogether.shown("a\n\nb\n"), "a\n\nb")
         XCTAssertEqual(String(decoding: PasteTogether.bytes("a\nb", bracketed: true), as: UTF8.self), "\u{1B}[200~a\nb\u{1B}[201~")
         XCTAssertEqual(PasteTogether.bytes("a", bracketed: false), [0x61])
     }

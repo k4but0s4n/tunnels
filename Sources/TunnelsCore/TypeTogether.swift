@@ -28,7 +28,7 @@ public struct TypeTogether: Equatable, Sendable {
     /// Nil when fewer than two of `picked` are connected sessions of `view`.
     public init?(view: PaneLayout, picked: Set<UUID>, connected: Set<UUID>, open: Set<UUID>) {
         let all = view.sessions
-        let list = all.filter { picked.contains($0) && connected.contains($0) }
+        let list = view.inReadingOrder.filter { picked.contains($0) && connected.contains($0) }
         guard list.count > 1 else { return nil }
         layout = view.id
         sessions = all
@@ -148,10 +148,10 @@ public enum PasteTogether {
     /// A line end runs what is before it: then the person is asked first.
     public static func asksFirst(_ clean: String) -> Bool { clean.contains("\n") }
 
-    public static func lines(_ clean: String) -> Int {
-        let n = clean.split(separator: "\n", omittingEmptySubsequences: false).count
-        return clean.hasSuffix("\n") ? n - 1 : n
-    }
+    public static func lines(_ clean: String) -> Int { shown(clean).split(separator: "\n", omittingEmptySubsequences: false).count }
+
+    /// The text as it is shown: the last line's end isn't a line more.
+    public static func shown(_ clean: String) -> String { clean.hasSuffix("\n") ? String(clean.dropLast()) : clean }
 
     /// What one session gets.
     public static func bytes(_ clean: String, bracketed: Bool) -> [UInt8] {

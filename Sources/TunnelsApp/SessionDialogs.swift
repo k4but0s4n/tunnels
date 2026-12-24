@@ -271,7 +271,7 @@ private struct TypeInSeveral: View {
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
-        let tabs = model.layout(layout)?.sessions.compactMap { model.tab($0) } ?? []
+        let tabs = model.layout(layout)?.inReadingOrder.compactMap { model.tab($0) } ?? []
         let count = tabs.filter { picked.contains($0.id) && $0.phase == .connected }.count
         VStack(alignment: .leading, spacing: 14) {
             Text("Type in several sessions").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
@@ -323,9 +323,9 @@ private struct PasteInSeveral: View {
             Text("Each line can run as soon as it is pasted, on \(Wording.sessionNames(sessions.compactMap { TerminalModel.shared.tab($0)?.title })).")
                 .font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
             if lines > 12 {
-                ScrollView { CodeLines(text: text) }.frame(height: 240).codeBox()
+                ScrollView { CodeLines(text: PasteTogether.shown(text)) }.frame(height: 240).codeBox()
             } else {
-                CodeLines(text: text).codeBox()
+                CodeLines(text: PasteTogether.shown(text)).codeBox()
             }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
