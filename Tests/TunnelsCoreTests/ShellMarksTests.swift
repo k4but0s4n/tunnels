@@ -107,4 +107,21 @@ final class ShellMarksTests: XCTestCase {
         _ = try run("/bin/sh", ["-c", ShellMarks.addCommand])
         XCTAssertEqual(try run("/bin/bash", ["-c", ". ~/.bashrc; echo hi"]), "hi\n")
     }
+
+    /// The script is `sh`'s input, so the login shell never reads it.
+    func testWorksWhenTheLoginShellIsAnotherKind() throws {
+        guard let tcsh = path("tcsh") else { throw XCTSkip("no tcsh") }
+        XCTAssertEqual(ShellMarks.answer(try run(tcsh, ["-f", "-c", "sh"], shell: tcsh, input: ShellMarks.addCommand)), .otherShell)
+        XCTAssertNil(file(".tcshrc"))
+        XCTAssertEqual(ShellMarks.answer(try run(tcsh, ["-f", "-c", "sh"], shell: "/bin/zsh", input: ShellMarks.addCommand)), .done(.zsh))
+        XCTAssertEqual(file(".config/tunnels/shell.zsh"), ShellMarks.script(.zsh))
+    }
+
+    func testAskingChangesNothing() throws {
+        for s in ShellMarks.Shell.allCases {
+            XCTAssertEqual(ShellMarks.answer(try run("/bin/sh", [], shell: "/usr/bin/" + s.rawValue, input: ShellMarks.askCommand)), .done(s))
+        }
+        XCTAssertEqual(ShellMarks.answer(try run("/bin/sh", [], shell: "/usr/bin/fish", input: ShellMarks.askCommand)), .otherShell)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: home), [])
+    }
 }

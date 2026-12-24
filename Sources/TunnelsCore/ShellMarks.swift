@@ -79,6 +79,11 @@ public enum ShellMarks {
 
     static let marker = "@@tunnels shell "
 
+    /// Only asks which shell the person has there. Changes nothing.
+    public static var askCommand: String {
+        "s=${SHELL##*/}; case $s in \(Shell.allCases.map(\.rawValue).joined(separator: "|"))) echo \"\(marker)$s\" ;; *) echo '\(marker)other' ;; esac"
+    }
+
     /// The command that adds the file and the line, for a POSIX shell. It is
     /// fixed text: nothing from the server or the person goes in it. The
     /// shell's own file is copied first, once, and only ever gets one line.
