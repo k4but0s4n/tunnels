@@ -49,6 +49,13 @@ passwords, also to a file only you can read.
 - `/usr/bin/ssh-keygen` to make a key (**Keys › Generate key**), and with
   `-R` to forget a server under **Known servers**.
 - `/usr/bin/sftp` over a session's own connection, for **Files**.
+- One fixed script on a server, over a session's own connection, only when you
+  click the arrows for jumping between commands. It first asks which shell you
+  have there and changes nothing. After you click **Add it**, it copies your
+  `~/.bashrc` or `~/.zshrc`, adds one line to it, and writes the small file
+  that Tunnels showed you. **Remove the command marks** in the host's menu
+  takes both out again.
+- VS Code or Cursor, when you choose **Open in…** and agree.
 
 Tunnels' own connections can't ask for a password: ssh runs in batch mode,
 and the key checks run with `SSH_ASKPASS` removed. The only exception is a
@@ -63,6 +70,19 @@ terminal host you saved with **Password**, as described above.
   A server can put text on your clipboard (vim and tmux do), only from the
   session you are typing in and without control characters; it can never read
   the clipboard. A link you click opens only if it is a web page.
+- **What a server says about its commands.** The marks for jumping between
+  commands, and the signals behind **Done** and **Needs you**, come from the
+  server, so a program there can fake them. They only say where or when: they
+  never run, type or copy anything. A copied command is always one line, so
+  pasting it doesn't run it. A notification shows the host's name and the time
+  only, and each session can send at most one of each kind a minute.
+- **A server open in VS Code or Cursor.** These editors let a server run
+  commands on your Mac while a window on it is open. Tunnels says so before it
+  opens one, and asks again when the host's address changes. They log in by
+  themselves with your `~/.ssh/config`, so Tunnels opens them only for a host
+  that uses one key there. It shows you the lines to add and never changes
+  that file. A server, a link, the command line tool or an AI agent can't
+  open an editor.
 - **A shared connection.** A session goes over an open connection only when it
   would log in the same way itself: same user, server, port, key, jump hosts
   and proxy.

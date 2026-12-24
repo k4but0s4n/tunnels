@@ -28,6 +28,23 @@ Tunnels and how a release is made.
 - **Updates**: a card in the sidebar and a blue dot on the menu bar icon say
   that a new version is ready, also when macOS blocks notifications. The × on
   the card is **Not now**, until the next version.
+- **Terminal**: a session you aren't looking at shows **Done** when a command
+  ends and **Needs you** when a program there wants an answer. Tunnels also
+  sends a notification: for commands longer than 30 seconds (or 10 seconds, 1
+  or 5 minutes), and at most one a minute for each session. It shows the
+  host's name and the time only, never the command or anything the server
+  sent. Both have a switch in **Settings › General**.
+- **Terminal**: ⌘↑ and ⌘↓ jump from one command to the next. Each shows a tick
+  or a cross and how long it took, and ⇧⌘C copies what it printed.
+- **Terminal**: the two need the server's shell to say where a command starts
+  and ends. fish 4 does. For bash (4.4 or later) and zsh, Tunnels offers to add
+  a small file there when you click the arrows: it shows you the file first,
+  and the host's menu takes it out again.
+- **VS Code and Cursor**: open a host's folder in them, from the host's menu
+  or a folder in **Files**. Tunnels first says what that lets the server do,
+  and doesn't open it when the editor could try every key you have.
+- **Sidebar**: drag its edge to make it wider or narrower, so long host names
+  fit. Double-click the edge for the usual width.
 - **Settings › General** says when macOS blocks Tunnels' notifications, with a
   button that opens the right page of System Settings.
 
@@ -39,6 +56,8 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **Terminal**: changing the theme or the text size no longer resets a program
+  that is running, such as vim, to the wrong keys or paste mode.
 - **Updates**: the notification for a new version counted as sent when macOS
   blocked it. It is now sent once you allow notifications.
 - **Updates**: **Skip This Version** also removes the version from the menu
