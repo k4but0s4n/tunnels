@@ -10,6 +10,9 @@ public enum WidgetHelper {
     /// Where the build that last ended the helper is kept (user defaults).
     public static let buildKey = "widgetHelperBuild"
 
+    /// The helper program's name.
+    public static let name = "TunnelsWidgets"
+
     public struct Process: Equatable, Sendable {
         public var pid: Int32
         public var user: UInt32
@@ -20,7 +23,7 @@ public enum WidgetHelper {
 
     /// The helper's program inside the app at `app`.
     public static func program(inApp app: String) -> String {
-        app + "/Contents/PlugIns/TunnelsWidgets.appex/Contents/MacOS/TunnelsWidgets"
+        app + "/Contents/PlugIns/\(name).appex/Contents/MacOS/\(name)"
     }
 
     /// The helper needs a restart when this build hasn't done it yet.

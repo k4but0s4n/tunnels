@@ -37,8 +37,6 @@ The [changelog](CHANGELOG.md) has the details.
 
 **3.4**
 
-- **Widgets that keep working after an update** (Mac): some go blank until they
-  are added again.
 - **Type in several sessions at once**, with a clear warning while it's on
   (Mac).
 - **Project tunnels that start in their folder**, once you have approved the

@@ -40,7 +40,9 @@ enum WidgetRestart {
         WidgetHelper.helpers(running(), app: app, user: getuid())
     }
 
-    /// The running programs whose path macOS lets us read (this user's).
+    /// This user's running programs with the helper's name. Only for those is
+    /// the path read: macOS hands it over together with the program's
+    /// arguments and environment, which are nobody's business here.
     private nonisolated static func running() -> [WidgetHelper.Process] {
         var pids = [pid_t](repeating: 0, count: Int(proc_listallpids(nil, 0)) + 64)
         let n = proc_listallpids(&pids, Int32(pids.count * MemoryLayout<pid_t>.stride))
@@ -49,9 +51,15 @@ enum WidgetRestart {
             var info = proc_bsdinfo()
             let size = Int32(MemoryLayout<proc_bsdinfo>.stride)
             guard pid > 1, proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size, info.pbi_uid == getuid(),
-                  let path = startedPath(pid) else { return nil }
+                  name(pid) == WidgetHelper.name, let path = startedPath(pid) else { return nil }
             return .init(pid: pid, user: info.pbi_uid, path: path)
         }
+    }
+
+    private nonisolated static func name(_ pid: pid_t) -> String? {
+        var buf = [UInt8](repeating: 0, count: 256)
+        let n = proc_name(pid, &buf, UInt32(buf.count))
+        return n > 0 ? String(decoding: buf.prefix { $0 != 0 }, as: UTF8.self) : nil
     }
 
     /// The path a program was started from. Unlike proc_pidpath, it's still

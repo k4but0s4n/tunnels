@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Widgets no longer go blank after an update.** macOS could keep running
+  the old version's widgets and refuse what they drew. Tunnels now ends
+  them when it quits, and once more the first time a new version opens.
+
 ## [3.3.0] - 2026-12-24
 
 Tunnels tells you when a long command is done or a program needs you, jumps
@@ -110,9 +116,6 @@ text size.
 - **Terminal**: selecting all of a long output and copying it no longer leaves
   out the older part. A session now keeps its last 25,000 lines; it kept 500,
   and dropped the rest as it scrolled away. **Find** reaches them too.
-- **Widgets no longer go blank after an update.** macOS could keep running
-  the old version's widgets and refuse what they drew. Tunnels now ends
-  them when it quits, and once more the first time a new version opens.
 
 ## [3.0.1] - 2026-12-22
 
