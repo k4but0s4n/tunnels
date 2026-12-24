@@ -24,14 +24,30 @@ and `tunnelsd`; only where the files go differs.
 
 | System | Install with |
 | --- | --- |
-| Ubuntu, Debian, Mint, Pop!_OS | the `.deb` |
+| Ubuntu, Debian, Mint, Pop!_OS | the APT repository, or the `.deb` |
 | Omarchy | the one-line installer (it adds the bar panel too) |
 | Arch | the one-line installer |
 | Another system with systemd and glibc 2.35 | the one-line installer or the `.tar.gz` may work, but we don't test it |
 
-### Ubuntu and Debian (.deb)
+### Ubuntu and Debian
 
-Download `tunnels_X.Y.Z-1_amd64.deb` (or `_arm64.deb`) from
+Add the Tunnels repository once, and updates then come with your system's own:
+
+```bash
+curl -fsSL https://k4but0s4n.github.io/tunnels/tunnels.asc | sudo tee /etc/apt/keyrings/tunnels.asc >/dev/null
+echo "deb [signed-by=/etc/apt/keyrings/tunnels.asc] https://k4but0s4n.github.io/tunnels stable main" | sudo tee /etc/apt/sources.list.d/tunnels.list >/dev/null
+printf 'Package: *\nPin: origin k4but0s4n.github.io\nPin-Priority: -1\n\nPackage: tunnels\nPin: origin k4but0s4n.github.io\nPin-Priority: 500\n' | sudo tee /etc/apt/preferences.d/tunnels >/dev/null
+sudo apt-get update
+sudo apt-get install -y tunnels
+systemctl --user enable --now tunnels
+```
+
+Your system trusts the key for this repository only, and the third line lets
+the repository install nothing but `tunnels`. The key stays on the
+maintainer's own computer, never on GitHub.
+
+**Without the repository:** download `tunnels_X.Y.Z-1_amd64.deb` (or
+`_arm64.deb`) from
 [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), then:
 
 ```bash
@@ -65,7 +81,7 @@ curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh
 ```
 
 [`get.sh`](../linux/get.sh) downloads the latest release for your processor,
-checks its SHA-256 and runs its `install.sh`, which works in your home
+checks its signature and SHA-256, and runs its `install.sh`, which works in your home
 folder only and never asks for sudo. On Omarchy it also adds the bar panel.
 Run the same line again, or `tunnels update`, to update. Options go after `sh -s --`, for example
 `… | sh -s -- --no-omarchy`.
@@ -83,7 +99,8 @@ cd tunnels-X.Y.Z-linux-x86_64
 ./install.sh
 ```
 
-The `.sha256` shows that the download is complete, not who made it: see
+The `.sha256` shows that the download is complete, not who made it. For that,
+check its `.sig`, as `get.sh` does: see
 [Downloads](privacy-and-security.md#downloads).
 
 Swift is built into the binaries, so nothing else is needed. `install.sh`
@@ -285,13 +302,15 @@ It updates the way you installed Tunnels:
 
 | Installed with | `tunnels update` |
 | --- | --- |
-| `get.sh` or the `.tar.gz` | Downloads the new release, checks its SHA-256 and runs its `install.sh`, in your home folder, without sudo |
-| The `.deb` | Downloads the new `.deb`, checks its SHA-256 and installs it with `apt-get` (sudo asks for your password) |
+| `get.sh` or the `.tar.gz` | Downloads the new release, checks its signature and runs its `install.sh`, in your home folder, without sudo |
+| The APT repository | Runs `apt-get update` and installs the new version with `apt-get` (sudo asks for your password) |
+| The `.deb` | Downloads the new `.deb`, checks its signature and installs it with `apt-get` (sudo asks for your password) |
 | The AUR | Tells you to use your AUR helper (`yay -Syu tunnels-bin`) |
 
 After a package update it restarts the service and, on Omarchy, updates the
 bar panel. Your tunnels reconnect once, which stays well inside the login
-limit. Started from the panel or a notification, it opens in a terminal, so
+limit. After `sudo apt upgrade` instead, restart the service yourself:
+`systemctl --user restart tunnels`. Started from the panel or a notification, it opens in a terminal, so
 it can ask for your password. `--yes` skips the question.
 
 ## Keys and the ssh agent
@@ -353,7 +372,9 @@ trust` shows its fingerprint and asks you).
 
 ## Uninstall
 
-- **.deb:** `systemctl --user disable --now tunnels`, then `sudo apt remove tunnels`
+- **.deb:** `systemctl --user disable --now tunnels`, then `sudo apt remove tunnels`.
+  To remove the repository too: `sudo rm /etc/apt/sources.list.d/tunnels.list
+  /etc/apt/preferences.d/tunnels /etc/apt/keyrings/tunnels.asc`
 - **The one-line installer or the .tar.gz:** `./install.sh --uninstall`
   from the download folder, or in one line:
   `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh -s -- --uninstall`.

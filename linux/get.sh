@@ -1,7 +1,7 @@
 #!/bin/sh
 # Installs (or updates) Tunnels from the latest GitHub release, on any Linux
 # with systemd: it downloads the release for this processor, checks its
-# SHA-256, and runs its install.sh for you (your home folder only, no sudo).
+# signature, and runs its install.sh for you (your home folder only, no sudo).
 #
 #   curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh
 #   curl -fsSL …/get.sh | sh -s -- --no-omarchy     options go to install.sh
@@ -13,9 +13,9 @@ set -eu
 
 repo=k4but0s4n/tunnels
 # The public half of the key that signs the downloads, the same as releaseKey
-# in Sources/TunnelsCore/UpdateCheck.swift. Once set, nothing unsigned is
-# installed. Empty until the key is made: see docs/releasing.md.
-release_key=""
+# in Sources/TunnelsCore/UpdateCheck.swift. Nothing unsigned is installed: see
+# docs/releasing.md.
+release_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKX6ni8NarWsTa+K2lQ4MWhKPNC69hpF7GmdxQvXhw1k"
 case $(uname -m) in
 x86_64 | amd64) arch=x86_64 ;;
 aarch64 | arm64) arch=aarch64 ;;

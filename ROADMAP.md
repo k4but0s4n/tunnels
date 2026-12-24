@@ -31,6 +31,7 @@ Three goals, for every version:
 | 3.1 | One list of hosts, each of them editable, with a filter for groups and tags, text size with ⌘+ and ⌘−, and long terminal output copied whole |
 | 3.3 | Done and Needs you for sessions, jumping between commands, VS Code and Cursor, a wider sidebar, a clear notice of new versions, and stricter limits on what a server's output can do |
 | 3.4 | Typing in several sessions at once, project tunnels that start in their folder, and fixes for a crash in the settings and for widgets that went blank after an update |
+| 3.5 | For Linux: signed downloads and an APT repository for Ubuntu and Debian; no more .rpm |
 
 The [changelog](CHANGELOG.md) has the details.
 
@@ -38,8 +39,6 @@ The [changelog](CHANGELOG.md) has the details.
 
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
-- **A package repository for Linux**, so updates come with the system's own:
-  a signed APT repository for Ubuntu and Debian.
 - **Homebrew's own list** (homebrew/cask), once Tunnels qualifies. Until then
   it installs from our tap.
 - **A check on real hardware before each release:** lid closed, Wi-Fi off and

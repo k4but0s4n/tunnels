@@ -55,10 +55,12 @@ jobs:
         run: |
           bash -n linux/install.sh
           shellcheck -S warning linux/install.sh linux/get.sh scripts/build-linux.sh scripts/package-linux.sh \
-            scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh
+            scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh scripts/sign-apt.sh \
+            scripts/apt-site.sh scripts/apt-verify.sh scripts/test-apt.sh
 
   # The .deb, built as a release builds it (Ubuntu 22.04, for an old glibc),
-  # installed on every Ubuntu LTS and Debian we support, then run. The .tar.gz
+  # installed with the commands in docs/linux.md on every Ubuntu LTS and Debian
+  # we support, from an APT repository signed with a throwaway key, then run. The .tar.gz
   # runs on Arch.
   packages:
     runs-on: ubuntu-latest
@@ -70,16 +72,10 @@ jobs:
           docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 bash -c '
             apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null
             scripts/build-linux.sh && PATH="$(scripts/get-nfpm.sh):$PATH" scripts/package-linux.sh'
-      - name: Install and run
+      - name: Install from a test APT repository, and refuse changed files
+        run: scripts/test-apt.sh ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13
+      - name: Run on Arch
         run: |
-          for img in ubuntu:22.04 ubuntu:24.04 ubuntu:26.04 debian:12 debian:13; do
-            echo "== $img"
-            docker run --rm -v "$PWD/build":/pkg:ro "$img" sh -ec '
-              apt-get update -qq
-              DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends /pkg/*.deb >/dev/null
-              tunnels --version; tunnelsd --version; test -f /usr/lib/systemd/user/tunnels.service'
-          done
-          echo "== archlinux"
           docker run --rm -v "$PWD/build":/pkg:ro archlinux:base sh -ec '
             tar -xzf /pkg/*.tar.gz -C /tmp
             /tmp/tunnels-*/bin/tunnels --version; /tmp/tunnels-*/bin/tunnelsd --version'

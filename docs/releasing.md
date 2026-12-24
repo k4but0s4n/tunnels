@@ -196,8 +196,12 @@ ssh-keygen -t ed25519 -C "Tunnels releases" -f ~/.ssh/tunnels-release   # with a
 Put the first two words of `~/.ssh/tunnels-release.pub` (`ssh-ed25519 AAAA…`)
 in `releaseKey` in `Sources/TunnelsCore/UpdateCheck.swift` and in
 `release_key` in `linux/get.sh`. From then on `get.sh` and `tunnels update`
-refuse a download without a good signature. While both are empty, only the
-SHA-256 is checked.
+refuse a download without a good signature. The keys in use since 3.5.0:
+
+| Key | Fingerprint |
+| --- | --- |
+| Linux downloads | `SHA256:bzW/2cn7FEHwWd80mfxAp20DGxtVoe8ZYkRq7K1gbvc` |
+| APT repository | `E27631AAE5232687F07AEE2EBFBCFD118C5B43D0` |
 
 For each release, once the workflow has attached the files:
 
@@ -205,8 +209,59 @@ For each release, once the workflow has attached the files:
 scripts/sign-linux.sh X.Y.Z    # downloads, checks, signs, and attaches the .sig files
 ```
 
-Until that is done, `get.sh` and `tunnels update` say that the release isn't
-signed yet.
+It first checks GitHub's record (an attestation) that the **Linux release**
+workflow built each file from the commit your copy has as `vX.Y.Z`, and signs
+nothing without it.
+
+So that nobody meets a release without signatures, publish it as a pre-release
+first. The Linux files are built and signed while the version before it is
+still the latest, and the last step makes it the latest for everyone, on the
+Mac too:
+
+```sh
+gh release create vX.Y.Z --prerelease …    # then wait for the Linux release workflow
+scripts/sign-linux.sh X.Y.Z
+scripts/sign-apt.sh X.Y.Z
+gh release edit vX.Y.Z --prerelease=false --latest
+```
+
+### The APT repository
+
+Ubuntu and Debian get updates from an APT repository on GitHub Pages,
+`https://k4but0s4n.github.io/tunnels`. `apt` needs an OpenPGP key, so it has a
+key of its own. Once, on your own Mac:
+
+```sh
+brew install gnupg
+export GPG_TTY=$(tty)
+gpg --quick-generate-key "Tunnels APT repository" ed25519 sign never    # with a passphrase
+gpg --armor --export "Tunnels APT repository" > packaging/apt/tunnels.asc    # the public half: commit it
+gpg --armor --export-secret-keys "Tunnels APT repository" > tunnels-apt-secret.asc    # a backup: keep it off this Mac, then delete it here
+```
+
+and in the repository's settings on GitHub, under **Pages**, set the source to
+**GitHub Actions**.
+
+For each release, after `sign-linux.sh`:
+
+```sh
+scripts/sign-apt.sh X.Y.Z
+```
+
+It takes the packages of this release and the one before it, checks their
+release signatures, writes the index on your Mac, signs it, attaches it to the
+release and starts the **APT repository** workflow. That one has no key: it
+checks everything again and publishes the site. `scripts/test-apt.sh` tries
+all of this with throwaway keys, and so do the checks on GitHub.
+
+There is no `Valid-Until` in the index, because renewing it would need the
+key between releases. Copies come over HTTPS, and `apt` doesn't go back to an
+older index than the one it has.
+
+If the key is lost or stolen, make a new one, replace `tunnels.asc`, and say
+so in the release notes: people have to fetch the new key by hand.
+
+### The AUR package
 
 Then update the AUR package:
 

@@ -12,9 +12,9 @@ public enum UpdateCheck {
     public static let repository = "k4but0s4n/tunnels"
     /// The public half of the key that signs the Linux downloads (one
     /// "ssh-ed25519 AAAA…" line, the same as `release_key` in linux/get.sh).
-    /// Once it is set, `tunnels update` installs nothing without a good
-    /// signature. Empty until the key is made: see docs/releasing.md.
-    public static let releaseKey = ""
+    /// `tunnels update` installs nothing without a good signature: see
+    /// docs/releasing.md.
+    public static let releaseKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKX6ni8NarWsTa+K2lQ4MWhKPNC69hpF7GmdxQvXhw1k"
     public static let releaseSigner = "release@tunnels"
     public static let releaseNamespace = "tunnels-release"
     public static var latestURL: URL { URL(string: "https://github.com/\(repository)/releases/latest")! }

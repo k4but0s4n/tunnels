@@ -9,8 +9,9 @@ import Darwin
 // `tunnels update`: finds the latest release and installs it the way this
 // copy was installed. A release download (get.sh, install.sh) is updated in
 // place, in your home folder, without sudo. A .deb is downloaded, checked
-// against its SHA-256 and handed to apt (with sudo, or pkexec from the panel). The AUR's tunnels-bin is left to your AUR
-// helper. `tunnels update --check` only looks.
+// against its SHA-256 and handed to apt (with sudo, or pkexec from the
+// panel); with the APT repository set up, apt gets it from there itself. The
+// AUR's tunnels-bin is left to your AUR helper. `tunnels update --check` only looks.
 //
 // Updating restarts tunnelsd, so each running tunnel logs in once more:
 // well within the 3-logins-per-10-minutes limit.
@@ -38,6 +39,24 @@ enum Arch {
     #else
     static let release = "x86_64", deb = "amd64"
     #endif
+}
+
+/// The APT repository (see docs/linux.md).
+enum AptRepository {
+    static let url = "https://k4but0s4n.github.io/tunnels"
+
+    /// Whether apt gets `tunnels` from it on this computer.
+    static var isSetUp: Bool {
+        guard let cache = Spawn.which("apt-cache"), let policy = Spawn.run(cache, ["policy", "tunnels"])?.stdout else { return false }
+        return policy.split(separator: "\n").contains { $0.split(separator: " ").contains { $0 == url } }
+    }
+
+    /// The version of the installed package, without its revision ("-1").
+    static func installed() -> String? {
+        guard let query = Spawn.which("dpkg-query"),
+              let out = Spawn.run(query, ["-W", "-f", "${Version}", "tunnels"]), out.status == 0 else { return nil }
+        return out.stdout.split(separator: "-").first.map(String.init)
+    }
 }
 
 /// The release files for a version and install method.
@@ -140,8 +159,15 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
     default: break
     }
 
+    let env = ProcessInfo.processInfo.environment
+    let pluginDir = (env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory() + "/.config")
+        + "/omarchy/plugins/k4but0s4n.tunnels"
+    let hasPlugin = FileManager.default.fileExists(atPath: pluginDir)
+    let repository = method == .deb && AptRepository.isSetUp
+
     let how: String
     switch method {
+    case .deb where repository: how = "with apt, from the Tunnels repository (needs your password)"
     case .release(let dir): how = "the release download in \(dir)"
     default: how = "the .deb package (needs your password)"
     }
@@ -154,6 +180,28 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         if !(answer.isEmpty || answer == "y" || answer == "yes") { print("Nothing changed."); return 0 }
     }
 
+    if repository {
+        guard let root = asRoot() else {
+            return problem("""
+            Installing a package needs root, and neither sudo nor pkexec is here. As root, run:
+              apt-get update && apt-get install --only-upgrade tunnels
+            """)
+        }
+        // apt checks the repository's signature and the package itself.
+        for step in [["update"], ["install", "--only-upgrade", "-y", "tunnels"]] {
+            let line = root + ["apt-get"] + step
+            bold(line.joined(separator: " "))
+            guard runAttached("/usr/bin/env", line) == 0 else { return problem("apt stopped (see above). Nothing else changed.") }
+        }
+        guard let now = AptRepository.installed(), !UpdateCheck.isNewer(latest, than: now) else {
+            return problem("The repository doesn't have Tunnels \(latest) yet. Try again later.")
+        }
+        finishPackageUpdate(hasPlugin: hasPlugin)
+        print("")
+        bold("Tunnels is now \(now).")
+        return 0
+    }
+
     guard let curl = Spawn.which("curl") else { return problem("Updating needs curl.") }
     guard let sha = Spawn.which("sha256sum") else { return problem("Updating needs sha256sum (coreutils).") }
     guard let asset = updateAssetName(latest, method) else { return 1 }
@@ -164,7 +212,6 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
     // apt reads the package as its own user: let it into the folder.
     chmod(tmp, 0o755)
 
-    let env = ProcessInfo.processInfo.environment
     let base = env["TUNNELS_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 }
         ?? "https://github.com/\(UpdateCheck.repository)/releases/download/v\(latest)"
     bold("Downloading \(asset)…")
@@ -194,10 +241,6 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
     }
 
     let file = "\(tmp)/\(asset)"
-    let pluginDir = (env["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory() + "/.config")
-        + "/omarchy/plugins/k4but0s4n.tunnels"
-    let hasPlugin = FileManager.default.fileExists(atPath: pluginDir)
-
     switch method {
     case .release(let bindir):
         guard let tar = Spawn.which("tar"), runAttached(tar, ["-xzf", file, "-C", tmp]) == 0 else {
@@ -215,11 +258,7 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         }
     case .deb:
         let install = Spawn.which("apt-get").map { [$0, "install", "-y", file] } ?? ["dpkg", "-i", file]
-        let asRoot: [String]
-        if getuid() == 0 { asRoot = install }
-        else if let sudo = Spawn.which("sudo") { asRoot = [sudo] + install }
-        else if let pkexec = Spawn.which("pkexec") { asRoot = [pkexec] + install }
-        else {
+        guard let root = asRoot() else {
             let keep = NSHomeDirectory() + "/" + asset
             _ = Spawn.run("/bin/cp", [file, keep])
             return problem("""
@@ -228,24 +267,34 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
               \(([install[0].split(separator: "/").last.map(String.init) ?? install[0]] + install.dropFirst().dropLast() + [keep]).joined(separator: " "))
             """)
         }
-        bold("Installing: \(asRoot.joined(separator: " "))")
-        let path = asRoot[0].hasPrefix("/") ? asRoot[0] : (Spawn.which(asRoot[0]) ?? asRoot[0])
-        guard runAttached(path, Array(asRoot.dropFirst())) == 0 else {
+        let line = root + install
+        bold("Installing: \(line.joined(separator: " "))")
+        guard runAttached("/usr/bin/env", line) == 0 else {
             return problem("The package manager stopped (see above). Nothing else changed.")
         }
-        // The package only replaces files; each person's service picks up
-        // the new tunnelsd on a restart, and the bar plugin is a copy.
-        if let systemctl = Spawn.which("systemctl"), Spawn.run(systemctl, ["--user", "is-enabled", "tunnels"])?.status == 0 {
-            bold("Restarting the service (your tunnels reconnect)…")
-            _ = runAttached(systemctl, ["--user", "restart", "tunnels"])
-        }
-        if hasPlugin, FileManager.default.isExecutableFile(atPath: "/usr/share/tunnels/install.sh") {
-            _ = runAttached("/bin/bash", ["/usr/share/tunnels/install.sh", "--omarchy-only"])
-        }
+        finishPackageUpdate(hasPlugin: hasPlugin)
     default: break
     }
     print("")
     bold("Tunnels is now \(latest).")
     return 0
+}
+
+/// What goes before a command that needs root: nothing, sudo or pkexec. nil
+/// when there is no way.
+private func asRoot() -> [String]? {
+    getuid() == 0 ? [] : (Spawn.which("sudo") ?? Spawn.which("pkexec")).map { [$0] }
+}
+
+/// A package only replaces files; each person's service picks up the new
+/// tunnelsd on a restart, and the bar plugin is a copy.
+private func finishPackageUpdate(hasPlugin: Bool) {
+    if let systemctl = Spawn.which("systemctl"), Spawn.run(systemctl, ["--user", "is-enabled", "tunnels"])?.status == 0 {
+        print("\u{1B}[1mRestarting the service (your tunnels reconnect)…\u{1B}[0m")
+        _ = runAttached(systemctl, ["--user", "restart", "tunnels"])
+    }
+    if hasPlugin, FileManager.default.isExecutableFile(atPath: "/usr/share/tunnels/install.sh") {
+        _ = runAttached("/bin/bash", ["/usr/share/tunnels/install.sh", "--omarchy-only"])
+    }
 }
 #endif

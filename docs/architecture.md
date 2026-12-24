@@ -146,6 +146,7 @@ TunnelsCore applies unchanged.
 | `linux/omarchy-plugin/` | The Omarchy bar plugin: `Service.qml` runs `tunnels watch` and keeps the latest state, `Panel.qml` is the icon and panel (built from Omarchy's own `qs.Ui` parts), `TunnelForm.qml`, `TunnelDetails.qml` and `TunnelSettings.qml` its pages, `Model.js` the wording. |
 | `linux/install.sh`, `linux/get.sh` | Installs for one user without sudo; `get.sh` downloads and checks a release first. |
 | `packaging/linux/`, `scripts/package-linux.sh` | The `.deb`, made with nfpm from the release download. |
+| `scripts/apt-index.py`, `apt-site.sh`, `sign-apt.sh`, `packaging/apt/` | The APT repository: its index, the checks on the finished site, signing on the maintainer's computer, and the public key. `scripts/test-apt.sh` tries it all with throwaway keys. |
 
 The control socket gains a `watch` request on both systems: the connection
 stays open and gets one JSON line per change (each watcher is sent a line

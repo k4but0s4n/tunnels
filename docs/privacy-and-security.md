@@ -113,11 +113,18 @@ terminal host you saved with **Password**, as described above.
 
 - **The Mac app** is signed and notarized, and an update must match the key
   built into the app (below).
-- **The Linux downloads** are checked against their SHA-256 file, which shows
-  that a download is complete. It doesn't show who made it, because it comes
-  from the same place. `get.sh` and `tunnels update` can also check a
-  signature; that starts with the first release that has a signing key (see
-  [Releasing](releasing.md#signing-the-linux-downloads)).
+- **The Linux downloads** are signed since 3.5.0. `get.sh` and
+  `tunnels update` install nothing without a good signature. The SHA-256 file
+  only shows that a download is complete, because it comes from the same
+  place (see [Releasing](releasing.md#signing-the-linux-downloads)).
+- **The APT repository** is signed with a key of its own. `apt` refuses an
+  index or a package that differs from what was signed. The setup in
+  [Tunnels on Linux](linux.md#ubuntu-and-debian) trusts the key for this
+  repository only, and lets it install nothing but `tunnels`.
+- **Neither key is on GitHub.** Both stay on the maintainer's computer, each
+  with a passphrase. Before anything is signed, a script checks GitHub's
+  public record that our release workflow built the file from that release's
+  tag. You can check it too: `gh attestation verify FILE --repo k4but0s4n/tunnels`.
 
 ## How the app is built
 

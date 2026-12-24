@@ -82,7 +82,7 @@ From [Releases](https://github.com/k4but0s4n/tunnels/releases/latest):
 
 | System | Install |
 | --- | --- |
-| Ubuntu, Debian | `sudo apt install ./tunnels_X.Y.Z-1_amd64.deb` (or `_arm64`) |
+| Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` |
 | Omarchy, Arch | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
 
 Then start the service for your account with
