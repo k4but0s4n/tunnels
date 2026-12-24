@@ -139,4 +139,36 @@ final class RemoteEditorTests: XCTestCase {
         }
         XCTAssertFalse(Wording.editorManyKeys(.cursor, alias: "web-1", lines: false).body.contains("Add this"))
     }
+
+    func testAJumpHostsOwnJumpHostIsSeen() throws {
+        let j = JumpHost(host: "203.0.113.5", user: "me", keyPath: "~/.ssh/k")
+        let one = "\n  IdentityFile ~/.ssh/k\n  IdentitiesOnly yes\n"
+        let web = "Host web-1\n  HostName 192.0.2.10\n  User deploy\n  ProxyJump gate" + one
+        let gate = "Host gate\n  HostName 203.0.113.5\n  User me" + one
+        func check(_ c: String) throws -> RemoteEditor.Check { RemoteEditor.check(server(jump: j), name: "web-1", config: try config(c), keys: { _, _ in [] }) }
+        XCTAssertEqual(try check(web + gate), .ready(alias: "web-1", address: nil))
+        // gate is reached through another host, which Tunnels knows nothing of.
+        for more in ["  ProxyJump hidden\n", "  ProxyJump hidden,gate\n", "  ProxyJump web-1\n"] {
+            guard case .missing(_, _, "web-1") = try check(web + gate + more) else { return XCTFail(more) }
+        }
+        // The same for everything: gate names itself, and ends there.
+        XCTAssertEqual(try check(web + gate + "Host *\n  ProxyJump gate\n"), .ready(alias: "web-1", address: nil))
+    }
+
+    func testOnlyAServersOwnKeyShowsItIsTheSame() throws {
+        let f = NSTemporaryDirectory() + UUID().uuidString
+        defer { try? FileManager.default.removeItem(atPath: f) }
+        let a = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIAABAgMEBQYHCAkKCwwNDg8QERITFBUWFxgZGhscHR4f"
+        let b = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB8eHRwbGhkYFxYVFBMSERAPDg0MCwoJCAcGBQQDAgEA"
+        func own(_ text: String, _ h: String) throws -> [String] {
+            try text.write(toFile: f, atomically: true, encoding: .utf8)
+            return HostKeys.ownFingerprints(host: h, port: 22, file: f)
+        }
+        XCTAssertEqual(try own("web-1 \(a)\n192.0.2.10 \(a)\n", "web-1"), try own("192.0.2.10 \(a)\n", "192.0.2.10"))
+        XCTAssertEqual(try own("web-1 \(a)\n", "web-1").count, 1)
+        // One authority signs for many servers.
+        XCTAssertEqual(try own("@cert-authority *.example.com \(a)\n", "web-1.example.com"), [])
+        XCTAssertEqual(try own("@cert-authority *.example.com \(a)\nweb-1.example.com \(b)\n", "web-1.example.com").count, 1)
+        XCTAssertEqual(try own("web-1 \(a)\n@revoked * \(a)\n", "web-1"), [])
+    }
 }

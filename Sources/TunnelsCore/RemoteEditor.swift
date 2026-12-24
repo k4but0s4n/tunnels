@@ -53,7 +53,7 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
     /// same host key for both addresses: `keys` gives those of an address.
     public static func check(_ server: Tunnel, name: String, password: Bool = false, config: SSHConfig,
                              currentUser: String = NSUserName(),
-                             keys: (_ host: String, _ port: Int) -> [String] = { HostKeys.knownFingerprints(host: $0, port: $1) }) -> Check {
+                             keys: (_ host: String, _ port: Int) -> [String] = { HostKeys.ownFingerprints(host: $0, port: $1) }) -> Check {
         let user = server.user.isEmpty ? currentUser : server.user
         let wanted = server.sshConfigHost ?? name
         let aliases = config.hostAliases.filter { isPlain(alias: $0) }
@@ -167,7 +167,19 @@ extension SSHConfig {
     struct Hop: Equatable { var alias: String, host: String, port: Int, user: String }
 
     /// The jump hosts of `alias`, in order, each with its own entry applied.
+    /// ssh reaches the first one by that one's own ProxyJump, if it has one.
     func hops(for alias: String, currentUser: String) -> [Hop] {
+        var out = ownHops(for: alias, currentUser: currentUser), seen: Set = [alias.lowercased()]
+        while let first = out.first?.alias, seen.insert(first.lowercased()).inserted {
+            let before = ownHops(for: first, currentUser: currentUser)
+            // Under Host *, a jump host names itself: that adds no way there.
+            if before.count == 1 && before[0].alias.lowercased() == first.lowercased() { break }
+            out = before + out
+        }
+        return out
+    }
+
+    private func ownHops(for alias: String, currentUser: String) -> [Hop] {
         guard let v = value("proxyjump", for: alias), v.lowercased() != "none" else { return [] }
         return v.split(separator: ",").map { part in
             var spec = part.trimmingCharacters(in: .whitespaces)
