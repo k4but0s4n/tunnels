@@ -9,6 +9,14 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Linux: an APT repository** for Ubuntu and Debian, so Tunnels updates with
+  the rest of your system. [Add it once](docs/linux.md#ubuntu-and-debian);
+  `tunnels update` uses it too.
+- **Linux**: each download has a public record of the workflow and the commit
+  that built it.
+
 ### Changed
 
 - **Linux: Omarchy, Arch, Ubuntu 22.04, Debian 12 and newer** are what Tunnels

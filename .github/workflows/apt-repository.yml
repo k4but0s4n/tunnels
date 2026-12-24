@@ -1,0 +1,56 @@
+# Publishes the APT repository on GitHub Pages. scripts/sign-apt.sh starts it
+# after it signed the index on the maintainer's computer: there is no key here.
+# It downloads what the index names, checks the signature and every file, and
+# publishes nothing if anything differs.
+name: APT repository
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: The release whose apt-dists-X.Y.Z.tar to publish
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apt-repository
+
+jobs:
+  site:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Download and check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          [[ $VERSION =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Not a version" >&2; exit 1; }
+          mkdir work work/index work/debs
+          gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir work --pattern "apt-dists-$VERSION.tar"
+          tar -xf "work/apt-dists-$VERSION.tar" -C work/index dists/stable/main/binary-{amd64,arm64}/Packages
+          python3 scripts/apt-index.py files work/index | while read -r name _; do
+            version=${name#tunnels_}
+            gh release download "v${version%%-*}" --repo "$GITHUB_REPOSITORY" --dir work/debs --pattern "$name" </dev/null
+          done
+          scripts/apt-site.sh "work/apt-dists-$VERSION.tar" work/debs site
+      - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
+        with:
+          path: site
+
+  publish:
+    needs: site
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deploy.outputs.page_url }}
+    steps:
+      - id: deploy
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5.0.1

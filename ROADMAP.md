@@ -38,8 +38,6 @@ The [changelog](CHANGELOG.md) has the details.
 
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
-- **A package repository for Linux**, so updates come with the system's own:
-  a signed APT repository for Ubuntu and Debian.
 - **Homebrew's own list** (homebrew/cask), once Tunnels qualifies. Until then
   it installs from our tap.
 - **A check on real hardware before each release:** lid closed, Wi-Fi off and
