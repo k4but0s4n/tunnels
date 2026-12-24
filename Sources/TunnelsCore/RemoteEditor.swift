@@ -43,6 +43,9 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
         /// get the person banned. `add` is empty when it names several keys:
         /// then lines have to go, not come.
         case manyKeys(alias: String, add: [String])
+        /// A `Match` block there could change where it goes or which keys it
+        /// tries, and Tunnels doesn't work those out: it doesn't guess.
+        case unclear
     }
 
     /// Whether the editor would reach the same host. `name` is what the host
@@ -54,6 +57,7 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
     public static func check(_ server: Tunnel, name: String, password: Bool = false, config: SSHConfig,
                              currentUser: String = NSUserName(),
                              keys: (_ host: String, _ port: Int) -> [String] = { HostKeys.ownFingerprints(host: $0, port: $1) }) -> Check {
+        if config.matchCouldChangeLogin { return .unclear }
         let user = server.user.isEmpty ? currentUser : server.user
         let wanted = server.sshConfigHost ?? name
         let aliases = config.hostAliases.filter { isPlain(alias: $0) }
@@ -153,6 +157,13 @@ extension SSHConfig {
         return nil
     }
 
+    /// A `Match` block sets something that decides where ssh goes or how it logs in.
+    var matchCouldChangeLogin: Bool {
+        let deciding: Set = ["hostname", "user", "port", "proxyjump", "proxycommand", "identityfile", "identitiesonly",
+                             "identityagent", "certificatefile", "pkcs11provider", "pubkeyauthentication"]
+        return blocks.contains { b in b.patterns.isEmpty && b.options.contains { deciding.contains($0.key) } }
+    }
+
     /// Every key file `alias` names: ssh adds them up over all that matches.
     func identityFiles(for alias: String) -> [String] {
         var out: [String] = []
@@ -216,6 +227,9 @@ extension Wording {
         }
         return ("\(name) isn’t in your ~/.ssh/config",
                 "\(e.title) finds servers only there. Without an entry it could try every key you have, and the server could ban you. \(todo)\(asks) Tunnels never changes that file.")
+    }
+    public static func editorUnclear(_ e: RemoteEditor) -> String {
+        "Your ~/.ssh/config has Match rules for logins, so Tunnels can’t tell what \(e.title) would do"
     }
     /// `lines` false: its entry names several keys.
     public static func editorManyKeys(_ e: RemoteEditor, alias: String, lines: Bool = true) -> (title: String, body: String) {

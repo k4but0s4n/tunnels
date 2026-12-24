@@ -127,6 +127,15 @@ final class RemoteEditorTests: XCTestCase {
         XCTAssertTrue(Wording.editorLogins(.cursor, alias: "web-1", address: "192.0.2.10").body.contains("192.0.2.10"))
     }
 
+    func testAMatchBlockThatDecidesTheLoginIsNotGuessedAt() throws {
+        let web = "Host web-1\n  HostName 192.0.2.10\n  User deploy\n  IdentityFile ~/.ssh/id_web\n  IdentitiesOnly yes\n"
+        for o in ["IdentityFile ~/.ssh/b", "HostName 192.0.2.99", "ProxyJump x"] {
+            XCTAssertEqual(RemoteEditor.check(server(), name: "web-1", config: try config(web + "Match user deploy\n  \(o)\n"), keys: { _, _ in [] }), .unclear)
+        }
+        XCTAssertEqual(RemoteEditor.check(server(), name: "web-1", config: try config(web + "Match all\n  ServerAliveInterval 30\n"), keys: { _, _ in [] }),
+                       .ready(alias: "web-1", address: nil))
+    }
+
     func testSeveralKeysAreNotOne() throws {
         let c = "Host web-1\n  HostName 192.0.2.10\n  User deploy\n  IdentityFile ~/.ssh/a\nHost *\n  IdentityFile ~/.ssh/b\n  IdentitiesOnly yes\n"
         XCTAssertEqual(RemoteEditor.check(server(), name: "web-1", config: try config(c), keys: { _, _ in [] }), .manyKeys(alias: "web-1", add: []))

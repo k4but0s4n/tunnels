@@ -115,6 +115,8 @@ final class Asking: ObservableObject {
             if isTrusted(h, e) { launch(e, h, folder: folder) } else {
                 put(.editor(e, h, folder: folder, shown: shown ?? folder, alias: alias, address: address))
             }
+        case .unclear:
+            AppModel.shared.showToast(Wording.editorUnclear(e))
         case .missing(_, let lines, let elsewhere):
             let w = Wording.editorMissing(e, host: h.name, elsewhere: elsewhere, lines: lines != nil, password: h.saved?.auth == .password)
             put(.lines(e, title: w.title, body: w.body, lines: lines ?? []))
