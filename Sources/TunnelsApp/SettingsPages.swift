@@ -183,7 +183,7 @@ private struct GeneralPage: View {
         SetGroup("Notifications", note: notifier.blocked ? AnyView(BlockedNotifications()) : nil) {
             SetSwitch("When a tunnel stops for good", "A refused key, a changed server identity, or a port that's taken", on: $model.notifyStops)
             SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", on: $model.notifyBack)
-            SetRow("When a long command ends", "In a session you aren't looking at") {
+            SetRow("When a long command ends", "In a session you aren't looking at. The server needs command marks: click an arrow at the top of its session to add them.") {
                 HStack(spacing: 12) {
                     PickMenu("After " + Self.span(model.watchSettings.longerThan)) {
                         Picker("Longer than", selection: $model.notifyCommandsAfter) {
