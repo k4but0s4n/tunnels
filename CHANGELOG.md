@@ -39,7 +39,9 @@ text size.
 
 - **Terminal**: every host can be edited, also one from `~/.ssh/config` or a
   tunnel, which only had **Save as a host**. Your changes are saved in
-  Tunnels; `~/.ssh/config` and the tunnel stay as they are.
+  Tunnels; `~/.ssh/config` and the tunnel stay as they are. An entry there
+  without an `IdentityFile` says **No key**, and **Edit** fills in your first
+  key.
 - **Terminal**: a second host saved for the same server, as **Duplicate**
   makes, is listed too. It was saved but never shown.
 - **Terminal**: selecting all of a long output and copying it no longer leaves

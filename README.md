@@ -50,8 +50,9 @@ what's new in the [changelog](CHANGELOG.md).
 - **Opens what's behind them:** a database in TablePlus, a web page in the
   browser, with a button for each service. New ports on the server are
   offered as they appear.
-- **A terminal** (Mac): sessions go over a tunnel's own connection, up to four
-  side by side, with files, ports, snippets and 31 themes.
+- **A terminal** (Mac): all your hosts in one list, to filter by group and tag.
+  Sessions go over a tunnel's own connection, up to four side by side, with
+  files, ports, snippets and 31 themes.
 - **Shares a port** at a public address, through your own server or a free
   relay, with a QR code, a password and a list of the requests that came in.
 - **Works with the rest:** the `tunnels` command, `.tunnels.toml` for a

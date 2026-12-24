@@ -13,9 +13,9 @@ The folder can be read only by you (mode 700), and so can each file in it
 | File | What it is |
 | --- | --- |
 | `tunnels.json` | The tunnel list, including which tunnels are paused. Mode 600. |
-| `hosts.json` | The terminal hosts you saved, with their options and theme. A password is never here: it is in the Keychain. Mac only. |
+| `hosts.json` | The terminal hosts you saved, with their group, tags, options and theme. One made from an entry in `~/.ssh/config` also keeps that entry's name. A password is never here: it is in the Keychain. Mac only. |
 | `identities.json` | Identities: a user and a way to log in shared by several hosts. Mac only. |
-| `snippets.json`, `terminal-recents.json` | Your snippets, and the hosts you connected to last. Mac only. |
+| `snippets.json`, `terminal-recents.json` | Your snippets, and the hosts you connected to last (up to 500). Mac only. |
 | `open-with.json` | Which app opens each service, and your own rules. |
 | `projects.json` | The `.tunnels.toml` files you approved, and which version of each. |
 | `agents.json` | The projects where an AI agent may always start a tunnel. |

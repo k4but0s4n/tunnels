@@ -499,6 +499,8 @@ beside the session you have open (**Open as a split**) or shows its files.
 **Hide from this list** puts a host you never open (a Git server, say) under
 **Hidden** at the end of the list; you still find it by typing its name.
 
+![Your hosts, filtered by the tag prod: the Filter menu lists the groups and tags](images/hosts.png)
+
 **Filter** in the search field shows only some groups or tags. Tick them in
 its menu, or click a tag on a host's line. With two groups you see the hosts
 of either; with two tags, the hosts that have both. What you picked stays in
