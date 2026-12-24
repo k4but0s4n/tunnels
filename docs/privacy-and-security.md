@@ -59,6 +59,10 @@ terminal host you saved with **Password**, as described above.
 - **A server's files.** **Open in editor** always opens a text editor, so a
   file from a server can't run. A name that would put the copy in another
   folder is refused, and macOS marks the copy as coming from another computer.
+- **What a server prints.** Text in a session can hold requests to your Mac.
+  A server can put text on your clipboard (vim and tmux do), only from the
+  session you are typing in and without control characters; it can never read
+  the clipboard. A link you click opens only if it is a web page.
 - **A shared connection.** A session goes over an open connection only when it
   would log in the same way itself: same user, server, port, key, jump hosts
   and proxy.
