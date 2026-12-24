@@ -9,10 +9,16 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.5.0] - 2026-12-24
+
+For Linux: Ubuntu and Debian get updates from an APT repository, every
+download is signed, and the supported systems are fewer. Nothing changes in
+the Mac app.
+
 ### Added
 
 - **Linux: an APT repository** for Ubuntu and Debian, so Tunnels updates with
-  the rest of your system. [Add it once](docs/linux.md#ubuntu-and-debian);
+  the rest of your system. [Add it once](https://github.com/k4but0s4n/tunnels/blob/main/docs/linux.md#ubuntu-and-debian);
   `tunnels update` uses it too.
 - **Linux downloads are signed**, with a key that is not on GitHub.
   The one-line installer and `tunnels update` refuse anything else.
@@ -28,7 +34,7 @@ Tunnels and how a release is made.
 ### Removed
 
 - **The `.rpm`** for Fedora, RHEL and openSUSE. If you use it, `tunnels update`
-  can't update it: [switch to the one-line installer](docs/linux.md#from-the-rpm).
+  can't update it: [switch to the one-line installer](https://github.com/k4but0s4n/tunnels/blob/main/docs/linux.md#from-the-rpm).
   Earlier releases keep their files.
 
 ## [3.4.1] - 2026-12-24
@@ -864,7 +870,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...HEAD
+[3.5.0]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...v3.5.0
 [3.4.1]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...v3.4.1
 [3.4.0]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/k4but0s4n/tunnels/compare/v3.1.0...v3.3.0

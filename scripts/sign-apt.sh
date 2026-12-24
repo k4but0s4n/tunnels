@@ -26,9 +26,10 @@ mkdir "$tmp/debs" "$tmp/site"
 printf 'release@tunnels %s\n' "$trusted" >"$tmp/signers"
 
 # The full release before this one that has signed packages, if any.
-before=$(gh api "repos/$repo/releases?per_page=30" --jq '.[] | select(.draft or .prerelease | not)
-  | select([.assets[].name | select(endswith(".deb.sig"))] | length == 2) | .tag_name[1:]' |
-  grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | { cat; echo "$v"; } | sort -t. -k1,1n -k2,2n -k3,3n -u | grep -B1 -Fx "$v" | grep -vFx "$v" || true)
+signed=$(gh api "repos/$repo/releases?per_page=30" --jq '.[] | select(.draft or .prerelease | not)
+  | select([.assets[].name | select(endswith(".deb.sig"))] | length == 2) | .tag_name[1:]')
+before=$(printf '%s\n' "$signed" "$v" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n -u |
+  awk -v v="$v" '$0 == v { print last; exit } { last = $0 }')
 
 for version in $v $before; do
   for arch in amd64 arm64; do
