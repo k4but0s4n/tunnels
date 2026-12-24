@@ -37,6 +37,10 @@ final class AppModel: ObservableObject {
 
     @AppStorage("notifyStops") var notifyStops = true
     @AppStorage("notifyBack") var notifyBack = true
+    @AppStorage("notifyCommands") var notifyCommands = true
+    @AppStorage("notifyCommandsAfter") var notifyCommandsAfter = 30.0
+    @AppStorage("notifyNeedsYou") var notifyNeedsYou = true
+    var watchSettings: SessionWatch.Settings { .init(commands: notifyCommands, longerThan: notifyCommandsAfter, attention: notifyNeedsYou) }
     @AppStorage("didOnboard") var didOnboard = false
     @AppStorage("keepAwakeWhileSharing") var keepAwakeWhileSharing = true { didSet { refreshAwake() } }
     /// Which app each kind of forward opens in (Settings › Open with).
@@ -922,6 +926,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             UNNotificationCategory(identifier: "update",
                                    actions: [UNNotificationAction(identifier: "install", title: "Install…", options: [.foreground])],
                                    intentIdentifiers: []),
+            UNNotificationCategory(identifier: "session",
+                                   actions: [UNNotificationAction(identifier: "show", title: "Show", options: [.foreground])],
+                                   intentIdentifiers: []),
         ])
         center.requestAuthorization(options: [.alert, .sound]) { _, _ in
             DispatchQueue.main.async { MainActor.assumeIsolated { Notifier.shared.refreshPermission() } }
@@ -996,7 +1003,22 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                 category: "update", id: nil, extra: ["update": version])
     }
 
-    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:]) {
+    /// A command is done, or a program needs the person: the host's name in
+    /// the person's own list and the time, and nothing the server wrote. A
+    /// newer one takes the place of the last one from the same session.
+    func post(_ n: SessionWatch.Notice, session: UUID, host: String) {
+        let w = Wording.session(n, host: host)
+        deliver(title: w.title, body: w.body, category: "session", id: nil, extra: ["session": session.uuidString], replacing: Self.request(session))
+    }
+
+    /// The person is looking at the session: its notification has done its job.
+    func withdraw(session: UUID) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.request(session)])
+    }
+
+    private static func request(_ session: UUID) -> String { "session-" + session.uuidString }
+
+    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:], replacing: String? = nil) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -1004,7 +1026,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         var info: [String: String] = extra
         if let id { info["tunnel"] = id.uuidString }
         content.userInfo = info
-        let req = UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)
+        let req = UNNotificationRequest(identifier: replacing ?? UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
     }
 
@@ -1018,11 +1040,17 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let action = response.actionIdentifier
         let id = (response.notification.request.content.userInfo["tunnel"] as? String).flatMap(UUID.init(uuidString:))
         let isUpdate = response.notification.request.content.userInfo["update"] != nil
+        let session = response.notification.request.content.userInfo["session"] as? String
         Task { @MainActor in
             let model = AppModel.shared
             if isUpdate {
                 // The notification itself or its Install… button: Sparkle's update window.
                 Updates.shared.checkNow()
+                completionHandler()
+                return
+            }
+            if let session {
+                if let id = UUID(uuidString: session) { TerminalModel.shared.reveal(session: id) }
                 completionHandler()
                 return
             }

@@ -182,12 +182,33 @@ private struct GeneralPage: View {
         }
         SetGroup("Notifications", note: notifier.blocked ? AnyView(BlockedNotifications()) : nil) {
             SetSwitch("When a tunnel stops for good", "A refused key, a changed server identity, or a port that's taken", on: $model.notifyStops)
-            SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", last: !updates.isOn, on: $model.notifyBack)
+            SetSwitch("When it's back after a long drop", "Only after more than 5 minutes down, never for short drops", on: $model.notifyBack)
+            SetRow("When a long command ends", "In a session you aren't looking at") {
+                HStack(spacing: 12) {
+                    PickMenu("After " + Self.span(model.watchSettings.longerThan)) {
+                        Picker("Longer than", selection: $model.notifyCommandsAfter) {
+                            ForEach(SessionWatch.Settings.choices, id: \.self) { Text("After " + Self.span($0)).tag($0) }
+                        }
+                        .pickerStyle(.inline).labelsHidden()
+                    }
+                    .disabled(!model.notifyCommands)
+                    Toggle("When a long command ends", isOn: $model.notifyCommands).toggleStyle(Switch())
+                }
+            }
+            SetSwitch("When a program on a server needs you", "A coding agent waiting for an answer, for example. At most one a minute for each session.",
+                      last: !updates.isOn, on: $model.notifyNeedsYou)
             if updates.isOn {
                 SetSwitch("When an update is available", Wording.updateSwitch, last: true,
                           on: Binding(get: { updates.notifyUpdates }, set: { updates.notifyUpdates = $0 }))
             }
         }
+        HStack(alignment: .top, spacing: 10) {
+            Icon(.shield, 15)
+            Text("A notification from a session shows the host's name and the time only. Never the command, its output, or words the server sent.")
+                .font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+        }
+        .foregroundStyle(Tint.dim)
+        .padding(.horizontal, 4)
         SetGroup("Your tunnel list") {
             SetRow("Import tunnels", "From a file made with Export. They start paused.") { Button("Import…") { TunnelFiles.importList() }.buttonStyle(.pill()) }
             SetRow("Export tunnels", "Names, servers and key paths. Never the keys.") { Button("Export…") { TunnelFiles.exportList() }.buttonStyle(.pill()) }
@@ -196,6 +217,13 @@ private struct GeneralPage: View {
             }
         }
         if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
+    }
+}
+
+extension GeneralPage {
+    /// "30 seconds", "1 minute".
+    fileprivate static func span(_ s: TimeInterval) -> String {
+        s < 60 ? "\(Int(s)) seconds" : s < 120 ? "1 minute" : "\(Int(s / 60)) minutes"
     }
 }
 
