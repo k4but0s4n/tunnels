@@ -302,3 +302,19 @@ public enum ConnectText: Equatable, Sendable {
         all.first { $0.server.host.lowercased() == q.host.lowercased() && $0.server.user == q.user && $0.server.port == q.port }
     }
 }
+
+/// The width of the main window's sidebar, which its edge can be dragged to.
+public enum SidebarWidth {
+    public static let usual: Double = 236
+    public static let least: Double = 200
+    public static let most: Double = 460
+    /// What the page beside it always keeps.
+    public static let page: Double = 720
+
+    /// `width` within the limits, for a window this wide. A stored value that
+    /// makes no sense gives the usual width.
+    public static func fitted(_ width: Double, window: Double) -> Double {
+        guard width.isFinite, width > 0 else { return usual }
+        return min(max(width, least), max(usual, min(most, window - page)))
+    }
+}
