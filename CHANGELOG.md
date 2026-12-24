@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.4.0] - 2026-12-24
+
+You can type in several sessions of a split at once, and a project's tunnels
+can start when you enter its folder. It also fixes a crash in the Mac app's
+settings.
+
 ### Added
 
 - **Type in several sessions at once** (Mac). In a split, **Type in several**
@@ -27,7 +33,7 @@ Tunnels and how a release is made.
 
 ### Fixed
 
-- The Mac app could crash when you opened Settings › Advanced.
+- The Mac app could crash when you opened **Settings › Advanced**.
 
 ### Security
 
@@ -826,7 +832,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...HEAD
+[3.4.0]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...v3.4.0
 [3.3.0]: https://github.com/k4but0s4n/tunnels/compare/v3.1.0...v3.3.0
 [3.1.0]: https://github.com/k4but0s4n/tunnels/compare/v3.0.1...v3.1.0
 [3.0.1]: https://github.com/k4but0s4n/tunnels/compare/v3.0.0...v3.0.1
