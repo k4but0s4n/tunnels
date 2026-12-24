@@ -85,7 +85,9 @@ $ cd ..
 tunnels ‖ Staging DB, Redis: pausing in 30 seconds
 ```
 
-- It starts only tunnels that are in your list and paused. What you started
+- It starts only tunnels that are in your list, paused, and still as the file
+  says. For one that you edited, or saved from an earlier file, run `tunnels up`.
+  What you started
   yourself, also with `tunnels up`, isn't paused when you leave.
 - They are paused 30 seconds after the last shell left the folder or its window
   closed, so `cd ..` and back is one login. Every start counts toward the login

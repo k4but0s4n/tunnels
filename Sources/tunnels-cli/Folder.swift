@@ -29,9 +29,11 @@ func folderCommand(_ args: [String]) -> Never {
     if path != nil { FolderTunnels.look() }
     let text = path.flatMap { try? ProjectFile.read($0) }
     let directory = path.map { ($0 as NSString).deletingLastPathComponent }
-    let approvals = ProjectApprovals.load()
-    let list = loadSaved()
+    var list: [Tunnel] = []
     let result = try? FolderTunnels.change { all -> ([[UUID]], FolderTunnels.Entered) in
+        // Read now that no other shell and no keeper changes anything.
+        let approvals = ProjectApprovals.load()
+        list = loadSaved()
         let left = all.leave(shell: shell, except: directory, at: Date(), alive: alive).map(\.tunnels)
         guard let directory, let text else { return (left, .nothing) }
         return (left, all.enter(directory, text: text, shell: shell, approvals: approvals, tunnels: list, alive: alive))
@@ -57,7 +59,14 @@ func folderCommand(_ args: [String]) -> Never {
             _ = try? FolderTunnels.change { $0.active[directory] = nil }
             break
         }
-        _ = try? FolderTunnels.change { $0.active[directory]?.keeper = keeper }
+        // Gone or another's by now, because the service started again: then
+        // nobody would pause them, so they aren't started.
+        let kept = try? FolderTunnels.change { all -> Bool in
+            guard let a = all.active[directory], a.keeper == nil, a.started == ids else { return false }
+            all.active[directory]?.keeper = keeper
+            return true
+        }
+        guard kept == true else { break }
         for id in ids { _ = ask(ControlRequest(command: "resume", name: id.uuidString)) }
         let mine = list.filter { ids.contains($0.id) }
         say([Wording.folderStarting(mine.map(\.name), logins: mine.filter { $0.onDemand == nil }.count)])
@@ -99,15 +108,22 @@ private func keepFolder(_ directory: String) -> Never {
         let due = try? FolderTunnels.change { all -> [UUID]? in
             // Another one took over, or `tunnels up` made them the person's own.
             guard all.active[directory]?.keeper == me else { mine = false; return [] }
-            return all.due(directory, at: Date(), alive: FolderTunnels.isAlive)
+            let ids = all.due(directory, at: Date(), alive: FolderTunnels.isAlive)
+            // Before another shell may look: it would see them still on, and
+            // not start them again.
+            pause(ids ?? [])
+            return ids
         }
         guard mine else { exit(0) }
-        guard let ids = due ?? nil else { continue }
-        for id in ids where ask(ControlRequest(command: "pause", name: id.uuidString)) == nil {
-            var list = loadSaved()
-            for i in list.indices where list[i].id == id { list[i].paused = true }
-            saveOffline(list)
-        }
+        guard (due ?? nil) != nil else { continue }
         exit(0)
+    }
+}
+
+private func pause(_ ids: [UUID]) {
+    for id in ids where ask(ControlRequest(command: "pause", name: id.uuidString)) == nil {
+        var list = loadSaved()
+        for i in list.indices where list[i].id == id { list[i].paused = true }
+        saveOffline(list)
     }
 }

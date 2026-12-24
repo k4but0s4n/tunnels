@@ -273,6 +273,17 @@ public struct ProjectFile: Equatable, Sendable {
         }
     }
 
+    /// Whether a saved tunnel logs in and forwards as this file says.
+    public func describes(_ t: Tunnel) -> Bool {
+        func forwards(_ l: [Forward]) -> Set<[String]> {
+            Set(l.map { [$0.kind.rawValue, String($0.listenPort), $0.bindAddress ?? "", $0.kind == .dynamic ? "" : $0.targetHost, $0.kind == .dynamic ? "" : String($0.targetPort)] })
+        }
+        return t.project == directory && entries.contains { e in
+            e.name == t.name && e.host == t.host && e.user == t.user && e.port == t.port && e.sshConfigHost == t.sshConfigHost
+                && forwards(e.forwards) == forwards(t.forwards)
+        }
+    }
+
     /// The variables `tunnels run` sets.
     public var environment: [String: String] {
         entries.reduce(into: [:]) { $0.merge($1.env) { a, _ in a } }
@@ -358,19 +369,23 @@ public struct ProjectApprovals: Codable, Equatable, Sendable {
     /// Entering the folder starts its tunnels: the file there now is, letter
     /// for letter, the one approved for that.
     public func startsInFolder(_ directory: String, text: String) -> Bool {
-        approved[directory] == text && startsInFolder[directory] == text
+        Self.same(approved[directory], text) && Self.same(startsInFolder[directory], text)
     }
 
     /// The second yes, or taking it back. Only for the approved file.
     @discardableResult
     public mutating func setStartsInFolder(_ on: Bool, _ directory: String, text: String) -> Bool {
         guard on else { startsInFolder[directory] = nil; return true }
-        guard approved[directory] == text else { return false }
+        guard Self.same(approved[directory], text) else { return false }
         startsInFolder[directory] = text
         return true
     }
 
-    public func isApproved(_ p: ProjectFile) -> Bool { approved[p.directory] == p.text }
+    public func isApproved(_ p: ProjectFile) -> Bool { Self.same(approved[p.directory], p.text) }
+
+    /// Byte for byte. Swift's == also takes an accented letter written in
+    /// another way for the same one.
+    static func same(_ a: String?, _ b: String) -> Bool { a.map { $0.utf8.elementsEqual(b.utf8) } ?? false }
 
     public mutating func approve(_ p: ProjectFile, at: Date = Date()) {
         approved[p.directory] = p.text

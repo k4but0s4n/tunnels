@@ -73,6 +73,14 @@ final class TypeTogetherTests: XCTestCase {
         XCTAssertEqual(TypeTogether.key([0x61], applicationCursor: true), [0x61])
     }
 
+    func testBackspaceIsTheByteSetForEachHost() {
+        XCTAssertEqual(TypeTogether.key([0x7F], applicationCursor: false, controlH: (false, true)), [0x08])
+        XCTAssertEqual(TypeTogether.key([0x08], applicationCursor: false, controlH: (true, false)), [0x7F])
+        XCTAssertEqual(TypeTogether.key([0x7F], applicationCursor: false, controlH: (false, false)), [0x7F])
+        XCTAssertEqual(TypeTogether.key([0x08], applicationCursor: false, controlH: (false, true)), [0x08], "Control-H typed on purpose")
+        XCTAssertEqual(TypeTogether.key([0x61], applicationCursor: false, controlH: (true, false)), [0x61])
+    }
+
     // MARK: Passwords
 
     func testPasswordQuestions() {

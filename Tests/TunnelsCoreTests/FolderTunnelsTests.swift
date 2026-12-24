@@ -22,7 +22,7 @@ final class FolderTunnelsTests: XCTestCase {
     }
 
     func enter(_ d: String? = nil, _ t: String? = nil, shell: Int32 = 100, _ tunnels: [Tunnel]) -> FolderTunnels.Entered {
-        f.enter(d ?? dir, text: t ?? text, shell: shell, approvals: approvals, tunnels: tunnels, alive: living.contains)
+        f.enter(d ?? dir, text: t ?? text, shell: shell, approvals: approvals, tunnels: tunnels, sshHosts: { _ in nil }, alive: living.contains)
     }
 
     func enter(shell: Int32 = 100, _ tunnels: [Tunnel]) -> FolderTunnels.Entered { enter(nil, nil, shell: shell, tunnels) }
@@ -70,6 +70,44 @@ final class FolderTunnelsTests: XCTestCase {
         XCTAssertEqual(f.active[dir]?.started, [db.id], "one started by hand isn't paused later")
     }
 
+    func testOneThatIsNotAsTheFileSaysStaysOff() {
+        let ok = tunnel("Staging DB")
+        // Saved from an earlier file, edited since, or never in the file.
+        let changes: [(inout Tunnel) -> Void] = [
+            { $0.host = "old.example.net" }, { $0.user = "root" }, { $0.port = 2222 }, { $0.name = "Other" }, { $0.sshConfigHost = "db" },
+            { $0.forwards = [.local(5433, to: "10.0.0.9", 5432)] }, { $0.forwards = [.local(5434, to: "localhost", 5432)] },
+            { $0.forwards.append(.socks(1080)) }, { $0.forwards[0].bindAddress = "0.0.0.0" }, { $0.forwards = [] },
+        ]
+        for (i, change) in changes.enumerated() {
+            var t = ok
+            change(&t)
+            f = FolderTunnels()
+            XCTAssertEqual(enter([t]), .nothing, "\(i)")
+        }
+        f = FolderTunnels()
+        XCTAssertEqual(enter([ok]), .start([ok.id]))
+    }
+
+    func testTheSameLettersInOtherBytesAreAnotherFile() {
+        let one = text + "# caf\u{E9}", two = text + "# cafe\u{301}"
+        XCTAssertEqual(one, two, "Swift takes them for the same")
+        approvals.approved[dir] = one
+        XCTAssertTrue(approvals.setStartsInFolder(true, dir, text: one))
+        XCTAssertFalse(approvals.startsInFolder(dir, text: two))
+        XCTAssertFalse(approvals.setStartsInFolder(true, dir, text: two))
+        XCTAssertEqual(enter(nil, two, [tunnel("Staging DB")]), .changed)
+    }
+
+    func testAnImportedTunnelBelongsToNoProject() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("import-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        try TunnelStore.export([tunnel("Staging DB")], to: url)
+        let t = try TunnelStore.importTunnels(from: url)
+        XCTAssertEqual(t.count, 1)
+        XCTAssertNil(t[0].project)
+        XCTAssertEqual(enter(t), .nothing)
+    }
+
     // MARK: Leaving
 
     func testPausedOnlyAfterTheLastShellLeftForAWhile() {
@@ -109,7 +147,7 @@ final class FolderTunnelsTests: XCTestCase {
     }
 
     func testFromOneProjectToAnother() {
-        let db = tunnel("Staging DB"), bill = tunnel("Billing DB", project: other)
+        let db = tunnel("Staging DB"), bill = tunnel("Staging DB", project: other)
         XCTAssertEqual(enter([db, bill]), .start([db.id]))
         XCTAssertEqual(enter(other, nil, [db, bill]), .start([bill.id]))
         XCTAssertEqual(f.active[dir]?.shells, [])
@@ -225,9 +263,10 @@ final class FolderTunnelsTests: XCTestCase {
             let R = "\"$ROOT\""
             // "p" is what the shell does before each prompt.
             let p = shell == "zsh" ? "for h in $precmd_functions; do $h; done" : shell == "fish" ? "emit fish_prompt" : "eval \"$PROMPT_COMMAND\""
+            // The bash that macOS has compares whole seconds.
             let status = shell == "fish" ? "$status" : "$?"
             var lines = ["source \(R)/hook", "cd \(R)/plain", p, "cd \(R)/proj", p, p, "cd deep/er", p, p, "cd \(R)/proj2", p, "cd \(R)/plain", p, p,
-                         "cd \(R)/proj", p, "sleep 0.05; echo '#' >> \(R)/proj/.tunnels.toml", p, p]
+                         "cd \(R)/proj", p, "sleep \(shell == "bash" ? "1.1" : "0.05"); echo '#' >> \(R)/proj/.tunnels.toml", p, p]
             if shell != "zsh" {
                 lines += ["false; _tunnels_folder; echo status-\(status)"]
             }

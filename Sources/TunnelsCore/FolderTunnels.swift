@@ -11,8 +11,9 @@ import Darwin
 ///
 /// - A file that wasn't approved, or isn't as it was then, starts nothing,
 ///   and nothing of what it says is read or shown.
-/// - It only resumes tunnels that are in the list already. It never adds or
-///   changes one, sets a variable or runs a command.
+/// - It only resumes tunnels that are in the list already and are as the
+///   approved file says. It never adds or changes one, sets a variable or
+///   runs a command.
 /// - Only what it started itself is paused again.
 public struct FolderTunnels: Codable, Equatable, Sendable {
     /// A project with a shell in its folder.
@@ -53,9 +54,10 @@ public struct FolderTunnels: Codable, Equatable, Sendable {
 
     /// A shell is in `directory`, whose file reads `text`. `tunnels`: the list.
     public mutating func enter(_ directory: String, text: String, shell: Int32, approvals: ProjectApprovals, tunnels: [Tunnel],
+                               sshHosts: (String) -> (host: String, user: String, port: Int)? = ProjectFile.sshConfigLookup,
                                alive: (Int32) -> Bool) -> Entered {
         leave(shell: shell, except: directory, at: Date(), alive: alive)
-        guard approvals.approved[directory] == text else {
+        guard ProjectApprovals.same(approvals.approved[directory], text) else {
             let mark = Self.mark(text)
             guard told[directory] != mark else { return .nothing }
             told[directory] = mark
@@ -73,7 +75,12 @@ public struct FolderTunnels: Codable, Equatable, Sendable {
         // Another shell is there, or was until just now: whatever the person
         // paused since stays paused.
         guard first else { active[directory] = a; return .nothing }
-        a.started = tunnels.filter { $0.project == directory && !$0.isShare && ($0.paused || a.started.contains($0.id)) }.map(\.id)
+        // One in the list can be from an earlier file, or edited since: then
+        // it isn't what was approved, and `tunnels up` is needed first.
+        let file = try? ProjectFile.parse(text, directory: directory, sshHosts: sshHosts)
+        a.started = tunnels.filter { t in
+            t.project == directory && !t.isShare && (t.paused || a.started.contains(t.id)) && file?.describes(t) == true
+        }.map(\.id)
         a.keeper = nil
         active[directory] = a
         return a.started.isEmpty ? .nothing : .start(a.started)

@@ -58,8 +58,10 @@ public struct TypeTogether: Equatable, Sendable {
     }
 
     /// A key as another session's terminal would send it. The arrows, Home and
-    /// End have two forms, and a full-screen program picks one of them.
-    public static func key(_ bytes: [UInt8], applicationCursor: Bool) -> [UInt8] {
+    /// End have two forms, and a full-screen program picks one of them. The
+    /// backspace key's byte is set for each host.
+    public static func key(_ bytes: [UInt8], applicationCursor: Bool, controlH: (here: Bool, there: Bool) = (false, false)) -> [UInt8] {
+        if controlH.here != controlH.there, bytes == [controlH.here ? 0x08 : 0x7F] { return [controlH.there ? 0x08 : 0x7F] }
         guard bytes.count == 3, bytes[0] == 0x1B, bytes[1] == 0x5B || bytes[1] == 0x4F, "ABCDHF".utf8.contains(bytes[2]) else { return bytes }
         return [0x1B, applicationCursor ? 0x4F : 0x5B, bytes[2]]
     }

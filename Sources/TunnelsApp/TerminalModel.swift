@@ -777,7 +777,10 @@ final class TerminalModel: ObservableObject {
         if let o = others.first(where: { $0.getTerminal().keyboardEnhancementFlags != flags }), let id = tabs.first(where: { $0.pane === o })?.id {
             return stopTyping(.keys(id))
         }
-        for o in others { o.sendAlone(TypeTogether.key(bytes, applicationCursor: o.getTerminal().applicationCursor)) }
+        for o in others { 
+            o.sendAlone(TypeTogether.key(bytes, applicationCursor: o.getTerminal().applicationCursor,
+                                         controlH: (v.backspaceSendsControlH, o.backspaceSendsControlH)))
+        }
         noteTyped(bytes)
     }
 

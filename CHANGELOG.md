@@ -27,6 +27,8 @@ Tunnels and how a release is made.
 
 ### Security
 
+- An imported tunnel never belongs to a project, whatever its file says, so
+  entering a folder can't start it.
 - A `.tunnels.toml` is read only if it is a regular file of at most 256 KB. A
   link to a device in a repository could make `tunnels` read without end.
 
