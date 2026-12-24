@@ -9,6 +9,27 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Type in several sessions at once** (Mac). In a split, **Type in several**
+  (⌥⌘I) lists its sessions; what you type then goes to all you ticked. Each
+  one is outlined and says **Typing here too**, and a banner names them. It is
+  off until you start it, and never on again after a restart. It stops when a
+  session drops, or when you open, close or move one. A session that seems to
+  ask for a password is left out, and pasting several lines asks first.
+- **A project's tunnels can start in its folder.** After you approve a
+  `.tunnels.toml` with `tunnels project`, a second yes and one line in your
+  shell file (`tunnels hook zsh`, `bash` or `fish`) start its tunnels when you
+  enter the folder, and pause them 30 seconds after you left it. Only for the
+  file exactly as you approved it. The switches are in Settings › Advanced.
+- `tunnels project` shows what is different in a file that changed since you
+  approved it.
+
+### Security
+
+- A `.tunnels.toml` is read only if it is a regular file of at most 256 KB. A
+  link to a device in a repository could make `tunnels` read without end.
+
 ## [3.3.0] - 2026-12-24
 
 Tunnels tells you when a long command is done or a program needs you, jumps

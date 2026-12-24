@@ -1,4 +1,9 @@
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 
 /// `.tunnels.toml`: the tunnels a project needs, kept in its repository so
 /// everyone on the team gets the same ones. Example:
@@ -190,8 +195,35 @@ public struct ProjectFile: Equatable, Sendable {
     }
 
     public static func load(_ path: String, sshHosts: (String) -> (host: String, user: String, port: Int)? = ProjectFile.sshConfigLookup) throws -> ProjectFile {
-        let text = try String(contentsOfFile: path, encoding: .utf8)
+        let text = try read(path)
         return try parse(text, directory: (path as NSString).deletingLastPathComponent, sshHosts: sshHosts)
+    }
+
+    /// The most a project file can hold.
+    static let sizeLimit = 256 * 1024
+
+    /// The file's text. It comes with a repository, and entering a folder is
+    /// enough to have it read, so only a small, regular file is: never a
+    /// device or a pipe that a link leads to, which would not end.
+    public static func read(_ path: String) throws -> String {
+        let fd = open(path, O_RDONLY | O_NONBLOCK | O_CLOEXEC)
+        guard fd >= 0 else { throw ReadError.unreadable(path) }
+        defer { close(fd) }
+        var st = stat()
+        guard fstat(fd, &st) == 0, st.st_mode & S_IFMT == S_IFREG, st.st_size <= sizeLimit else { throw ReadError.unreadable(path) }
+        let h = FileHandle(fileDescriptor: fd, closeOnDealloc: false)
+        let d = try h.read(upToCount: sizeLimit + 1) ?? Data()
+        guard d.count <= sizeLimit, let text = String(data: d, encoding: .utf8) else {
+            throw ReadError.unreadable(path)
+        }
+        return text
+    }
+
+    public enum ReadError: Error, Equatable, CustomStringConvertible {
+        case unreadable(String)
+        public var description: String {
+            switch self { case .unreadable(let p): return "\(SafeText.line(p)) can't be read: it must be a text file of at most 256 KB." }
+        }
     }
 
     /// A Host from ~/.ssh/config, read the same way as import.
@@ -280,6 +312,14 @@ public struct ProjectFile: Equatable, Sendable {
         }
     }
 
+    /// What is different from an earlier text of the file: the lines of the
+    /// summary that went and that came. Nil when the earlier one can't be read.
+    public func changes(from old: String, sshHosts: (String) -> (host: String, user: String, port: Int)? = ProjectFile.sshConfigLookup) -> (gone: [String], new: [String])? {
+        guard let before = try? Self.parse(old, directory: directory, sshHosts: sshHosts) else { return nil }
+        let a = before.summary, b = summary
+        return (a.filter { !b.contains($0) }, b.filter { !a.contains($0) })
+    }
+
     /// Variables that decide which program or library runs: a project file
     /// may not set them.
     static func isLoaderVariable(_ name: String) -> Bool {
@@ -300,8 +340,35 @@ public struct ProjectApprovals: Codable, Equatable, Sendable {
     public var approved: [String: String] = [:] // directory → file text
     /// When each project was last used, for "This project" in the panel.
     public var lastUsed: [String: Date] = [:]
+    /// The second yes: start the tunnels when a shell enters the folder. It
+    /// holds the file's text too, so it is for exactly that file.
+    public var startsInFolder: [String: String] = [:]
 
     public init() {}
+
+    private enum CodingKeys: String, CodingKey { case approved, lastUsed, startsInFolder }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        approved = try c.decode([String: String].self, forKey: .approved)
+        lastUsed = try c.decode([String: Date].self, forKey: .lastUsed)
+        startsInFolder = try c.decodeIfPresent([String: String].self, forKey: .startsInFolder) ?? [:]
+    }
+
+    /// Entering the folder starts its tunnels: the file there now is, letter
+    /// for letter, the one approved for that.
+    public func startsInFolder(_ directory: String, text: String) -> Bool {
+        approved[directory] == text && startsInFolder[directory] == text
+    }
+
+    /// The second yes, or taking it back. Only for the approved file.
+    @discardableResult
+    public mutating func setStartsInFolder(_ on: Bool, _ directory: String, text: String) -> Bool {
+        guard on else { startsInFolder[directory] = nil; return true }
+        guard approved[directory] == text else { return false }
+        startsInFolder[directory] = text
+        return true
+    }
 
     public func isApproved(_ p: ProjectFile) -> Bool { approved[p.directory] == p.text }
 

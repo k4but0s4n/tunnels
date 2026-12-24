@@ -80,6 +80,24 @@ final class Asking: ObservableObject {
 
     @Published var ask: Ask?
 
+    /// About typing in several sessions, in the window that shows them.
+    struct Together: Identifiable, Equatable {
+        enum What: Equatable { case choose, paste(String, [UUID]) }
+        let id = UUID()
+        let layout: UUID
+        let what: What
+    }
+    @Published var together: Together?
+
+    /// The list of sessions to tick, for the split in front.
+    func typeTogether() {
+        let model = TerminalModel.shared
+        guard let tab = model.active, let l = model.layout(with: tab), l.isSplit else {
+            return AppModel.shared.showToast("Show two or more sessions in one view first: press Split, or drag one beside another")
+        }
+        together = Together(layout: l.id, what: .choose)
+    }
+
     private func put(_ a: Ask) {
         MainNav.shared.reveal()
         ask = a
@@ -219,6 +237,108 @@ struct AskSheet: View {
         .foregroundStyle(Tint.text)
         .background(Tint.card)
         .tint(Tint.blue)
+    }
+}
+
+/// Shows those questions in the main window (`window` nil) or in the
+/// session's own.
+struct TogetherSheet: ViewModifier {
+    let window: UUID?
+    @ObservedObject private var asking = Asking.shared
+    @ObservedObject private var model = TerminalModel.shared
+
+    func body(content: Content) -> some View {
+        content.sheet(item: Binding(
+            get: { asking.together.flatMap { a in (model.ownWindows.contains(a.layout) ? a.layout : nil) == window ? a : nil } },
+            set: { if $0 == nil { asking.together = nil } })) { a in
+                Group {
+                    switch a.what {
+                    case .choose: TypeInSeveral(layout: a.layout)
+                    case .paste(let text, let sessions): PasteInSeveral(text: text, sessions: sessions)
+                    }
+                }
+                .foregroundStyle(Tint.text)
+                .background(Tint.card)
+                .tint(Tint.blue)
+            }
+    }
+}
+
+private struct TypeInSeveral: View {
+    let layout: UUID
+    @ObservedObject private var model = TerminalModel.shared
+    @State private var picked: Set<UUID> = []
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let tabs = model.layout(layout)?.sessions.compactMap { model.tab($0) } ?? []
+        let count = tabs.filter { picked.contains($0.id) && $0.phase == .connected }.count
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Type in several sessions").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text("Every key you press goes to all the sessions you tick, until you stop. Only sessions in this view can be ticked, so you always see what happens in each.")
+                .font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 10) {
+                ForEach(tabs) { t in
+                    let on = t.phase == .connected, asks = on && model.asksForPassword(t)
+                    Toggle(isOn: Binding(get: { on && picked.contains(t.id) }, set: { if $0 { picked.insert(t.id) } else { picked.remove(t.id) } })) {
+                        HStack(spacing: 8) {
+                            Text(t.title).font(.system(size: 13, weight: .semibold))
+                            Text(on ? "\(t.host.server.user)@\(t.hostname)" : "Not connected").font(.system(size: 12)).foregroundStyle(Tint.dim)
+                            if asks { Text("Asks for a password").font(.system(size: 12, weight: .medium)).foregroundStyle(Tint.amber) }
+                        }
+                        .lineLimit(1)
+                    }
+                    .toggleStyle(.checkbox)
+                    .disabled(!on)
+                }
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+                // No key starts it: a stray Return must not.
+                Button(count > 1 ? "Type in \(count) sessions" : "Tick two or more") {
+                    dismiss()
+                    model.typeTogether(in: layout, picked)
+                }
+                .buttonStyle(.pill(.primary, 32)).disabled(count < 2)
+            }
+        }
+        .padding(22)
+        .frame(width: 440)
+        .onAppear {
+            if let t = model.together, t.layout == layout { picked = Set(t.receiving) } else if let f = model.layout(layout)?.focus { picked = [f] }
+        }
+    }
+}
+
+private struct PasteInSeveral: View {
+    let text: String
+    let sessions: [UUID]
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        let lines = PasteTogether.lines(text)
+        VStack(alignment: .leading, spacing: 14) {
+            Text(Wording.pasteAsk(lines: lines, sessions: sessions.count)).font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text("Each line can run as soon as it is pasted, on \(Wording.sessionNames(sessions.compactMap { TerminalModel.shared.tab($0)?.title })).")
+                .font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            if lines > 12 {
+                ScrollView { CodeLines(text: text) }.frame(height: 240).codeBox()
+            } else {
+                CodeLines(text: text).codeBox()
+            }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                Button("Cancel") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+                Button("Paste in \(sessions.count) sessions") {
+                    dismiss()
+                    TerminalModel.shared.pasteConfirmed(text, into: sessions)
+                }
+                .buttonStyle(.pill(.primary, 32))
+            }
+        }
+        .padding(22)
+        .frame(width: 470)
     }
 }
 

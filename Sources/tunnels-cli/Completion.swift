@@ -5,7 +5,7 @@ import Foundation
 enum Completion {
     static let commands = ["list", "status", "pause", "resume", "reconnect", "ssh", "pause-all", "resume-all", "add", "import",
                            "edit", "remove", "removed", "restore", "group", "on-demand", "networks", "wifi", "test", "ports", "forward", "ignore", "open", "share", "share-check", "trust", "log", "diagnostics",
-                           "watch", "ui", "update", "completion", "help"]
+                           "watch", "run", "project", "up", "down", "hook", "ui", "update", "completion", "help"]
     /// Commands whose argument is a tunnel name.
     static let takesName = ["pause", "resume", "reconnect", "ssh", "edit", "remove", "test", "trust", "log", "group", "on-demand", "networks", "ports", "forward", "ignore", "open", "share", "share-check"]
 
@@ -34,7 +34,7 @@ enum Completion {
                 restore)
                     local IFS=$'\\n'
                     COMPREPLY=($(compgen -W "$(tunnels names --removed 2>/dev/null)" -- "$cur")) ;;
-                completion) COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")) ;;
+                completion|hook) COMPREPLY=($(compgen -W "bash zsh fish" -- "$cur")) ;;
                 list|status|removed) COMPREPLY=($(compgen -W "--json" -- "$cur")) ;;
             esac
         }
@@ -58,7 +58,7 @@ enum Completion {
                 restore)
                     local -a names; names=("${(@f)$(tunnels names --removed 2>/dev/null)}")
                     compadd -- $names ;;
-                completion) compadd -- bash zsh fish ;;
+                completion|hook) compadd -- bash zsh fish ;;
                 list|status|removed) compadd -- --json ;;
             esac
         }
@@ -74,7 +74,7 @@ enum Completion {
         complete -c tunnels -n __fish_use_subcommand -a '\(commands.joined(separator: " "))'
         complete -c tunnels -n '__fish_seen_subcommand_from \(names)' -a '(tunnels names 2>/dev/null)'
         complete -c tunnels -n '__fish_seen_subcommand_from restore' -a '(tunnels names --removed 2>/dev/null)'
-        complete -c tunnels -n '__fish_seen_subcommand_from completion' -a 'bash zsh fish'
+        complete -c tunnels -n '__fish_seen_subcommand_from completion hook' -a 'bash zsh fish'
         complete -c tunnels -n '__fish_seen_subcommand_from list status removed' -l json
         """
     }
