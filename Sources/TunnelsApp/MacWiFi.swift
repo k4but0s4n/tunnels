@@ -2,6 +2,7 @@ import CoreLocation
 import AppKit
 import CoreWLAN
 import Foundation
+import TunnelsCore
 
 /// The Wi-Fi network's name, for tunnels with a network rule.
 ///
@@ -38,7 +39,7 @@ final class MacWiFi: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
             names = profiles.compactMap { $0.ssid }.filter { !$0.isEmpty }
         }
         if names.isEmpty, let dev = iface?.interfaceName {
-            names = Self.parsePreferred(Self.run("/usr/sbin/networksetup", ["-listpreferredwirelessnetworks", dev]))
+            names = Self.parsePreferred(Spawn.run("/usr/sbin/networksetup", ["-listpreferredwirelessnetworks", dev])?.stdout ?? "")
         }
         var seen = Set<String>()
         return names.filter { seen.insert($0).inserted }
@@ -49,19 +50,6 @@ final class MacWiFi: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
         out.split(separator: "\n").dropFirst()
             .map { $0.trimmingCharacters(in: .whitespaces) }
             .filter { !$0.isEmpty && !$0.hasPrefix("Error") }
-    }
-
-    private static func run(_ path: String, _ args: [String]) -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = args
-        let pipe = Pipe()
-        p.standardOutput = pipe
-        p.standardError = FileHandle.nullDevice
-        guard (try? p.run()) != nil else { return "" }
-        let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
     }
 
     /// Opens System Settings at Location Services.

@@ -88,19 +88,14 @@ public struct ShareRelay: Hashable, Sendable, Identifiable {
         let fm = FileManager.default
         if fm.fileExists(atPath: path) { return path }
         try AppPaths.makePrivateFolder(URL(fileURLWithPath: path).deletingLastPathComponent())
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: keygen)
-        p.arguments = ["-q", "-t", "ed25519", "-N", "", "-C", "tunnels share relay", "-f", path]
-        p.standardInput = FileHandle.nullDevice
-        p.standardOutput = FileHandle.nullDevice
-        let err = Pipe()
-        p.standardError = err
-        do { try p.run() } catch { throw KeyError.keygenFailed(String(describing: error)) }
-        p.waitUntilExit()
-        guard p.terminationStatus == 0, fm.fileExists(atPath: path) else {
-            let m = String(decoding: err.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            throw KeyError.keygenFailed(m.isEmpty ? "ssh-keygen exited with \(p.terminationStatus)" : m)
+        // Through sh for what ssh-keygen says on stderr.
+        guard let r = Spawn.run("/bin/sh", ["-c", "\"$0\" \"$@\" 2>&1", keygen, "-q", "-t", "ed25519", "-N", "",
+                                            "-C", "tunnels share relay", "-f", path]) else {
+            throw KeyError.keygenFailed("ssh-keygen didn't start")
+        }
+        guard r.status == 0, fm.fileExists(atPath: path) else {
+            let m = r.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            throw KeyError.keygenFailed(m.isEmpty ? "ssh-keygen exited with \(r.status)" : m)
         }
         return path
     }

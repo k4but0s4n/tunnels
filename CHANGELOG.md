@@ -25,6 +25,10 @@ Tunnels and how a release is made.
 - `tunnels project` shows what is different in a file that changed since you
   approved it.
 
+### Fixed
+
+- The Mac app could crash when you opened Settings › Advanced.
+
 ### Security
 
 - An imported tunnel never belongs to a project, whatever its file says, so

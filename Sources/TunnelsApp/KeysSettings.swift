@@ -107,18 +107,20 @@ enum CommandLineTool {
     static var linkPath: String { NSHomeDirectory() + "/.local/bin/tunnels" }
     static let legacyLink = "/usr/local/bin/tunnels"
 
-    struct Status { var installed: Bool; var inPath: Bool; var text: String }
+    /// `folder`: where the link is, nil when it isn't installed.
+    struct Status { var folder: String?; var installed: Bool { folder != nil }; var text: String }
 
+    /// Looks at the link only. It is read while a page is drawn, so it must
+    /// never start a program (see `inShellPath`).
     static func status() -> Status {
         let fm = FileManager.default
         for path in [linkPath, legacyLink] {
             if let dest = try? fm.destinationOfSymbolicLink(atPath: path), dest == helperPath {
                 let dir = (path as NSString).deletingLastPathComponent
-                let inPath = shellPath().contains(dir)
-                return Status(installed: true, inPath: inPath, text: "is installed in \((dir as NSString).abbreviatingWithTildeInPath)")
+                return Status(folder: dir, text: "is installed in \((dir as NSString).abbreviatingWithTildeInPath)")
             }
         }
-        return Status(installed: false, inPath: false, text: "Pause, resume and list tunnels from Terminal")
+        return Status(folder: nil, text: "Pause, resume and list tunnels from Terminal")
     }
 
     /// Returns a message when it fails.
@@ -141,17 +143,9 @@ enum CommandLineTool {
         }
     }
 
-    /// The PATH a login shell sees (the app's own PATH is minimal).
-    static func shellPath() -> String {
-        let p = Process()
-        p.executableURL = URL(fileURLWithPath: "/bin/zsh")
-        p.arguments = ["-lc", "echo $PATH"]
-        let out = Pipe()
-        p.standardOutput = out
-        p.standardError = FileHandle.nullDevice
-        do { try p.run() } catch { return "" }
-        let data = out.fileHandleForReading.readDataToEndOfFile()
-        p.waitUntilExit()
-        return String(decoding: data, as: UTF8.self)
+    /// Whether a login shell finds commands in `folder` (the app's own PATH is
+    /// minimal). Runs the person's zsh startup files, so never on the main thread.
+    static func inShellPath(_ folder: String) async -> Bool {
+        await Task.detached { Spawn.run("/bin/zsh", ["-lc", "echo $PATH"])?.stdout.contains(folder) ?? false }.value
     }
 }

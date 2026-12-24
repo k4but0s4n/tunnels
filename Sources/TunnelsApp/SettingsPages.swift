@@ -467,6 +467,8 @@ private struct AdvancedPage: View {
     @EnvironmentObject private var model: AppModel
     @State private var showNames = false
     @State private var cli = CommandLineTool.status()
+    /// False once a shell was asked and doesn't look in the command's folder.
+    @State private var inPath = true
 
     var body: some View {
         SetGroup("Sharing") {
@@ -474,7 +476,7 @@ private struct AdvancedPage: View {
                       on: $model.keepAwakeWhileSharing)
         }
         SetGroup("Command line") {
-            SetRow("The tunnels command", cli.installed ? "It " + cli.text : cli.text, last: !(cli.installed && !cli.inPath)) {
+            SetRow("The tunnels command", cli.installed ? "It " + cli.text : cli.text, last: !(cli.installed && !inPath)) {
                 if cli.installed {
                     Button("Uninstall") { CommandLineTool.uninstall(); cli = CommandLineTool.status() }.buttonStyle(.pill())
                 } else {
@@ -485,11 +487,16 @@ private struct AdvancedPage: View {
                     .buttonStyle(.pill())
                 }
             }
-            if cli.installed && !cli.inPath {
+            if cli.installed && !inPath {
                 Text("Add ~/.local/bin to your PATH, for example: echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.zshrc")
                     .font(.system(size: 12.5)).foregroundStyle(Tint.dim).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
+        }
+        .task(id: cli.folder) {
+            guard let folder = cli.folder else { inPath = true; return }
+            let found = await CommandLineTool.inShellPath(folder)
+            if !Task.isCancelled { inPath = found }
         }
         FolderGroup(installed: cli.installed)
         SetGroup("For a bug report") {

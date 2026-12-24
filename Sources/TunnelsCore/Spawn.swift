@@ -8,7 +8,9 @@ import Glibc
 /// Runs a short local command and waits for it, with posix_spawn and
 /// waitpid. Foundation's Process can hang on Linux while the supervisor's own
 /// ssh children are running, so helpers that run next to them (ssh-add,
-/// ssh-keygen, notify-send, curl) use this instead.
+/// ssh-keygen, notify-send, curl) use this instead. On the Mac, Process's
+/// waitUntilExit runs the main run loop; inside a SwiftUI update that aborts
+/// the app, so code that may run on the main thread uses this too.
 public enum Spawn {
     public struct Output: Sendable {
         public var status: Int32
