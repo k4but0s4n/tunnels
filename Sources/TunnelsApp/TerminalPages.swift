@@ -61,6 +61,7 @@ private struct SessionPage: View {
     private var title: some View {
         PageBar(tab.title, tab.hostname) {
             if let v = tab.pane { JumpPill(tab: tab, marks: v.marks) }
+            if layout.isSplit || model.together?.layout == layout.id { TogetherButton(layout: layout) }
             tools
             if alone {
                 Button { model.bringBack(layout.id) } label: { Icon(.window, 16) }
@@ -84,6 +85,7 @@ private struct SessionPage: View {
                     Button("Show its window") { model.raiseWindow(tab) }.buttonStyle(.pill(.soft, 32))
                 }
             } else {
+                if let t = model.together, t.layout == layout.id { TogetherBanner(together: t, focus: layout.focus) }
                 SessionPanes(layout: layout)
                 StatusStrip(tab: tab)
             }
@@ -122,6 +124,55 @@ private struct SessionPage: View {
         .background(Tint.card, in: Capsule())
         .overlay(Capsule().strokeBorder(Tint.edge))
         .fixedSize()
+    }
+}
+
+/// "Type in several", and "Typing in 3" while it is on.
+private struct TogetherButton: View {
+    let layout: PaneLayout
+    @ObservedObject private var model = TerminalModel.shared
+
+    var body: some View {
+        let on = model.together?.layout == layout.id ? model.together?.receiving.count : nil
+        let words = on.map { "Typing in \($0)" } ?? "Type in several"
+        Button { Asking.shared.together = .init(layout: layout.id, what: .choose) } label: {
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) { Icon(.keyboard, 16); Text(words) }.fixedSize()
+                Icon(.keyboard, 16)
+            }
+            .font(.system(size: 12.5, weight: .medium))
+            .foregroundStyle(on == nil ? Tint.text : Tint.amber)
+            .padding(.horizontal, 12)
+            .frame(height: 32)
+            .background(on == nil ? Tint.card : Tint.amberBack, in: Capsule())
+            .overlay(Capsule().strokeBorder(on == nil ? Tint.edge : Tint.amber))
+            .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .help("Type in several sessions of this view at once (⌥⌘I)")
+        .accessibilityLabel(words)
+        .accessibilityAddTraits(on == nil ? [] : .isSelected)
+    }
+}
+
+private struct TogetherBanner: View {
+    let together: TypeTogether
+    let focus: UUID
+    @ObservedObject private var model = TerminalModel.shared
+
+    var body: some View {
+        let names = (together.receiving.contains(focus) ? together.receiving : []).compactMap { model.tab($0)?.title }
+        HStack(spacing: 10) {
+            Icon(.keyboard, 18)
+            Text(Wording.typingBanner(here: model.tab(focus)?.title ?? "", receiving: names)).font(.system(size: 13, weight: .semibold))
+                .lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+            Text("⌥⌘I").font(.system(size: 12, weight: .medium)).accessibilityHidden(true)
+            Button("Stop") { model.stopTyping() }.buttonStyle(.pill(.soft, 28)).help("Stop typing in several sessions (⌥⌘I)")
+        }
+        .foregroundStyle(Tint.amber)
+        .padding(EdgeInsets(top: 7, leading: 14, bottom: 7, trailing: 8))
+        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .padding(EdgeInsets(top: 10, leading: 10, bottom: 0, trailing: 10))
     }
 }
 
@@ -375,6 +426,7 @@ private struct SessionWindowView: View {
             if let layout { LayoutPage(layout: layout, alone: true).environment(\.holdsWindowButtons, true) } else { Tint.window }
         }
         .overlay(alignment: .bottom) { ToastView() }
+        .modifier(TogetherSheet(window: id))
         .foregroundStyle(Tint.text)
         .tint(Tint.blue)
         .ignoresSafeArea()

@@ -83,4 +83,15 @@ final class ShareRelayTests: XCTestCase {
         try ShareRelay.ensureKey(at: path)
         XCTAssertEqual(try Data(contentsOf: URL(fileURLWithPath: path)), first, "an existing key is kept")
     }
+
+    func testAFailedKeygenSaysWhy() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("relaykey-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let bad = dir.appendingPathComponent("keygen").path
+        FileManager.default.createFile(atPath: bad, contents: Data("#!/bin/sh\necho no room >&2\nexit 3\n".utf8), attributes: [.posixPermissions: 0o700])
+        XCTAssertThrowsError(try ShareRelay.ensureKey(at: dir.appendingPathComponent("k").path, keygen: bad)) {
+            XCTAssertEqual("\($0)", "Couldn't make the relay key: no room")
+        }
+    }
 }

@@ -442,6 +442,7 @@ private struct ShortcutsPage: View {
         }
         SetGroup("In the window") {
             let keys = [("Connect or find anything", "⌘K"), ("New tunnel", "⌘N"), ("New session", "⌘T"), ("Find in the terminal", "⌘F"),
+                        ("Type in several sessions, or stop", "⌥⌘I"),
                         ("Larger or smaller terminal text", "⌘+ and ⌘−"),
                         ("Tunnels, Terminal, Shared links, Files", "⌘1 to ⌘4"), ("Hide or show the sidebar", "⌃⌘S"), ("Settings", "⌘,")]
             ForEach(keys, id: \.0) { k in SetRow(k.0, last: k.0 == keys.last?.0) { Key(k.1) } }
@@ -466,6 +467,8 @@ private struct AdvancedPage: View {
     @EnvironmentObject private var model: AppModel
     @State private var showNames = false
     @State private var cli = CommandLineTool.status()
+    /// False once a shell was asked and doesn't look in the command's folder.
+    @State private var inPath = true
 
     var body: some View {
         SetGroup("Sharing") {
@@ -473,7 +476,7 @@ private struct AdvancedPage: View {
                       on: $model.keepAwakeWhileSharing)
         }
         SetGroup("Command line") {
-            SetRow("The tunnels command", cli.installed ? "It " + cli.text : cli.text, last: !(cli.installed && !cli.inPath)) {
+            SetRow("The tunnels command", cli.installed ? "It " + cli.text : cli.text, last: !(cli.installed && !inPath)) {
                 if cli.installed {
                     Button("Uninstall") { CommandLineTool.uninstall(); cli = CommandLineTool.status() }.buttonStyle(.pill())
                 } else {
@@ -484,12 +487,18 @@ private struct AdvancedPage: View {
                     .buttonStyle(.pill())
                 }
             }
-            if cli.installed && !cli.inPath {
+            if cli.installed && !inPath {
                 Text("Add ~/.local/bin to your PATH, for example: echo 'export PATH=\"$HOME/.local/bin:$PATH\"' >> ~/.zshrc")
                     .font(.system(size: 12.5)).foregroundStyle(Tint.dim).textSelection(.enabled)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(16)
             }
         }
+        .task(id: cli.folder) {
+            guard let folder = cli.folder else { inPath = true; return }
+            let found = await CommandLineTool.inShellPath(folder)
+            if !Task.isCancelled { inPath = found }
+        }
+        FolderGroup(installed: cli.installed)
         SetGroup("For a bug report") {
             SetRow("Diagnostics", "Versions, each tunnel's setup and state, recent events and ssh's last lines. Never keys or passphrases.") {
                 Button("Copy") { model.copyDiagnostics(showNames: showNames) }.buttonStyle(.pill())
@@ -502,6 +511,52 @@ private struct AdvancedPage: View {
             }
         }
         if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
+    }
+}
+
+/// The projects whose tunnels start when a shell enters their folder: the
+/// second yes of `tunnels project`, to give or take back here.
+private struct FolderGroup: View {
+    let installed: Bool
+    @EnvironmentObject private var model: AppModel
+    @State private var approvals = ProjectApprovals.load()
+
+    var body: some View {
+        let projects = model.projects
+        SetGroup("Start a project's tunnels in its folder") {
+            if projects.isEmpty {
+                SetRow("No project here yet", "Run tunnels project in a folder with a \(ProjectFile.fileName)") { EmptyView() }
+            }
+            ForEach(projects) { p in
+                let folder = SafeText.line((p.directory as NSString).abbreviatingWithTildeInPath)
+                if let text = try? ProjectFile.read((p.directory as NSString).appendingPathComponent(ProjectFile.fileName)), approvals.approved[p.directory] == text {
+                    SetSwitch(SafeText.line(p.name), "\(folder) · \(SafeText.line(p.tunnels.map(\.name).joined(separator: ", ")))",
+                              on: Binding(get: { approvals.startsInFolder(p.directory, text: text) }, set: { set($0, p.directory, text) }))
+                } else {
+                    SetRow(SafeText.line(p.name), "\(folder) · its \(ProjectFile.fileName) changed: approve it again with tunnels project") {
+                        HStack(spacing: 6) { Icon(.warning, 16); Text("Off").font(.system(size: 13, weight: .medium)) }.foregroundStyle(Tint.amber)
+                    }
+                }
+            }
+            SetRow("Your shell", "Add this line to \(ShellHook.file(shell)). Tunnels never changes that file.",
+                   warning: installed ? nil : "Install the tunnels command above first", last: true) {
+                Button { model.copy(ShellHook.line(shell), toast: "Copied the line for \(ShellHook.file(shell))") } label: { Tag("Copy the line", .copy) }
+                    .buttonStyle(.pill()).disabled(!installed)
+            }
+        }
+        .onAppear { approvals = ProjectApprovals.load() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in approvals = ProjectApprovals.load() }
+    }
+
+    private var shell: String {
+        let s = ((ProcessInfo.processInfo.environment["SHELL"] ?? "") as NSString).lastPathComponent
+        return ShellHook.shells.contains(s) ? s : "zsh"
+    }
+
+    private func set(_ on: Bool, _ directory: String, _ text: String) {
+        var a = ProjectApprovals.load()
+        if a.setStartsInFolder(on, directory, text: text) { try? a.save() }
+        approvals = a
     }
 }
 

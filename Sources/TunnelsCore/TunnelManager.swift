@@ -116,6 +116,13 @@ public final class TunnelManager {
         let loaded = store.load()
         list = loaded.tunnels
         loadWarning = loaded.warning
+        // Started by entering a project's folder, and the shell is gone.
+        let folders = store.url.deletingLastPathComponent().appendingPathComponent("folders.json")
+        if FileManager.default.fileExists(atPath: folders.path),
+           let off = try? FolderTunnels.change(at: folders, { $0.leftOver(alive: FolderTunnels.isAlive) }), !off.isEmpty {
+            for i in list.indices where off.contains(list[i].id) { list[i].paused = true }
+            try? store.save(list)
+        }
         agents.perform = { [weak self] r in self?.performAgent(r) ?? (false, "Tunnels stopped.") }
         supervisor.onPortsSeen = { [weak self] id, listing in
             // Off the supervisor's queue: saving applies the list to it.

@@ -237,6 +237,9 @@ public struct TunnelStore {
             list = try decode(data).map { t in
                 var n = t
                 n.id = UUID()
+                // Whoever wrote the file doesn't say that it belongs to a
+                // project here: those can start by entering a folder.
+                n.project = nil
                 n.forwards = n.forwards.map { var f = $0; f.id = UUID(); return f }
                 if n.sharePassword == "" { n.sharePassword = ShareGate.newPassword() }
                 return n

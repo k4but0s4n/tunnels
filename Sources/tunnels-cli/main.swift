@@ -56,6 +56,8 @@ func usage(_ code: Int32 = 2) -> Never {
                                     their variables, run COMMAND, then pause them
       tunnels project               Review this project's .tunnels.toml and add its tunnels
       tunnels up | down             Start or pause this project's tunnels
+      tunnels hook SHELL            Lines for your shell (bash, zsh or fish) that start a
+                                    project's tunnels in its folder, once you said yes
       tunnels tray                  The menu in the GNOME, KDE or Xfce top bar
       tunnels mcp                   MCP server for AI agents (claude mcp add tunnels -- tunnels mcp)
       tunnels agents [allow|always|deny ID | forget]
@@ -276,7 +278,16 @@ func approvedProject(askIfNeeded: Bool) -> ProjectFile {
     do { project = try ProjectFile.load(path) } catch { fail("\(error)") }
     var approvals = ProjectApprovals.load()
     if approvals.isApproved(project) { return project }
-    print("\(project.name) asks for these tunnels (\(path)):\n")
+    let name = SafeText.line(project.name)
+    if let old = approvals.approved[project.directory], let (gone, new) = project.changes(from: old) {
+        print("\(name)'s \(ProjectFile.fileName) isn't as it was when you approved it (\(SafeText.line(path))):\n")
+        if gone.isEmpty && new.isEmpty { print("  The tunnels are the same. Something else in the file is different.") }
+        for line in gone { print("  - " + line) }
+        for line in new { print("  + " + line) }
+        print("\nAll of it now:\n")
+    } else {
+        print("\(name) asks for these tunnels (\(SafeText.line(path))):\n")
+    }
     for line in project.summary { print("  • " + line) }
     print("\nThey use your own keys. Nothing connects until you say yes; a change to the file asks again.")
     guard askIfNeeded, isatty(0) == 1 else { fail("Not approved yet. Run tunnels project in a terminal to review it.") }
@@ -286,6 +297,24 @@ func approvedProject(askIfNeeded: Bool) -> ProjectFile {
     approvals.approve(project)
     do { try approvals.save() } catch { fail("Could not save \(ProjectApprovals.file.path): \(error)") }
     return project
+}
+
+/// The second yes, after the file's own: start them on entering the folder.
+func askToStartInFolder(_ project: ProjectFile) {
+    guard isatty(0) == 1 else { return }
+    if ProjectApprovals.load().startsInFolder(project.directory, text: project.text) {
+        print("They start when you enter this folder. The switch for that is in Settings, or answer no here.")
+    }
+    print("Start them when you enter this folder? Type yes: ", terminator: "")
+    fflush(stdout)
+    let yes = readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes"
+    var approvals = ProjectApprovals.load()
+    guard approvals.setStartsInFolder(yes, project.directory, text: project.text) else { fail("The file changed while you were asked. Run tunnels project again.") }
+    do { try approvals.save() } catch { fail("Could not save \(ProjectApprovals.file.path): \(error)") }
+    guard yes else { print("They don't start by themselves."); return }
+    let shell = ((ProcessInfo.processInfo.environment["SHELL"] ?? "") as NSString).lastPathComponent
+    let known = ShellHook.shells.contains(shell) ? shell : "zsh"
+    print("Your shell needs this line in \(ShellHook.file(known)), if it isn't there yet:\n  \(ShellHook.line(known))")
 }
 
 /// Adds or updates the project's tunnels in the running service. Returns
@@ -848,6 +877,8 @@ case "up", "down":
     let project = approvedProject(askIfNeeded: cmd == "up")
     let (tunnels, _) = syncProject(project, resume: false)
     for t in tunnels { _ = ask(ControlRequest(command: cmd == "up" ? "resume" : "pause", name: t.id.uuidString)) }
+    // By hand now, so leaving the folder doesn't pause them.
+    _ = try? FolderTunnels.change { $0.keep(project.directory) }
     print("\(cmd == "up" ? "Starting" : "Paused") \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s") for \(project.name).")
     exit(0)
 
@@ -886,8 +917,22 @@ case "project":
     let (tunnels, _) = syncProject(project, resume: false)
     print("\(project.name): \(tunnels.count) tunnel\(tunnels.count == 1 ? "" : "s"), in the group \(project.name).")
     for line in project.summary { print("  • " + line) }
+    print("")
+    askToStartInFolder(project)
     print("\nStart them with your command: tunnels run -- npm run dev")
     exit(0)
+
+case "hook":
+    guard let shell = args.first,
+          let script = ShellHook.script(shell, program: Spawn.selfPath, looked: FolderTunnels.looked.path) else {
+        fail("Say which shell: tunnels hook bash | zsh | fish", code: 2)
+    }
+    print(script)
+    exit(0)
+
+case "folder":
+    // Started by the lines of `tunnels hook`, never by hand.
+    folderCommand(args)
 
 case "servers":
     // Dev servers listening on this computer, for tunnels share --relay PORT.
