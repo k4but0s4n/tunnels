@@ -9,6 +9,18 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **Linux: Omarchy, Arch, Ubuntu 22.04, Debian 12 and newer** are what Tunnels
+  is now built for and tested on. Debian 11 and Ubuntu 20.04 no longer get
+  updates themselves.
+
+### Removed
+
+- **The `.rpm`** for Fedora, RHEL and openSUSE. If you use it, `tunnels update`
+  can't update it: [switch to the one-line installer](docs/linux.md#from-the-rpm).
+  Earlier releases keep their files.
+
 ## [3.4.1] - 2026-12-24
 
 A fix for widgets that went blank after an update.

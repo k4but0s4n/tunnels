@@ -7,8 +7,8 @@
 #   curl -fsSL …/get.sh | sh -s -- --no-omarchy     options go to install.sh
 #   TUNNELS_VERSION=1.1.0 sh get.sh                  a given version
 #
-# On Debian, Ubuntu, Fedora and openSUSE you can install the .deb or .rpm
-# from the release page instead (see docs/linux.md).
+# On Debian and Ubuntu you can install the .deb from the release page instead
+# (see docs/linux.md).
 set -eu
 
 repo=k4but0s4n/tunnels

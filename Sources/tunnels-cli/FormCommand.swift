@@ -171,7 +171,6 @@ func runFormCommand(_ args: [String]) -> Never {
         #if os(Linux)
         switch InstallMethod.detect() {
         case .deb: method = "deb"
-        case .rpm: method = "rpm"
         case .aur: method = "aur"
         case .unknown: method = "unknown"
         case .release: method = "release"

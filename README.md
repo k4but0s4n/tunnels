@@ -22,8 +22,8 @@ change, and it **cannot get your address banned** by the server's fail2ban.
   tunnels, a terminal with split view, files, shared links and keys in one
   window, and a menu bar icon for a quick look. It is notarized by Apple and
   updates itself.
-- **On Linux** (x86_64 and arm64; Debian 11, Ubuntu 20.04, Fedora, RHEL 9,
-  openSUSE, Arch and newer): a background service with the `tunnels` command
+- **On Linux** (x86_64 and arm64; Omarchy, Arch, Ubuntu 22.04,
+  Debian 12 and newer): a background service with the `tunnels` command
   and a full-screen terminal interface, a menu for GNOME, KDE and Xfce, and on
   [Omarchy](https://omarchy.org) a panel in the top bar.
 
@@ -83,8 +83,7 @@ From [Releases](https://github.com/k4but0s4n/tunnels/releases/latest):
 | System | Install |
 | --- | --- |
 | Ubuntu, Debian | `sudo apt install ./tunnels_X.Y.Z-1_amd64.deb` (or `_arm64`) |
-| Fedora, RHEL, openSUSE | `sudo dnf install ./tunnels-X.Y.Z-1.x86_64.rpm` (or `.aarch64`) |
-| Omarchy, and any other distribution | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
+| Omarchy, Arch | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
 
 Then start the service for your account with
 `systemctl --user enable --now tunnels` (the one-line installer does this

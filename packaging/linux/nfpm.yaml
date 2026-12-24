@@ -1,10 +1,9 @@
-# The .deb (Debian, Ubuntu, Mint, Pop!_OS…) and .rpm (Fedora, RHEL, openSUSE…)
-# packages, made from a release download by scripts/package-linux.sh (which
-# fills in the ${…} values) with
+# The .deb (Debian, Ubuntu, Mint, Pop!_OS…), made from a release download by
+# scripts/package-linux.sh (which fills in the ${…} values) with
 # nfpm (https://nfpm.goreleaser.com). Swift is linked in statically and the
-# binaries are built on an old glibc (2.29), so they run on Debian 11,
-# Ubuntu 20.04, Fedora, RHEL 9 and newer; besides the C and C++ runtimes
-# every system has, the only dependency is the OpenSSH client.
+# binaries are built on Ubuntu 22.04 (glibc 2.35), so they run on that,
+# Debian 12 and newer; besides the C and C++ runtimes every system has, the
+# only dependency is the OpenSSH client.
 name: tunnels
 arch: ${PKG_ARCH}
 platform: linux
@@ -59,8 +58,5 @@ scripts:
 
 overrides:
   deb:
-    depends: [openssh-client, "libc6 (>= 2.29)", libstdc++6]
+    depends: [openssh-client, "libc6 (>= 2.35)", libstdc++6]
     recommends: [libnotify-bin, curl]
-  rpm:
-    depends: [openssh-clients, libstdc++]
-    recommends: [libnotify, curl]
