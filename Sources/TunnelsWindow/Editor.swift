@@ -48,7 +48,9 @@ final class Editor {
     private let dialog: Dialog
     private let form = wide(vbox(11)), side = size(vbox(12), 250), problems = vbox(6)
     private let picture = vbox(0), forwardList = vbox(8), extras = vbox(0), command = para("", "mono xs", selectable: true)
-    private var hostNote: W!, keyRow: W!, save: W!, nameEntry: W!
+    private var hostNote: W!, keyRow: W!, save: W!, nameEntry: W!, copyCommand: W!
+    /// Save or Test was pressed: what is still missing turns red.
+    private var tried = false
     private var looked = 0
     private var notes: [String]
     private let done: () -> Void
@@ -149,6 +151,8 @@ final class Editor {
         for l in [host, user, nameEntry, group] { tg_enter_presses_default(l) }
         buildKey(); buildExtras(); changed(); look()
 
+        copyCommand = button("Copy command", .copy) { [self] in copy(SSHCommandBuilder().commandLine(for: tunnel), toast: "Copied the ssh command") }
+        showCommand()
         let templates: [(Glyph, String, String, ForwardDraft)] = [
             (.globe, "Web app on my server", "Forward 8080", ForwardDraft(.local, 8080, 8080)),
             (.server, "Database", "Postgres 5432, MySQL 3306", ForwardDraft(.local, 5433, 5432)),
@@ -166,7 +170,7 @@ final class Editor {
             isNew ? size(hbox(0), -1, 4) : nil,
             text("The command Tunnels runs", "b"),
             css("card row", vbox(0, command)),
-            start(button("Copy command", .copy) { [self] in copy(SSHCommandBuilder().commandLine(for: tunnel), toast: "Copied the ssh command") }),
+            start(copyCommand),
         ])
     }
 
@@ -305,13 +309,25 @@ final class Editor {
     /// The forwards, the picture and the command after one changed.
     private func changed() {
         clear()
+        listForwards()
+        draw()
+    }
+
+    private func listForwards() {
         fill(forwardList, [card(drafts.enumerated().map { i, d in
             let f = d.forward
             let names = [f.label, f.service, f.container].compactMap { $0 }.first
-            return hbox(6, wide(pressable(hbox(10, wide(text(d.line, d.isComplete ? "" : "bad", middle: true)), names.map { tag($0) }, drawn(.edit, 15)), "row", name: "Edit forward: " + d.line) { [self] in editDraft(i) }),
+            return hbox(6, wide(pressable(hbox(10, wide(text(d.line, d.isComplete ? "" : tried ? "bad" : "dim", middle: true)), names.map { tag($0) }, drawn(.edit, 15)), "row", name: "Edit forward: " + d.line) { [self] in editDraft(i) }),
                         drafts.count > 1 ? pad(iconButton(.close, "Remove this forward", small: true) { [self] in drafts.remove(at: i); changed() }, 0, 8, 0, 0) : nil)
         })])
-        draw()
+    }
+
+    /// Only a command that would run: not one with blanks in it.
+    private func showCommand() {
+        let ready = !t.host.isEmpty && !t.user.trimmingCharacters(in: .whitespaces).isEmpty && drafts.allSatisfy(\.isComplete)
+        setText(command, ready ? SSHCommandBuilder().commandLine(for: tunnel) : "Fill in the server, the user and the ports to see it.")
+        css(command, "mono", ready); css(command, "dim", !ready)
+        if let copyCommand { enabled(copyCommand, ready) }
     }
 
     private func draw() {
@@ -328,7 +344,7 @@ final class Editor {
                                                     f.kind == .remote ? nil : size(middle(css("rule", hbox(0))), 34, 1),
                                                     f.kind == .remote ? nil : stop(f.kind == .dynamic ? .globe : .ports, end, f.kind == .local && there > 0 ? "port \(there)" : " ")),
                                             para(d.isComplete ? Wording.describe(f) + "." : "Fill in the ports to see where the traffic goes.", "dim s")))])
-        setText(command, SSHCommandBuilder().commandLine(for: tunnel))
+        showCommand()
     }
 
     private func editDraft(_ i: Int) {
@@ -345,7 +361,7 @@ final class Editor {
 
     private func clear() {
         tg_clear(problems)
-        setText(command, SSHCommandBuilder().commandLine(for: tunnel))
+        showCommand()
     }
 
     private func look() {
@@ -365,6 +381,8 @@ final class Editor {
     }
 
     @discardableResult private func check() -> Bool {
+        tried = true
+        listForwards()
         let x = tunnel
         let others = Service.shared.tunnels.filter { $0.id != x.id }
         let held = Set((old?.paused == false ? old!.forwards : []).filter { $0.kind != .remote }.map(\.listenPort))

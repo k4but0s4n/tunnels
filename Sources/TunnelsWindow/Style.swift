@@ -122,7 +122,7 @@ final class Style {
         .page { padding: 4px 18px 18px 20px; }
         .head { min-height: 24px; }
         .panel { background-color: \(p.side); border-radius: 14px; padding: 16px; }
-        .card { background-color: \(p.card); border: 1px solid \(p.line); border-radius: 12px; }
+        .card { background-color: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
         .row { padding: 10px 14px; }
         .row.tight { padding: 7px 12px; }
         .sel { background-color: \(p.sel); }
