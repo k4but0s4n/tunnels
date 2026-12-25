@@ -60,7 +60,7 @@ a user service can't use all of them), and containers or user namespaces
 | Start a program | Works | Refused |
 | Open a UDP socket | Works | Refused |
 | Trace the service that started it, or signal it | Works | Refused |
-| Connect to a port on this computer | Reaches the port | Refused |
+| Connect to a port on this computer | Allowed to try | Refused |
 | Listen for computers | Works | Works |
 
 The 43 pairing and receiver tests, with the real `ssh` and `sshd`, pass against
