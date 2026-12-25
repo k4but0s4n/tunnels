@@ -50,7 +50,7 @@ if let w = manager.loadWarning { log(w) }
 let connector = Connector(supervisor: supervisor)
 connector.onLog = { log($0) }
 manager.others = { connector.tunnels }
-for c in ["reload", "start", "stop", "status", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
+for c in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
 
 let server = ControlServer(handler: { manager.handle($0) })
 server.snapshot = { manager.statusResponse() }

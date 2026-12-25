@@ -12,9 +12,10 @@
   the gaps under [Open after stage C](#open-after-stage-c).
 - **Stage D, Linux connector:** built, passes on Linux.
 - **Stage E, the Mac app (Gate 5):** the Incoming page is built and passes
-  its tests on the Mac. The owner has not tried it yet.
+  its tests on the Mac. The Linux window has its **Connect to a Mac** page.
+  The owner's pairing test is open.
 - **Production code:** stages A to E, on the local branch `claude/tunnels-connect`.
-  Nothing in the app starts it yet.
+  It holds `main` at `01ba338` (the 3.6 work). Incoming is off until turned on.
 
 ## Baseline (2026-12-25)
 
@@ -279,9 +280,25 @@ Differences from the approved mockup:
   Turning its services off, or **Revoke**, does what the button promised.
 - Addresses say `127.0.0.1` instead of `localhost`, for the reason given under
   stage C.
-- The Linux window's page waits. That window is on `claude/linux-window`,
-  which is not released. Until then the Linux side is the `tunnels connect`
-  commands.
+
+### With the 3.6 work, and the Linux window's page
+
+- Linux: 533 tests run, 0 failures, 1 skipped (`FileSessionTests.testNotAllowed`
+  can't run as root). Go tests pass with `-race`.
+- Mac, the same merge made there (`a41499c`): Swift 529 run, 517 passed, 0
+  failed, 12 skipped; Go 49 of 49. Build 313: app and DMG notarized, stapled,
+  accepted. It lacks the Linux page's additions to the core, which the Mac app
+  does not use.
+- The page was clicked through on a virtual screen with the real `tunnelsd` and
+  the real receiver: a wrong invitation, pairing, the key to compare, a service
+  off (not reachable after 0.05 s) and on, adding one, another machine only
+  after a tick, the connection off and on, a revoked computer, and closing the
+  dialog while the Mac decides (no ssh and no new key left). The invitation was
+  in no process list, file or log.
+- Each switch of a service costs one login of the 10 in 10 minutes. Off works at
+  once, also when none is left; on then waits.
+- A service that is off here stays in this computer's list (`off` in
+  `connect.json`) and is not offered to the Mac.
 
 ## Not tested
 

@@ -16,7 +16,7 @@ Tunnels and how a release is made.
   use its SSH, databases and web apps on `127.0.0.1`. Pair it once with an
   invitation, compare the key and choose what you want to use. It is off until
   you turn it on, and needs no Remote Login. On the Linux computer:
-  `tunnels connect pair`.
+  **Connect to a Mac** in the window, or `tunnels connect pair`.
 - **Linux: a window**, like the Mac's, in a package of its own
   (`tunnels-app`, for Ubuntu 24.04, Debian 13, Arch and newer). It has your
   tunnels, their editor, Test connection, log and server's ports. Closing it

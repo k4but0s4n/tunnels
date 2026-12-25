@@ -200,6 +200,11 @@ terminal sessions need it, so it asks first when there are any.
   you can copy its output.
 - A host can log in with a password. It is kept in your desktop's keyring and
   counts as one try. Tunnels themselves still never use passwords.
+- **Connect to a Mac** lets a Mac use services on this computer, such as SSH
+  or a database, when it can't connect here itself. This computer connects out,
+  so no port opens here. Pair once with an invitation from **Incoming** on the
+  Mac, and compare the key on both screens. Each service has a switch: off, and
+  the Mac can't reach it. The same in a terminal: `tunnels connect help`.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
 

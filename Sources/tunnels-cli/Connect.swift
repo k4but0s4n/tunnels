@@ -179,6 +179,7 @@ private func connectStatus(_ mac: String?, json: Bool) -> Never {
             let place = s.macPort == 0 ? "waiting for approval on the Mac" : "127.0.0.1:\(s.macPort) on the Mac"
             print("  \(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port) → \(place)" + (s.answers == false ? "  (nothing answers here)" : ""))
         }
+        for s in m.off ?? [] { print("  \(SafeText.line(s.name))  \(s.host):\(s.port)  off") }
     }
     exit(all.contains { $0.state == "failed" } ? 1 : 0)
 }
@@ -212,10 +213,12 @@ private func connectServices(_ args: [String], _ mac: String?) -> Never {
                 fflush(stdout)
                 guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was changed."); exit(1) }
             }
-            list.append(s)
+            list.append(s) // one that was off is on again
         case "--remove":
-            guard list.contains(where: { $0.name.lowercased() == v.lowercased() }) else { fail("There is no service called \(SafeText.line(v)).") }
+            let off = (pairedMac(m.name).off ?? []).filter { $0.name.lowercased() == v.lowercased() }
+            guard !off.isEmpty || list.contains(where: { $0.name.lowercased() == v.lowercased() }) else { fail("There is no service called \(SafeText.line(v)).") }
             list.removeAll { $0.name.lowercased() == v.lowercased() }
+            for s in off { do { try Pairing().dropOff(s, to: m.id) } catch { fail(Wording.connectSettings(error)) } }
         default: fail(connectHelp, code: 2)
         }
         i += 2
@@ -225,9 +228,11 @@ private func connectServices(_ args: [String], _ mac: String?) -> Never {
         do { try Pairing().offer(list, to: m.id) } catch { fail(Wording.connectSettings(error)) }
         if ask(ControlRequest(command: "connect-reload")) == nil { print("\(serviceName) is not running. This applies when it starts.") }
     }
-    for s in pairedMac(m.name).services {
+    let now = pairedMac(m.name)
+    for s in now.services {
         print("\(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port)  " + (s.localPort == 0 ? "waiting for approval on the Mac" : "127.0.0.1:\(s.localPort) on the Mac"))
     }
+    for s in now.off ?? [] { print("\(SafeText.line(s.name))  \(s.host):\(s.port)  off") }
     exit(0)
 }
 

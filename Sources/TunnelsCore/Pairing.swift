@@ -54,9 +54,27 @@ public struct Pairing {
     static let system = "linux"
     #endif
 
+    /// Lets another thread end a pairing that waits for the Mac's owner.
+    public final class Cancel: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false, child: PipedChild?
+        public init() {}
+        public func cancel() {
+            lock.withLock { done = true; child?.kill() }
+        }
+        public var isCancelled: Bool { lock.withLock { done } }
+        /// False when it was cancelled before.
+        fileprivate func holds(_ c: PipedChild) -> Bool {
+            lock.withLock {
+                child = c
+                return !done
+            }
+        }
+    }
+
     /// `onWaiting` gets this computer's new fingerprint when it is the
     /// owner's turn. Blocks until it is over: at most about ten minutes.
-    public func pair(with i: Invitation, name: String, services: [ConnectService],
+    public func pair(with i: Invitation, name: String, services: [ConnectService], cancel: Cancel? = nil,
                      onWaiting: @escaping (_ fingerprint: String) -> Void) throws -> ConnectFile.PairedMac {
         guard ConnectService.isLabel(name, max: 64), services.count <= ConnectService.most, services.allSatisfy(\.isValid),
               Set(services).count == services.count else {
@@ -75,6 +93,7 @@ public struct Pairing {
                                          environment: SystemLauncher.childEnvironment(),
                                          onLine: { talk.put(.line($0)) }, onError: { talk.said($0) }, onExit: { talk.put(.end) })
         defer { child.kill() }
+        if let cancel, !cancel.holds(child) { throw Problem.interrupted }
         // Only a receiver that proved its key gets to read this: ssh sends
         // nothing before that.
         let m = try JSONEncoder().encode(Message(token: i.token.bytes.base64EncodedString(), name: name, system: Self.system, services: services))
@@ -136,6 +155,35 @@ public struct Pairing {
         try store.change { f in
             guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
             f.macs[i].services = services.map { s in f.macs[i].services.first { $0.service == s } ?? .init(service: s, localPort: 0) }
+            let left = (f.macs[i].off ?? []).filter { o in !services.contains { $0.name.lowercased() == o.name.lowercased() } }
+            f.macs[i].off = left.isEmpty ? nil : left
+        }
+    }
+
+    /// Offers one service or takes it back, and keeps it in the list. The Mac
+    /// can't reach one that is off: this computer no longer carries it.
+    public func setOffered(_ s: ConnectService, _ on: Bool, to id: UUID) throws {
+        let f = try store.load()
+        guard let m = f.macs.first(where: { $0.id == id }) else { return }
+        let offered = m.services.map(\.service)
+        if on {
+            guard !offered.contains(s) else { return }
+            return try offer(offered + [s], to: id)
+        }
+        guard offered.contains(s) else { return }
+        try store.change { f in
+            guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
+            f.macs[i].services.removeAll { $0.service == s }
+            f.macs[i].off = Array(((f.macs[i].off ?? []).filter { $0.name.lowercased() != s.name.lowercased() } + [s]).suffix(ConnectService.most))
+        }
+    }
+
+    /// Takes a service that is off out of the list.
+    public func dropOff(_ s: ConnectService, to id: UUID) throws {
+        try store.change { f in
+            guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
+            f.macs[i].off?.removeAll { $0 == s }
+            if f.macs[i].off?.isEmpty == true { f.macs[i].off = nil }
         }
     }
 
@@ -161,6 +209,9 @@ public struct Pairing {
         t.paused = m.stopped == true
         return t
     }
+
+    /// The fingerprint of this computer's key for one Mac.
+    public func ownFingerprint(_ id: UUID) -> String? { Self.fingerprint(ofFile: keyPath(id) + ".pub") }
 
     // MARK: Files
 

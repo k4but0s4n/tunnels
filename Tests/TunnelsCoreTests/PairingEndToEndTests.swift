@@ -283,6 +283,20 @@ final class PairingEndToEndTests: XCTestCase {
         d.connector.reload()
         waitUntil(10, "withdrawn") { EchoService.ask(ports[1], "x") == nil && !incoming.snapshot.connected.isEmpty }
 
+        // Off here: gone from the Mac, still in the list. On again: back.
+        try incoming.allow(two, of: c, at: ports[2])
+        waitUntil(10, "on") { EchoService.ask(ports[2], "x") == "web:x" }
+        try Pairing(directory: linux).setOffered(two, false, to: m)
+        d.connector.reload()
+        waitUntil(10, "off") { EchoService.ask(ports[2], "x") == nil && !incoming.snapshot.connected.isEmpty }
+        XCTAssertEqual(d.status()?.services, [])
+        XCTAssertEqual(d.status()?.off, [two])
+        XCTAssertFalse(String(decoding: try XCTUnwrap(Data(base64Encoded: String(d.connector.tunnels[0].receiverCommand!.split(separator: " ")[1]))), as: UTF8.self).contains("Web"), "told about it")
+        try Pairing(directory: linux).setOffered(two, true, to: m)
+        d.connector.reload()
+        waitUntil(10, "on again") { EchoService.ask(ports[2], "x") == "web:x" }
+        XCTAssertNil(d.status()?.off)
+
         // Stopped, and it stays stopped.
         XCTAssertTrue(d.connector.handle(ControlRequest(command: "connect-stop")).ok)
         waitUntil(5, "stopped") { incoming.snapshot.connected.isEmpty }
@@ -300,6 +314,25 @@ final class PairingEndToEndTests: XCTestCase {
         d.connector.reload()
         XCTAssertNil(d.status())
         d.sup.shutdown()
+    }
+
+    /// Closing the dialog ends it: ssh is gone, and so is the new key.
+    func testCancelWhileTheMacDecides() throws {
+        try on()
+        let i = try incoming.invite(host: "127.0.0.1"), c = Pairing.Cancel(), waiting = expectation(description: "waiting"), over = expectation(description: "over")
+        let dir = linux!
+        var said: Error?
+        Thread {
+            do { _ = try Pairing(directory: dir, builder: SSHCommandBuilder(appleKeychain: false)).pair(with: i, name: "a", services: [.ssh], cancel: c) { _ in waiting.fulfill() } } catch { said = error }
+            over.fulfill()
+        }.start()
+        wait(for: [waiting], timeout: 10)
+        c.cancel()
+        wait(for: [over], timeout: 5)
+        XCTAssertEqual(said as? Pairing.Problem, .interrupted)
+        XCTAssertFalse(files(linux).contains { $0.contains(".key") })
+        XCTAssertThrowsError(try Pairing(directory: linux).pair(with: i, name: "a", services: [.ssh], cancel: c) { _ in XCTFail("went on") })
+        XCTAssertFalse(files(linux).contains { $0.contains(".key") })
     }
 
     /// A Mac that says more than it may.

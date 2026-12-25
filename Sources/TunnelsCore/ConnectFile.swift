@@ -107,6 +107,8 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         public var services: [ApprovedService]
         /// The person stopped the connection.
         public var stopped: Bool?
+        /// Turned off here. Remembered for the list, and not offered.
+        public var off: [ConnectService]?
     }
 
     /// Paired computers the receiver takes at once.
@@ -131,6 +133,7 @@ public struct ConnectFile: Codable, Equatable, Sendable {
             guard ids.insert(m.id).inserted, ReceiverPin.isEd25519PublicKey(m.hostKey), ConnectService.isHost(m.host),
                   (1...65535).contains(m.port), ConnectService.isLabel(m.name, max: 64), m.services.count <= ConnectService.most,
                   Set(m.services.map(\.service)).count == m.services.count,
+                  (m.off ?? []).count <= ConnectService.most, (m.off ?? []).allSatisfy(\.isValid),
                   m.services.allSatisfy({ $0.service.isValid && ($0.localPort == 0 || (1024...65535).contains($0.localPort)) }) else { return false }
         }
         return true

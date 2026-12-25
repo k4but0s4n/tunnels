@@ -49,6 +49,10 @@ public struct ConnectStatus: Codable, Equatable, Sendable {
     public var status: String
     public var problem: String?
     public var services: [Service]
+    /// Turned off here: the Mac is not told about them.
+    public var off: [ConnectService]?
+    public var upSince: Double?
+    public var logins: LoginBudget?
     /// For "connect-log".
     public var log: [String]?
 }
@@ -109,6 +113,9 @@ public final class Connector: @unchecked Sendable {
         let macs = queue.sync { self.macs }
         return macs.map { m in
             let info = supervisor.info(m.id), state = info?.state ?? .paused
+            var since: Double?
+            if case .up(let d) = state { since = d.timeIntervalSince1970 }
+            let b = supervisor.loginBudget(for: ServerKey(host: m.host, port: m.port))
             return ConnectStatus(
                 id: m.id, name: m.name, address: SSHCommandBuilder.bracket(m.host) + ":\(m.port)", state: state.key,
                 status: Wording.statusLine(state), problem: info?.lastProblem,
@@ -120,7 +127,8 @@ public final class Connector: @unchecked Sendable {
                         if let fd { close(fd) }
                     }
                     return .init(service: s.service, macPort: s.localPort, answers: answers)
-                })
+                },
+                off: m.off, upSince: since, logins: LoginBudget(used: b.used, limit: b.limit, freesAt: b.freesAt))
         }
     }
 
@@ -134,7 +142,8 @@ public final class Connector: @unchecked Sendable {
             do { try setStopped(id, r.command == "connect-stop") } catch {
                 return ControlResponse(ok: false, message: Wording.connectSettings(error))
             }
-        case "connect-status", "connect-log": break
+        // The list is the status without a connection to every service.
+        case "connect-status", "connect-list", "connect-log": break
         default: return ControlResponse(ok: false, message: "Unknown command.")
         }
         if let p = queue.sync(execute: { problem }) { return ControlResponse(ok: false, message: p) }
