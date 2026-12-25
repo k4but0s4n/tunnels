@@ -7,6 +7,9 @@
   SDK. It still runs on macOS 14 and 15, where it falls back to standard
   materials. Building the universal app (Apple silicon and Intel) needs the
   full Xcode, not just the Command Line Tools.
+- For the Tunnels Connect receiver: Go 1.27 or later. Without it,
+  `scripts/build-app.sh` builds the app without the receiver; a release needs
+  it.
 - For the end-to-end tests: Docker.
 
 If `xcode-select -p` points at the Command Line Tools, either switch it with
@@ -39,7 +42,8 @@ open build/Tunnels.app
 
 The app is signed with the hardened runtime and
 `Resources/Tunnels.entitlements`, and it is not sandboxed (see
-[Privacy and security](privacy-and-security.md#how-the-app-is-built)). An
+[Privacy and security](privacy-and-security.md#how-the-app-is-built)). The
+receiver inside it is sandboxed, with `Resources/Receiver.entitlements`. An
 ad-hoc signed build runs on the Mac that built it. To give the app to
 someone else, make a [release](releasing.md).
 

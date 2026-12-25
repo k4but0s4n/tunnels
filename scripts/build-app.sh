@@ -72,6 +72,16 @@ else
   echo "Automatic updates: off (SPARKLE_FEED_URL and SPARKLE_PUBLIC_KEY not both set)"
 fi
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
+# The Tunnels Connect receiver, a Go program. A build for your own Mac may go
+# without it; a release must have it.
+RECEIVER="$APP/Contents/Helpers/TunnelsReceiver.app"
+if command -v go >/dev/null; then
+  ARCHS="$ARCHS" BUNDLE_ID="$BUNDLE_ID" VERSION="$VERSION" BUILD_NUMBER="$BUILD_NUMBER" scripts/build-receiver.sh "$RECEIVER"
+elif [ "$SIGN_IDENTITY" = "-" ]; then
+  echo "warning: Tunnels Connect's receiver left out: Go is not installed." >&2
+else
+  echo "Go is needed to build Tunnels Connect's receiver. See docs/building.md." >&2; exit 1
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # The app group the app shares with its widgets. On a Mac it must start with
@@ -240,6 +250,13 @@ sign_plain "$FW/Updater.app"
 sign_plain "$APP/Contents/Frameworks/Sparkle.framework"
 sign --identifier "$BUNDLE_ID.cli" "$APP/Contents/Helpers/tunnels"
 ENTITLEMENTS=build/Widgets.entitlements sign "$WEX"
+if [ -d "$RECEIVER" ]; then
+  ENTITLEMENTS=Resources/Receiver.entitlements sign "$RECEIVER"
+  # Never ship it with more rights than these two.
+  rights="$(codesign -d --entitlements - --xml "$RECEIVER" 2>/dev/null | plutil -convert json -o - -)"
+  [ "$(tr -d ' \n' <<<"$rights")" = '{"com.apple.security.app-sandbox":true,"com.apple.security.network.server":true}' ] \
+    || { echo "The receiver has other entitlements than expected: $rights" >&2; exit 1; }
+fi
 sign "$APP"
 codesign --verify --deep --strict "$APP"
 echo "Built $APP"

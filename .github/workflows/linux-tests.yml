@@ -28,11 +28,22 @@ jobs:
           apt-get update -qq
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server openssh-client procps iproute2 python3 dbus-daemon >/dev/null
           mkdir -p /run/sshd
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
+      - name: The Tunnels Connect receiver
+        run: |
+          (cd receiver && go vet ./... && go test ./...)
+          scripts/build-receiver.sh
+      - name: Known flaws in the receiver's modules
+        run: cd receiver && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Build
         run: swift build --build-tests -Xswiftc -suppress-warnings
       - name: Test
         env:
           TUNNELS_REAL_SSHD: "1"
+          TUNNELS_RECEIVER: ${{ github.workspace }}/build/tunnels-receiver
         run: .build/debug/TunnelsPackageTests.xctest
 
   # The Omarchy bar plugin: its manifest against Omarchy's own rules, and the
@@ -56,7 +67,8 @@ jobs:
           bash -n linux/install.sh
           shellcheck -S warning linux/install.sh linux/get.sh scripts/build-linux.sh scripts/package-linux.sh \
             scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh scripts/sign-apt.sh \
-            scripts/apt-site.sh scripts/apt-verify.sh scripts/test-apt.sh scripts/try-apt.sh
+            scripts/apt-site.sh scripts/apt-verify.sh scripts/test-apt.sh scripts/try-apt.sh \
+            scripts/build-receiver.sh scripts/try-receiver.sh
 
   # The .deb, built as a release builds it (Ubuntu 22.04, for an old glibc),
   # installed with the commands in docs/linux.md on every Ubuntu LTS and Debian
