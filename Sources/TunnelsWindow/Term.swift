@@ -179,7 +179,13 @@ final class Term {
     private enum Due { case mark(SessionSignal, Date), input, room }
     private var due: [Due] = []
 
+    /// The end of what ssh sent. The terminal shows words a moment after it
+    /// gets them, so when ssh stops at once they aren't on screen yet.
+    private var tail: [UInt8] = []
+    var lastLines: [String] { String(decoding: tail, as: UTF8.self).split(whereSeparator: \.isNewline).map(String.init) }
+
     private func show(_ b: [UInt8]) {
+        tail = Array((tail + b.suffix(8192)).suffix(8192))
         var from = 0, rang = false
         for (end, e) in stream.scan(b) {
             switch e {
@@ -322,9 +328,6 @@ final class Term {
         return (Int(gtk_adjustment_get_lower(a)), Int(gtk_adjustment_get_upper(a)))
     }
     private var topRow: Double { gtk_adjustment_get_value(tg_terminal_adjustment(vte)) }
-
-    /// What is on the last lines, oldest first.
-    var lastLines: [String] { rows(max(range.low, range.high - 60), range.high).split(separator: "\n").map(String.init) }
 
     /// The text from the start of the line to the cursor.
     var lineToCursor: String {

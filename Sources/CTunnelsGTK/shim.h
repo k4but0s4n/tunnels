@@ -334,9 +334,16 @@ static inline gboolean tg_animations(void) { gboolean v = TRUE; GtkSettings *s =
 
 static inline void tg_name(TW *w, const char *name) { gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_LABEL, name, -1); }
 static inline void tg_describe(TW *w, const char *s) { gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_DESCRIPTION, s, -1); }
+// Without the desktop's accessibility service GTK keeps a stand-in that can't
+// announce, and crashes when asked to. Only the real ones are asked.
 static inline void tg_announce(TW *w, const char *s) {
 #if GTK_CHECK_VERSION(4, 14, 0)
-    gtk_accessible_announce(GTK_ACCESSIBLE(w), s, GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
+    GtkATContext *c = gtk_accessible_get_at_context(GTK_ACCESSIBLE(w));
+    if (!c) return;
+    const char *kind = G_OBJECT_TYPE_NAME(c);
+    gboolean real = !g_strcmp0(kind, "GtkAtSpiContext") || !g_strcmp0(kind, "GtkAccessKitContext");
+    g_object_unref(c);
+    if (real) gtk_accessible_announce(GTK_ACCESSIBLE(w), s, GTK_ACCESSIBLE_ANNOUNCEMENT_PRIORITY_MEDIUM);
 #else
     (void)w; (void)s;
 #endif
