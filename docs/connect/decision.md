@@ -22,6 +22,15 @@ The Linux side therefore gets no new network code and no new dependency. The
 released `tunnelsd` 3.5.0, unmodified, already held a reverse tunnel to a trial
 receiver and came back 4 seconds after the receiver restarted.
 
+### Who it is for
+
+Connect is a general feature, not an Omarchy one. Any Linux computer that
+Tunnels supports can be a connector if it can reach the Mac: a virtual machine,
+a home server or a cloud server. It can offer any TCP service. Omarchy is the
+first acceptance test and the example on this page; nothing in the code may
+depend on it or on `10.0.2.2`. In the first version the Mac receives and Linux
+connects. A Mac as connector and Linux as receiver are not included.
+
 ## How it fits together
 
 ```mermaid

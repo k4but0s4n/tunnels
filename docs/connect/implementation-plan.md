@@ -14,8 +14,9 @@
    A and B use new files and can start from `main`. Stages D and E should start
    after those branches are merged.
 3. **Show a picture first.** The project's rule is that a change to the look
-   starts with one, in light and dark. The Connect page gets its mockup during
-   stage B, for the owner's approval before stage E.
+   starts with one, in light and dark. The
+   [mockups](https://claude.ai/artifact/9iMygtC3KAzZcENb8AYr6i) are waiting for
+   the owner's approval, and stage E builds what they approve.
 
 ## Where the code goes
 
