@@ -83,6 +83,8 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         public var pairedAt: Date
         public var lastSeen: Date?
         public var services: [ApprovedService]
+        /// Offered later, and the owner said no. Not asked about again.
+        public var refused: [ConnectService]?
     }
 
     /// What the owner allowed one computer to offer, and on which port here.
@@ -101,8 +103,10 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         public var hostKey: String
         public var pairedAt: Date
         /// What the Mac may use here. `localPort` is the port on the Mac, 0
-        /// for a service its owner left out.
+        /// for a service its owner left out or hasn't approved yet.
         public var services: [ApprovedService]
+        /// The person stopped the connection.
+        public var stopped: Bool?
     }
 
     /// Paired computers the receiver takes at once.
@@ -117,7 +121,8 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         var ids = Set<UUID>(), keys = Set<String>(), ports = Set([incoming.port])
         for c in incoming.computers {
             guard ids.insert(c.id).inserted, ReceiverPin.isEd25519PublicKey(c.key), keys.insert(c.key).inserted,
-                  ConnectService.isLabel(c.name, max: 64), c.services.count <= ConnectService.most else { return false }
+                  ConnectService.isLabel(c.name, max: 64), c.services.count <= ConnectService.most,
+                  (c.refused ?? []).count <= ConnectService.most, (c.refused ?? []).allSatisfy(\.isValid) else { return false }
             for s in c.services {
                 guard s.service.isValid, (1024...65535).contains(s.localPort), ports.insert(s.localPort).inserted else { return false }
             }
@@ -125,6 +130,7 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         for m in macs {
             guard ids.insert(m.id).inserted, ReceiverPin.isEd25519PublicKey(m.hostKey), ConnectService.isHost(m.host),
                   (1...65535).contains(m.port), ConnectService.isLabel(m.name, max: 64), m.services.count <= ConnectService.most,
+                  Set(m.services.map(\.service)).count == m.services.count,
                   m.services.allSatisfy({ $0.service.isValid && ($0.localPort == 0 || (1024...65535).contains($0.localPort)) }) else { return false }
         }
         return true
@@ -174,6 +180,21 @@ public struct ConnectStore: Sendable {
         let aside = url.deletingLastPathComponent().appendingPathComponent("connect.broken-\(UUID().uuidString.prefix(8)).json")
         try FileManager.default.moveItem(at: url, to: aside)
         throw Problem.broken(movedTo: aside.lastPathComponent)
+    }
+
+    /// Reads, changes and saves it, one program after the other: `tunnels`
+    /// and `tunnelsd` both do.
+    @discardableResult
+    func change(_ body: (inout ConnectFile) throws -> Void) throws -> ConnectFile {
+        try AppPaths.makePrivateFolder(url.deletingLastPathComponent())
+        let fd = open(url.path + ".lock", O_RDWR | O_CREAT | O_CLOEXEC | O_NOFOLLOW, 0o600)
+        if fd >= 0 { flock(fd, LOCK_EX) }
+        defer { if fd >= 0 { close(fd) } }
+        let before = try load()
+        var f = before
+        try body(&f)
+        if f != before { try save(f) }
+        return f
     }
 
     public func save(_ f: ConnectFile) throws {

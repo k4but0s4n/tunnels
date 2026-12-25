@@ -94,7 +94,7 @@ final class ReceiverEndToEndTests: XCTestCase {
         let port = try freePort(), good = try makeKey("good"), bad = try makeKey("bad")
         let t = try connector(port: port, key: bad.path, hostKey: try start(port: port, [("vm", good.pub)]))
         sup.apply([t])
-        waitUntil(10, "stopped") { sup.info(t.id)?.state == .failed(message: Wording.refusedStop) }
+        waitUntil(10, "stopped") { sup.info(t.id)?.state == .failed(message: Wording.macRefusedKey) }
         XCTAssertTrue(receiver.sessions.isEmpty)
         XCTAssertEqual(sup.info(t.id)?.events.filter { $0.kind == .refused }.count, 2)
     }

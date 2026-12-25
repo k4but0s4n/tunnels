@@ -65,6 +65,13 @@ public enum Wording {
     /// A connector reached something with another identity than the receiver's.
     public static let notThePairedReceiver = "This is not the receiver you paired with, so Tunnels did not log in. If you gave the receiver a new identity, pair again. If you did not, something else is answering at its address."
 
+    /// A connector's login was refused by the Mac it is paired with.
+    public static let macRefusedKey = "The Mac no longer accepts this computer. If it was revoked there, pair again with a new invitation."
+
+    static func macPortRefused(_ p: Int?) -> String {
+        "The Mac could not open port \(p.map(String.init) ?? "for a service"). Another program may use it there, or it is no longer approved. Tunnels keeps trying."
+    }
+
     /// Why the receiver isn't listening. `reason` is one of the receiver's
     /// own words; an unknown one is never shown as it came.
     public static func receiverProblem(_ reason: String, address: String) -> String {
@@ -190,6 +197,8 @@ public enum Wording {
     public static func problem(_ r: ExitReason, tunnel t: Tunnel) -> String {
         switch r {
         case .hostKeyChanged where t.receiver != nil, .hostKeyUnknown where t.receiver != nil: return notThePairedReceiver
+        case .loginRefused where t.receiver != nil: return macRefusedKey
+        case .remotePortBusy(let p) where t.receiver != nil: return macPortRefused(p)
         case .loginRefused: return refusedStop
         case .hostKeyChanged: return hostKeyChanged(t)
         case .hostKeyUnknown: return hostKeyUnknown(t)

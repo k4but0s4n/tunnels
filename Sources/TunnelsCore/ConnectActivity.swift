@@ -9,7 +9,7 @@ public struct ConnectActivity: Codable, Equatable, Sendable {
         case invited, invitationClosed, pairingAsked, pairingEnded
         case approved, refused, revoked
         case connected, disconnected, loginRefused
-        case portRefused
+        case portRefused, serviceAllowed, serviceRefused
     }
     public var date: Date
     public var kind: Kind
@@ -20,6 +20,7 @@ public struct ConnectActivity: Codable, Equatable, Sendable {
     public var fingerprint: String?
     public var from: String?
     public var port: Int?
+    public var service: String?
     /// How many times, for refused logins that were the same.
     public var count = 1
 }

@@ -8,10 +8,28 @@ public struct ReceiverSettings: Sendable {
     public struct Device: Codable, Hashable, Sendable {
         public let id: String
         public let key: String
-        /// The ports on 127.0.0.1 here that it may have opened. No port
-        /// belongs to two computers.
-        public let ports: [Int]
-        public init(id: String, key: String, ports: [Int] = []) { self.id = id; self.key = key; self.ports = ports }
+        /// What the owner approved for it, and the port on 127.0.0.1 here
+        /// that leads to each. No port belongs to two computers.
+        public let services: [ApprovedService]
+        public init(id: String, key: String, services: [ApprovedService] = []) {
+            self.id = id
+            self.key = key
+            self.services = services
+        }
+    }
+
+    /// A service with its port here, as the receiver and the connector
+    /// write it.
+    public struct ApprovedService: Codable, Hashable, Sendable {
+        public let name: String, host: String, port: Int, at: Int
+        init(_ s: ConnectFile.ApprovedService) {
+            name = s.service.name
+            host = s.service.host
+            port = s.service.port
+            at = s.localPort
+        }
+        var service: ConnectService { ConnectService(name: name, host: host, port: port) }
+        var isValid: Bool { service.isValid && (1024...65535).contains(at) }
     }
 
     /// The receiver's private identity, a 32-byte Ed25519 seed.
@@ -117,6 +135,8 @@ public enum ReceiverEvent: Equatable, Sendable {
     /// A login, or something a connected computer (`device`) asked for.
     /// `skipped`: refusals left out since the last one reported.
     case refused(reason: String, from: String, fingerprint: String?, device: String?, port: Int?, skipped: Int)
+    /// What a connected computer offers now.
+    case offer(device: String, session: UInt64, services: [ConnectService])
     case service(device: String, session: UInt64, port: Int, state: ServiceState)
     case failed(reason: String)
     case invited
@@ -171,6 +191,10 @@ public enum ReceiverEvent: Equatable, Sendable {
             if let p = r.fingerprint, !isFingerprint(p) { return nil }
             if let p = r.port, !(0...65535).contains(p) { return nil }
             return .refused(reason: reason, from: f, fingerprint: r.fingerprint, device: r.device, port: r.port, skipped: r.skipped ?? 0)
+        case "offer":
+            let services = r.services ?? []
+            guard let d = r.device, let s = r.session, services.count <= ConnectService.most, services.allSatisfy(\.isValid) else { return nil }
+            return .offer(device: d, session: s, services: services)
         case "service":
             guard let d = r.device, let s = r.session, let p = r.port, (1024...65535).contains(p) else { return nil }
             let state: ServiceState

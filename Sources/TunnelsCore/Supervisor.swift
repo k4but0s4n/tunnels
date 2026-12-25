@@ -114,6 +114,8 @@ public final class Supervisor {
     public var onChange: ((UUID) -> Void)?
     /// A notification worth showing. Called on the supervisor's queue.
     public var onNotice: ((Notice) -> Void)?
+    /// A Connect receiver wrote a line. Called on the supervisor's queue.
+    public var onReceiverLine: ((UUID, String) -> Void)?
     /// A listing of a tunnel's server came back from the port watch (for
     /// `DockerFollow`). Called on the supervisor's queue.
     public var onPortsSeen: ((UUID, ServerPorts.Listing) -> Void)?
@@ -678,6 +680,7 @@ public final class Supervisor {
         r.log.append("\(stamp) \(line)")
         r.launchLines.append(line)
         if r.launchLines.count > 200 { r.launchLines.removeFirst() }
+        if r.tunnel.receiver != nil, line.hasPrefix("{") { onReceiverLine?(r.tunnel.id, line) }
         // The relay may hand out a new address during the session; the
         // newest one wins.
         if let url = ShareRelay.named(r.tunnel.shareRelay)?.url(in: line), url != r.relayURL {
@@ -775,10 +778,10 @@ public final class Supervisor {
         case .loginRefused:
             if r.failures.record(at: t) {
                 event(r, .refused, nil)
-                fail(r, Wording.refusedStop)
+                fail(r, r.tunnel.receiver == nil ? Wording.refusedStop : Wording.macRefusedKey)
             } else {
                 event(r, .refused, nil)
-                retry(r, problem: Wording.refusedOnce(retryIn: policy.backoff.delay(forRetry: r.retries)))
+                retry(r, problem: r.tunnel.receiver != nil ? Wording.macRefusedKey : Wording.refusedOnce(retryIn: policy.backoff.delay(forRetry: r.retries)))
             }
         default:
             retry(r, problem: Wording.problem(reason, tunnel: r.tunnel))

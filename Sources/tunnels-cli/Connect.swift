@@ -13,14 +13,35 @@ private let connectHelp = """
 Usage:
   tunnels connect pair [--name NAME] [--service NAME=[HOST:]PORT]...
                                 Pair with a Mac. Offers SSH if you name no service.
-  tunnels connect forget [MAC]  Remove a pairing and its key
+  tunnels connect status [--json]
+                                The connection, and what the Mac may use
+  tunnels connect services [--add NAME=[HOST:]PORT] [--remove NAME]
+                                Show or change what the Mac may use
+  tunnels connect stop | start  Close the connection until you start it again
+  tunnels connect logs          What ssh said
+  tunnels connect forget        Remove a pairing and its key
+
+With more than one Mac, add --mac NAME.
 """
 
 func connectCommand(_ args: [String]) -> Never {
     #if os(Linux)
+    if args.contains(where: { $0.hasPrefix("tunnels1-") }) {
+        fail("Don't put the invitation in the command: it is in your shell's history now. Make a new one on the Mac, run tunnels connect pair, and paste it when asked.", code: 2)
+    }
+    var rest = Array(args.dropFirst()), mac: String?
+    if let i = rest.firstIndex(of: "--mac") {
+        guard i + 1 < rest.count else { fail(connectHelp, code: 2) }
+        mac = rest[i + 1]
+        rest.removeSubrange(i...i + 1)
+    }
     switch args.first {
-    case "pair"?: connectPair(Array(args.dropFirst()))
-    case "forget"?: connectForget(Array(args.dropFirst()))
+    case "pair"?: connectPair(rest)
+    case "status"? where rest.isEmpty || rest == ["--json"]: connectStatus(mac, json: !rest.isEmpty)
+    case "services"?: connectServices(rest, mac)
+    case "start"? where rest.isEmpty, "stop"? where rest.isEmpty: connectSwitch(args[0], mac)
+    case "logs"? where rest.isEmpty: connectLogs(mac)
+    case "forget"? where rest.isEmpty: connectForget(mac)
     case "help"?, "--help"?, "-h"?:
         print(connectHelp)
         exit(0)
@@ -36,9 +57,6 @@ func connectCommand(_ args: [String]) -> Never {
 private func connectPair(_ args: [String]) -> Never {
     var services: [ConnectService] = [], name = ProcessInfo.processInfo.hostName
     var i = 0
-    if args.contains(where: { $0.hasPrefix("tunnels1-") }) {
-        fail("Don't put the invitation in the command: it is in your shell's history now. Make a new one on the Mac, run tunnels connect pair, and paste it when asked.", code: 2)
-    }
     while i < args.count {
         guard i + 1 < args.count else { fail(connectHelp, code: 2) }
         switch args[i] {
@@ -80,6 +98,11 @@ private func connectPair(_ args: [String]) -> Never {
         for s in mac.services {
             print("  \(SafeText.line(s.service.name)): " + (s.localPort == 0 ? "not allowed by the Mac" : "127.0.0.1:\(s.localPort) on the Mac"))
         }
+        if ask(ControlRequest(command: "connect-reload"))?.ok == true {
+            print("Tunnels keeps the connection in the background. See it with: tunnels connect status")
+        } else {
+            print("The connection is made by \(serviceName), which is not running. \(startHint)")
+        }
         exit(0)
     } catch let p as Pairing.Problem {
         fail(Wording.pairing(p))
@@ -103,24 +126,99 @@ private func parseService(_ s: String) -> ConnectService? {
     return v.isValid ? v : nil
 }
 
-private func connectForget(_ args: [String]) -> Never {
+/// The Mac that is meant: the only one, or the one with this name.
+private func pairedMac(_ name: String?) -> ConnectFile.PairedMac {
     do {
         let macs = try ConnectStore().load().macs
-        if macs.isEmpty { fail("This computer isn't paired with a Mac.") }
-        let wanted = args.first?.lowercased()
-        let found = macs.filter { wanted == nil || $0.name.lowercased() == wanted }
-        guard found.count == 1, let mac = found.first else {
-            fail("Say which one: " + macs.map { SafeText.line($0.name) }.joined(separator: ", "))
+        if macs.isEmpty { fail("This computer isn't paired with a Mac. Pair it with: tunnels connect pair") }
+        let found = macs.filter { name == nil || $0.name.lowercased() == name!.lowercased() }
+        if found.count == 1 { return found[0] }
+        fail("Say which Mac with --mac: " + macs.map { SafeText.line($0.name) }.joined(separator: ", "))
+    } catch { fail(Wording.connectSettings(error)) }
+}
+
+/// Asks tunnelsd, which holds the connections.
+private func askConnect(_ command: String, _ mac: String?) -> [ConnectStatus] {
+    let id = mac.map { pairedMac($0).id.uuidString }
+    guard let r = ask(ControlRequest(command: command, name: id)) else { requireRunning("this") }
+    guard r.ok, let l = r.connect else { fail(r.message ?? "\(serviceName) is another version. Start it again: systemctl --user restart tunnels") }
+    return l.filter { id == nil || $0.id.uuidString == id }
+}
+
+private func connectStatus(_ mac: String?, json: Bool) -> Never {
+    let all = askConnect("connect-status", mac)
+    if json { printJSON(all); exit(0) }
+    if all.isEmpty { print("Not paired with a Mac. Pair with: tunnels connect pair") }
+    for (n, m) in all.enumerated() {
+        if n > 0 { print("") }
+        let mark = m.state == "up" ? "●" : m.state == "failed" ? "▲" : "○"
+        print("\(mark) \(SafeText.line(m.name))  \(m.address)  \(m.state == "failed" ? "Stopped" : m.state == "paused" ? "Off" : m.status)")
+        if let p = m.problem, m.state != "up" { print("  \(p)") }
+        for s in m.services {
+            let place = s.macPort == 0 ? "waiting for approval on the Mac" : "127.0.0.1:\(s.macPort) on the Mac"
+            print("  \(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port) → \(place)" + (s.answers == false ? "  (nothing answers here)" : ""))
         }
-        print("Remove the pairing with \(SafeText.line(mac.name)) and its key? Type yes: ", terminator: "")
-        fflush(stdout)
-        guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was changed."); exit(1) }
-        try Pairing().forget(mac.id)
-        print("Removed. Also revoke this computer on the Mac.")
-        exit(0)
-    } catch {
-        fail(Wording.connectSettings(error))
     }
+    exit(all.contains { $0.state == "failed" } ? 1 : 0)
+}
+
+private func connectSwitch(_ word: String, _ mac: String?) -> Never {
+    for m in askConnect("connect-" + word, mac) { print("\(SafeText.line(m.name)): \(word == "stop" ? "stopped" : "started").") }
+    exit(0)
+}
+
+private func connectLogs(_ mac: String?) -> Never {
+    for m in askConnect("connect-log", mac) {
+        print("\(SafeText.line(m.name)):")
+        for l in m.log ?? [] { print("  " + SafeText.line(l)) }
+    }
+    exit(0)
+}
+
+private func connectServices(_ args: [String], _ mac: String?) -> Never {
+    let m = pairedMac(mac)
+    var list = m.services.map(\.service)
+    var i = 0
+    while i < args.count {
+        guard i + 1 < args.count else { fail(connectHelp, code: 2) }
+        let v = args[i + 1]
+        switch args[i] {
+        case "--add":
+            guard let s = parseService(v) else { fail("A service looks like Web=3000 or Database=127.0.0.1:5432.") }
+            if list.contains(where: { $0.name.lowercased() == s.name.lowercased() }) { fail("There is a service called \(SafeText.line(s.name)) already.") }
+            if !s.isLocal {
+                print("\(s.host) is another machine. The Mac will reach it through this computer. Type yes: ", terminator: "")
+                fflush(stdout)
+                guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was changed."); exit(1) }
+            }
+            list.append(s)
+        case "--remove":
+            guard list.contains(where: { $0.name.lowercased() == v.lowercased() }) else { fail("There is no service called \(SafeText.line(v)).") }
+            list.removeAll { $0.name.lowercased() == v.lowercased() }
+        default: fail(connectHelp, code: 2)
+        }
+        i += 2
+    }
+    if !args.isEmpty {
+        guard list.count <= ConnectService.most else { fail("\(ConnectService.most) services at most.") }
+        do { try Pairing().offer(list, to: m.id) } catch { fail(Wording.connectSettings(error)) }
+        if ask(ControlRequest(command: "connect-reload")) == nil { print("\(serviceName) is not running. This applies when it starts.") }
+    }
+    for s in pairedMac(m.name).services {
+        print("\(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port)  " + (s.localPort == 0 ? "waiting for approval on the Mac" : "127.0.0.1:\(s.localPort) on the Mac"))
+    }
+    exit(0)
+}
+
+private func connectForget(_ mac: String?) -> Never {
+    let m = pairedMac(mac)
+    print("Remove the pairing with \(SafeText.line(m.name)) and its key? Type yes: ", terminator: "")
+    fflush(stdout)
+    guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was changed."); exit(1) }
+    do { try Pairing().forget(m.id) } catch { fail(Wording.connectSettings(error)) }
+    _ = ask(ControlRequest(command: "connect-reload"))
+    print("Removed. Also revoke this computer on the Mac.")
+    exit(0)
 }
 
 /// The terminal as it was, for the signal handler.

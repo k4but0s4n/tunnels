@@ -206,7 +206,7 @@ func (s *server) pair(conn *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-
 
 	se := &session{conn: conn}
 	go se.requests(reqs, s.lim.refusals)
-	ch := s.pairChannel(se, chans)
+	ch := s.commandChannel(se, chans, func(c string) bool { return c == pairCommand })
 	if ch == nil {
 		s.refused(event{Reason: "no-token", From: from(conn), Fingerprint: fingerprint(key)})
 		return
@@ -286,9 +286,9 @@ func (s *server) pairEnded(p *pairing, reason string) {
 	}
 }
 
-// pairChannel waits for the one session a pairing login may open, with the
-// one command it may name. Everything else is refused.
-func (s *server) pairChannel(se *session, chans <-chan ssh.NewChannel) ssh.Channel {
+// commandChannel waits for the one session a login may open, with the one
+// command it may name. Everything else is refused.
+func (s *server) commandChannel(se *session, chans <-chan ssh.NewChannel, known func(string) bool) ssh.Channel {
 	n := 0
 	for c := range chans {
 		if n++; n > s.lim.refusals {
@@ -305,7 +305,7 @@ func (s *server) pairChannel(se *session, chans <-chan ssh.NewChannel) ssh.Chann
 		go refuseChannels(se, chans, s.lim.refusals)
 		for r := range reqs {
 			var x struct{ Command string }
-			ok := r.Type == "exec" && ssh.Unmarshal(r.Payload, &x) == nil && x.Command == pairCommand
+			ok := r.Type == "exec" && ssh.Unmarshal(r.Payload, &x) == nil && known(x.Command)
 			if r.WantReply {
 				r.Reply(ok, nil)
 			}
@@ -335,15 +335,22 @@ func readPairRequest(r *bufio.Reader) (pairRequest, error) {
 	if d.Decode(&m) != nil || d.More() {
 		return m, errors.New("not a message")
 	}
-	if m.Version != protocolVersion || !isLabel(m.Name, 64) || (m.System != "linux" && m.System != "macos") || len(m.Services) > maxServices {
+	if m.Version != protocolVersion || !isLabel(m.Name, 64) || (m.System != "linux" && m.System != "macos") || checkServices(m.Services) != nil {
 		return m, errors.New("not a message")
 	}
-	for _, v := range m.Services {
+	return m, nil
+}
+
+func checkServices(l []service) error {
+	if len(l) > maxServices {
+		return errors.New("too many services")
+	}
+	for _, v := range l {
 		if !isLabel(v.Name, 32) || !isHost(v.Host) || v.Port < 1 || v.Port > 65535 {
-			return m, errors.New("not a service")
+			return errors.New("not a service")
 		}
 	}
-	return m, nil
+	return nil
 }
 
 // isLabel accepts a short name of visible characters and single spaces.

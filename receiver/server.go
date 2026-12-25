@@ -98,6 +98,7 @@ type session struct {
 	conn   *ssh.ServerConn
 	ports  *forwards     // nil for a computer that pairs
 	gone   chan struct{} // closed when its ports are closed too
+	list   chan []approvedService
 
 	mu     sync.Mutex
 	probe  chan struct{} // closed when the question in flight is answered
@@ -255,7 +256,7 @@ func (s *server) handle(c net.Conn) {
 	}
 	done := make(chan struct{})
 	go se.watch(s.lim, done)
-	go refuseChannels(se, chans, s.lim.refusals)
+	go s.services(se, chans)
 	se.requests(reqs, s.lim.refusals)
 	close(done)
 	conn.Close()
@@ -342,8 +343,9 @@ func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 		return nil, "already-connected"
 	}
 	s.last++
-	se := &session{number: s.last, device: d.id, key: key, conn: conn, gone: make(chan struct{})}
+	se := &session{number: s.last, device: d.id, key: key, conn: conn, gone: make(chan struct{}), list: make(chan []approvedService, 1)}
 	se.ports = newForwards(s, se)
+	se.news(d.services)
 	s.sessions[key] = se
 	s.report.send(event{Event: "connected", Device: d.id, Session: se.number, From: from(conn)})
 	return se, ""
@@ -378,6 +380,7 @@ func (s *server) setDevices(devices map[string]device) {
 	}
 	for _, se := range stay {
 		se.ports.keep(devices[se.key].ports)
+		se.news(devices[se.key].services)
 	}
 }
 

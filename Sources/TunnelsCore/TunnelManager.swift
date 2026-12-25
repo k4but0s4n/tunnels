@@ -180,9 +180,20 @@ public final class TunnelManager {
     /// service set it; nil in tests and the command line).
     public var localNames: LocalNames?
 
+    /// Tunnels that are not in the list but share its supervisor, and with it
+    /// the login limit and the clean-up: the connections to paired Macs.
+    public var others: (() -> [Tunnel])?
+    private let applying = NSLock()
+
+    /// Hands the newest list to the supervisor.
+    public func applyAll() {
+        applying.lock(); defer { applying.unlock() }
+        supervisor.apply(tunnels + (others?() ?? []))
+    }
+
     /// Starts every tunnel that is not paused.
     public func start() {
-        supervisor.apply(tunnels)
+        applyAll()
         localNames?.update(LocalNames.routes(for: tunnels))
     }
 
@@ -199,7 +210,7 @@ public final class TunnelManager {
         let snapshot = list
         lock.unlock()
         try? store.save(snapshot)
-        supervisor.apply(snapshot)
+        applyAll()
         localNames?.update(LocalNames.routes(for: snapshot))
         onListChange?()
     }

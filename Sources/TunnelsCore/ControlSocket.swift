@@ -90,11 +90,14 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var agentStatus: String?
     /// For "terminal": the arguments for /usr/bin/ssh.
     public var arguments: [String]?
+    /// For "connect-status": the Macs this computer is paired with.
+    public var connect: [ConnectStatus]?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
                 overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,
                 serverPorts: ServerPorts.Listing? = nil, shareCheck: Share.Check? = nil,
-                agentRequest: String? = nil, agentStatus: String? = nil, arguments: [String]? = nil) {
+                agentRequest: String? = nil, agentStatus: String? = nil, arguments: [String]? = nil, connect: [ConnectStatus]? = nil) {
+        self.connect = connect
         self.arguments = arguments
         self.agentRequest = agentRequest
         self.agentStatus = agentStatus

@@ -217,6 +217,104 @@ final class PairingEndToEndTests: XCTestCase {
         waitUntil(10, "said") { incoming.activity.contains { $0.kind == .portRefused && $0.reason == "port-in-use" && $0.port == taken.port } }
     }
 
+    /// `tunnelsd`'s side: the manager with the tunnels, and the connector.
+    final class Daemon {
+        let sup: Supervisor, manager: TunnelManager, connector: Connector
+        init(_ dir: URL, _ sup: Supervisor) {
+            self.sup = sup
+            manager = TunnelManager(store: TunnelStore(url: dir.appendingPathComponent("tunnels.json")), supervisor: sup)
+            connector = Connector(directory: dir, supervisor: sup)
+            let m = manager, c = connector
+            manager.others = { [weak c] in c?.tunnels ?? [] }
+            connector.onChange = { [weak m] in m?.applyAll() }
+            manager.start()
+        }
+        func status(_ i: Int = 0) -> ConnectStatus? {
+            let all = connector.handle(ControlRequest(command: "connect-status")).connect ?? []
+            return i < all.count ? all[i] : nil
+        }
+    }
+
+    func free() throws -> Int { let l = try ControlLikeListener(); defer { l.close() }; return l.port }
+
+    func testTheServiceKeepsUpWithBothSides() throws {
+        let ssh = try EchoService(greeting: "SSH-2.0-a\r\n"), web = try EchoService(greeting: "web:")
+        defer { ssh.close(); web.close() }
+        let ports = try (0..<3).map { _ in try free() }
+        let one = ConnectService(name: "SSH", host: "127.0.0.1", port: ssh.port), two = ConnectService(name: "Web", host: "127.0.0.1", port: web.port)
+        try on()
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [one])
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        try incoming.approve(incoming.snapshot.asking!.id, ports: [ports[0]])
+        waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
+        let c = incoming.snapshot.computers[0].id, m = try XCTUnwrap(a.paired).id
+        var d = Daemon(linux, supervisor())
+        waitUntil(10, "reached") { EchoService.ask(ports[0], "x") == "SSH-2.0-a\r\nx" }
+        XCTAssertEqual(d.manager.tunnels, [], "it is not one of the person's tunnels")
+        XCTAssertEqual(d.status()?.services, [.init(service: one, macPort: ports[0], answers: true)])
+
+        // The Mac's owner picks another port: no new pairing.
+        try incoming.allow(one, of: c, at: ports[1])
+        waitUntil(10, "the new port") { EchoService.ask(ports[1], "x") == "SSH-2.0-a\r\nx" }
+        XCTAssertNil(EchoService.ask(ports[0], "x"))
+
+        // Offered later: nothing opens until the owner says so.
+        try Pairing(directory: linux).offer([one, two], to: m)
+        d.connector.reload()
+        waitUntil(10, "the offer") { incoming.snapshot.waiting(incoming.snapshot.computers[0]) == [two] }
+        waitUntil(10, "waiting") { d.status()?.services.map(\.macPort) == [ports[1], 0] }
+        XCTAssertThrowsError(try incoming.allow(ConnectService(name: "X", host: "127.0.0.1", port: 1), of: c, at: ports[2]), "never offered")
+        XCTAssertThrowsError(try incoming.allow(two, of: c, at: ports[1]), "taken")
+        try incoming.allow(two, of: c, at: ports[2])
+        waitUntil(10, "the second") { EchoService.ask(ports[2], "x") == "web:x" }
+
+        // The service starts again: same place, nothing to do.
+        d.sup.shutdown()
+        waitUntil(5, "gone") { incoming.snapshot.connected.isEmpty }
+        d = Daemon(linux, supervisor())
+        waitUntil(10, "both again") { EchoService.ask(ports[2], "x") == "web:x" && EchoService.ask(ports[1], "x") == "SSH-2.0-a\r\nx" }
+
+        // Taken away on the Mac, then on this computer.
+        try incoming.allow(two, of: c, at: 0)
+        XCTAssertNil(EchoService.ask(ports[2], "x"))
+        waitUntil(10, "told") { d.status()?.services.map(\.macPort) == [ports[1], 0] }
+        XCTAssertEqual(incoming.snapshot.waiting(incoming.snapshot.computers[0]), [], "asked again after a no")
+        try Pairing(directory: linux).offer([two], to: m)
+        d.connector.reload()
+        waitUntil(10, "withdrawn") { EchoService.ask(ports[1], "x") == nil && !incoming.snapshot.connected.isEmpty }
+
+        // Stopped, and it stays stopped.
+        XCTAssertTrue(d.connector.handle(ControlRequest(command: "connect-stop")).ok)
+        waitUntil(5, "stopped") { incoming.snapshot.connected.isEmpty }
+        d.sup.shutdown()
+        d = Daemon(linux, supervisor())
+        XCTAssertEqual(d.status()?.state, "paused")
+        XCTAssertTrue(d.connector.handle(ControlRequest(command: "connect-start", name: m.uuidString)).ok)
+        waitUntil(10, "started") { !incoming.snapshot.connected.isEmpty }
+
+        // Revoked: it stops for good, and says why.
+        try incoming.revoke(c)
+        waitUntil(10, "refused") { d.status()?.state == "failed" }
+        XCTAssertEqual(d.status()?.problem, Wording.macRefusedKey)
+        try Pairing(directory: linux).forget(m)
+        d.connector.reload()
+        XCTAssertNil(d.status())
+        d.sup.shutdown()
+    }
+
+    /// A Mac that says more than it may.
+    func testNewsFromTheMacCannotAddServices() throws {
+        let mine: [ConnectFile.ApprovedService] = [.init(service: .ssh, localPort: 2223)]
+        func after(_ s: String) -> [ConnectFile.ApprovedService]? { ConnectorMessage.news(s).map { Connector.merge(mine, $0) } }
+        XCTAssertEqual(after(#"{"services":[{"name":"SSH","host":"127.0.0.1","port":22,"at":3000},{"name":"NAS","host":"192.168.1.9","port":445,"at":3001}]}"#),
+                       [.init(service: .ssh, localPort: 3000)])
+        XCTAssertEqual(after(#"{"services":[{"name":"SSH","host":"192.168.1.9","port":22,"at":3000}]}"#), [.init(service: .ssh, localPort: 0)])
+        for bad in ["", "{}", "[]", #"{"services":[{"name":"SSH","host":"127.0.0.1","port":22,"at":22}]}"#,
+                    #"{"services":[{"name":"SSH","host":"-oX","port":22,"at":3000}]}"#, #"{"services":[{"name":"SSH","host":"127.0.0.1","port":22,"at":70000}]}"#] {
+            XCTAssertNil(after(bad), bad)
+        }
+    }
+
     // MARK: It fails safely
 
     func testAnInvitationWorksOnceAndOnlyWhileOpen() throws {
@@ -372,7 +470,7 @@ final class PairingEndToEndTests: XCTestCase {
         // The Mac never replaces one by itself.
         XCTAssertEqual(incoming.snapshot.computers.count, 2)
         try p.forget(second.id)
-        XCTAssertEqual(files(linux), ["connect", "connect.json"])
+        XCTAssertEqual(files(linux), ["connect", "connect.json", "connect.json.lock"])
     }
 
     func testNothingStartsWhenItIsOffOrTheKeychainIsLocked() throws {

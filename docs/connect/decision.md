@@ -238,9 +238,17 @@ sequenceDiagram
 2. The receiver checks the key, then each address and port against what the
    owner approved for that key. Anything else is refused, and `ssh` stops
    (`ExitOnForwardFailure=yes`).
-3. Over the same connection, a small versioned message reports the service
-   names and gets back any changed ports. It costs no login. It is built with
-   the connector (stage D). Until then, changing a port means pairing again.
+3. Over the same connection, the connector says what it offers, and the
+   receiver answers which services are approved and on which ports, again
+   each time that changes. It costs no login. The connector's `ssh` runs the
+   command `tunnels-connect-services <offer>` for it. The receiver allows that
+   one command once per connection and starts no program for it.
+   - The news can only move or withdraw a service that the connector offers
+     itself. Anything else in it is ignored, so a taken-over Mac can't reach
+     more of the Linux computer.
+   - A service offered later opens nothing until the Mac's owner allows it. A
+     "no" is remembered, so it isn't asked again.
+   - A changed port means one new login.
 4. The receiver opens one test connection per service. For SSH it waits for the
    server's greeting. Only then does the app say **Available**.
 5. A port that any program already listens on is refused, also when that

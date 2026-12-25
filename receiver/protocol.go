@@ -75,14 +75,16 @@ type command struct {
 type deviceEntry struct {
 	ID  string `json:"id"`
 	Key string `json:"key"`
-	// The ports on 127.0.0.1 that the owner approved for it.
-	Ports []int `json:"ports,omitempty"`
+	// What the owner approved for it: each service it offers, and the port
+	// on 127.0.0.1 here that leads to it.
+	Services []approvedService `json:"services,omitempty"`
 }
 
 // device is a computer that may connect.
 type device struct {
-	id    string
-	ports map[uint16]bool
+	id       string
+	ports    map[uint16]bool
+	services []approvedService
 }
 
 // readCommand reads one line. An unknown field or command is an error: a
@@ -134,7 +136,7 @@ func parseDevices(list []deviceEntry) (map[string]device, error) {
 	if len(list) > maxDevices {
 		return nil, errors.New("too many devices")
 	}
-	keys, ids, taken := map[string]device{}, map[string]bool{}, map[int]bool{}
+	keys, ids, taken := map[string]device{}, map[string]bool{}, map[uint16]bool{}
 	for _, d := range list {
 		if d.ID == "" || len(d.ID) > 64 {
 			return nil, errors.New("a device has no usable id")
@@ -147,24 +149,26 @@ func parseDevices(list []deviceEntry) (map[string]device, error) {
 		if keys[wire].id != "" || ids[d.ID] {
 			return nil, errors.New("a device is listed twice")
 		}
-		if len(d.Ports) > maxServices {
-			return nil, errors.New("too many ports")
-		}
+		var services []service
 		ports := map[uint16]bool{}
-		for _, p := range d.Ports {
-			if p < 1024 || p > 65535 || taken[p] {
+		for _, v := range d.Services {
+			if v.At < 1024 || taken[v.At] {
 				return nil, errors.New("a port is wrong or listed twice")
 			}
-			taken[p], ports[uint16(p)] = true, true
+			taken[v.At], ports[v.At] = true, true
+			services = append(services, v.service)
 		}
-		keys[wire], ids[d.ID] = device{d.ID, ports}, true
+		if err := checkServices(services); err != nil {
+			return nil, err
+		}
+		keys[wire], ids[d.ID] = device{d.ID, ports, d.Services}, true
 	}
 	return keys, nil
 }
 
 // An event for the app. It holds public keys and fingerprints only. Name,
-// System and Services in a pairing event are the other computer's own words,
-// from one that showed the token; nothing else here is.
+// System and Services are the other computer's own words, from one that
+// showed the token or that is approved; nothing else here is.
 type event struct {
 	Event string `json:"event"`
 	// listening
@@ -184,7 +188,7 @@ type event struct {
 	Port   uint16 `json:"port,omitempty"`
 	State  string `json:"state,omitempty"`
 	Speaks string `json:"speaks,omitempty"`
-	// pairing, paired and pairing-ended
+	// pairing, paired and pairing-ended. Services also in offer.
 	Request  uint64    `json:"request,omitempty"`
 	Key      string    `json:"key,omitempty"`
 	Name     string    `json:"name,omitempty"`

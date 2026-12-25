@@ -8,9 +8,10 @@
   [Not tested](#not-tested). Reported to the owner.
 - **Gate 3, pairing and authorization:** passed on 25 December 2026, with the
   gaps under [Open after stage B](#open-after-stage-b).
-- **Gate 4, forwarding:** stage C is built and passes on Linux. The Mac checks
-  are still to be done.
-- **Production code:** stages A to C, on the local branch `claude/tunnels-connect`.
+- **Gate 4, forwarding:** passed on 25 December 2026, on Linux and the Mac, with
+  the gaps under [Open after stage C](#open-after-stage-c).
+- **Stage D, Linux connector:** built, passes on Linux.
+- **Production code:** stages A to D, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
 ## Baseline (2026-12-25)
@@ -195,14 +196,63 @@ On Linux, with the real receiver, `ssh` and `sshd`:
 | Connector that never answers, more than 32 connections | The visitor is let go in time, and what is over the limit is refused |
 | Memory | 6 MB when idle, 12 MB at most in the runs above |
 
+On the Mac (macOS 27.2, Apple silicon, commit `634a2c1`):
+
+| Check | Result |
+| --- | --- |
+| The receiver's own tests with the race detector, twice | 90 passes, none failed or skipped |
+| Swift tests, with the sandboxed bundle | 487 run, 475 passed, 0 failed, 12 skipped (they need `/proc`, a test `sshd` or a newer `bash`) |
+| Port used by another program on `0.0.0.0`, `[::]` (both kinds) or `127.0.0.1` | Refused each time, and that program kept its visitors |
+| Listening address, with `lsof` | `127.0.0.1` only |
+
+**Gate 4 passed**, on both systems. SSH from the Mac into Omarchy itself has
+not been reported yet.
+
 ### Open after stage C
 
-- Not run on the Mac yet. The check for a port used on all addresses matters
-  most there.
 - A connection that is cut off looks to the visitor like one that ended, as
   with `ssh` itself. SSH and TLS notice; plain protocols may not.
 - Programs that connect to `localhost` try the IPv6 address `::1` first, where
   another local program could listen. Tunnels shows `127.0.0.1` for this reason.
+
+## Stage D results (2026-12-25)
+
+`tunnelsd` keeps the connections to paired Macs with the supervisor that runs
+the other tunnels, so they share its login limit, waits and clean-up. New
+commands: `tunnels connect status`, `services`, `start`, `stop`, `logs`.
+
+On Linux, with the real `tunnelsd`, `tunnels`, `ssh` and receiver:
+
+| Check | Result |
+| --- | --- |
+| Swift tests | 491 run, 1 failed: it expected the older words for a refused key. Corrected; its class and the three others about Connect then passed. |
+| The receiver's own tests | Pass with the race detector and against OpenSSH 10.2 |
+| Altered offers, 20 s | 327,739 tries, no crash |
+| Pairing, then the background service connects | Reached after 0.1 s |
+| The Mac's owner picks another port | Reached there after 0.1 s, no new pairing |
+| A service offered later | Nothing opens until it is allowed |
+| News that names a service not offered here | Ignored |
+| `tunnelsd` killed | No `ssh` left behind; reached 0.2 s after it starts again |
+| Receiver killed | Reached again after 5 s |
+| `stop`, then a restart of the service | Stays stopped until `start` |
+| `tunnelsd` and `ssh` frozen, as in a suspended computer | The receiver lets go after 45 s and the port closes; reached 6 s after waking |
+| Revoked on the Mac | Stops after two refused logins and says to pair again |
+| Forgotten | No key left. The invitation is in no file and no log. |
+| A connected computer that stops reading | The app is still answered, and revoking takes effect within 1 s |
+| Package | The `.deb` and the download build with the same files as before; the `.deb` installs, runs and is removed on Ubuntu 26.04 |
+The first run of the Go tests failed once in a new test: the test itself threw
+away an event that came early. It was replaced by a stricter one.
+
+### Open after stage D
+
+- The login that `tunnels connect pair` makes is not in `tunnelsd`'s count. It
+  needs a person and a new invitation each time.
+- A port changed more than about 10 times in 10 minutes waits for the login
+  limit.
+- Freezing the processes stands in for a real suspended VM, which is part of
+  the Omarchy acceptance.
+- The real systemd service was not run, only `tunnelsd` itself.
+- The Linux window has no page for this yet (stage E).
 
 ## Not tested
 

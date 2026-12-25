@@ -58,7 +58,8 @@ public struct Pairing {
     /// owner's turn. Blocks until it is over: at most about ten minutes.
     public func pair(with i: Invitation, name: String, services: [ConnectService],
                      onWaiting: @escaping (_ fingerprint: String) -> Void) throws -> ConnectFile.PairedMac {
-        guard ConnectService.isLabel(name, max: 64), services.count <= ConnectService.most, services.allSatisfy(\.isValid) else {
+        guard ConnectService.isLabel(name, max: 64), services.count <= ConnectService.most, services.allSatisfy(\.isValid),
+              Set(services).count == services.count else {
             throw Problem.notUnderstood
         }
         clean(try store.load())
@@ -97,25 +98,29 @@ public struct Pairing {
                     pairedAt: Date(timeIntervalSince1970: Date().timeIntervalSince1970.rounded(.down)),
                     services: zip(services, ports).map { .init(service: $0, localPort: $1) })
                 approved = mac
-                // Read again: the wait may have been long.
-                let before = try store.load()
-                var file = before
-                // The new pairing takes the place of an older one with the
-                // same Mac.
-                file.macs.removeAll { $0.hostKey == mac.hostKey }
-                file.macs.append(mac)
                 // Written before the Mac hears that it is, and taken back
-                // below if the Mac does not confirm.
-                guard file.isValid else { throw Problem.notUnderstood }
-                do { try store.save(file) } catch { throw Problem.notSaved }
+                // below if the Mac does not confirm. The new pairing takes
+                // the place of an older one with the same Mac.
+                var old: [ConnectFile.PairedMac] = [], valid = true
+                do {
+                    try store.change { f in
+                        old = f.macs.filter { $0.hostKey == mac.hostKey }
+                        f.macs.removeAll { $0.hostKey == mac.hostKey }
+                        f.macs.append(mac)
+                        valid = f.isValid
+                    }
+                } catch { throw valid ? Problem.notSaved : Problem.notUnderstood }
                 kept = true
                 guard child.send(Data("saved\n".utf8)), case .line(let last?) = talk.next(),
                       (try? JSONDecoder().decode(Reply.self, from: last))?.status == "done" else {
                     kept = false
-                    try? store.save(before)
+                    _ = try? store.change { f in
+                        f.macs.removeAll { $0.id == id }
+                        f.macs += old
+                    }
                     throw Problem.interrupted
                 }
-                clean(file)
+                old.forEach { removeFiles($0.id) }
                 return mac
             default:
                 throw Problem.notUnderstood
@@ -123,12 +128,22 @@ public struct Pairing {
         }
     }
 
+    /// What this computer offers to a paired Mac from now on. A service that
+    /// stays keeps its port there; a new one waits for the Mac's owner.
+    public func offer(_ services: [ConnectService], to id: UUID) throws {
+        guard services.count <= ConnectService.most, services.allSatisfy(\.isValid), Set(services).count == services.count,
+              Set(services.map { $0.name.lowercased() }).count == services.count else { throw Problem.notUnderstood }
+        try store.change { f in
+            guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
+            f.macs[i].services = services.map { s in f.macs[i].services.first { $0.service == s } ?? .init(service: s, localPort: 0) }
+        }
+    }
+
     /// Removes a pairing and its key from this computer. The Mac still lists
     /// this computer until its owner revokes it, but the key is gone.
     public func forget(_ id: UUID) throws {
-        var file = try store.load()
-        file.macs.removeAll { $0.id == id }
-        do { try store.save(file) } catch { throw Problem.notSaved }
+        _ = try store.load() // its own error, if it can't be read
+        do { try store.change { $0.macs.removeAll { $0.id == id } } } catch { throw Problem.notSaved }
         removeFiles(id)
     }
 
@@ -142,6 +157,8 @@ public struct Pairing {
                                    targetHost: $0.service.host, targetPort: $0.service.port)
                        })
         t.receiver = try ReceiverPin.write(id: m.id, hostKey: m.hostKey, in: directory)
+        t.receiverCommand = ConnectorMessage.command(offering: m.services.map(\.service))
+        t.paused = m.stopped == true
         return t
     }
 

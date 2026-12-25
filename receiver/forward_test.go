@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
 	"crypto/sha256"
 	"encoding/base64"
@@ -11,6 +12,7 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -31,7 +33,11 @@ func freePorts(t *testing.T, n int) []int {
 }
 
 func entry(id, key string, ports ...int) string {
-	return fmt.Sprintf(`{"id":%q,"key":%q,"ports":[%s]}`, id, key, strings.Trim(strings.ReplaceAll(fmt.Sprint(ports), " ", ","), "[]"))
+	var l []string
+	for i, p := range ports {
+		l = append(l, fmt.Sprintf(`{"name":"S%d","host":"127.0.0.1","port":%d,"at":%d}`, i, i+1, p))
+	}
+	return fmt.Sprintf(`{"id":%q,"key":%q,"services":[%s]}`, id, key, strings.Join(l, ","))
 }
 
 func (a *app) list(entries ...string) {
@@ -402,17 +408,18 @@ func TestDevicePortsAreChecked(t *testing.T) {
 	_, k1, _ := newKey(t)
 	_, k2, _ := newKey(t)
 	for name, l := range map[string]string{
-		"twice":         entry("a", k1, 2223, 2223),
-		"two computers": entry("a", k1, 2223) + "," + entry("b", k2, 2223),
-		"low":           entry("a", k1, 22),
-		"zero":          entry("a", k1, 0),
-		"too high":      entry("a", k1, 70000),
-		"negative":      entry("a", k1, -1),
-		"too many":      entry("a", k1, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017),
+		"twice":           entry("a", k1, 2223, 2223),
+		"two computers":   entry("a", k1, 2223) + "," + entry("b", k2, 2223),
+		"a wrong service": strings.Replace(entry("a", k1, 2223), "127.0.0.1", "-oX=y", 1),
+		"low":             entry("a", k1, 22),
+		"zero":            entry("a", k1, 0),
+		"too high":        entry("a", k1, 70000),
+		"negative":        entry("a", k1, -1),
+		"too many":        entry("a", k1, 2001, 2002, 2003, 2004, 2005, 2006, 2007, 2008, 2009, 2010, 2011, 2012, 2013, 2014, 2015, 2016, 2017),
 	} {
 		a := ready(t, quick())
 		a.send(`{"command":"devices","devices":[` + l + `]}`)
-		if e := a.next("failed"); e.Reason != "bad-devices" {
+		if e := a.next("failed"); !strings.HasPrefix(e.Reason, "bad-") {
 			t.Errorf("%s: %+v", name, e)
 		}
 	}
@@ -492,4 +499,130 @@ func TestForwardingWithRealSSH(t *testing.T) {
 		t.Error(out)
 	}
 	soon(t, "closed", func() bool { return closed(p[0]) })
+}
+
+func coded(json string) string {
+	return servicesCommand + " " + base64.StdEncoding.EncodeToString([]byte(json))
+}
+
+func TestServicesAreOfferedAndTold(t *testing.T) {
+	p := freePorts(t, 2)
+	a, c, pub := shared(t, quick(), p[0])
+	s, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, _ := s.StdoutPipe()
+	if err := s.Start(coded(`{"version":1,"services":[{"name":"Web","host":"127.0.0.1","port":3000}]}`)); err != nil {
+		t.Fatal(err)
+	}
+	if e := a.next("offer"); len(e.Services) != 1 || e.Services[0] != (service{"Web", "127.0.0.1", 3000}) || e.Device != "device-1" {
+		t.Errorf("%+v", e)
+	}
+	r := bufio.NewReader(out)
+	hear := func(want string) {
+		t.Helper()
+		if l, err := r.ReadString('\n'); err != nil || l != want+"\n" {
+			t.Errorf("got %q %v, want %s", l, err, want)
+		}
+	}
+	hear(fmt.Sprintf(`{"services":[{"name":"S0","host":"127.0.0.1","port":1,"at":%d}]}`, p[0]))
+	a.list(entry("device-1", pub, p[1]))
+	hear(fmt.Sprintf(`{"services":[{"name":"S0","host":"127.0.0.1","port":1,"at":%d}]}`, p[1]))
+	a.list(entry("device-1", pub))
+	hear(`{"services":[]}`)
+	if _, err := c.NewSession(); err == nil {
+		t.Error("a second session")
+	}
+	a.list()
+	if _, err := r.ReadString('\n'); err == nil {
+		t.Error("told after revoking")
+	}
+}
+
+// deaf is a connection whose computer stops reading.
+type deaf struct {
+	net.Conn
+	on   atomic.Bool
+	over chan struct{}
+}
+
+func (d *deaf) Read(b []byte) (int, error) {
+	if d.on.Load() {
+		<-d.over
+	}
+	return d.Conn.Read(b)
+}
+
+func TestAComputerThatDoesNotReadItsNews(t *testing.T) {
+	k, pub, _ := newKey(t)
+	lim := quick()
+	lim.aliveEvery = time.Minute // or it ends for not answering
+	a := ready(t, lim, pub)
+	raw, err := net.Dial("tcp", a.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := &deaf{Conn: raw, over: make(chan struct{})}
+	defer raw.Close()
+	defer close(d.over)
+	conn, chans, reqs, err := ssh.NewClientConn(d, "", &ssh.ClientConfig{User: connectUser, Auth: []ssh.AuthMethod{ssh.PublicKeys(k)},
+		HostKeyCallback: ssh.FixedHostKey(a.host), Timeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	c := ssh.NewClient(conn, chans, reqs)
+	a.next("connected")
+	ch, _, err := c.OpenChannel("session", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ok, err := ch.SendRequest("exec", true, ssh.Marshal(struct{ C string }{coded(`{"version":1,"services":[]}`)})); !ok || err != nil {
+		t.Fatal(ok, err)
+	}
+	a.next("offer")
+	d.on.Store(true)
+	// Much more than the network holds for it: the app is still answered.
+	at := time.Now()
+	for i := range 3000 {
+		ports := make([]int, maxServices)
+		for n := range ports {
+			ports[n] = 3000 + n + i%2*100
+		}
+		a.list(entry("device-1", pub, ports...))
+	}
+	if d := time.Since(at); d > 20*time.Second {
+		t.Error("slow", d)
+	}
+	// The end can be reported just before the list is acknowledged.
+	a.send(`{"command":"devices","devices":[]}`)
+	at = time.Now()
+	if e := a.until("disconnected"); e.Reason != "revoked" || time.Since(at) > time.Second {
+		t.Errorf("%+v %v", e, time.Since(at))
+	}
+}
+
+func FuzzOffer(f *testing.F) {
+	f.Add(coded(`{"version":1,"services":[{"name":"SSH","host":"127.0.0.1","port":22}]}`))
+	f.Fuzz(func(t *testing.T, s string) {
+		for _, c := range []string{s, coded(s)} {
+			if l, err := readOffer(c); err == nil && checkServices(l) != nil {
+				t.Error("accepted", c)
+			}
+		}
+	})
+}
+
+func TestStrangeOffers(t *testing.T) {
+	good := `{"version":1,"services":[]}`
+	for _, c := range []string{"", servicesCommand, coded(""), coded(`{}`), coded(`{"version":2,"services":[]}`), coded(good + good),
+		coded(`{"version":1,"services":[],"x":1}`), coded(`{"version":1,"services":[{"name":"a\u001b","host":"127.0.0.1","port":1}]}`),
+		coded(`{"version":1,"services":[{"name":"a","host":"-x","port":1}]}`), coded(good) + " ", coded(good) + ";sh", "sh -c id", pairCommand} {
+		if _, err := readOffer(c); err == nil {
+			t.Errorf("accepted %q", c)
+		}
+	}
+	if _, err := readOffer(coded(good)); err != nil {
+		t.Error(err)
+	}
 }

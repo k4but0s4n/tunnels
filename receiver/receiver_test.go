@@ -263,9 +263,23 @@ func TestNothingIsGrantedAfterLogin(t *testing.T) {
 	a := ready(t, quick(), pub)
 	c := a.connect(k)
 	a.next("connected")
-	for _, kind := range []string{"session", "direct-tcpip", "direct-streamlocal@openssh.com", "forwarded-tcpip", "x11", "auth-agent@openssh.com", "tun@openssh.com"} {
+	for _, kind := range []string{"direct-tcpip", "direct-streamlocal@openssh.com", "forwarded-tcpip", "x11", "auth-agent@openssh.com", "tun@openssh.com"} {
 		if _, _, err := c.OpenChannel(kind, nil); err == nil {
 			t.Error("channel opened:", kind)
+		}
+	}
+	s, err := c.NewSession()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s.RequestPty("xterm", 1, 1, nil) == nil || s.Shell() == nil || s.Setenv("A", "b") == nil {
+		t.Error("a shell")
+	}
+	for _, x := range []string{"id", "", servicesCommand + " id", pairCommand} {
+		if s, err := c.NewSession(); err == nil {
+			if s.Run(x) == nil {
+				t.Error("ran", x)
+			}
 		}
 	}
 	for _, kind := range []string{"tcpip-forward", "streamlocal-forward@openssh.com", "hostkeys-prove-00@openssh.com"} {

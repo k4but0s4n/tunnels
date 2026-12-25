@@ -13,6 +13,12 @@ public final class Incoming {
         /// Each connected computer's ports here, as the receiver last said.
         /// One that is approved and missing wasn't asked for.
         public var services: [UUID: [Int: ReceiverEvent.ServiceState]] = [:]
+        /// What each connected computer offers, as it says itself.
+        public var offers: [UUID: [ConnectService]] = [:]
+        /// Offers nobody has answered yet.
+        public func waiting(_ c: ConnectFile.PairedComputer) -> [ConnectService] {
+            (offers[c.id] ?? []).filter { o in !c.services.contains { $0.service == o } && !(c.refused ?? []).contains(o) }
+        }
         /// An invitation is open until then.
         public var invitedUntil: Date?
         /// A computer waits for the owner's answer.
@@ -175,6 +181,7 @@ public final class Incoming {
         now.receiver = .off
         now.connected = []
         now.services = [:]
+        now.offers = [:]
     }
 
     // MARK: Pairing
@@ -220,7 +227,8 @@ public final class Incoming {
             guard ConnectService.isLabel(name, max: 64) else { throw Problem.badName }
             let c = ConnectFile.PairedComputer(
                 id: UUID(), name: name, key: r.key, fingerprint: r.fingerprint, system: r.system, pairedAt: Self.seconds(Date()),
-                services: zip(r.services, ports).filter { $0.1 != 0 }.map { .init(service: $0.0, localPort: $0.1) })
+                services: zip(r.services, ports).filter { $0.1 != 0 }.map { .init(service: $0.0, localPort: $0.1) },
+                refused: ports.contains(0) ? zip(r.services, ports).filter { $0.1 == 0 }.map(\.0) : nil)
             var after = file
             after.incoming.computers.append(c)
             guard after.isValid else { throw Problem.badPorts }
@@ -248,6 +256,7 @@ public final class Incoming {
             receiver.setDevices(devices)
             now.connected.remove(id)
             now.services[id] = nil
+            now.offers[id] = nil
             now.computers = file.incoming.computers
             note(.revoked, c.name, fingerprint: c.fingerprint)
             defer { tell() }
@@ -256,6 +265,48 @@ public final class Incoming {
                 now.problem = Wording.revokeNotSaved(c.name)
                 throw Problem.notSaved
             }
+        }
+    }
+
+    /// Allows a service, or gives an allowed one another port here. With 0 it
+    /// is no longer allowed, and what goes through it ends at once. The other
+    /// computer hears of it over its connection.
+    public func allow(_ service: ConnectService, of id: UUID, at port: Int) throws {
+        try sync {
+            guard let c = file.incoming.computers.first(where: { $0.id == id }) else { throw Problem.notFound }
+            guard c.services.contains(where: { $0.service == service }) || now.offers[id]?.contains(service) == true else { throw Problem.notFound }
+            var after = file
+            let i = after.incoming.computers.firstIndex { $0.id == id }!
+            var list = after.incoming.computers[i].services, no = after.incoming.computers[i].refused ?? []
+            no.removeAll { $0 == service }
+            if port == 0 {
+                list.removeAll { $0.service == service }
+                no.append(service)
+                // Only as many as one offer can have: the oldest go.
+                no.removeFirst(max(0, no.count - ConnectService.most))
+            } else if let s = list.firstIndex(where: { $0.service == service }) {
+                list[s].localPort = port
+            } else {
+                list.append(.init(service: service, localPort: port))
+            }
+            after.incoming.computers[i].services = list
+            after.incoming.computers[i].refused = no.isEmpty ? nil : no
+            guard after.isValid else { throw Problem.badPorts }
+            if port == 0 {
+                // Taking away comes first, as with revoking.
+                file = after
+                now.computers = after.incoming.computers
+                receiver.setDevices(devices)
+            }
+            defer { tell() }
+            do { try save(after) } catch {
+                if port == 0 { now.problem = Wording.revokeNotSaved("\(service.name) on \(c.name)") }
+                throw error
+            }
+            file = after
+            now.computers = after.incoming.computers
+            if port != 0 { receiver.setDevices(devices) }
+            note(port == 0 ? .serviceRefused : .serviceAllowed, c.name, service: service.name, port: port == 0 ? nil : port)
         }
     }
 
@@ -274,7 +325,7 @@ public final class Incoming {
 
     private var devices: [ReceiverSettings.Device] {
         (file.incoming.computers + (approving.map { [$0.computer] } ?? [])).map {
-            .init(id: $0.id.uuidString, key: $0.key, ports: $0.services.map(\.localPort))
+            .init(id: $0.id.uuidString, key: $0.key, services: $0.services.map(ReceiverSettings.ApprovedService.init))
         }
     }
 
@@ -285,6 +336,7 @@ public final class Incoming {
             // The invitation was in the receiver's memory only.
             now.connected = []
             now.services = [:]
+            now.offers = [:]
             unconfirmed = 0
             dropPairing()
         }
@@ -340,9 +392,13 @@ public final class Incoming {
             if !receiver.sessions.values.contains(where: { $0.device == device }) {
                 now.connected.remove(file.incoming.computers[i].id)
                 now.services[file.incoming.computers[i].id] = nil
+                now.offers[file.incoming.computers[i].id] = nil
             }
             seen(i)
             note(.disconnected, file.incoming.computers[i].name, reason: reason)
+        case .offer(let device, let session, let services):
+            guard let i = index(device), receiver.sessions[session] != nil else { break }
+            now.offers[file.incoming.computers[i].id] = services
         case .service(let device, let session, let port, let state):
             guard let i = index(device), file.incoming.computers[i].services.contains(where: { $0.localPort == port }) else { break }
             // Said even when the session has ended: ssh ends it because of
@@ -396,8 +452,10 @@ public final class Incoming {
         do { try store.save(f) } catch { throw Problem.notSaved }
     }
 
-    private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil, port: Int? = nil) {
-        log.add(ConnectActivity(date: Date(), kind: k, computer: computer, reason: reason, fingerprint: fingerprint, from: from, port: port))
+    private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil,
+                      service: String? = nil, port: Int? = nil) {
+        log.add(ConnectActivity(date: Date(), kind: k, computer: computer, reason: reason, fingerprint: fingerprint, from: from, port: port,
+                                service: service))
         saveLogSoon()
     }
 
