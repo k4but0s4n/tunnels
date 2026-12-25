@@ -85,7 +85,11 @@ jobs:
   # installed and opened on a virtual screen on the systems it supports. The
   # pictures it takes are kept with the run.
   window:
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-latest, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -98,6 +102,8 @@ jobs:
       - name: Open it
         run: scripts/test-app-linux.sh ubuntu:24.04 ubuntu:26.04 debian:13
       - name: Install the download on Arch, and open it
+        # Arch's own image is x86_64 only.
+        if: matrix.runner == 'ubuntu-latest'
         run: |
           docker run --rm -v "$PWD/build":/pkg archlinux:base bash -ec '
             pacman -Syu --noconfirm --needed gtk4 libadwaita vte4 libsecret openssh xorg-server-xvfb xdotool imagemagick ttf-dejavu >/dev/null
@@ -114,5 +120,5 @@ jobs:
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: window-pictures
+          name: window-pictures-${{ matrix.runner }}
           path: build/shots
