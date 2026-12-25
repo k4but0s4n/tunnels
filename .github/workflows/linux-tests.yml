@@ -55,6 +55,7 @@ jobs:
         run: |
           bash -n linux/install.sh
           shellcheck -S warning linux/install.sh linux/get.sh scripts/build-linux.sh scripts/package-linux.sh \
+            scripts/build-app-linux.sh scripts/test-app-linux.sh \
             scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh scripts/sign-apt.sh \
             scripts/apt-site.sh scripts/apt-verify.sh scripts/test-apt.sh scripts/try-apt.sh
 
@@ -79,3 +80,25 @@ jobs:
           docker run --rm -v "$PWD/build":/pkg:ro archlinux:base sh -ec '
             tar -xzf /pkg/*.tar.gz -C /tmp
             /tmp/tunnels-*/bin/tunnels --version; /tmp/tunnels-*/bin/tunnelsd --version'
+
+  # The window (tunnels-app): built and packaged as a release does it, then
+  # installed and opened on a virtual screen on the systems it supports. The
+  # pictures it takes are kept with the run.
+  window:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build the packages
+        run: |
+          docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 bash -c '
+            apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl >/dev/null
+            scripts/build-linux.sh && PATH="$(scripts/get-nfpm.sh):$PATH" scripts/package-linux.sh'
+          scripts/build-app-linux.sh --docker
+      - name: Open it
+        run: scripts/test-app-linux.sh ubuntu:24.04 ubuntu:26.04 debian:13
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: window-pictures
+          path: build/shots

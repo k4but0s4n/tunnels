@@ -1,0 +1,43 @@
+# The window's .deb, `tunnels-app` (Ubuntu 24.04, Debian 13 and newer), made by
+# scripts/build-app-linux.sh, which fills in the ${…} values. It is a package
+# of its own because a server has no use for GTK. It needs a `tunnels` at least
+# as new, because the window asks its service for everything.
+name: tunnels-app
+arch: ${PKG_ARCH}
+platform: linux
+version: ${VERSION}
+release: 1
+section: net
+priority: optional
+maintainer: kabutosan <271223604+k4but0s4n@users.noreply.github.com>
+vendor: Tunnels
+homepage: https://github.com/k4but0s4n/tunnels
+license: MIT
+description: |-
+  The Tunnels window: SSH tunnels and terminal sessions.
+  Shows and edits the tunnels that the `tunnels` service keeps up, and opens
+  terminal sessions on your servers with split view, find, themes, snippets
+  and command marks. Tunnels and sessions share one login limit per server.
+
+contents:
+  - src: ${SRC}/bin/tunnels-app
+    dst: /usr/bin/tunnels-app
+    file_info: { mode: 0755 }
+  - src: ${SRC}/share
+    dst: /usr/share
+    type: tree
+  - src: ${SRC}/LICENSE
+    dst: /usr/share/doc/tunnels-app/copyright
+    file_info: { mode: 0644 }
+
+overrides:
+  deb:
+    depends:
+      - tunnels (>= ${VERSION})
+      - libadwaita-1-0 (>= 1.5)
+      - libgtk-4-1 (>= 4.14)
+      - libvte-2.91-gtk4-0 (>= 0.76)
+      - libsecret-1-0
+      - libc6 (>= 2.39)
+      - libstdc++6
+    recommends: [gnome-keyring | kwalletmanager | keepassxc, libnotify-bin, xdg-utils]

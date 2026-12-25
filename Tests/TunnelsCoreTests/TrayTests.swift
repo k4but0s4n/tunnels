@@ -80,6 +80,9 @@ final class TrayMenuTests: XCTestCase {
         XCTAssertEqual(m.items[2].children.map(\.label), ["Pause", "Open http://localhost:8080/", "Open a shell on the server"])
         XCTAssertEqual(m.items[4].children.map(\.label), ["Reconnect", "Open Tunnels to fix it"])
         XCTAssertEqual(m.items[4].children[0].action, .reconnect(list[2].id))
+        // With the window installed, the menu opens it, at the tunnel that failed.
+        XCTAssertEqual(m.items[4].children[1].action, .openUI(list[2].id))
+        XCTAssertEqual(Array(TrayMenu.make(list, window: true).items.map(\.label).suffix(2)), ["Open Tunnels", "Quit"])
         // Every id is different, so a click finds the right item.
         func ids(_ i: [TrayMenu.Item]) -> [Int32] { i.flatMap { [$0.id] + ids($0.children) } }
         XCTAssertEqual(Set(ids(m.items)).count, ids(m.items).count)

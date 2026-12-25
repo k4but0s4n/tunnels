@@ -12,7 +12,7 @@ func runTray(_ args: [String]) -> Never {
     do { bus = try DBusConnection.session() } catch { fail("\(error)") }
     let work = DispatchQueue(label: "tray")
     let tray = TrayIcon(bus: bus) { action in work.async { trayAction(action) } }
-    tray.update(TrayMenu.make(ask(ControlRequest(command: "list"))?.tunnels))
+    tray.update(TrayMenu.make(ask(ControlRequest(command: "list"))?.tunnels, window: LinuxWindow.program != nil))
     do {
         try tray.start()
     } catch {
@@ -27,7 +27,7 @@ func runTray(_ args: [String]) -> Never {
     signal(SIGINT) { _ in exit(0) }
     if !args.contains("--quiet") { print("Tunnels is in the tray. Ctrl-C or Quit in its menu closes it; your tunnels keep running.") }
     while true {
-        tray.update(TrayMenu.make(ask(ControlRequest(command: "list"))?.tunnels))
+        tray.update(TrayMenu.make(ask(ControlRequest(command: "list"))?.tunnels, window: LinuxWindow.program != nil))
         Thread.sleep(forTimeInterval: 2)
     }
     #endif
@@ -43,7 +43,11 @@ private func trayAction(_ a: TrayMenu.Action) {
     case .openURL(let u):
         if let opener = Spawn.which("xdg-open") { detach(opener, [u]) }
     case .shell(let id): inTerminal(selfPath() + " ssh " + id.uuidString + " || { printf 'Press Enter to close.'; read _; }")
-    case .openUI: inTerminal(selfPath() + " ui")
+    case .openUI(let id):
+        #if os(Linux)
+        if LinuxWindow.open(id?.uuidString) { return }
+        #endif
+        inTerminal(selfPath() + " ui" + (id.map { " --select " + $0.uuidString } ?? ""))
     case .share:
         let me = selfPath()
         inTerminal("""

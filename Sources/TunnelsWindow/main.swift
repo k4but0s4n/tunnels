@@ -39,6 +39,10 @@ let commandLine: @convention(c) (gpointer?, UnsafeMutablePointer<GApplicationCom
 }
 g_signal_connect_data(gtkApp, "command-line", unsafeBitCast(commandLine, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
 
+/// The desktop opens it over D-Bus, as `gtk-launch` and a notification do.
+let activate: @convention(c) (gpointer?, gpointer?) -> Void = { _, _ in openApp(nil) }
+g_signal_connect_data(gtkApp, "activate", unsafeBitCast(activate, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+
 let showAction: @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> Void = { _, v, _ in openApp(tg_variant_string(v).map { String(cString: $0) }) }
 tg_action(theApp, "show", 1, unsafeBitCast(showAction, to: GCallback.self))
 

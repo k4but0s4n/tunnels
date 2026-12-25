@@ -45,9 +45,16 @@ The [changelog](CHANGELOG.md) has the details.
   on, a change of network, a wrong key against a server with fail2ban, a
   crash and restart.
 
+## Linux, as a full app
+
+- **3.6: the window and the terminal.** Tunnels, hosts, sessions, split view,
+  command marks, snippets and settings, in a window like the Mac's.
+- **4.0: level with the Mac.** Files, Keys, Known servers, the requests that
+  reached a share, approving agents and projects, Open with, shortcuts that
+  work anywhere, and sessions in windows of their own.
+
 ## Later, if people ask
 
-- **The terminal on Linux**, in a window like the Mac's.
 - **Kubernetes:** forwards that come back when a pod restarts.
 - **Translations** by the community.
 - **Security keys:** say plainly when a key is waiting for a touch.

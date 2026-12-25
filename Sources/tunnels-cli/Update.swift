@@ -52,10 +52,10 @@ enum AptRepository {
     }
 
     /// The version of the installed package, without its revision ("-1").
-    static func installed() -> String? {
+    static func installed(_ package: String = "tunnels") -> String? {
         guard let query = Spawn.which("dpkg-query"),
-              let out = Spawn.run(query, ["-W", "-f", "${Version}", "tunnels"]), out.status == 0 else { return nil }
-        return out.stdout.split(separator: "-").first.map(String.init)
+              let out = Spawn.run(query, ["-W", "-f", "${db:Status-Status} ${Version}", package]), out.status == 0, out.stdout.hasPrefix("installed ") else { return nil }
+        return out.stdout.dropFirst("installed ".count).split(separator: "-").first.map(String.init)
     }
 }
 
@@ -67,6 +67,9 @@ func updateAssetName(_ version: String, _ method: InstallMethod) -> String? {
     case .aur, .unknown: return nil
     }
 }
+
+/// The window's package, for a computer that has it.
+func windowAssetName(_ version: String) -> String { "tunnels-app_\(version)-1_\(Arch.deb).deb" }
 
 /// Fetches the latest version, saves what was found, and tells tunnelsd so
 /// the panel and the TUI show it. nil when GitHub could not be reached.
@@ -180,15 +183,18 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         if !(answer.isEmpty || answer == "y" || answer == "yes") { print("Nothing changed."); return 0 }
     }
 
+    // The window is a package of its own, and moves with the service.
+    let window = method == .deb && AptRepository.installed("tunnels-app") != nil
+
     if repository {
         guard let root = asRoot() else {
             return problem("""
             Installing a package needs root, and neither sudo nor pkexec is here. As root, run:
-              apt-get update && apt-get install --only-upgrade tunnels
+              apt-get update && apt-get install --only-upgrade tunnels\(window ? " tunnels-app" : "")
             """)
         }
         // apt checks the repository's signature and the package itself.
-        for step in [["update"], ["install", "--only-upgrade", "-y", "tunnels"]] {
+        for step in [["update"], ["install", "--only-upgrade", "-y", "tunnels"] + (window ? ["tunnels-app"] : [])] {
             let line = root + ["apt-get"] + step
             bold(line.joined(separator: " "))
             guard runAttached("/usr/bin/env", line) == 0 else { return problem("apt stopped (see above). Nothing else changed.") }
@@ -214,33 +220,36 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
 
     let base = env["TUNNELS_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 }
         ?? "https://github.com/\(UpdateCheck.repository)/releases/download/v\(latest)"
-    bold("Downloading \(asset)…")
-    for f in [asset, asset + ".sha256"] {
-        if runAttached(curl, ["-fL", "--progress-bar", "-o", "\(tmp)/\(f)", "\(base)/\(f)"]) != 0 {
-            return problem("The download failed (\(base)/\(f)). Nothing changed.")
+    let assets = [asset] + (window ? [windowAssetName(latest)] : [])
+    for asset in assets {
+        bold("Downloading \(asset)…")
+        for f in [asset, asset + ".sha256"] {
+            if runAttached(curl, ["-fL", "--progress-bar", "-o", "\(tmp)/\(f)", "\(base)/\(f)"]) != 0 {
+                return problem("The download failed (\(base)/\(f)). Nothing changed.")
+            }
         }
-    }
-    guard Spawn.run("/bin/sh", ["-c", "cd \"$0\" && \"$1\" -c --quiet \"$2\" 2>&1", tmp, sha, asset + ".sha256"])?.status == 0 else {
-        return problem("The download's SHA-256 does not match its .sha256 file. Nothing changed.")
-    }
-    print("Checksum OK.")
-    if !UpdateCheck.releaseKey.isEmpty {
-        // The checksum comes from the same place as the download; the
-        // signature is made with a key GitHub never has.
-        guard let keygen = Spawn.which("ssh-keygen") else { return problem("Checking the download's signature needs ssh-keygen (openssh-client).") }
-        guard runAttached(curl, ["-fsSL", "-o", "\(tmp)/\(asset).sig", "\(base)/\(asset).sig"]) == 0 else {
-            return problem("This release isn't signed yet, so it can't be checked. Nothing changed. Try again later.")
+        guard Spawn.run("/bin/sh", ["-c", "cd \"$0\" && \"$1\" -c --quiet \"$2\" 2>&1", tmp, sha, asset + ".sha256"])?.status == 0 else {
+            return problem("The download's SHA-256 does not match its .sha256 file. Nothing changed.")
         }
-        do { try "\(UpdateCheck.releaseSigner) \(UpdateCheck.releaseKey)\n".write(toFile: "\(tmp)/signers", atomically: true, encoding: .utf8) }
-        catch { return problem("Could not check the download's signature. Nothing changed.") }
-        guard Spawn.run("/bin/sh", ["-c", "cd \"$0\" && \"$1\" -Y verify -f signers -I \"$3\" -n \"$4\" -s \"$2.sig\" <\"$2\"", tmp, keygen, asset,
-                                    UpdateCheck.releaseSigner, UpdateCheck.releaseNamespace])?.status == 0 else {
-            return problem("The download's signature is not from Tunnels. Nothing changed.")
+        print("Checksum OK.")
+        if !UpdateCheck.releaseKey.isEmpty {
+            // The checksum comes from the same place as the download; the
+            // signature is made with a key GitHub never has.
+            guard let keygen = Spawn.which("ssh-keygen") else { return problem("Checking the download's signature needs ssh-keygen (openssh-client).") }
+            guard runAttached(curl, ["-fsSL", "-o", "\(tmp)/\(asset).sig", "\(base)/\(asset).sig"]) == 0 else {
+                return problem("This release isn't signed yet, so it can't be checked. Nothing changed. Try again later.")
+            }
+            do { try "\(UpdateCheck.releaseSigner) \(UpdateCheck.releaseKey)\n".write(toFile: "\(tmp)/signers", atomically: true, encoding: .utf8) }
+            catch { return problem("Could not check the download's signature. Nothing changed.") }
+            guard Spawn.run("/bin/sh", ["-c", "cd \"$0\" && \"$1\" -Y verify -f signers -I \"$3\" -n \"$4\" -s \"$2.sig\" <\"$2\"", tmp, keygen, asset,
+                                        UpdateCheck.releaseSigner, UpdateCheck.releaseNamespace])?.status == 0 else {
+                return problem("The download's signature is not from Tunnels. Nothing changed.")
+            }
+            print("Signature OK.")
         }
-        print("Signature OK.")
     }
 
-    let file = "\(tmp)/\(asset)"
+    let file = "\(tmp)/\(asset)", files = assets.map { "\(tmp)/\($0)" }
     switch method {
     case .release(let bindir):
         guard let tar = Spawn.which("tar"), runAttached(tar, ["-xzf", file, "-C", tmp]) == 0 else {
@@ -257,17 +266,17 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
             return problem("install.sh failed (see above). Your earlier version may still be in place.")
         }
     case .deb:
-        let install = Spawn.which("apt-get").map { [$0, "install", "-y", file] } ?? ["dpkg", "-i", file]
+        let install = Spawn.which("apt-get").map { [$0, "install", "-y"] } ?? ["dpkg", "-i"]
         guard let root = asRoot() else {
-            let keep = NSHomeDirectory() + "/" + asset
-            _ = Spawn.run("/bin/cp", [file, keep])
+            let keep = assets.map { NSHomeDirectory() + "/" + $0 }
+            _ = Spawn.run("/bin/cp", files + [NSHomeDirectory()])
             return problem("""
             Installing a package needs root, and neither sudo nor pkexec is here.
-            The checked package is in \(keep). Install it as root with:
-              \(([install[0].split(separator: "/").last.map(String.init) ?? install[0]] + install.dropFirst().dropLast() + [keep]).joined(separator: " "))
+            The checked package is in \(keep.joined(separator: " and ")). Install it as root with:
+              \(([install[0].split(separator: "/").last.map(String.init) ?? install[0]] + install.dropFirst() + keep).joined(separator: " "))
             """)
         }
-        let line = root + install
+        let line = root + install + files
         bold("Installing: \(line.joined(separator: " "))")
         guard runAttached("/usr/bin/env", line) == 0 else {
             return problem("The package manager stopped (see above). Nothing else changed.")
