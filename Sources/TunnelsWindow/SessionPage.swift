@@ -109,6 +109,17 @@ final class SessionPage: Pane {
         let tunnel = s.host.tunnel(in: Service.shared.tunnels)
         let ports = tunnel.map { t in tool("Ports", .ports, "on the server") { showPorts(t) } }
         let several = v.isSplit ? tool("Type in several", .keyboard, "sessions at once") { [self] in chooseTogether() } : nil
+        if w.room == .slim {
+            // One menu instead of a row of buttons.
+            var more: W!
+            more = menuButton(.dots, "What this session can do", .soft) { [self] in
+                (marks ? [.item("The command before", hint: "Ctrl Shift ↑", jump(true)), .item("The command after", hint: "Ctrl Shift ↓", jump(false)), .line] : [])
+                    + [.item("Snippets", hint: "Ctrl Shift S") { [self] in snippets(from: more) }, .item("Split", hint: "Ctrl Shift D", enabled: up && !v.isFull) { [self] in if let s = sessions.current { sessions.split(s) } },
+                       .item("Find", hint: "Ctrl Shift F") { [self] in startFinding() }]
+                    + (tunnel.map { t in [.item("Server's ports") { showPorts(t) }] } ?? []) + (v.isSplit ? [.item("Type in several sessions…") { [self] in chooseTogether() }] : [])
+            }
+            return fill(bar, [w.bar(s.host.name, find: false, more, iconButton(.plus, "New session (Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
+        }
         fill(bar, [w.bar(s.host.name, find: false, arrows, w.room == .slim ? nil : ports, several, snip, sp,
                          tool("Find", .search, "(Ctrl Shift F)") { [self] in startFinding() },
                          tool("New session", .plus, "(Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
@@ -161,12 +172,12 @@ final class SessionPage: Pane {
         let focused = v.focus == s.id
         css(b.root, "focus", focused && v.isSplit && !gets)
         css(b.root, "also", gets)
-        let sig = "\(s.phase) \(s.note) \(focused) \(v.isSplit) \(gets) \(out) \(s.host.name) \(s.term.map { ObjectIdentifier($0).hashValue } ?? 0)"
+        let sig = "\(MainWindow.shared.room) \(s.phase) \(s.note) \(focused) \(v.isSplit) \(gets) \(out) \(s.host.name) \(s.term.map { ObjectIdentifier($0).hashValue } ?? 0)"
         guard sig != b.signature else { return }
         b.signature = sig
         visible(b.head, v.isSplit)
         let role = gets ? (focused ? "Typing here" : "Typing here too") : out ? Wording.typingLeftOut : t != nil ? "Not included" : ""
-        fill(b.head, [dot(s.tone), css("sb s", tg_label(s.host.name)), wide(text(s.host.server.host, "dim xs")), role.isEmpty ? nil : middle(css(gets ? "warn sb xs" : "dim xs", tg_label(role))),
+        fill(b.head, [dot(s.tone), text(s.host.name, "sb s"), wide(text(MainWindow.shared.room == .slim ? "" : s.host.server.host, "dim xs")), role.isEmpty ? nil : middle(css(gets ? "warn sb xs" : "dim xs", tg_label(role))),
                       iconButton(.open, "Take \(s.host.name) out of the split", small: true) { [self] in sessions.takeOut(s) },
                       iconButton(.close, "Close \(s.host.name)", small: true) { [self] in sessions.close(s) }])
         // The terminal stays in place, with what it said, also when it ended.

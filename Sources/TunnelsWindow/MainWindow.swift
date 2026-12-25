@@ -454,7 +454,10 @@ final class Dialog {
             fit()
             every(0.1) { [self] in if isOpen { fit() }; return isOpen }
         }
-        if let focus { tg_dialog_focus(widget, focus) }
+        // Else GTK starts at the close button. Never at one that deletes.
+        var last = gtk_widget_get_last_child(footer)
+        while let b = last, gtk_widget_has_css_class(b, "danger") != 0 || gtk_widget_get_focusable(b) == 0 || gtk_widget_get_sensitive(b) == 0 { last = gtk_widget_get_prev_sibling(b) }
+        if let focus = focus ?? last { tg_dialog_focus(widget, focus) }
         if let enter { tg_dialog_default(widget, enter) }
         // It holds itself while it is open.
         on(widget, "closed") { [self] in

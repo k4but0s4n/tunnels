@@ -333,7 +333,8 @@ func pressable(_ child: W, _ classes: String = "", name: String, _ f: @escaping 
     let b = tg_button(child)!
     css(b, "plain"); css(b, classes)
     named(b, name)
-    on(b, "clicked", f)
+    // After the click is over: the page may be built again by it.
+    on(b, "clicked") { onMain(f) }
     return b
 }
 
@@ -384,7 +385,7 @@ func openMenu(_ w: W, _ items: [MenuItem], at p: (Double, Double)? = nil, right:
         switch i {
         case .line: tg_append(list, rule())
         case .item(let s, let hint, let danger, let ok, let f):
-            let b = pressable(hbox(16, wide(tg_label(s)), hint.isEmpty ? nil : text(hint, "dim s")), "mi" + (danger ? " red" : ""), name: s) { close(); f() }
+            let b = pressable(hbox(16, wide(tg_label(s)), hint.isEmpty ? nil : css("dim s", tg_label(hint))), "mi" + (danger ? " red" : ""), name: s) { close(); f() }
             enabled(b, ok)
             tg_append(list, b)
         case .check(let s, let yes, let f):

@@ -163,7 +163,7 @@ final class Editor {
                     changed()
                 }
             }) : nil,
-            vspacer(),
+            isNew ? size(hbox(0), -1, 4) : nil,
             text("The command Tunnels runs", "b"),
             css("card row", vbox(0, command)),
             start(button("Copy command", .copy) { [self] in copy(SSHCommandBuilder().commandLine(for: tunnel), toast: "Copied the ssh command") }),

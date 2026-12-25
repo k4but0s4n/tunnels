@@ -245,11 +245,20 @@ static inline guint tg_event_state(gpointer controller) { return gtk_event_contr
 static inline gpointer tg_focus(TW *w) { GtkEventController *c = gtk_event_controller_focus_new(); gtk_widget_add_controller(w, c); return c; }
 static inline gpointer tg_motion(TW *w) { GtkEventController *c = gtk_event_controller_motion_new(); gtk_widget_add_controller(w, c); return c; }
 static inline gpointer tg_drag_gesture(TW *w) { GtkGesture *g = gtk_gesture_drag_new(); gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(g)); return g; }
+/// What is dragged looks like the thing itself, not like the text it carries.
+static inline void tg_drag_begin(GtkDragSource *d, GdkDrag *drag, gpointer w) {
+    (void)drag;
+    GdkPaintable *p = gtk_widget_paintable_new(GTK_WIDGET(w));
+    GdkPaintable *now = gdk_paintable_get_current_image(p);
+    gtk_drag_source_set_icon(d, now, 12, 12);
+    g_object_unref(now); g_object_unref(p);
+}
 static inline void tg_drag_text(TW *w, const char *text) {
     GtkDragSource *d = gtk_drag_source_new();
     GdkContentProvider *p = gdk_content_provider_new_typed(G_TYPE_STRING, text);
     gtk_drag_source_set_content(d, p);
     gtk_drag_source_set_actions(d, GDK_ACTION_MOVE);
+    g_signal_connect(d, "drag-begin", G_CALLBACK(tg_drag_begin), w);
     g_object_unref(p);
     gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(d));
 }

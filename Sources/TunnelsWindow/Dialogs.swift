@@ -107,7 +107,7 @@ func showTest(_ t: Tunnel) {
             draw()
             Service.shared.ask(ControlRequest(command: "test", tunnel: t), wait: true) { r in
                 guard let r else { return stop(1, Service.notRunning) }
-                if let l = r.logins { setText(left, Wording.loginsLeft(used: l.used, limit: l.limit, freesAt: l.freesAt, now: Date()) + " logins left") }
+                if let l = r.logins { setText(left, "Logins left: " + Wording.loginsLeft(used: l.used, limit: l.limit, freesAt: l.freesAt, now: Date())) }
                 let said = r.output ?? []
                 let show: W? = said.isEmpty ? nil : button("Show ssh output") { showText("ssh output", said.joined(separator: "\n")) }
                 rows[1].2 = .ok
