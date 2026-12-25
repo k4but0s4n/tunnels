@@ -35,6 +35,12 @@ Tunnels and how a release is made.
 - **Linux: Keep this computer awake** while a port is shared. It is off until you
   turn it on, in **Settings → General** or when you share.
 
+### Changed
+
+- **Linux: Connect to a Mac is now called Connect**, and its texts say the other
+  computer. For now that still has to be a Mac. `tunnels connect` takes
+  `--computer NAME`; `--mac` keeps working.
+
 ### Fixed
 
 - **Known servers** shows a server's name, not the comment on its line in

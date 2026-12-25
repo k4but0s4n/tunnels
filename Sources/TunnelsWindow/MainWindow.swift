@@ -186,7 +186,7 @@ final class MainWindow {
             kids.append(nav(.terminal, "Terminal", rows.isEmpty ? "" : "\(sessions.count) open", .terminal, on: page == .terminal))
             if !rows.isEmpty { kids.append(sessionCard(rows)) }
             kids.append(nav(.globe, "Shared links", Service.shared.liveLine, .shared, on: page == .shared))
-            kids.append(nav(.laptop, "Connect to a Mac", MacLinks.shared.hint, .connect, on: page == .connect))
+            kids.append(nav(.laptop, "Connect", MacLinks.shared.hint, .connect, on: page == .connect))
             kids.append(css("group", text("Library")))
             kids.append(nav(.key, "Keys", "", .keys, on: page == .keys))
             let n = SnippetStore().load().count

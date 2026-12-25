@@ -731,7 +731,7 @@ Login.
 1. On the Mac, open **Incoming**, turn it on, and choose **Pair a computer…**.
    Copy the invitation. It works once, for 10 minutes. Treat it like a
    password.
-2. On the Linux computer, open **Connect to a Mac** in the window, or run
+2. On the Linux computer, open **Connect** in the window, or run
    `tunnels connect pair`, and paste it. Choose what your Mac may use.
 3. The Mac shows the computer's key. Compare it with the one on the Linux
    screen, choose a port for each service, and approve.

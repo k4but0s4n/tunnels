@@ -65,11 +65,11 @@ public enum Wording {
     /// A connector reached something with another identity than the receiver's.
     public static let notThePairedReceiver = "This is not the receiver you paired with, so Tunnels did not log in. If you gave the receiver a new identity, pair again. If you did not, something else is answering at its address."
 
-    /// A connector's login was refused by the Mac it is paired with.
-    public static let macRefusedKey = "The Mac no longer accepts this computer. If it was revoked there, pair again with a new invitation."
+    /// A connector's login was refused by the computer it is paired with.
+    public static let macRefusedKey = "The other computer no longer accepts this one. If it was revoked there, pair again with a new invitation."
 
     static func macPortRefused(_ p: Int?) -> String {
-        "The Mac could not open port \(p.map(String.init) ?? "for a service"). Another program may use it there, or it is no longer approved. Tunnels keeps trying."
+        "The other computer could not open port \(p.map(String.init) ?? "for a service"). Another program may use it there, or it is no longer approved. Tunnels keeps trying."
     }
 
     /// Why the receiver isn't listening. `reason` is one of the receiver's
@@ -106,11 +106,11 @@ public enum Wording {
 
     public static func pairing(_ p: Pairing.Problem) -> String {
         switch p {
-        case .notTheReceiver: return "Something else answered at that address, with another key than the one in the invitation. Nothing was sent to it. Check the address on the Mac, then make a new invitation."
-        case .invitationClosed: return "The Mac did not accept this invitation. It works once, for 10 minutes. Make a new one on the Mac."
-        case .refusedByOwner: return "This computer was not approved on the Mac."
-        case .unreachable(let m): return "The Mac could not be reached. \(m)"
-        case .interrupted: return "The connection to the Mac ended before the pairing was finished. Nothing was kept. Make a new invitation on the Mac and try again."
+        case .notTheReceiver: return "Something else answered at that address, with another key than the one in the invitation. Nothing was sent to it. Check the address on the other computer, then make a new invitation."
+        case .invitationClosed: return "The other computer did not accept this invitation. It works once, for 10 minutes. Make a new one there."
+        case .refusedByOwner: return "This computer was not approved on the other one."
+        case .unreachable(let m): return "The other computer could not be reached. \(m)"
+        case .interrupted: return "The connection to the other computer ended before the pairing was finished. Nothing was kept. Make a new invitation there and try again."
         case .notUnderstood: return "The two computers did not understand each other. Update Tunnels on both, then try again."
         case .noKey(let path): return "A key for this pairing could not be made at \(path). Check that ssh-keygen is installed and the disk isn't full."
         case .notSaved: return "The pairing could not be saved. Check the disk space, then make a new invitation."
@@ -228,7 +228,7 @@ public enum Wording {
         }
     }
 
-    public static let notAnInvitation = "That is not an invitation from Tunnels. Copy it again on the Mac, all of it."
+    public static let notAnInvitation = "That is not an invitation from Tunnels. Copy it again on the other computer, all of it."
 
     static func knownHostsName(_ t: Tunnel) -> String {
         t.port == 22 ? t.host : "'[\(t.host)]:\(t.port)'"

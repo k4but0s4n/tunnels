@@ -42,7 +42,7 @@ tunnels hook SHELL       Lines for bash, zsh or fish that start a project's tunn
 tunnels mcp              The server for AI agents
 tunnels agents           Questions from AI agents (allow, always or deny ID; forget). On a Mac, yes comes from the window
 tunnels connect devices  The computers that may connect to this Mac (Incoming)
-tunnels connect pair     On Linux: let a Mac use services on this computer; tunnels connect help lists the rest
+tunnels connect pair     On Linux: let another computer use services on this one; tunnels connect help lists the rest
 tunnels log NAME [-f]    History and ssh output
 tunnels diagnostics      A report for a bug report, names hidden
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days

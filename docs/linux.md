@@ -220,11 +220,12 @@ terminal sessions need it, so it asks first when there are any.
 - When an [AI agent](agents.md) wants to start a tunnel or share a port, the
   window asks you. Enter alone never says yes, so what you type in a terminal
   can't answer it. **Settings → AI agents** has what you always allowed.
-- **Connect to a Mac** lets a Mac use services on this computer, such as SSH
-  or a database, when it can't connect here itself. This computer connects out,
-  so no port opens here. Pair once with an invitation from **Incoming** on the
-  Mac, and compare the key on both screens. Each service has a switch: off, and
-  the Mac can't reach it. The same in a terminal: `tunnels connect help`.
+- **Connect** lets another computer use services on this one, such as SSH or a
+  database, when it can't connect here itself. This computer connects out, so
+  no port opens here. Pair once with an invitation from **Incoming** on the
+  other computer, which has to be a Mac for now, and compare the key on both
+  screens. Each service has a switch: off, and the other computer can't reach
+  it. The same in a terminal: `tunnels connect help`.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
 

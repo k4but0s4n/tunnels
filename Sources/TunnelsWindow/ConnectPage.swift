@@ -103,14 +103,15 @@ final class MacLinks {
     }
 }
 
-/// The Macs that may use services on this computer, and which ones.
+/// The computers that may use services on this one, and which services. For
+/// now each of them is a Mac, the only system that can receive.
 final class ConnectPage: Pane {
     private var picked: UUID?
     private var opened = false
     private var links: MacLinks { .shared }
     private var slim: Bool { MainWindow.shared.room == .slim }
 
-    override var windowTitle: String { "Connect to a Mac" }
+    override var windowTitle: String { "Connect" }
 
     override func content() -> String {
         let l = links.macs.map { m -> String in
@@ -142,17 +143,17 @@ final class ConnectPage: Pane {
         if slim, opened, let m = links.macs.first(where: { $0.id == picked }) {
             return fill(root, [win.bar(m.name, back: { [self] in opened = false; update(force: true) }, find: false), keptScroll(pad(details(m), 4, 16, 16, 16))])
         }
-        let pair = slim ? iconButton(.plus, "Pair with a Mac", .primary) { pairWithMac() } : button("Pair with a Mac…", .plus, .primary) { pairWithMac() }
+        let pair = slim ? iconButton(.plus, "Pair with a computer", .primary) { pairComputer() } : button("Pair with a computer…", .plus, .primary) { pairComputer() }
         let bar = win.bar(windowTitle, find: !slim, pair)
         if let p = links.problem { return fill(root, [bar, pad(note(p, .bad), 6, 20, 18, 20), vspacer()]) }
         guard links.loaded else { return fill(root, [bar, vspacer()]) }
         guard let one = links.macs.first(where: { $0.id == picked }) ?? links.macs.first else {
-            return fill(root, [bar, blank(.laptop, "acc", "Let a Mac use this computer",
-                                          "Your Mac can use SSH, a database or a web app that runs here, even when it can't connect to this computer. This computer connects out, so no port opens here, and the Mac reaches only what you choose.",
-                                          button("Pair with a Mac…", .plus, .primary) { pairWithMac() })])
+            return fill(root, [bar, blank(.laptop, "acc", "Let another computer use this one",
+                                          "It can use SSH, a database or a web app that runs here, even when it can't connect to this computer. This computer connects out, so no port opens here, and the other one reaches only what you choose. For now the other computer has to be a Mac.",
+                                          button("Pair with a computer…", .plus, .primary) { pairComputer() })])
         }
         let list = vbox(20, list: links.macs.map { section($0) })
-        tg_append(list, para("Turning a service off here stops it at once. The Mac can't open anything that isn't in this list.", "dim s"))
+        tg_append(list, para("Turning a service off here stops it at once. Nothing else here can be opened from the other computer.", "dim s"))
         let left = wide(keptScroll(pad(list, 6, slim ? 14 : 18, 18, slim ? 14 : 20)))
         guard !slim else { return fill(root, [bar, left]) }
         fill(root, [bar, tall(hbox(0, left, pad(size(css("panel", vbox(0, tall(tg_scroll(details(one), 0)))), 312), 4, 18, 18, 0)))])
@@ -174,7 +175,7 @@ final class ConnectPage: Pane {
         gtk_widget_set_name(add, "add:" + id)
         let rows = m.services.map { row(m, $0.service, $0) } + (m.off ?? []).map { row(m, $0, nil) }
         return vbox(6, hbox(8, start(name), spacer()), card([link]),
-                    pad(hbox(8, wide(text("What the Mac may use", "b")), add), 8, 0, 0, 0),
+                    pad(hbox(8, wide(text("What \(m.name) may use", "b")), add), 8, 0, 0, 0),
                     rows.isEmpty ? card([css("row", text("Nothing yet. Add a service to share it.", "dim"))]) : card(rows))
     }
 
@@ -184,9 +185,9 @@ final class ConnectPage: Pane {
         let look: (Glyph, String, String)
         if let s {
             let dead = links.answers(v) == false
-            if s.macPort == 0 { look = (.clock, "warn", "Waiting for approval on the Mac") }
+            if s.macPort == 0 { look = (.clock, "warn", "Waiting for approval on \(m.name)") }
             else if dead { look = (.alert, "warn", "Nothing answers here") }
-            else { look = (m.state == "up" ? .check : .dots, m.state == "up" ? "ok" : "off", "127.0.0.1:\(s.macPort) on the Mac") }
+            else { look = (m.state == "up" ? .check : .dots, m.state == "up" ? "ok" : "off", "127.0.0.1:\(s.macPort) on \(m.name)") }
         } else { look = (.pause, "off", "Off") }
         let key = m.id.uuidString + ":" + v.name
         let sw = toggle(s != nil, "Let \(m.name) use \(v.name)") { [self] on in links.change { try Pairing().setOffered(v, on, to: m.id) } }
@@ -218,9 +219,9 @@ final class ConnectPage: Pane {
         if let d = links.saved[id]?.pairedAt { tg_append(f, fact("Paired", day(d))) }
         if let l = m.logins { tg_append(f, fact("Logins left", Wording.loginsLeft(used: l.used, limit: l.limit, freesAt: l.freesAt, now: Date()))) }
         tg_append(out, f)
-        tg_append(out, para("Tunnels connects only if the Mac proves that it has its key. Anything else is refused.", "dim s"))
+        tg_append(out, para("Tunnels connects only if \(m.name) proves that it has its key. Anything else is refused.", "dim s"))
         if m.state == "failed" { tg_append(out, button("Try again", .retry) { [self] in links.tell("connect-start", id) }) }
-        tg_append(out, hbox(6, wide(button("Log", .menu) { [self] in log(m) }), wide(button("Forget this Mac…", nil, .danger) { [self] in forget(m) })))
+        tg_append(out, hbox(6, wide(button("Log", .menu) { [self] in log(m) }), wide(button("Forget it…", nil, .danger) { [self] in forget(m) })))
         return out
     }
 
@@ -239,7 +240,7 @@ final class ConnectPage: Pane {
     }
 
     private func forget(_ m: ConnectStatus) {
-        confirm("Forget \(m.name)?", "The connection ends and this computer's key for it is deleted. To connect again, pair with a new invitation. Also revoke this computer on the Mac, under Incoming.", "Forget") { [self] in
+        confirm("Forget \(m.name)?", "The connection ends and this computer's key for it is deleted. To connect again, pair with a new invitation. Also revoke this computer on \(m.name), under Incoming.", "Forget") { [self] in
             opened = false
             links.change { try Pairing().forget(m.id) }
         }
@@ -274,7 +275,7 @@ private func askService(taken: [String], _ done: @escaping (ConnectService) -> V
         if far { got = nil; enabled(ok, false) }
         fill(hint, [twice ? note("There is a service with this name already.", .warn)
             : say == "full" ? note("\(ConnectService.most) services at most.", .warn)
-            : far ? vbox(8, note("\(h) is another machine. The Mac will reach it through this computer.", .warn), checkbox("Let the Mac reach it", false) { sure = $0; judge() }) : nil])
+            : far ? vbox(8, note("\(h) is another machine. The other computer will reach it through this one.", .warn), checkbox("Let it be reached", false) { sure = $0; judge() }) : nil])
     }
     let n = entry("", hint: "Database") { name = $0; judge() }, p = entry("", hint: "5432") { port = $0; judge() }, h = entry(host) { host = $0; judge() }
     for e in [n, p, h] { tg_enter_presses_default(e) }
@@ -287,8 +288,8 @@ private func askService(taken: [String], _ done: @escaping (ConnectService) -> V
 
 // MARK: Pairing
 
-func pairWithMac() {
-    let d = Dialog("Pair with a Mac", width: 540)
+func pairComputer() {
+    let d = Dialog("Pair with a computer", width: 540)
     let state = vbox(12)
     var invitation: Invitation?, cancel: Pairing.Cancel?
     var services: [(service: ConnectService, on: Bool)] = [(.ssh, true)]
@@ -304,7 +305,7 @@ func pairWithMac() {
     func drawPicks() {
         let rows = services.enumerated().map { i, s in
             line(s.service.name, s.service.isLocal ? "Port \(s.service.port) on this computer" : "\(s.service.host), port \(s.service.port)",
-                 toggle(s.on, "Let the Mac use \(s.service.name)") { services[i].on = $0; judge() })
+                 toggle(s.on, "Offer \(s.service.name)") { services[i].on = $0; judge() })
         }
         fill(picks, [card(rows)])
         judge()
@@ -314,11 +315,11 @@ func pairWithMac() {
         let mac = vbox(0)
         fill(state, [
             problem.map { note($0, .bad) },
-            vbox(6, text("Invitation", "sb"), field, para("On the Mac, open Tunnels, then Incoming, then Pair a computer.", "dim s")), mac,
-            hbox(8, wide(text("What the Mac may use", "sb")), button("Another service…", .plus, .link) {
+            vbox(6, text("Invitation", "sb"), field, para("On the other computer, which has to be a Mac for now, open Tunnels, then Incoming, then Pair a computer.", "dim s")), mac,
+            hbox(8, wide(text("What it may use", "sb")), button("Another service…", .plus, .link) {
                 askService(taken: services.map(\.service.name)) { services.append(($0, true)); drawPicks() }
             }), picks,
-            para("Next, approve this computer on the Mac. Both screens then show the same key.", "dim s"),
+            para("Next, approve this computer on the other one. Both screens then show the same key.", "dim s"),
         ])
         d.foot(nil, button("Cancel") { d.close() }, ok)
         read = {
@@ -326,7 +327,7 @@ func pairWithMac() {
             invitation = try? Invitation(text: t)
             judge()
             guard let i = invitation else { return fill(mac, [t.isEmpty ? nil : note(Wording.notAnInvitation, .warn)]) }
-            fill(mac, [css("card row", vbox(4, text("Mac at \(i.host), port \(i.port)", "sb"),
+            fill(mac, [css("card row", vbox(4, text("Computer at \(i.host), port \(i.port)", "sb"),
                                             para(Pairing.fingerprint(of: i.hostKey).map(HostKeys.grouped) ?? "", "mono s", selectable: true),
                                             para("Its key, from the invitation. Anything else is refused.", "dim s")))])
         }
@@ -336,9 +337,9 @@ func pairWithMac() {
     var read: () -> Void = {}
     func waiting(_ fingerprint: String?) {
         fill(state, fingerprint.map { f in
-            [text("Approve this computer on the Mac", "b l"), para("The Mac shows a key. Approve only if it is this one:"),
-             css("card row", para(HostKeys.grouped(f), "mono", selectable: true)), para("Waiting for the Mac…", "dim s")]
-        } ?? [para("Connecting to the Mac…", "dim")])
+            [text("Approve this computer on the other one", "b l"), para("It shows a key. Approve only if it is this one:"),
+             css("card row", para(HostKeys.grouped(f), "mono", selectable: true)), para("Waiting for the other computer…", "dim s")]
+        } ?? [para("Connecting…", "dim")])
         d.foot(nil, button("Cancel") { d.close() })
     }
     func go() {

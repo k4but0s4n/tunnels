@@ -110,7 +110,7 @@ final class ShareWindowTests: XCTestCase {
         XCTAssertEqual(m.handle(ControlRequest(command: "inspect", name: "Demo", port: e.id)).inspector?.exchange, e)
 
         // Paused is kept with the share, and the share stays up.
-        let starts = fake.calls.count
+        waitUntil(5, "logged in") { fake.calls.count == 1 }
         XCTAssertTrue(m.handle(ControlRequest(command: "inspect-pause", name: "Demo")).ok)
         XCTAssertEqual(m.tunnel(share.id)?.shareInspect, false)
         XCTAssertEqual(m.handle(ControlRequest(command: "inspect", name: "Demo")).inspector?.recording, false)
@@ -118,7 +118,7 @@ final class ShareWindowTests: XCTestCase {
         XCTAssertEqual(m.handle(ControlRequest(command: "inspect", name: "Demo")).inspector?.recording, true)
         XCTAssertTrue(m.handle(ControlRequest(command: "inspect-clear", name: "Demo")).ok)
         XCTAssertEqual(m.handle(ControlRequest(command: "inspect", name: "Demo")).inspector?.rows, [])
-        XCTAssertEqual(fake.calls.count, starts, "no new login")
+        XCTAssertEqual(fake.calls.count, 1, "no new login")
     }
 
     // MARK: Starting one
