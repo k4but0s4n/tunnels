@@ -4,8 +4,8 @@
   included, see [Not tested](#not-tested).
 - **Gate 1, architecture:** approved by the owner on 25 December 2026, with the
   Go receiver and the four changed project rules.
-- **Gate 2, transport:** built and tested on Linux. Still open: the receiver
-  built by these scripts on the Mac, and a connection from Omarchy.
+- **Gate 2, transport:** passed on 25 December 2026, with the gaps under
+  [Not tested](#not-tested). Reported to the owner.
 - **Production code:** stage A, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
@@ -114,7 +114,7 @@ The Mac shows every connection from the VM as coming from `127.0.0.1`.
 | Memory, processor when idle | 9 to 12 MB, none measurable over 20 s |
 | Identity in arguments or environment | Not found |
 | `govulncheck` | No vulnerabilities found |
-| `scripts/build-app.sh` | Failed first: its own check of the receiver's entitlements expected them in one order. Fixed. |
+| `scripts/build-app.sh` | Failed first: its own check of the receiver's entitlements expected them in one order. With the fix, the whole app builds, its signature verifies, and the receiver inside it starts and stops. |
 
 **On Linux**, with the code on the branch:
 
@@ -138,9 +138,7 @@ The Mac shows every connection from the VM as coming from `127.0.0.1`.
 - The receiver's limit on starting programs, on its own. The sandbox was shown.
 - The changed workflow has not run.
 
-- Anything on macOS: the existing Mac build and tests were not run for this
-  report, nor was the Mac firewall with our own
-  program, or `sshd` without root.
+- The Mac firewall with our own program, or `sshd` without root.
 - Omarchy itself. The trial used Ubuntu 26.04's OpenSSH.
 - Arm Linux.
 - The page for the SwiftNIO report #250 could not be opened. Its title comes
