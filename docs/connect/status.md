@@ -207,8 +207,12 @@ On the Mac (macOS 27.2, Apple silicon, commit `634a2c1`):
 | Port used by another program on `0.0.0.0`, `[::]` (both kinds) or `127.0.0.1` | Refused each time, and that program kept its visitors |
 | Listening address, with `lsof` | `127.0.0.1` only |
 
-**Gate 4 passed**, on both systems. SSH from the Mac into Omarchy itself has
-not been reported yet.
+**Gate 4 passed**, on both systems.
+
+With Omarchy itself (owner's output, 25 December 2026, commit `634a2c1`): its
+`ssh` logged in to the receiver at `10.0.2.2:8443` with the test key, port 2223
+opened on the Mac, and Omarchy's SSH server answered through it (`available`,
+`speaks: ssh`). The output does not show a login through port 2223.
 
 ### Open after stage C
 
