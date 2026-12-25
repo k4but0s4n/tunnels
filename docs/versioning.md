@@ -17,6 +17,10 @@ stricter, never looser, in any release.
 
 The control-socket protocol is internal and not part of the contract either.
 
+**One series for both systems.** A release can be for the Mac, for Linux or for
+both ([Releasing](releasing.md#one-system-or-both)). Each system skips the
+numbers that aren't for it, so a number always means the same code.
+
 **Pre-releases** are tagged `v3.1.0-beta.1`, `v3.1.0-rc.1` and so on, and
 are marked as pre-releases on GitHub.
 

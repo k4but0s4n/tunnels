@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   build:
+    # Not for a release only for the Mac: see "One system or both" in
+    # docs/releasing.md.
+    if: github.event_name != 'release' || !endsWith(github.event.release.name, ' for Mac')
     strategy:
       matrix:
         runner: [ubuntu-24.04, ubuntu-24.04-arm]

@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **A release can be only for the Mac or only for Linux**, so you're asked to
+  update only when something changes for you. On a Mac, `tunnels update --check`
+  looks at the Mac's releases.
+
 ## [3.5.0] - 2026-12-24
 
 For Linux: Ubuntu and Debian get updates from an APT repository, every
