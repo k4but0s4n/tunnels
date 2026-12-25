@@ -50,12 +50,9 @@ struct OmarchyTheme: Equatable {
     var background, foreground, accent, red, green, yellow: String
     var isDark: Bool { TerminalTheme.contrast(background, "#ffffff") > TerminalTheme.contrast(background, "#000000") }
 
-    static let folder = NSHomeDirectory() + "/.config/omarchy/current/theme"
-
     /// Nil when this isn't Omarchy, or the theme has no colours file.
     static func current() -> OmarchyTheme? {
-        guard let s = try? String(contentsOfFile: folder + "/colors.toml", encoding: .utf8) else { return nil }
-        return parse(s)
+        LinuxWindow.omarchyColors().flatMap(parse)
     }
 
     /// `name = "#rrggbb"` lines. Anything else is passed over.
@@ -85,7 +82,7 @@ final class Style {
     func start() {
         apply()
         onNotify(tg_style_manager(), "notify::dark") { [self] in apply() }
-        if FileManager.default.fileExists(atPath: OmarchyTheme.folder) {
+        if LinuxWindow.isOmarchy() {
             every(2) { [self] in
                 if WindowSettings.shared.omarchyColors, OmarchyTheme.current() != theme { apply() }
                 return true
@@ -162,7 +159,7 @@ final class Style {
         check { background: \(p.card); border: 1px solid \(p.off); color: \(p.onacc); min-width: 16px; min-height: 16px; border-radius: 5px; } check:checked { background: \(p.acc); border-color: \(p.acc); }
         .seg { background: \(p.btn); border-radius: 9px; padding: 3px; }
         button.segb { background: transparent; background-image: none; border: none; box-shadow: none; color: \(p.ink); border-radius: 7px; min-height: 28px; padding: 0 14px; font-size: 13px; font-weight: 600; }
-        button.segb.on { background: \(p.card); }
+        button.segb.on { background: \(isDark ? Palette.mix(p.btn, p.ink, 0.24) : p.card); }
         .tag { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 10px; padding: 1px 8px; font-size: 12px; } .tag.on { background: \(p.sel); border-color: \(p.acc); }
         .tag.done { background: \(p.okbg); color: \(p.ok); border-color: transparent; font-weight: 600; } .tag.needs { background: \(p.warnbg); color: \(p.warn); border-color: transparent; font-weight: 600; }
         .cap { background: \(p.btn); color: \(p.ink); border-radius: 6px; padding: 2px 7px; font-size: 12px; }

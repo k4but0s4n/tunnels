@@ -127,14 +127,14 @@ final class TunnelsPage: Pane {
     private func group(_ title: String, real: String?, _ items: [TunnelSummary]) -> W {
         let isShut = folded(real)
         let running = items.contains { !$0.paused }
-        let head = pressable(hbox(8, text(title, "b"), isShut ? text(Wording.names(items.map(\.name)), "dim s") : nil, real == nil ? nil : drawn(isShut ? .right : .down, 14)),
-                             name: title + (real == nil ? "" : isShut ? ", folded" : ", open")) {
+        // Every tunnel in one list has nothing to fold, so its name is only a name.
+        let head = real == nil ? text(title, "b") : pressable(hbox(8, text(title, "b"), isShut ? text(Wording.names(items.map(\.name)), "dim s") : nil, drawn(isShut ? .right : .down, 14)),
+                                                             name: title + (isShut ? ", folded" : ", open")) {
             guard let real else { return }
             if isShut { WindowSettings.shared.foldedGroups.removeAll { $0.lowercased() == real.lowercased() } } else { WindowSettings.shared.foldedGroups.append(real) }
             self.update(force: true)
         }
         gtk_widget_set_name(head, "group:" + title)
-        enabled(head, real != nil)
         let shares = items.contains { $0.share == true }
         let all = button(running ? "Pause group" : "Resume group", nil, .link) { [self] in
             if let real, !shares { service.run(running ? "pause" : "resume", "@" + real) } else {
@@ -221,9 +221,9 @@ final class TunnelsPage: Pane {
             for x in e { tg_append(l, hbox(8, top(size(text(clock(x.date), "dim xs"), 58)), wide(para(EventWords.sentence(x), "xs")))) }
             tg_append(inner, l)
         }
+        // Paused, the large button at the top already says Resume.
         let foot = hbox(6, button("Edit", .edit) { editTunnel(t.id) }, button("Log", .menu) { showLog(t.id) }, spacer(),
-                        s.paused ? button("Resume", .play) { [self] in service.run("resume", s.id.uuidString, quiet: true) }
-                            : button("Pause", .pause) { [self] in service.run("pause", s.id.uuidString, quiet: true) })
+                        s.paused ? nil : button("Pause", .pause) { [self] in service.run("pause", s.id.uuidString, quiet: true) })
         if bare { tg_append(out, inner); tg_append(out, foot) } else {
             let sc = tall(tg_scroll(inner, 0))
             tg_append(out, sc)

@@ -32,5 +32,23 @@ public enum LinuxWindow {
         guard e["WAYLAND_DISPLAY"]?.isEmpty == false || e["DISPLAY"]?.isEmpty == false else { return false }
         return Spawn.run("/bin/sh", ["-c", "setsid \"$@\" >/dev/null 2>&1 </dev/null &", "sh", program] + (what.map { [$0] } ?? []))?.status == 0
     }
+
+    // MARK: Omarchy's theme
+
+    /// Where Omarchy keeps the theme in use: since Omarchy 4, and before it.
+    /// An update can leave the old folder behind, so the new one goes first.
+    static func themeFolders(_ home: String) -> [String] {
+        [home + "/.local/state/omarchy/current/theme", home + "/.config/omarchy/current/theme"]
+    }
+
+    public static func isOmarchy(home: String = NSHomeDirectory()) -> Bool {
+        themeFolders(home).contains { FileManager.default.fileExists(atPath: $0) }
+    }
+
+    /// The theme's `colors.toml`. Nil when this isn't Omarchy, or the theme has none.
+    public static func omarchyColors(home: String = NSHomeDirectory()) -> String? {
+        guard let folder = themeFolders(home).first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
+        return try? String(contentsOfFile: folder + "/colors.toml", encoding: .utf8)
+    }
 }
 #endif
