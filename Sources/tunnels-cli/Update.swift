@@ -68,8 +68,15 @@ func updateAssetName(_ version: String, _ method: InstallMethod) -> String? {
     }
 }
 
-/// The window's package, for a computer that has it.
-func windowAssetName(_ version: String) -> String { "tunnels-app_\(version)-1_\(Arch.deb).deb" }
+/// The window's file for a version, when this copy came with the window: a
+/// package of its own, or `tunnels-app` in the same folder.
+func windowAssetName(_ version: String, _ method: InstallMethod) -> String? {
+    switch method {
+    case .release(let dir) where access(dir + "/tunnels-app", X_OK) == 0: return "tunnels-app-\(version)-linux-\(Arch.release).tar.gz"
+    case .deb where AptRepository.installed("tunnels-app") != nil: return "tunnels-app_\(version)-1_\(Arch.deb).deb"
+    default: return nil
+    }
+}
 
 /// Fetches the latest version, saves what was found, and tells tunnelsd so
 /// the panel and the TUI show it. nil when GitHub could not be reached.
@@ -183,18 +190,18 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         if !(answer.isEmpty || answer == "y" || answer == "yes") { print("Nothing changed."); return 0 }
     }
 
-    // The window is a package of its own, and moves with the service.
-    let window = method == .deb && AptRepository.installed("tunnels-app") != nil
+    // The window moves with the service.
+    let window = windowAssetName(latest, method)
 
     if repository {
         guard let root = asRoot() else {
             return problem("""
             Installing a package needs root, and neither sudo nor pkexec is here. As root, run:
-              apt-get update && apt-get install --only-upgrade tunnels\(window ? " tunnels-app" : "")
+              apt-get update && apt-get install --only-upgrade tunnels\(window == nil ? "" : " tunnels-app")
             """)
         }
         // apt checks the repository's signature and the package itself.
-        for step in [["update"], ["install", "--only-upgrade", "-y", "tunnels"] + (window ? ["tunnels-app"] : [])] {
+        for step in [["update"], ["install", "--only-upgrade", "-y", "tunnels"] + (window == nil ? [] : ["tunnels-app"])] {
             let line = root + ["apt-get"] + step
             bold(line.joined(separator: " "))
             guard runAttached("/usr/bin/env", line) == 0 else { return problem("apt stopped (see above). Nothing else changed.") }
@@ -220,7 +227,7 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
 
     let base = env["TUNNELS_BASE_URL"].flatMap { $0.isEmpty ? nil : $0 }
         ?? "https://github.com/\(UpdateCheck.repository)/releases/download/v\(latest)"
-    let assets = [asset] + (window ? [windowAssetName(latest)] : [])
+    let assets = [asset] + (window.map { [$0] } ?? [])
     for asset in assets {
         bold("Downloading \(asset)…")
         for f in [asset, asset + ".sha256"] {
@@ -264,6 +271,12 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         bold("Installing…")
         guard runAttached("/bin/bash", ["\(folder)/install.sh"] + extra) == 0 else {
             return problem("install.sh failed (see above). Your earlier version may still be in place.")
+        }
+        if let window {
+            guard runAttached(tar, ["-xzf", "\(tmp)/\(window)", "-C", tmp]) == 0,
+                  runAttached("/bin/bash", ["\(tmp)/" + window.replacingOccurrences(of: ".tar.gz", with: "") + "/install.sh"]) == 0 else {
+                return problem("Tunnels is updated, but its window isn't (see above). The earlier window still works.")
+            }
         }
     case .deb:
         let install = Spawn.which("apt-get").map { [$0, "install", "-y"] } ?? ["dpkg", "-i"]
