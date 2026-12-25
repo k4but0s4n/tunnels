@@ -10,9 +10,8 @@ echo "127.0.0.1 web-1.example.com db-staging.example.com" | sudo tee -a /etc/hos
 printf 'Port 2222\nListenAddress 127.0.0.1\nHostKey /tmp/hk\nUsePAM no\nPidFile /tmp/sshd.pid\nSubsystem sftp internal-sftp\nMaxStartups 100\n' > /tmp/sshd.conf
 sudo /usr/sbin/sshd -f /tmp/sshd.conf
 for h in web-1 db-staging; do printf "Host $h\n HostName $h.example.com\n Port 2222\n User $U\n IdentityFile ~/.ssh/id_ed25519\n" >> $H/.ssh/config; echo "[$h.example.com]:2222 $(cut -d' ' -f1,2 /tmp/hk.pub)" >> $H/.ssh/known_hosts; done
-cat > $H/.zshrc <<'Z'
-precmd() { printf '\e]7;file://web-1%s\a' "$PWD" }
-PS1='%F{green}deploy@web-1%f %F{blue}%~%f %# '
+cat > $H/.bash_profile <<'Z'
+PS1='\[\e]7;file://web-1$PWD\a\]\[\e[1;32m\]deploy@web-1 \[\e[1;34m\]\w \[\e[0;2m\]\$ \[\e[0m\]'
 cd ~/app; clear
 Z
 touch $H/.hushlogin
@@ -24,6 +23,8 @@ cd $H/up; z 6900 index.html; z 3100 nginx.conf; touch -t 202612190800 nginx.conf
 cd $S
 ssh -o BatchMode=yes web-1 'echo login works; pwd'
 B=io.github.k4but0s4n.tunnels
+defaults write $B sidebarHidden -bool true
+defaults write com.apple.dock autohide -bool true; killall Dock
 defaults write $B didOnboard -bool true
 defaults write NSGlobalDomain AppleShowScrollBars -string WhenScrolling
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
@@ -34,29 +35,29 @@ p() { screencapture -x $S/$1.png; }
 k() { osascript -e "tell application \"System Events\" to $1" 2>&1; }
 w() { osascript -e "tell application \"System Events\" to tell process \"Tunnels\"
 set frontmost to true
-set position of window 1 to {20, 40}
+set position of window 1 to {5, 30}
 set size of window 1 to {$1, $2}
 end tell" 2>&1; sleep 1; }
 c() { cliclick "$@"; }
-w 1280 800; p 01-start
+w 1010 730; p 01-start
 k 'keystroke "k" using command down'; sleep 1; k 'keystroke "web-1"'; sleep 1; p 02-find; k 'key code 36'; sleep 5; p 03-session
 k 'keystroke "4" using command down'; sleep 3; p 04-files
-c c:960,392; sleep 1; p 05-picked
+c c:640,382; sleep 1; p 05-picked
 # upload
-c c:1195,122; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/\""; sleep 1; k 'key code 36'; sleep 1.5; k 'keystroke "a" using command down'; sleep .7; p 06-panel; k 'key code 36'; sleep 2.5; p 07-asks
+c c:910,112; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/\""; sleep 1; k 'key code 36'; sleep 1.5; k 'keystroke "a" using command down'; sleep .7; p 06-panel; k 'key code 36'; sleep 2.5; p 07-asks
 k 'key code 36'; sleep 2.5; p 08-transfers
-c c:1195,122; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/nginx.conf\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 2.5; p 09-one; k 'key code 53'; sleep 1
-c c:960,330; sleep .5; k 'key code 51'; sleep 1; p 10-delete; k 'key code 53'; sleep 1
+c c:910,112; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/nginx.conf\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 2.5; p 09-one; k 'key code 53'; sleep 1
+c c:640,350; sleep .5; k 'key code 51'; sleep 1; p 10-delete; k 'key code 53'; sleep 1
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; sleep 1.5
-c rc:960,330; sleep 1; p 11-menu-dark; k 'key code 53'; sleep .5
+c rc:640,350; sleep 1; p 11-menu-dark; k 'key code 53'; sleep .5
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 1
-w 860 700; p 12-narrow; w 1280 800
-k 'keystroke "d" using command down'; sleep 4; p 13-split; k 'keystroke "w" using command down'; sleep 1.5; p 14-after
-w 1280 800
-c c:1195,122; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/backup.tar.gz\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 1.5; p 15-running
+w 740 700; p 12-narrow; w 1010 730
+k 'keystroke "d" using command down'; sleep 4; p 13-split; c c:640,200; sleep .5; p 14-after
+w 1010 730
+c c:910,112; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/backup.tar.gz\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 1.5; p 15-running
 sudo pkill -9 -f 'sshd' ; sleep 2.5; p 16-lost
 osascript -e 'tell application "System Events" to tell process "Tunnels" to get entire contents of window 1' > ax.txt 2>&1
 ls -la $H/app; ls ~/Library/Logs/DiagnosticReports | grep -i tunnels; cp ~/Library/Logs/DiagnosticReports/Tunnels* . 2>/dev/null
 
-for f in [01]*.png; do sips -s format jpeg -s formatOptions 70 -c 860 1320 --cropOffset 0 0 $f --out ${f%.png}.jpg >/dev/null 2>&1; echo "@@BEGIN $f $(sips -g pixelWidth -g pixelHeight $f | tail -2 | tr -d '\n')"; base64 -b 4000 -i ${f%.png}.jpg | sed 's/^/@@/'; echo "@@END"; done
+for f in [01]*.png; do sips -s format jpeg -s formatOptions 75 $f --out ${f%.png}.jpg >/dev/null 2>&1; echo "@@BEGIN $f $(sips -g pixelWidth -g pixelHeight $f | tail -2 | tr -d '\n')"; base64 -b 4000 -i ${f%.png}.jpg | sed 's/^/@@/'; echo "@@END"; done
 head -c 3000 ax.txt; true
