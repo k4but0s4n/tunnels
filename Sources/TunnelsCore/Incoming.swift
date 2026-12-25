@@ -122,7 +122,13 @@ public final class Incoming {
     /// For when the app quits. The receiver starts again with the app.
     public func shutdown() {
         receiver.stop(wait: true)
-        sync { log.save() }
+        sync {
+            // What still arrives is about a receiver that is gone, and no
+            // later write may follow this one.
+            now.on = false
+            logDirty = false
+            log.save()
+        }
     }
 
     /// Makes a new identity. No computer paired before trusts it, and none of
@@ -379,7 +385,7 @@ public final class Incoming {
         guard !logDirty else { return }
         logDirty = true
         queue.asyncAfter(deadline: .now() + 1) { [weak self] in
-            guard let self else { return }
+            guard let self, self.logDirty else { return }
             self.logDirty = false
             self.log.save()
         }

@@ -6,8 +6,8 @@
   Go receiver and the four changed project rules.
 - **Gate 2, transport:** passed on 25 December 2026, with the gaps under
   [Not tested](#not-tested). Reported to the owner.
-- **Gate 3, pairing and authorization:** stage B is built and passes on Linux. The
-  Mac checks (Keychain, app build) are still to be done.
+- **Gate 3, pairing and authorization:** passed on 25 December 2026, with the
+  gaps under [Open after stage B](#open-after-stage-b).
 - **Production code:** stages A and B, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
@@ -153,6 +153,19 @@ On Linux, with the real receiver and the real `ssh`:
 | Token and identity in settings, activity, arguments, environments | Not found |
 | `tunnels connect pair` in a real terminal | The invitation is hidden, the terminal is put back after Ctrl-C, an invitation given as an argument is refused |
 
+On the Mac (macOS 27.2, Apple silicon, commit `6ce5bcc`):
+
+| Check | Result |
+| --- | --- |
+| The receiver's own tests with the race detector | Pass |
+| Swift tests, with the sandboxed bundle | 485 run, 472 passed, 12 skipped, 1 failed: it needed port 8443, which another receiver was using. It passed with another port. The test now picks a free one, checked on Linux with 8443 in use, not yet again on the Mac. |
+| `scripts/try-identity.sh`: identity made, read by another run, replaced, removed; the receiver reports the same key | Pass |
+| `scripts/release.sh`, a local test build (280) | App and DMG signed with the Developer ID, notarized, stapled, accepted by macOS |
+| The receiver in that build | Developer ID, hardened runtime, only the two sandbox rights; it starts, listens on `127.0.0.1` and stops |
+
+The Keychain was unlocked. A locked one was only simulated: the receiver then
+doesn't start, and no new identity is made.
+
 ### Open after stage B
 
 - **Ports are not enforced yet.** The app stores which services and ports the
@@ -164,7 +177,6 @@ On Linux, with the real receiver and the real `ssh`:
 
 ## Not tested
 
-- Developer ID signing and notarization of the receiver.
 - The Intel half of the receiver: built and signed, never run.
 - The receiver's limit on starting programs, on its own. The sandbox was shown.
 - The changed workflow has not run.
