@@ -28,6 +28,11 @@ package() {
   cd "tunnels-$pkgver-linux-$CARCH"
   install -Dm755 bin/tunnels "$pkgdir/usr/bin/tunnels"
   install -Dm755 bin/tunnelsd "$pkgdir/usr/bin/tunnelsd"
+  # Since 4.0.
+  if [[ -f bin/tunnels-receiver ]]; then
+    install -Dm755 bin/tunnels-receiver "$pkgdir/usr/lib/tunnels/tunnels-receiver"
+    install -Dm644 LICENSE-Go "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Go"
+  fi
   sed 's|@BINDIR@|/usr/bin|g' systemd/tunnels.service |
     install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/tunnels.service"
   install -Dm755 install.sh "$pkgdir/usr/share/tunnels/install.sh"

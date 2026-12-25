@@ -68,7 +68,7 @@ final class IncomingPageTests: XCTestCase {
         var a = ConnectActivity(date: Date(), kind: .loginRefused, reason: "unknown-key", fingerprint: "SHA256:x", from: "127.0.0.1")
         a.count = 3
         XCTAssertEqual(Wording.activity(a).title, "Login refused 3 times")
-        XCTAssertEqual(Wording.activity(a).detail, "A key this Mac doesn't know, from 127.0.0.1")
+        XCTAssertEqual(Wording.activity(a).detail, "A key \(Wording.here) doesn't know, from 127.0.0.1")
         let p = ConnectActivity(date: Date(), kind: .portRefused, computer: "vm\u{1b}[2J", reason: "port-not-approved", port: 8080)
         XCTAssertFalse(Wording.activity(p).title.contains("\u{1b}"))
         XCTAssertTrue(Wording.activity(p).title.hasSuffix("asked for port 8080"))

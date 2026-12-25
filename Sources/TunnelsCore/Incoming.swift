@@ -1,10 +1,10 @@
 import Foundation
 
-/// The Mac's side of Tunnels Connect: the receiver, the invitation, and the
+/// The side of Tunnels Connect that others connect to: the receiver, the invitation, and the
 /// computers the owner approved. All state lives on one serial queue; the
 /// callbacks come on it.
 public final class Incoming: @unchecked Sendable {
-    public struct Snapshot: Equatable, Sendable {
+    public struct Snapshot: Codable, Equatable, Sendable {
         public var on = false
         /// Where it listens, or would.
         public var address = "127.0.0.1", port = 8443, everyNetwork = false
@@ -47,6 +47,14 @@ public final class Incoming: @unchecked Sendable {
     }
 
     public var onChange: ((Snapshot) -> Void)?
+    /// Ports that the person's own tunnels use, for choosing free ones.
+    public var otherPorts: () -> Set<Int> = { [] }
+
+    #if os(macOS)
+    static let kind = "Mac"
+    #else
+    static let kind = "Linux computer"
+    #endif
 
     private let queue = DispatchQueue(label: "tunnels.incoming")
     private let queueKey = DispatchSpecificKey<Bool>()
@@ -69,13 +77,13 @@ public final class Incoming: @unchecked Sendable {
     private var inviteEnds: Date?
     private var unconfirmed = 0
 
-    /// `macName` is what this Mac is called on the other computer.
+    /// `macName` is what this computer is called on the other one.
     public init(program: String, identities: ReceiverIdentityStore, macName: String,
                 directory: URL = AppPaths.directory, timing: Receiver.Timing = .init()) {
         store = ConnectStore(url: directory.appendingPathComponent("connect.json"))
         log = ConnectActivityLog(url: directory.appendingPathComponent("connect/activity.json"))
         self.identities = identities
-        self.macName = ConnectService.isLabel(macName, max: 64) ? macName : "Mac"
+        self.macName = ConnectService.isLabel(macName, max: 64) ? macName : Self.kind
         receiver = Receiver(path: program, timing: timing)
         queue.setSpecific(key: queueKey, value: true)
         do {
@@ -204,7 +212,7 @@ public final class Incoming: @unchecked Sendable {
     // MARK: Pairing
 
     /// Opens an invitation, and closes the one before it. `host` and `port`
-    /// are this Mac as the other computer sees it, which only the person can
+    /// are this computer as the other one sees it, which only the person can
     /// know: a virtual machine may reach 127.0.0.1 here as 10.0.2.2.
     public func invite(host: String, port: Int? = nil, lasts: TimeInterval = Invitation.lasts) throws -> Invitation {
         try sync {
@@ -471,7 +479,8 @@ public final class Incoming: @unchecked Sendable {
 
     private func save(_ f: ConnectFile) throws {
         if locked { throw Problem.settings(now.problem ?? "") }
-        do { try store.save(f) } catch { throw Problem.notSaved }
+        // Only this side's part: the connections out may have changed since.
+        do { try store.change { $0.incoming = f.incoming } } catch { throw Problem.notSaved }
     }
 
     private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil,

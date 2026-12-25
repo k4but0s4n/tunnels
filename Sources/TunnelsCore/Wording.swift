@@ -79,7 +79,8 @@ public enum Wording {
         case "port-in-use": return "Another program already uses \(address). Close that program or choose another port for the receiver. Tunnels keeps trying."
         case "address-missing": return "\(thisComputer) does not have the address in \(address) right now. Tunnels keeps trying, and never listens on another address instead."
         case "not-allowed": return "The system did not let the receiver listen on \(address)."
-        case "missing": return "The receiver is missing from the app. Install Tunnels again."
+        case "missing": return "The receiver, the part of Tunnels that others connect to, is missing. Install Tunnels again."
+        case "bad-sandbox": return "This system could not lock the receiver in, so Tunnels does not let anyone connect. It needs a Linux kernel with seccomp."
         case "wrong-identity": return "The receiver started with another identity than the one saved, so Tunnels stopped it."
         case "bad-message": return "The receiver sent something Tunnels does not understand, so Tunnels stopped it."
         case "ended": return "The receiver stopped without being asked. Tunnels starts it again."
@@ -129,14 +130,19 @@ public enum Wording {
         case .badName: return "Use a short name of up to 64 visible characters."
         case .notSaved: return "The change could not be saved. Check the disk space, then try again."
         case .settings(let m): return m.isEmpty ? "The Tunnels Connect settings could not be read, so nothing can connect." : m
-        case .identity: return "This Mac's receiver key could not be read from the Keychain, so nothing can connect. Unlock the login keychain, then try again."
+        case .identity: 
+            #if os(macOS)
+            return "This Mac's receiver key could not be read from the Keychain, so nothing can connect. Unlock the login keychain, then try again."
+            #else
+            return "This computer's receiver key could not be read, so nothing can connect. Only you may own and read ~/.config/tunnels/connect/receiver.key."
+            #endif
         }
     }
 
-    /// "Only this Mac and its virtual machines can reach it"
+    /// "Only this computer and its virtual machines can reach it"
     public static func reachLine(_ address: String, everyNetwork: Bool) -> String {
-        if everyNetwork { return "Every network this Mac is on can reach it" }
-        return address.hasPrefix("127.") || address == "::1" ? "Only this Mac and its virtual machines can reach it" : "Everyone on that network can reach it"
+        if everyNetwork { return "Every network \(here) is on can reach it" }
+        return address.hasPrefix("127.") || address == "::1" ? "Only \(here) and its virtual machines can reach it" : "Everyone on that network can reach it"
     }
 
     public static func incomingLook(_ l: IncomingService.Look) -> String {
@@ -158,9 +164,9 @@ public enum Wording {
         switch s.look {
         case .available, .checking, .off: return nil
         case .noAnswer: return "\(name) is connected, but nothing answers on its port \(s.service.port). Is \(s.isSSH ? "the SSH server" : s.service.name) running there?"
-        case .refused("port-in-use"): return "Another program on this Mac uses port \(s.localPort ?? 0). Close it, or choose another port. \(name) keeps trying."
-        case .refused: return "This Mac could not open port \(s.localPort ?? 0). Choose another port."
-        case .notConnected: return "\(name) isn't connected now. It connects by itself when it is on and can reach this Mac."
+        case .refused("port-in-use"): return "Another program on \(here) uses port \(s.localPort ?? 0). Close it, or choose another port. \(name) keeps trying."
+        case .refused: return "\(thisComputer) could not open port \(s.localPort ?? 0). Choose another port."
+        case .notConnected: return "\(name) isn't connected now. It connects by itself when it is on and can reach \(here)."
         case .asks: return "\(name) offers this since you approved it. Nothing opens until you turn it on."
         }
     }
@@ -174,7 +180,7 @@ public enum Wording {
         case .turnedOn: return ("Turned on", "Approved computers can connect")
         case .turnedOff: return ("Turned off", "Nothing can connect")
         case .receiverProblem: return ("Not listening", a.reason.map { SafeText.line($0, limit: 300) } ?? "")
-        case .newIdentity: return ("New key for this Mac", "Computers that were paired before have to pair again")
+        case .newIdentity: return ("New key for \(here)", "Computers that were paired before have to pair again")
         case .invited: return ("Invitation made", "It works once, for 10 minutes")
         case .invitationClosed: return ("Invitation closed", invitationEnd(a.reason))
         case .pairingAsked: return ("\(who) used the invitation", key)
@@ -187,12 +193,12 @@ public enum Wording {
         case .loginRefused where a.reason == "already-connected":
             return ("\(who) logged in twice" + times, "The second login was refused" + (a.from.map { ", from " + SafeText.line($0) } ?? "") + ". Another computer may have a copy of its key")
         case .loginRefused:
-            let why = a.reason == "unknown-key" ? "A key this Mac doesn't know" : "It did not log in correctly"
+            let why = a.reason == "unknown-key" ? "A key \(here) doesn't know" : "It did not log in correctly"
             return ("Login refused" + times, why + (a.from.map { ", from " + SafeText.line($0) } ?? ""))
         case .portRefused:
             let port = a.port.map { "port \($0)" } ?? "a port"
             switch a.reason {
-            case "port-in-use": return ("\(who) could not open \(port)" + times, "Another program on this Mac uses it")
+            case "port-in-use": return ("\(who) could not open \(port)" + times, "Another program on \(here) uses it")
             case "too-many-connections": return ("\(who): too many connections" + times, "New ones on \(port) were turned away")
             default: return ("\(who) asked for \(port)" + times, "Refused, because you didn't approve it")
             }

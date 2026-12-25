@@ -102,6 +102,14 @@ public struct LocalNetwork: Hashable, Sendable {
     /// "en0"
     public let interface: String
     public let address: String
+    /// How many bits of it name the network: 24 for 255.255.255.0.
+    public var bits = 24
+
+    /// "192.168.1.0/24"
+    public var range: String {
+        let n = address.split(separator: ".").reduce(UInt32(0)) { $0 << 8 | (UInt32($1) ?? 0) } & (bits == 0 ? 0 : ~UInt32(0) << UInt32(32 - bits))
+        return [24, 16, 8, 0].map { String(n >> UInt32($0) & 255) }.joined(separator: ".") + "/\(bits)"
+    }
 
     /// The IPv4 addresses that others could reach, without this computer's
     /// own and those that only mean "no network".
@@ -116,29 +124,17 @@ public struct LocalNetwork: Hashable, Sendable {
             guard let a = i.pointee.ifa_addr, a.pointee.sa_family == sa_family_t(AF_INET), i.pointee.ifa_flags & UInt32(IFF_UP) != 0 else { continue }
             var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
             guard getnameinfo(a, socklen_t(MemoryLayout<sockaddr_in>.size), &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST) == 0 else { continue }
-            let n = LocalNetwork(interface: String(cString: i.pointee.ifa_name), address: String(cString: name))
+            let bits = i.pointee.ifa_netmask.map { m in m.withMemoryRebound(to: sockaddr_in.self, capacity: 1) { $0.pointee.sin_addr.s_addr.nonzeroBitCount } }
+            let n = LocalNetwork(interface: String(cString: i.pointee.ifa_name), address: String(cString: name), bits: bits ?? 24)
             if !n.address.hasPrefix("127."), !n.address.hasPrefix("169.254."), !out.contains(n) { out.append(n) }
         }
-        return out
+        // Networks made for containers and virtual machines come last.
+        let inner = ["docker", "br-", "veth", "virbr", "podman", "lxc"]
+        return out.filter { n in !inner.contains { n.interface.hasPrefix($0) } } + out.filter { n in inner.contains { n.interface.hasPrefix($0) } }
     }
 }
 
 extension Invitation {
-    /// The same invitation for another way to this Mac.
+    /// The same invitation for another way to this computer.
     public func at(host: String, port: Int) throws -> Invitation { try Invitation(host: host, port: port, hostKey: hostKey, token: token) }
-}
-
-extension Incoming {
-    /// For `tunnels connect devices`. It only looks: approving and revoking
-    /// are for the person at the window.
-    public func handle(_ r: ControlRequest) -> ControlResponse {
-        guard r.command == "connect-devices" else { return ControlResponse(ok: false, message: "Unknown command.") }
-        let s = snapshot
-        guard s.on else { return ControlResponse(ok: false, message: s.problem ?? "Incoming connections are off. Turn them on in Tunnels, under Incoming.") }
-        return ControlResponse(ok: true, connect: s.computers.map { c in
-            ConnectStatus(id: c.id, name: c.name, address: "", state: s.connected.contains(c.id) ? "up" : "offline",
-                          status: s.connected.contains(c.id) ? "Connected" : "Not connected",
-                          services: s.list(c).map { .init(service: $0.service, macPort: $0.localPort ?? 0, answers: $0.look == .available ? true : $0.look == .noAnswer ? false : nil) })
-        })
-    }
 }

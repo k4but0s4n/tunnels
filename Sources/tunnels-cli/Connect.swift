@@ -6,13 +6,13 @@ import Glibc
 import Darwin
 #endif
 
-// `tunnels connect`: lets another computer use chosen services on this
-// one. This computer connects out, so no port opens here.
+// `tunnels connect`: one computer uses chosen services of another. The one
+// that is used connects out, so no port opens on it. The other one invites it.
 
 private let connectHelp = """
-Usage:
+Let another computer use this one:
   tunnels connect pair [--name NAME] [--service NAME=[HOST:]PORT]...
-                                Pair with a computer. Offers SSH if you name no service.
+                                Paste an invitation. Offers SSH if you name no service.
   tunnels connect status [--json]
                                 The connection, and what the other computer may use
   tunnels connect services [--add NAME=[HOST:]PORT] [--remove NAME]
@@ -20,8 +20,17 @@ Usage:
   tunnels connect stop | start  Close the connection until you start it again
   tunnels connect logs          What ssh said
   tunnels connect forget        Remove a pairing and its key
+  With more than one computer, add --computer NAME.
 
-The other computer has to be a Mac for now. With more than one, add --computer NAME.
+Use another computer from here:
+  tunnels connect invite        Make an invitation, then approve who uses it
+  tunnels connect devices [--json]
+                                The computers that connect here, and their services
+  tunnels connect allow | deny NAME SERVICE
+                                Use one of its services, or stop
+  tunnels connect revoke NAME   End its connection and never let its key in again
+  tunnels connect receive on | off
+                                Let approved computers connect, or nobody
 """
 
 func connectCommand(_ args: [String]) -> Never {
@@ -43,6 +52,11 @@ func connectCommand(_ args: [String]) -> Never {
     case "start"? where rest.isEmpty, "stop"? where rest.isEmpty: connectSwitch(args[0], mac)
     case "logs"? where rest.isEmpty: connectLogs(mac)
     case "forget"? where rest.isEmpty: connectForget(mac)
+    case "invite"? where rest.isEmpty: connectInvite()
+    case "devices"? where rest.isEmpty || rest == ["--json"]: connectDevices(json: !rest.isEmpty)
+    case "receive"? where rest == ["on"] || rest == ["off"]: connectReceive(rest[0])
+    case "revoke"? where rest.count == 1: connectRevoke(rest[0])
+    case "allow"? where rest.count == 2, "deny"? where rest.count == 2: connectAllow(rest[0], rest[1], args[0] == "allow")
     case "help"?, "--help"?, "-h"?:
         print(connectHelp)
         exit(0)
@@ -60,9 +74,14 @@ func connectCommand(_ args: [String]) -> Never {
         Linux computers: run tunnels connect pair there.
         """, code: 2)
     }
+    connectDevices(json: args.count == 2)
+    #endif
+}
+
+private func connectDevices(json: Bool) -> Never {
     guard let r = ask(ControlRequest(command: "connect-devices")) else { requireRunning("this") }
     guard r.ok, let all = r.connect else { fail(r.message ?? "Update Tunnels, then try again.") }
-    if args.count == 2 { printJSON(all); exit(0) }
+    if json { printJSON(all); exit(0) }
     if all.isEmpty { print("No computer is paired.") }
     for c in all {
         print("\(c.state == "up" ? "●" : "○") \(SafeText.line(c.name))  \(c.status)")
@@ -72,7 +91,6 @@ func connectCommand(_ args: [String]) -> Never {
         }
     }
     exit(0)
-    #endif
 }
 
 #if os(Linux)

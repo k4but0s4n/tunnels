@@ -52,6 +52,12 @@ connector.onLog = { log($0) }
 manager.others = { connector.tunnels }
 for c in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
 
+// And the computers that connect to this one. Nothing listens until the
+// person turns it on.
+let incoming = Incoming(program: Receiver.installedPath(), identities: FileIdentityStore(), macName: ProcessInfo.processInfo.hostName)
+incoming.otherPorts = { Set(manager.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }) }
+for c in Incoming.commands + ["connect-devices"] { manager.extraCommands[c] = { incoming.handle($0) } }
+
 let server = ControlServer(handler: { manager.handle($0) })
 server.snapshot = {
     var r = manager.statusResponse()
@@ -107,6 +113,11 @@ manager.agents.onAsk = { r in
 }
 manager.agents.onChange = { updates.poke() }
 manager.onListChange = { updates.poke() }
+let asked = LastAsked()
+incoming.onChange = { s in
+    if let r = asked.new(s.asking) { notifier.ask(r) }
+    updates.poke()
+}
 connector.onChange = { manager.applyAll(); updates.poke() }
 
 do {
@@ -156,6 +167,7 @@ let wake = WakeWatcher {
 wake.start()
 
 manager.start()
+do { try incoming.startIfOn() } catch { log("Tunnels Connect: \((error as? Incoming.Problem).map(Wording.incoming) ?? "\(error)")") }
 log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), socket \(AppPaths.socket.path)")
 
 // Every second: service checks. Every 15 s: refresh watchers, so "Up for…"
@@ -179,8 +191,8 @@ ticker.setEventHandler {
     ticks += 1
     if ticks % 30 == 0 && history.dirty { history.save() }
     // A question that nobody answered goes away by itself.
-    let asked = manager.agents.waiting.count
-    if asked != asking { asking = asked; updates.poke() }
+    let waiting = manager.agents.waiting.count
+    if waiting != asking { asking = waiting; updates.poke() }
     if ticks % 15 == 0 { updates.poke() }
     if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
     if ticks % 3 == 0 {
@@ -202,6 +214,7 @@ func handleStop(_ sig: Int32) -> DispatchSourceSignal {
         log("Stopping: closing every tunnel.")
         server.stop()
         tickQueue.sync { history.save() }
+        incoming.shutdown()
         supervisor.shutdown()
         exit(0)
     }

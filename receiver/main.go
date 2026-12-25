@@ -1,9 +1,9 @@
-// tunnels-receiver is the Mac side of Tunnels Connect: it accepts logins from
-// the computers its owner approved, and nothing else.
+// tunnels-receiver is the side of Tunnels Connect that others connect to: it
+// accepts logins from the computers its owner approved, and nothing else.
 //
-// The Tunnels app starts it and holds the other ends of its standard input
-// and output. When the app goes away, so does it. It takes no arguments and
-// reads no environment variable and no file.
+// The Tunnels app, or tunnelsd on Linux, starts it and holds the other ends
+// of its standard input and output. When the app goes away, so does it. It
+// takes no arguments and reads no environment variable and no file.
 package main
 
 import (
@@ -24,7 +24,12 @@ func main() {
 		fmt.Fprintln(os.Stderr, "tunnels-receiver is started by the Tunnels app and takes no arguments.")
 		os.Exit(2)
 	}
-	harden()
+	if err := harden(); err != nil {
+		// Others can reach this program, so it doesn't run without its locks.
+		fmt.Fprintln(os.Stderr, "tunnels-receiver:", err)
+		newReporter(os.Stdout).send(event{Event: "failed", Reason: "bad-sandbox"})
+		os.Exit(1)
+	}
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	gone := make(chan struct{})

@@ -4,7 +4,7 @@ import Foundation
 /// starts it again, with growing waits, when it stops. All state lives on
 /// one serial queue.
 public final class Receiver {
-    public enum State: Equatable, Sendable {
+    public enum State: Codable, Equatable, Sendable {
         case off
         case starting
         case listening(address: String, hostKey: String)
@@ -70,6 +70,15 @@ public final class Receiver {
     /// because macOS sandboxes a program only when it has an identifier.
     public static func bundledPath(in app: Bundle = .main) -> String {
         app.bundleURL.appendingPathComponent("Contents/Helpers/TunnelsReceiver.app/Contents/MacOS/tunnels-receiver").path
+    }
+
+    /// Where the Linux downloads and packages put it: next to tunnelsd, or in
+    /// a folder of its own, since nobody starts it by hand.
+    public static func installedPath(program: String = ProcessInfo.processInfo.arguments[0]) -> String {
+        let own = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? program
+        let bin = URL(fileURLWithPath: own).deletingLastPathComponent()
+        let all = [bin.appendingPathComponent("../lib/tunnels/tunnels-receiver").standardizedFileURL.path, bin.appendingPathComponent("tunnels-receiver").path]
+        return all.first { FileManager.default.isExecutableFile(atPath: $0) } ?? all[1]
     }
 
     public var state: State { sync { current } }

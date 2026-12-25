@@ -115,7 +115,7 @@ public struct ReceiverIdentity: Equatable, Sendable {
 
 /// A computer that used the invitation and waits for the owner's answer. The
 /// name, system and services are its own words.
-public struct PairingRequest: Equatable, Sendable {
+public struct PairingRequest: Codable, Equatable, Sendable {
     public let id: UInt64
     public let key: String
     public let fingerprint: String
@@ -147,7 +147,7 @@ public enum ReceiverEvent: Equatable, Sendable {
     case pairingEnded(request: UInt64, reason: String)
 
     /// A computer's approved port here.
-    public enum ServiceState: Equatable, Sendable {
+    public enum ServiceState: Codable, Equatable, Sendable {
         /// The port is open. Whether anything answers isn't known yet.
         case open
         /// The other computer reached its service. `ssh`: an SSH server

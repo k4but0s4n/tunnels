@@ -84,7 +84,7 @@ if [[ $action == uninstall ]]; then
     systemctl --user disable --now tunnels.service 2>/dev/null || true
   fi
   pkill -f "$bindir/tunnels tray" 2>/dev/null || true
-  rm -f "$unitdir/tunnels.service" "$bindir/tunnels" "$bindir/tunnelsd" "$autostart"
+  rm -f "$unitdir/tunnels.service" "$bindir/tunnels" "$bindir/tunnelsd" "$bindir/tunnels-receiver" "$autostart"
   have systemctl && systemctl --user daemon-reload 2>/dev/null || true
   if [[ -d $plugindir ]]; then
     have omarchy && omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
@@ -103,6 +103,7 @@ if [[ $only_omarchy == yes ]]; then
 elif [[ -x $here/bin/tunnelsd && -x $here/bin/tunnels ]]; then
   src_tunnels=$here/bin/tunnels
   src_tunnelsd=$here/bin/tunnelsd
+  src_receiver=$here/bin/tunnels-receiver
 else
   root=$(cd "$here/.." && pwd)
   [[ -f $root/Package.swift ]] || {
@@ -121,6 +122,12 @@ else
   [[ -z $resolved ]] || printf '%s\n' "$resolved" >"$root/Package.resolved"
   src_tunnels=$root/.build/release/tunnels-cli
   src_tunnelsd=$root/.build/release/tunnelsd
+  src_receiver=$root/build/tunnels-receiver
+  if have go; then
+    "$root/scripts/build-receiver.sh"
+  elif [[ ! -x $src_receiver ]]; then
+    echo "Note: without Go other computers can't connect to this one (Connect). Everything else works."
+  fi
 fi
 
 if [[ $only_omarchy == no ]]; then
@@ -135,6 +142,9 @@ if [[ $only_omarchy == no ]]; then
   mkdir -p "$bindir"
   install -m 755 "$src_tunnels" "$bindir/tunnels.new" && mv -f "$bindir/tunnels.new" "$bindir/tunnels"
   install -m 755 "$src_tunnelsd" "$bindir/tunnelsd.new" && mv -f "$bindir/tunnelsd.new" "$bindir/tunnelsd"
+  if [[ -f $src_receiver ]]; then
+    install -m 755 "$src_receiver" "$bindir/tunnels-receiver.new" && mv -f "$bindir/tunnels-receiver.new" "$bindir/tunnels-receiver"
+  fi
   case ":$PATH:" in
   *":$bindir:"*) ;;
   *) echo "Note: $bindir is not in your PATH. Add it, or call $bindir/tunnels." ;;

@@ -164,6 +164,18 @@ final class WakeWatcher: @unchecked Sendable {
     }
 }
 
+/// Finds the pairing request that nobody was told about yet.
+final class LastAsked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: PairingRequest?
+    func new(_ r: PairingRequest?) -> PairingRequest? {
+        lock.withLock {
+            defer { last = r }
+            return r == last ? nil : r
+        }
+    }
+}
+
 /// Desktop notifications. On Omarchy they go through
 /// omarchy-notification-send, with Reconnect and Show log buttons; anywhere
 /// else through notify-send.
@@ -204,13 +216,22 @@ final class Notifier: @unchecked Sendable {
         }
     }
 
+    /// A computer used the invitation and waits for approval.
+    func ask(_ r: PairingRequest) {
+        question("\(SafeText.line(r.name)) wants to connect", "Compare the key on both screens, then approve it.", "connect:asks")
+    }
+
     /// An AI agent waits for an answer. Pressing it opens the window on the
     /// question; the notification itself can't say yes.
     func ask(_ r: AgentGate.Request, tunnel: Tunnel?) {
         let title = Wording.agentTitle(r), window = LinuxWindow.program != nil
-        let body = Wording.agentQuestion(r) + " " + Wording.agentDetail(r, tunnel: tunnel) + (window ? "" : " To answer: tunnels agents")
+        question(title, Wording.agentQuestion(r) + " " + Wording.agentDetail(r, tunnel: tunnel) + (window ? "" : " To answer: tunnels agents"), "agent:" + r.id)
+    }
+
+    /// `what` tells the window which question to open.
+    private func question(_ title: String, _ body: String, _ what: String) {
+        let window = LinuxWindow.program != nil
         DispatchQueue.global().async { [cli] in
-            let what = "agent:" + r.id
             if let omarchy = Spawn.which("omarchy-notification-send"),
                Spawn.run(omarchy, ["--app-name", "Tunnels", "-u", "critical", "-i", "network-transmit-receive", title, body]
                    + (window ? ["--action", "Answer", cli, "app", what] : []))?.status == 0 { return }

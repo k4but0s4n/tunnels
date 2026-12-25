@@ -48,7 +48,7 @@ public struct ConnectService: Codable, Hashable, Sendable {
 
 /// Tunnels Connect's own settings, in `connect.json`. It holds public keys,
 /// names, addresses and ports, and no secret: the receiver's identity is in
-/// the Keychain, a connector's key in a file of its own.
+/// the Keychain, or on Linux in a file of its own, as is a connector's key.
 public struct ConnectFile: Codable, Equatable, Sendable {
     public static let currentVersion = 1
     public var version = ConnectFile.currentVersion
@@ -58,7 +58,7 @@ public struct ConnectFile: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// The receiver on this Mac.
+    /// The receiver on this computer.
     public struct Incoming: Codable, Equatable, Sendable {
         /// Off until the person turns it on.
         public var on = false
@@ -73,7 +73,7 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         var listen: String { SSHCommandBuilder.bracket(address) + ":\(port)" }
     }
 
-    /// A computer that may connect to this Mac.
+    /// A computer that may connect to this one.
     public struct PairedComputer: Codable, Equatable, Identifiable, Sendable {
         public var id: UUID
         public var name: String
@@ -210,8 +210,8 @@ public struct ConnectStore: Sendable {
     }
 }
 
-/// Where the receiver's identity is kept: the Keychain in the app, memory in
-/// tests. It is never in a file.
+/// Where the receiver's identity is kept: the Keychain on the Mac, a file that
+/// only its user can read on Linux, memory in tests.
 public protocol ReceiverIdentityStore: AnyObject {
     /// Nil when there is none yet. An identity that can't be read right now
     /// is an error: making a new one would lock out every paired computer.

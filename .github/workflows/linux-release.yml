@@ -27,6 +27,10 @@ jobs:
     container: swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
       - name: Build
         run: scripts/build-linux.sh
       - name: Package (.deb)

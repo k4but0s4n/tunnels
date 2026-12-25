@@ -1,9 +1,8 @@
-//go:build !darwin
+//go:build !darwin && !(linux && (amd64 || arm64))
 
 package main
 
-import "syscall"
+import "errors"
 
-// harden: see harden_darwin.go. Linux counts threads as processes, so only
-// the core file is ruled out here, where this program is only ever tested.
-func harden() { _ = syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{}) }
+// harden: nothing here can hold this program, so it doesn't run.
+func harden() error { return errors.New("not supported on this system") }

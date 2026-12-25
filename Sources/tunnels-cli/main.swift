@@ -65,7 +65,8 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels trust NAME            Check and trust a new server's identity
       tunnels connect pair | status | help
                                     Let another computer use services on this one (Linux)
-      tunnels connect devices          The computers that may connect to this Mac (macOS)
+      tunnels connect invite        Use services of another computer from here (Linux)
+      tunnels connect devices       The computers that connect to this one
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
       tunnels watch                 One JSON line per change, for scripts

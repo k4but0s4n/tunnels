@@ -34,6 +34,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var publicKey: String?
     /// For "replay": the request to send to the share's port again.
     public var request: ShareInspector.Request?
+    /// For "incoming-…": what to change.
+    public var incoming: Incoming.Change?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
                 port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
                 reattach: String? = nil, saved: SavedHost? = nil, publicKey: String? = nil) {
@@ -125,6 +127,10 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var arguments: [String]?
     /// For "connect-status": the Macs this computer is paired with.
     public var connect: [ConnectStatus]?
+    /// For "incoming-…" (Linux service only): who may connect here, and for
+    /// "incoming-invite" the invitation, which is as good as a password.
+    public var incoming: Incoming.Report?
+    public var invitation: String?
     /// For "session": the shared connection it goes over or opens, and
     /// whether it is the one that logs in.
     public var controlPath: String?
