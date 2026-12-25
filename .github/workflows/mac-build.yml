@@ -1,34 +1,20 @@
-# The full Mac build and tests: the menu bar app (with Sparkle), the
-# `tunnels` command, universal, ad-hoc signed. Runs only when started by
-# hand (Actions → Mac build → Run workflow): Mac minutes are billed at 10×
-# on a private repository. No secrets, no signing identity, no notarization:
-# releases are still made on a Mac with scripts/release.sh.
+# Scratch branch: pictures of the window, to compare with the mockup. Never merged.
 name: Mac build
-
 on:
   workflow_dispatch:
-
 permissions:
   contents: read
-
 jobs:
-  build:
+  look:
     runs-on: macos-26
-    timeout-minutes: 30
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Toolchain
-        run: |
-          xcodebuild -version
-          swift --version
-      - name: Test
-        run: swift test
-      - name: Build Tunnels.app (ad-hoc signed)
-        run: scripts/build-app.sh
-      - name: Zip the app
-        run: ditto -c -k --keepParent build/Tunnels.app build/Tunnels-unsigned.zip
+      - run: CONFIG=debug ARCHS=arm64 scripts/build-app.sh
+      - run: bash scripts/look.sh
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
         with:
-          name: Tunnels-unsigned
-          path: build/Tunnels-unsigned.zip
-          retention-days: 7
+          name: look
+          path: shots
+          retention-days: 3
