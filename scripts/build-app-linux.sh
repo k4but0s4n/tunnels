@@ -41,6 +41,7 @@ for png in linux/app/icons/*.png; do
   s=$(basename "$png" .png)
   install -Dm644 "$png" "$out/share/icons/hicolor/${s}x$s/apps/$id.png"
 done
+install -m 755 linux/app/install.sh "$out/install.sh"
 cp LICENSE "$out/"
 tar -C build -czf "build/$name.tar.gz" "$name"
 (cd build && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")

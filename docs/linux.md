@@ -76,12 +76,15 @@ the repository install `tunnels-app` too. Without the repository, download
 give both to `apt install`.
 
 It needs GTK 4.14, libadwaita 1.5 and VTE 0.76, so Ubuntu 22.04 and Debian 12
-keep `tunnels ui`. On Arch and Omarchy, unpack
-`tunnels-app-X.Y.Z-linux-x86_64.tar.gz` after
-`sudo pacman -S --needed libadwaita vte4 libsecret`, and copy it in place:
+keep `tunnels ui`.
+
+On Arch and Omarchy, install `tunnels` first (below), then the window from
+`tunnels-app-X.Y.Z-linux-x86_64.tar.gz` (or `aarch64`), in your home folder:
 
 ```bash
-sudo cp -R tunnels-app-*/bin tunnels-app-*/share /usr/
+sudo pacman -S --needed gtk4 libadwaita vte4 libsecret
+tar -xzf tunnels-app-*-linux-*.tar.gz
+tunnels-app-*-linux-*/install.sh        # --uninstall removes it
 ```
 
 ### From the .rpm
