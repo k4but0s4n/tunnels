@@ -38,6 +38,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
+    /// ssh stopped before the login, over who the server is.
+    @Published var identity: IdentityStop?
     var connectedAt: Date?
     /// ssh has put its terminal in raw mode, as it does while a shell runs.
     var wasRaw = false
@@ -157,6 +159,23 @@ final class TerminalModel: ObservableObject {
     /// A tab's terminal ended: open it again by itself when the connection
     /// was lost, rather than the shell exiting.
     func ended(_ tab: TerminalTab, code: Int32?) {
+        // What ssh printed itself: nothing here is from a server's shell.
+        if tab.phase == .connecting, code == 255, let v = tab.pane {
+            tab.identity = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved)
+            // ssh's exit can arrive before its last words do: look once more.
+            if tab.identity == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak tab, weak v] in
+                    MainActor.assumeIsolated {
+                        guard let tab, let v, case .ended = tab.phase, self.tabs.contains(where: { $0 === tab }),
+                              let stop = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved) else { return }
+                        tab.identity = stop
+                        tab.note = ""
+                        self.retries.forget(tab: tab.id)
+                        self.objectWillChange.send()
+                    }
+                }
+            }
+        }
         tab.phase = .ended(code)
         checkTyping()
         tab.wasRaw = false
@@ -165,7 +184,7 @@ final class TerminalModel: ObservableObject {
         // Only a tab still in the window: a pane of a tab that was closed or
         // replaced ending late schedules nothing.
         guard tabs.contains(where: { $0 === tab }) else { return }
-        let decision = TabReconnect.decide(exitCode: code, wasConnected: tab.everConnected, tries: tab.tries, online: online)
+        let decision = TabReconnect.decide(exitCode: code, wasConnected: tab.everConnected && tab.identity == nil, tries: tab.tries, online: online)
         let attempt = retries.dropped(tab: tab.id, decision: decision)
         if retries.isWaitingForNetwork(tab.id) {
             tab.note = "Connection lost · opens again when the network is back"
@@ -182,6 +201,11 @@ final class TerminalModel: ObservableObject {
                 }
             }
         }
+    }
+
+    /// The person trusted a server: the sessions that stopped for it open.
+    func trusted(_ server: ServerKey) {
+        for t in tabs where t.identity?.server == server { reconnect(t, byHand: true) }
     }
 
     /// Opens `tab` again in the same place. `byHand` starts the count afresh.
@@ -1117,6 +1141,18 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         alone = true
         defer { alone = was }
         super.paste(sender)
+    }
+
+    /// The first lines there are, each whole even when it took several rows.
+    var firstLines: [String] {
+        let t = getTerminal()
+        var lines: [String] = []
+        for r in 0..<200 {
+            guard let l = t.bufferLine(atRow: r) else { break }
+            let s = l.translateToString(trimRight: true).replacingOccurrences(of: "\0", with: " ")
+            if l.isWrapped, !lines.isEmpty { lines[lines.count - 1] += s } else { lines.append(s) }
+        }
+        return lines
     }
 
     /// The text from the start of the line to the cursor, also when it was
