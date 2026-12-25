@@ -62,6 +62,14 @@ type command struct {
 	EveryNetwork bool `json:"everyNetwork,omitempty"`
 	// start and devices
 	Devices []deviceEntry `json:"devices,omitempty"`
+	// invite
+	Token   secret `json:"token,omitempty"`
+	Seconds int    `json:"seconds,omitempty"`
+	// answer: the number from the pairing event
+	Request uint64 `json:"request,omitempty"`
+	Approve bool   `json:"approve,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Ports   []int  `json:"ports,omitempty"`
 }
 
 type deviceEntry struct {
@@ -136,8 +144,9 @@ func parseDevices(list []deviceEntry) (map[string]string, error) {
 	return keys, nil
 }
 
-// An event for the app. It holds fingerprints and never a key, and no text
-// that a connecting computer chose.
+// An event for the app. It holds public keys and fingerprints only. Name,
+// System and Services in a pairing event are the other computer's own words,
+// from one that showed the token; nothing else here is.
 type event struct {
 	Event string `json:"event"`
 	// listening
@@ -152,6 +161,12 @@ type event struct {
 	Reason      string `json:"reason,omitempty"`
 	// refused: how many like it were left out since the last one
 	Skipped int `json:"skipped,omitempty"`
+	// pairing, paired and pairing-ended
+	Request  uint64    `json:"request,omitempty"`
+	Key      string    `json:"key,omitempty"`
+	Name     string    `json:"name,omitempty"`
+	System   string    `json:"system,omitempty"`
+	Services []service `json:"services,omitempty"`
 }
 
 // reporter writes events, one line each.
@@ -160,7 +175,11 @@ type reporter struct {
 	out *json.Encoder
 }
 
-func newReporter(w io.Writer) *reporter { return &reporter{out: json.NewEncoder(w)} }
+func newReporter(w io.Writer) *reporter {
+	out := json.NewEncoder(w)
+	out.SetEscapeHTML(false) // plain JSON, and no longer than what came in
+	return &reporter{out: out}
+}
 
 func (r *reporter) send(e event) {
 	r.mu.Lock()

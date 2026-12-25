@@ -35,6 +35,14 @@ type limits struct {
 	refusals int
 	// At most one refused event in this time.
 	refusedEvery time.Duration
+	// An invitation lasts no longer than this, and closes after tokenTries
+	// wrong tokens.
+	inviteAtMost time.Duration
+	tokenTries   int
+	// Logins as "pair" at once, and how long one may take with the owner's
+	// answer included.
+	pairAtOnce int
+	pairAtMost time.Duration
 }
 
 var standardLimits = limits{
@@ -42,9 +50,11 @@ var standardLimits = limits{
 	failures: 30, failWindow: time.Minute, slowDown: 2 * time.Second,
 	aliveEvery: 15 * time.Second, aliveMisses: 3, takeover: 3 * time.Second,
 	refusals: 100, refusedEvery: time.Second,
+	inviteAtMost: 10 * time.Minute, tokenTries: 5,
+	pairAtOnce: 4, pairAtMost: 10 * time.Minute,
 }
 
-// The one account name there is.
+// The account name of an approved computer. The only other one is pairUser.
 const connectUser = "connect"
 
 type server struct {
@@ -54,6 +64,8 @@ type server struct {
 	public   ssh.PublicKey
 	listener net.Listener
 	slots    chan struct{}
+	// Logins as "pair".
+	pairSlots chan struct{}
 
 	mu       sync.Mutex
 	devices  map[string]string // public key (wire form) to device id
@@ -65,6 +77,8 @@ type server struct {
 	reported time.Time
 	skipped  int
 	stopped  bool
+	invited  *invitation
+	pending  *pairing
 	quit     chan struct{} // closed with stopped
 	work     sync.WaitGroup
 }
@@ -90,8 +104,9 @@ func newServer(seed secret, devices map[string]string, lim limits, report *repor
 	}
 	s := &server{
 		lim: lim, report: report, devices: devices, public: signer.PublicKey(),
-		slots:    make(chan struct{}, lim.waiting),
-		sessions: map[string]*session{}, conns: map[net.Conn]struct{}{},
+		slots:     make(chan struct{}, lim.waiting),
+		pairSlots: make(chan struct{}, lim.pairAtOnce),
+		sessions:  map[string]*session{}, conns: map[net.Conn]struct{}{},
 		quit: make(chan struct{}),
 	}
 	s.config = &ssh.ServerConfig{
@@ -119,12 +134,14 @@ func (s *server) checkKey(c ssh.ConnMetadata, k ssh.PublicKey) (*ssh.Permissions
 		return nil, errors.New("key type")
 	}
 	s.mu.Lock()
-	_, known := s.devices[string(k.Marshal())]
+	key := string(k.Marshal())
+	_, known := s.devices[key]
+	welcome := known && c.User() == connectUser || c.User() == pairUser && s.mayPair(key)
 	s.mu.Unlock()
-	if !known || c.User() != connectUser {
+	if !welcome {
 		return nil, unknownKey{ssh.FingerprintSHA256(k)}
 	}
-	return &ssh.Permissions{ExtraData: map[any]any{keyData{}: string(k.Marshal())}}, nil
+	return &ssh.Permissions{ExtraData: map[any]any{keyData{}: key}}, nil
 }
 
 type keyData struct{}
@@ -213,6 +230,10 @@ func (s *server) handle(c net.Conn) {
 	conn, chans, reqs, key, ok := s.login(c)
 	<-s.slots
 	if !ok {
+		return
+	}
+	if conn.User() != connectUser {
+		s.pair(conn, chans, reqs, key)
 		return
 	}
 	se, problem := s.admit(conn, key)
@@ -339,6 +360,8 @@ func (s *server) close() {
 	s.mu.Lock()
 	s.stopped = true
 	close(s.quit)
+	s.closeInvitation("stopped")
+	s.dropPending("stopped")
 	open := make([]net.Conn, 0, len(s.conns))
 	for c := range s.conns {
 		open = append(open, c)

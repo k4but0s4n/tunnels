@@ -123,6 +123,18 @@ func run(in io.Reader, out io.Writer, lim limits, quit <-chan struct{}) int {
 				}
 				s.setDevices(list)
 				report.send(event{Event: "devices"})
+			case "invite":
+				err := s.invite(c.Token, time.Duration(c.Seconds)*time.Second)
+				c.Token.wipe()
+				if err != nil {
+					return failed("bad-command")
+				}
+			case "uninvite":
+				s.uninvite()
+			case "answer":
+				if s.decide(c.Request, answer{c.Approve, c.Name, c.Ports}) != nil {
+					return failed("bad-command")
+				}
 			case "stop":
 				return 0
 			default:
@@ -143,5 +155,10 @@ func run(in io.Reader, out io.Writer, lim limits, quit <-chan struct{}) int {
 
 // hostKey is the public half of the identity, as one line.
 func (s *server) hostKey() string {
-	return ssh.KeyAlgoED25519 + " " + base64.StdEncoding.EncodeToString(s.public.Marshal())
+	return authorizedLine(string(s.public.Marshal()))
+}
+
+// authorizedLine writes an Ed25519 public key as one line.
+func authorizedLine(wire string) string {
+	return ssh.KeyAlgoED25519 + " " + base64.StdEncoding.EncodeToString([]byte(wire))
 }
