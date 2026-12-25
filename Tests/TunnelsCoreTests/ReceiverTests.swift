@@ -129,7 +129,7 @@ final class ReceiverTests: XCTestCase {
                     #"{"event":"refused","from":"127.0.0.1","reason":"Your password is needed"}"#,
                     #"{"event":"refused","from":"127.0.0.1","reason":"unknown-key","fingerprint":"<b>"}"#,
                     #"{"event":"refused","from":"127.0.0.1","reason":"unknown-key","skipped":-1}"#,
-                    #"{"event":"failed","reason":"\#(String(repeating: "a", count: 5000))"}"#] {
+                    #"{"event":"failed","reason":"\#(String(repeating: "a", count: 50))"}"#] {
             XCTAssertNil(parse(bad), bad)
         }
     }

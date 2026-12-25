@@ -80,6 +80,38 @@ public enum Wording {
         }
     }
 
+    public static func connectSettings(_ e: Error) -> String {
+        switch e as? ConnectStore.Problem {
+        case .newer?: return "A newer version of Tunnels saved these Tunnels Connect settings. Update Tunnels to use them. Until then nothing can connect."
+        case .broken(let name)?: return "The Tunnels Connect settings were damaged, so nothing can connect. They were kept as \(name). Turn Tunnels Connect on and pair again."
+        case .notPrivate?: return "Another user could have changed the Tunnels Connect settings (connect.json), so nothing can connect. Check the file, then allow only yourself to change it."
+        case nil: return "The Tunnels Connect settings could not be read, so nothing can connect."
+        }
+    }
+
+    public static func revokeNotSaved(_ name: String) -> String {
+        "\(SafeText.line(name)) was cut off, but the change could not be saved. It could connect again after Tunnels restarts. Free some disk space, then revoke it again."
+    }
+
+    public static func pairingNotSaved(_ name: String) -> String {
+        "\(SafeText.line(name)) could not be saved, so it was not let in. Free some disk space, then pair again."
+    }
+
+    public static func pairing(_ p: Pairing.Problem) -> String {
+        switch p {
+        case .notTheReceiver: return "Something else answered at that address, with another key than the one in the invitation. Nothing was sent to it. Check the address on the Mac, then make a new invitation."
+        case .invitationClosed: return "The Mac did not accept this invitation. It works once, for 10 minutes. Make a new one on the Mac."
+        case .refusedByOwner: return "This computer was not approved on the Mac."
+        case .unreachable(let m): return "The Mac could not be reached. \(m)"
+        case .interrupted: return "The connection to the Mac ended before the pairing was finished. Nothing was kept. Make a new invitation on the Mac and try again."
+        case .notUnderstood: return "The two computers did not understand each other. Update Tunnels on both, then try again."
+        case .noKey(let path): return "A key for this pairing could not be made at \(path). Check that ssh-keygen is installed and the disk isn't full."
+        case .notSaved: return "The pairing could not be saved. Check the disk space, then make a new invitation."
+        }
+    }
+
+    public static let notAnInvitation = "That is not an invitation from Tunnels. Copy it again on the Mac, all of it."
+
     static func knownHostsName(_ t: Tunnel) -> String {
         t.port == 22 ? t.host : "'[\(t.host)]:\(t.port)'"
     }

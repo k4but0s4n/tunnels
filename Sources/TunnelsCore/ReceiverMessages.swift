@@ -35,10 +35,26 @@ public struct ReceiverSettings: Sendable {
     }
 
     var startLine: Data {
-        Self.line(Start(identity: identity.seed.base64EncodedString(), listen: listen, everyNetwork: everyNetwork, devices: devices))
+        Self.line(Start(identity: identity.seed.bytes.base64EncodedString(), listen: listen, everyNetwork: everyNetwork, devices: devices))
     }
     var devicesLine: Data { Self.line(Devices(devices: devices)) }
     static let stopLine = Data("{\"command\":\"stop\"}\n".utf8)
+    static let uninviteLine = Data("{\"command\":\"uninvite\"}\n".utf8)
+
+    private struct Invite: Encodable {
+        let command = "invite"
+        let token: String, seconds: Int
+    }
+    private struct Answer: Encodable {
+        let command = "answer"
+        let request: UInt64, approve: Bool, name: String, ports: [Int]
+    }
+    static func inviteLine(_ token: Secret, seconds: Int) -> Data {
+        line(Invite(token: token.bytes.base64EncodedString(), seconds: seconds))
+    }
+    static func answerLine(_ request: UInt64, approve: Bool, name: String, ports: [Int]) -> Data {
+        line(Answer(request: request, approve: approve, name: name, ports: ports))
+    }
 
     private static func line(_ v: some Encodable) -> Data {
         // Strings, numbers and lists only: encoding them can't fail.
@@ -46,22 +62,45 @@ public struct ReceiverSettings: Sendable {
     }
 }
 
-/// The receiver's key pair. However it is printed, the private half reads
-/// "hidden".
-public struct ReceiverIdentity: Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
-    let seed: Data
+/// Bytes that must never be shown: however they are printed, they read
+/// "hidden". Getting at them takes `bytes`.
+public struct Secret: Equatable, Sendable, CustomStringConvertible, CustomDebugStringConvertible, CustomReflectable {
+    public let bytes: Data
+    public init(_ bytes: Data) { self.bytes = bytes }
+    /// `count` bytes from the system's random generator.
+    public static func random(_ count: Int) -> Secret {
+        var g = SystemRandomNumberGenerator()
+        return Secret(Data((0..<count).map { _ in UInt8.random(in: .min ... .max, using: &g) }))
+    }
+    public var description: String { "hidden" }
+    public var debugDescription: String { "hidden" }
+    public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+/// The receiver's key pair.
+public struct ReceiverIdentity: Equatable, Sendable {
+    /// The private half, 32 bytes.
+    public let seed: Secret
     /// The public half as one line, when it is known. The receiver must then
     /// report the same one.
     public let publicKey: String?
 
     public init?(seed: Data, publicKey: String?) {
         guard seed.count == 32 else { return nil }
-        self.seed = seed
+        self.seed = Secret(seed)
         self.publicKey = publicKey
     }
-    public var description: String { "hidden" }
-    public var debugDescription: String { "hidden" }
-    public var customMirror: Mirror { Mirror(self, children: []) }
+}
+
+/// A computer that used the invitation and waits for the owner's answer. The
+/// name, system and services are its own words.
+public struct PairingRequest: Equatable, Sendable {
+    public let id: UInt64
+    public let key: String
+    public let fingerprint: String
+    public let name: String
+    public let system: String
+    public let services: [ConnectService]
 }
 
 /// What the receiver reports. It is the part of Tunnels that strangers can
@@ -75,20 +114,25 @@ public enum ReceiverEvent: Equatable, Sendable {
     /// `skipped`: refusals left out since the last one reported.
     case refused(reason: String, from: String, fingerprint: String?, skipped: Int)
     case failed(reason: String)
+    case invited
+    case invitationClosed(reason: String)
+    case pairing(PairingRequest)
+    /// Both sides have it now.
+    case paired(request: UInt64)
+    case pairingEnded(request: UInt64, reason: String)
 
     static let version = 1
-    /// Longer than any line the receiver writes.
-    static let maxLine = 4096
 
     private struct Raw: Decodable {
         var event: String
         var version: Int?, address: String?, hostKey: String?, device: String?
         var session: UInt64?, from: String?, fingerprint: String?, reason: String?, skipped: Int?
+        var request: UInt64?, key: String?, name: String?, system: String?, services: [ConnectService]?
     }
 
     /// Nil when the line is not one of the receiver's messages.
     static func parse(_ line: Data) -> ReceiverEvent? {
-        guard line.count <= maxLine, let r = try? JSONDecoder().decode(Raw.self, from: line) else { return nil }
+        guard line.count <= PipedChild.maxLine, let r = try? JSONDecoder().decode(Raw.self, from: line) else { return nil }
         let reason = r.reason ?? ""
         switch r.event {
         case "listening":
@@ -109,6 +153,22 @@ public enum ReceiverEvent: Equatable, Sendable {
         case "failed":
             guard isWord(reason) else { return nil }
             return .failed(reason: reason)
+        case "invited": return .invited
+        case "invitation-closed":
+            guard isWord(reason) else { return nil }
+            return .invitationClosed(reason: reason)
+        case "pairing":
+            guard let id = r.request, let k = r.key, ReceiverPin.isEd25519PublicKey(k), let p = r.fingerprint, isFingerprint(p),
+                  let n = r.name, ConnectService.isLabel(n, max: 64), let s = r.system, isWord(s) else { return nil }
+            let services = r.services ?? []
+            guard services.count <= ConnectService.most, services.allSatisfy(\.isValid) else { return nil }
+            return .pairing(PairingRequest(id: id, key: k, fingerprint: p, name: n, system: s, services: services))
+        case "paired":
+            guard let id = r.request else { return nil }
+            return .paired(request: id)
+        case "pairing-ended":
+            guard let id = r.request, isWord(reason) else { return nil }
+            return .pairingEnded(request: id, reason: reason)
         default: return nil
         }
     }

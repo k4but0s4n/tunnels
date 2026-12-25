@@ -1,6 +1,6 @@
 # Tunnels Connect: architecture decision record
 
-- **Status:** proposed, waiting for the owner at Gate 1. Nothing is implemented.
+- **Status:** approved by the owner on 25 December 2026. Being built in stages.
 - **Date:** 2026-12-25
 - **Based on:** `main` at `06f18ad` (3.5.0)
 - **See also:** [threat model](threat-model.md), [implementation plan](implementation-plan.md), [status and evidence](status.md)
@@ -199,8 +199,9 @@ sequenceDiagram
   participant R as tunnels-receiver
   participant C as Connector (Linux)
   U->>M: Pair a computer
-  M->>R: Open pairing for 10 minutes (token hash)
-  M->>U: Invitation: address, port, receiver public key, token, expiry
+  M->>R: Open pairing for 10 minutes (token, over the private pipe)
+  R->>R: Keeps only the token's hash
+  M->>U: Invitation: address, port, receiver public key, token
   U->>C: tunnels connect pair, paste (not shown, not an argument)
   C->>U: Shows the receiver's fingerprint and address
   C->>C: Makes its own Ed25519 key, pins the receiver's key
@@ -212,8 +213,17 @@ sequenceDiagram
   U->>M: Approve, choose the local ports
   M->>R: Allow this key, these ports
   R->>C: Approved, with the ports
+  C->>C: Saves the pairing
+  C->>R: Saved
+  R->>M: Paired: the app saves it too
+  R->>C: Done
 ```
 
+- Both sides keep the pairing only when the other one has it too. If either
+  ends in between, the app takes the key off the list again, and the connector
+  removes its key.
+- The receiver enforces the 10 minutes. The invitation carries no end time,
+  which could only disagree with it.
 - The token is 128 random bits. It works once, for 10 minutes, and five wrong
   ones close the invitation. It is never the lasting credential.
 - The `pair` login exists only while an invitation is open, can send one
@@ -265,9 +275,9 @@ connector enforces it, because its own `ssh` command names it. The UI will say
 
 | Credential | Kept in | Made | Replaced | Removed |
 | --- | --- | --- | --- | --- |
-| Receiver identity (Ed25519) | Mac Keychain, this device only; passed to the helper over the pipe | First time the receiver is turned on | **New identity…**: every device must pair again | Removing Connect |
+| Receiver identity (Ed25519) | Mac login Keychain, not synced; passed to the helper over the pipe | First time the receiver is turned on | **New identity…**: every device must pair again | Removing Connect |
 | Connector identity (Ed25519) | `~/.config/tunnels/connect/`, mode 600 | At pairing | Pair again; the old key is revoked | `tunnels connect forget` |
-| Pairing token | Memory, as a hash | Per invitation | Never reused | Used, expired, cancelled or app quit |
+| Pairing token | The invitation, in the app's memory while shown and on the clipboard; the receiver keeps a hash | Per invitation | Never reused | Used, expired, cancelled or app quit |
 | Approved devices | `connect.json`, mode 600: public keys, names, ports | On approval | | **Revoke** closes the live session at once |
 
 The connector key has no passphrase, because it must work before anyone unlocks

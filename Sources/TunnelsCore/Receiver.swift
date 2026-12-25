@@ -41,7 +41,7 @@ public final class Receiver {
     private let queue = DispatchQueue(label: "tunnels.receiver")
     private let queueKey = DispatchSpecificKey<Bool>()
     private var settings: ReceiverSettings?
-    private var process: ReceiverProcess?
+    private var process: PipedChild?
     private var gen = 0
     private var retries = 0
     private var listeningSince: Date?
@@ -51,7 +51,7 @@ public final class Receiver {
     private var current: State = .off
     private var open: [UInt64: Session] = [:]
     /// Ended runs that may not be gone yet.
-    private var ending: [ReceiverProcess] = []
+    private var ending: [PipedChild] = []
 
     public init(path: String, timing: Timing = Timing()) {
         self.path = path
@@ -107,10 +107,28 @@ public final class Receiver {
         }
     }
 
+    /// Opens an invitation. The receiver keeps only the token's hash. False
+    /// when it isn't listening.
+    func invite(_ token: Secret, lasts: TimeInterval) -> Bool {
+        sync {
+            guard case .listening = current, let p = process else { return false }
+            return p.send(ReceiverSettings.inviteLine(token, seconds: Int(lasts)))
+        }
+    }
+
+    /// Closes the invitation and refuses a computer that waits.
+    func cancelInvitation() { sync { _ = process?.send(ReceiverSettings.uninviteLine) } }
+
+    /// The owner's answer. An approved key has to be on the list already.
+    /// `ports` has the local port of each service it offers, 0 for none.
+    func answer(_ request: UInt64, approve: Bool, name: String = "", ports: [Int] = []) {
+        sync { _ = process?.send(ReceiverSettings.answerLine(request, approve: approve, name: name, ports: ports)) }
+    }
+
     /// Turns the receiver off. With `wait`, returns when the program is gone
     /// (for when the app quits).
     public func stop(wait: Bool = false) {
-        let gone: [ReceiverProcess] = sync {
+        let gone: [PipedChild] = sync {
             settings = nil
             end()
             set(.off)
@@ -142,7 +160,7 @@ public final class Receiver {
         }
         set(.starting)
         do {
-            let p = try ReceiverProcess.start(path, onLine: { [weak self] line in
+            let p = try PipedChild.start(path, onLine: { [weak self] line in
                 self?.queue.async { self?.got(line, g) }
             }, onExit: { [weak self] in
                 self?.queue.async { self?.ended(g) }
@@ -199,7 +217,7 @@ public final class Receiver {
         case .devices:
             guard unconfirmed > 0 else { return fail("bad-message") }
             unconfirmed -= 1
-        case .refused:
+        case .refused, .invited, .invitationClosed, .pairing, .paired, .pairingEnded:
             break
         }
         onEvent?(e)

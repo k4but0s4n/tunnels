@@ -5,10 +5,11 @@ import Darwin
 import Glibc
 #endif
 
-/// One run of the receiver program. It gets no arguments, an empty
-/// environment, and no open file but its input and output: what it needs to
-/// know goes in over the input, which only this process holds.
-final class ReceiverProcess {
+/// A program that is talked to over pipes: Tunnels Connect's receiver, and the
+/// ssh that pairs. What must stay secret goes in over the input, which only
+/// this process holds, never in an argument or the environment. The child
+/// gets no other open file.
+final class PipedChild {
     let pid: Int32
     private let lock = NSLock()
     private var ended = false
@@ -21,25 +22,33 @@ final class ReceiverProcess {
 
     /// `onLine` gets each line, without its end. Nil means that a line was
     /// too long; no more follow. `onExit` is called once, after the last line.
-    static func start(_ path: String, onLine: @escaping (Data?) -> Void, onExit: @escaping () -> Void) throws -> ReceiverProcess {
-        var toChild: [Int32] = [-1, -1], fromChild: [Int32] = [-1, -1]
+    /// Without `onError`, what it says on stderr is thrown away.
+    static func start(_ path: String, arguments: [String] = [], environment: [String: String] = [:],
+                      onLine: @escaping (Data?) -> Void, onError: ((Data?) -> Void)? = nil,
+                      onExit: @escaping () -> Void) throws -> PipedChild {
+        var toChild: [Int32] = [-1, -1], fromChild: [Int32] = [-1, -1], errors: [Int32] = [-1, -1]
         guard pipe(&toChild) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         guard pipe(&fromChild) == 0 else {
             let e = errno
             close(toChild[0]); close(toChild[1])
             throw POSIXError(.init(rawValue: e) ?? .EIO)
         }
+        if onError != nil, pipe(&errors) != 0 {
+            let e = errno
+            for fd in toChild + fromChild { close(fd) }
+            throw POSIXError(.init(rawValue: e) ?? .EIO)
+        }
         // No other child may hold these: the receiver ends when its input
         // closes, and a terminal's shell must never be able to write to it.
-        for fd in toChild + fromChild { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
-        // A receiver that stopped reading must not hang the app.
+        for fd in toChild + fromChild + errors where fd >= 0 { _ = fcntl(fd, F_SETFD, FD_CLOEXEC) }
+        // A child that stopped reading must not hang the app.
         _ = fcntl(toChild[1], F_SETFL, O_NONBLOCK)
 
         #if os(Linux)
         var actions = posix_spawn_file_actions_t()
         var attr = posix_spawnattr_t()
         #else
-        // A receiver that has gone is an error when writing, not a signal.
+        // A child that has gone is an error when writing, not a signal.
         _ = fcntl(toChild[1], F_SETNOSIGPIPE, 1)
         var actions: posix_spawn_file_actions_t?
         var attr: posix_spawnattr_t?
@@ -50,9 +59,11 @@ final class ReceiverProcess {
         defer { posix_spawnattr_destroy(&attr) }
         posix_spawn_file_actions_adddup2(&actions, toChild[0], 0)
         posix_spawn_file_actions_adddup2(&actions, fromChild[1], 1)
-        // Its last words after a crash are not worth the risk of keeping
-        // text that a stranger may have caused.
-        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        if onError != nil {
+            posix_spawn_file_actions_adddup2(&actions, errors[1], 2)
+        } else {
+            posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        }
         var none = sigset_t(); sigemptyset(&none)
         var all = sigset_t(); sigfillset(&all)
         posix_spawnattr_setsigmask(&attr, &none)
@@ -65,19 +76,30 @@ final class ReceiverProcess {
         #endif
         posix_spawnattr_setflags(&attr, Int16(flags))
 
-        var argv = [strdup(path), nil]
-        var envp: [UnsafeMutablePointer<CChar>?] = [nil]
-        defer { free(argv[0]) }
+        var argv = ([path] + arguments).map { strdup($0) } + [nil]
+        var envp = environment.map { strdup("\($0.key)=\($0.value)") } + [nil]
+        defer { argv.forEach { free($0) }; envp.forEach { free($0) } }
         var pid: pid_t = 0
         let rc = posix_spawn(&pid, path, &actions, &attr, &argv, &envp)
         close(toChild[0]); close(fromChild[1])
+        if errors[1] >= 0 { close(errors[1]) }
         guard rc == 0 else {
             close(toChild[1]); close(fromChild[0])
+            if errors[0] >= 0 { close(errors[0]) }
             throw POSIXError(.init(rawValue: rc) ?? .EIO)
         }
 
-        let run = ReceiverProcess(pid: pid, input: toChild[1])
+        let run = PipedChild(pid: pid, input: toChild[1])
         let read = DispatchSemaphore(value: 0)
+        if let onError {
+            let t = Thread {
+                readLines(errors[0], onError)
+                close(errors[0])
+                read.signal()
+            }
+            t.name = "tunnels.piped.err"
+            t.start()
+        }
         let reader = Thread {
             readLines(fromChild[0], onLine)
             close(fromChild[0])
@@ -86,19 +108,22 @@ final class ReceiverProcess {
             run.closeInput()
             DispatchQueue.global().asyncAfter(deadline: .now() + 2) { run.kill() }
         }
-        reader.name = "tunnels.receiver.out"
+        reader.name = "tunnels.piped.out"
         reader.start()
         let waiter = Thread {
             run.reap()
             run.closeInput()
             // Its last lines come first.
-            _ = read.wait(timeout: .now() + 1)
+            for _ in 0..<(onError == nil ? 1 : 2) { _ = read.wait(timeout: .now() + 1) }
             onExit()
         }
-        waiter.name = "tunnels.receiver.wait"
+        waiter.name = "tunnels.piped.wait"
         waiter.start()
         return run
     }
+
+    /// Longer than any line either program writes.
+    static let maxLine = 16 * 1024
 
     private static func readLines(_ fd: Int32, _ onLine: (Data?) -> Void) {
         var line = Data(), buf = [UInt8](repeating: 0, count: 4096)
@@ -112,7 +137,7 @@ final class ReceiverProcess {
                 if b == 0x0A {
                     onLine(line)
                     line.removeAll(keepingCapacity: true)
-                } else if line.count < ReceiverEvent.maxLine {
+                } else if line.count < maxLine {
                     line.append(b)
                 } else {
                     tooLong = true
@@ -137,7 +162,7 @@ final class ReceiverProcess {
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return !ended }
 
-    /// False when the receiver is gone or no longer reads.
+    /// False when the child is gone or no longer reads.
     func send(_ data: Data) -> Bool {
         lock.lock(); defer { lock.unlock() }
         guard input >= 0 else { return false }
@@ -166,7 +191,6 @@ final class ReceiverProcess {
         }
     }
 
-    /// The receiver ends by itself when its input closes.
     func closeInput() {
         lock.lock(); defer { lock.unlock() }
         if input >= 0 { close(input); input = -1 }

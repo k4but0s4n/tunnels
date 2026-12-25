@@ -63,6 +63,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels agents [allow|always|deny ID | forget]
                                     AI agents waiting for your answer
       tunnels trust NAME            Check and trust a new server's identity
+      tunnels connect pair | forget Let a Mac use services on this computer (Linux)
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
       tunnels watch                 One JSON line per change, for scripts
@@ -868,6 +869,9 @@ case "trust":
     }
     guard let t = ask(ControlRequest(command: "trust", name: name, fingerprint: key.fingerprint)) else { requireRunning("trusting") }
     finish(t)
+
+case "connect":
+    connectCommand(args)
 
 case "run":
     runInProject(args)

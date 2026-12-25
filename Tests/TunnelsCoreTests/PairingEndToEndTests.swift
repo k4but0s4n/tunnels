@@ -1,0 +1,403 @@
+import XCTest
+import Foundation
+@testable import TunnelsCore
+
+/// Keeps the identity in memory, in place of the Keychain.
+final class MemoryIdentities: ReceiverIdentityStore {
+    var identity: ReceiverIdentity?
+    var broken = false
+    struct Locked: Error {}
+    func load() throws -> ReceiverIdentity? { if broken { throw Locked() }; return identity }
+    func create() throws -> ReceiverIdentity {
+        if broken { throw Locked() }
+        identity = ReceiverIdentity(seed: Secret.random(32).bytes, publicKey: nil)
+        return identity!
+    }
+    func remove() { identity = nil }
+}
+
+/// Both sides of a pairing: `Incoming` with the real receiver, and `Pairing`
+/// with the real ssh. Needs TUNNELS_RECEIVER, like ReceiverEndToEndTests.
+final class PairingEndToEndTests: XCTestCase {
+    var mac: URL!, linux: URL!
+    var identities = MemoryIdentities()
+    var incoming: Incoming!
+    var port = 0
+    var program = ""
+
+    override func setUpWithError() throws {
+        guard let p = ProcessInfo.processInfo.environment["TUNNELS_RECEIVER"], !p.isEmpty else {
+            throw XCTSkip("Set TUNNELS_RECEIVER to the built receiver to run this")
+        }
+        program = p
+        let base = URL(fileURLWithPath: "/tmp/tunnels-pair-\(UUID().uuidString.prefix(8))")
+        mac = base.appendingPathComponent("mac")
+        linux = base.appendingPathComponent("linux")
+        for d in [mac!, linux!] { try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true) }
+        let l = try ControlLikeListener()
+        port = l.port
+        l.close()
+        make()
+        try incoming.setAddress("127.0.0.1", port: port)
+    }
+
+    override func tearDown() {
+        incoming?.shutdown()
+        if let mac { try? FileManager.default.removeItem(at: mac.deletingLastPathComponent()) }
+    }
+
+    func make() {
+        var timing = Receiver.Timing()
+        timing.waits = Backoff(steps: [0.1])
+        incoming = Incoming(program: program, identities: identities, macName: "My Mac", directory: mac, timing: timing)
+    }
+
+    var isListening: Bool { if case .listening = incoming.snapshot.receiver { return true }; return false }
+
+    func on() throws {
+        try incoming.turnOn()
+        waitUntil(5, "listening") { isListening }
+    }
+
+    /// Pairs on another thread, as the other computer would.
+    final class Attempt {
+        let lock = NSLock()
+        private var _result: Result<ConnectFile.PairedMac, Error>?, _fingerprint: String?
+        var result: Result<ConnectFile.PairedMac, Error>? { lock.withLock { _result } }
+        var fingerprint: String? { lock.withLock { _fingerprint } }
+        var problem: Pairing.Problem? { if case .failure(let e)? = result { return e as? Pairing.Problem }; return nil }
+        var paired: ConnectFile.PairedMac? { try? result?.get() }
+        init(_ i: Invitation, in dir: URL, name: String = "omarchy", services: [ConnectService] = [.ssh]) {
+            Thread {
+                let r = Result { try Pairing(directory: dir, builder: SSHCommandBuilder(appleKeychain: false))
+                    .pair(with: i, name: name, services: services) { f in self.lock.withLock { self._fingerprint = f } } }
+                self.lock.withLock { self._result = r }
+            }.start()
+        }
+    }
+
+    func pair(name: String = "omarchy", port local: Int = 2223) throws -> ConnectFile.PairedMac {
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, name: name)
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        try incoming.approve(incoming.snapshot.asking!.id, ports: [local])
+        waitUntil(10, "paired") { a.result != nil }
+        waitUntil(5, "saved") { incoming.snapshot.asking == nil }
+        return try XCTUnwrap(a.result).get()
+    }
+
+    func files(_ d: URL) -> [String] {
+        ((try? FileManager.default.subpathsOfDirectory(atPath: d.path)) ?? []).sorted()
+    }
+
+    /// Everything both sides have on disk.
+    func everything() -> String {
+        [mac!, linux!].flatMap { d in files(d).map { d.appendingPathComponent($0) } }
+            .filter { !$0.path.hasSuffix(".key") }
+            .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
+    }
+
+    func connector(_ m: ConnectFile.PairedMac) throws -> Tunnel {
+        var t = Tunnel(name: m.name, host: m.host, port: m.port, user: "connect",
+                       keyPath: Pairing(directory: linux).keyPath(m.id), forwards: [])
+        t.receiver = try ReceiverPin.write(id: m.id, hostKey: m.hostKey, in: linux.appendingPathComponent("connect"))
+        return t
+    }
+
+    func supervisor() -> Supervisor {
+        var p = Policy()
+        p.backoff = Backoff(steps: [0.2])
+        p.maxPrivateLoginAttempts = 1000
+        return Supervisor(policy: p, builder: SSHCommandBuilder(appleKeychain: false))
+    }
+
+    // MARK: It works
+
+    func testPairApproveConnectAndRevoke() throws {
+        try on()
+        let i = try incoming.invite(host: "127.0.0.1")
+        XCTAssertNotNil(incoming.snapshot.invitedUntil)
+        let services = [ConnectService.ssh, ConnectService(name: "Web preview", host: "localhost", port: 3000)]
+        let a = Attempt(i, in: linux, services: services)
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil && a.fingerprint != nil }
+        let asking = incoming.snapshot.asking!
+        XCTAssertEqual(asking.fingerprint, a.fingerprint, "both screens show the same key")
+        XCTAssertEqual(asking.name, "omarchy")
+        XCTAssertEqual(asking.services, services)
+        XCTAssertNil(incoming.snapshot.invitedUntil)
+        XCTAssertEqual(incoming.snapshot.computers, [], "it was let in before the answer")
+        try incoming.approve(asking.id, name: "My VM", ports: [2223, 0])
+        waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
+        let paired = try XCTUnwrap(a.result).get()
+        XCTAssertEqual(paired.name, "My Mac")
+        XCTAssertEqual(paired.services.map(\.localPort), [2223, 0])
+        let c = incoming.snapshot.computers[0]
+        XCTAssertEqual(c.name, "My VM")
+        XCTAssertEqual(c.services, [.init(service: .ssh, localPort: 2223)])
+        XCTAssertEqual(try ConnectStore(url: mac.appendingPathComponent("connect.json")).load().incoming.computers.map(\.id), [c.id])
+        let keyFile = Pairing(directory: linux).keyPath(paired.id)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: keyFile)[.posixPermissions] as? Int, 0o600)
+
+        // The new key logs in, also after the app starts again.
+        let sup = supervisor()
+        defer { sup.shutdown() }
+        let t = try connector(paired)
+        sup.apply([t])
+        waitUntil(10, "connected") { incoming.snapshot.connected == [c.id] }
+        incoming.shutdown()
+        make()
+        XCTAssertFalse(isListening)
+        try incoming.startIfOn()
+        waitUntil(10, "connected again") { incoming.snapshot.connected == [c.id] }
+
+        let at = Date()
+        try incoming.revoke(c.id)
+        waitUntil(1, "cut off") { if case .up = sup.info(t.id)?.state { return false }; return true }
+        XCTAssertLessThan(Date().timeIntervalSince(at), 1, "a revoked computer has to be cut off within a second")
+        waitUntil(5, "stopped") { if case .failed = sup.info(t.id)?.state { return true }; return false }
+        XCTAssertEqual(incoming.snapshot.connected, [])
+        XCTAssertEqual(try ConnectStore(url: mac.appendingPathComponent("connect.json")).load().incoming.computers, [])
+
+        // Nothing secret was written down anywhere.
+        incoming.shutdown()
+        let all = everything()
+        XCTAssertTrue(all.contains("omarchy") && all.contains("approved") && all.contains("revoked"))
+        for (what, bytes) in [("token", i.token.bytes), ("identity", identities.identity!.seed.bytes)] {
+            XCTAssertFalse(all.contains(bytes.base64EncodedString()) || all.contains(bytes.map { String(format: "%02x", $0) }.joined()), what)
+        }
+        XCTAssertFalse(all.contains("tunnels1-") || all.contains("PRIVATE KEY"))
+    }
+
+    // MARK: It fails safely
+
+    func testAnInvitationWorksOnceAndOnlyWhileOpen() throws {
+        try on()
+        let used = try incoming.invite(host: "127.0.0.1")
+        let first = Attempt(used, in: linux)
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        let second = Attempt(used, in: linux.appendingPathComponent("b"))
+        waitUntil(10, "refused") { second.result != nil }
+        XCTAssertEqual(second.problem, .invitationClosed)
+        try incoming.refuse(incoming.snapshot.asking!.id)
+        waitUntil(10, "refused by the owner") { first.result != nil }
+        XCTAssertEqual(first.problem, .refusedByOwner)
+
+        let cancelled = try incoming.invite(host: "127.0.0.1")
+        incoming.cancelInvitation()
+        let expired = try incoming.invite(host: "127.0.0.1", lasts: 1)
+        waitUntil(5, "expired") { incoming.snapshot.invitedUntil == nil }
+        let replaced = try incoming.invite(host: "127.0.0.1")
+        _ = try incoming.invite(host: "127.0.0.1")
+        for i in [cancelled, expired, replaced] {
+            let a = Attempt(i, in: linux)
+            waitUntil(10, "refused") { a.result != nil }
+            XCTAssertEqual(a.problem, .invitationClosed)
+        }
+        XCTAssertEqual(incoming.snapshot.computers, [])
+        // Nothing is left on the other computer: no key, no pairing.
+        XCTAssertEqual(files(linux).filter { $0.hasSuffix(".key") || $0.hasSuffix(".pub") || $0.hasSuffix(".known_hosts") || $0.hasSuffix(".json") }, [])
+    }
+
+    func testASwappedReceiverNeverSeesTheToken() throws {
+        try on()
+        let i = try incoming.invite(host: "127.0.0.1")
+        // The same place and token, but the key of another receiver: as if
+        // someone else answered at the address.
+        let swapped = try Invitation(host: i.host, port: i.port, hostKey: ConnectTests.key(9), token: i.token)
+        let a = Attempt(swapped, in: linux)
+        waitUntil(10, "refused") { a.result != nil }
+        XCTAssertEqual(a.problem, .notTheReceiver)
+        XCTAssertNil(incoming.snapshot.asking)
+        XCTAssertNotNil(incoming.snapshot.invitedUntil, "the token was sent")
+    }
+
+    func testFiveWrongTokensCloseTheInvitation() throws {
+        try on()
+        let i = try incoming.invite(host: "127.0.0.1")
+        for n in 1...5 {
+            XCTAssertNotNil(incoming.snapshot.invitedUntil, "\(n)")
+            let a = Attempt(try Invitation(host: i.host, port: i.port, hostKey: i.hostKey), in: linux)
+            waitUntil(10, "refused") { a.result != nil }
+            XCTAssertEqual(a.problem, .invitationClosed)
+        }
+        waitUntil(5, "closed") { incoming.snapshot.invitedUntil == nil }
+        let right = Attempt(i, in: linux)
+        waitUntil(10, "refused") { right.result != nil }
+        XCTAssertEqual(right.problem, .invitationClosed)
+        XCTAssertNil(incoming.snapshot.asking)
+    }
+
+    /// Each new invitation while a computer waits: the one on screen has to
+    /// be the one that works.
+    func testTheNewestInvitationIsTheOneThatCounts() throws {
+        try on()
+        for _ in 0..<10 {
+            let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux)
+            waitUntil(10, "sent") { a.fingerprint != nil || incoming.snapshot.asking != nil }
+            _ = try incoming.invite(host: "127.0.0.1")
+            let last = try incoming.invite(host: "127.0.0.1")
+            waitUntil(10, "over") { a.result != nil }
+            XCTAssertNil(a.paired)
+            XCTAssertNil(incoming.snapshot.asking)
+            XCTAssertNotNil(incoming.snapshot.invitedUntil)
+            let b = Attempt(last, in: linux)
+            waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+            incoming.cancelInvitation()
+            XCTAssertNil(incoming.snapshot.invitedUntil)
+            waitUntil(10, "over") { b.result != nil }
+        }
+        XCTAssertEqual(incoming.snapshot.computers, [])
+    }
+
+    func testNobodyThere() throws {
+        let i = try Invitation(host: "127.0.0.1", port: port, hostKey: ConnectTests.key(9))
+        let a = Attempt(i, in: linux)
+        waitUntil(10, "an answer") { a.result != nil }
+        guard case .unreachable? = a.problem else { return XCTFail("\(String(describing: a.result))") }
+    }
+
+    func testAReceiverThatRestartsForgetsTheInvitationAndTheQuestion() throws {
+        try on()
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux)
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        let id = incoming.snapshot.asking!.id
+        try incoming.turnOff()
+        waitUntil(10, "interrupted") { a.result != nil }
+        XCTAssertNotNil(a.problem)
+        XCTAssertNil(incoming.snapshot.asking)
+        XCTAssertThrowsError(try incoming.approve(id, ports: [2223]))
+        XCTAssertEqual(incoming.snapshot.computers, [])
+    }
+
+    func testAComputerThatLeavesAfterTheAnswerIsNotKept() throws {
+        try on()
+        // It can't save, so it never confirms.
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux)
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        try FileManager.default.createDirectory(at: linux.appendingPathComponent("connect.json"), withIntermediateDirectories: true)
+        try incoming.approve(incoming.snapshot.asking!.id, ports: [2223])
+        waitUntil(10, "it gave up") { a.result != nil && incoming.snapshot.asking == nil }
+        XCTAssertNil(a.paired)
+        XCTAssertEqual(incoming.snapshot.computers, [])
+        XCTAssertEqual(files(linux).filter { $0.hasSuffix(".key") }, [])
+    }
+
+    func testApprovalsAreChecked() throws {
+        try on()
+        _ = try pair(port: 2223)
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux.appendingPathComponent("b"))
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        let id = incoming.snapshot.asking!.id
+        XCTAssertThrowsError(try incoming.approve(id + 1, ports: [2224]))
+        for ports in [[], [2223], [port], [22], [70000], [2224, 2225]] { XCTAssertThrowsError(try incoming.approve(id, ports: ports), "\(ports)") }
+        XCTAssertThrowsError(try incoming.approve(id, name: "a\u{202E}b", ports: [2224]))
+        try incoming.approve(id, ports: [2224])
+        XCTAssertThrowsError(try incoming.approve(id, ports: [2224]), "twice")
+        waitUntil(10, "paired") { a.paired != nil && incoming.snapshot.computers.count == 2 }
+        XCTAssertNotEqual(incoming.snapshot.computers[0].key, incoming.snapshot.computers[1].key)
+    }
+
+    func testANewIdentityLocksEveryoneOut() throws {
+        try on()
+        let m = try pair()
+        let sup = supervisor()
+        defer { sup.shutdown() }
+        let t = try connector(m)
+        sup.apply([t])
+        waitUntil(10, "connected") { !incoming.snapshot.connected.isEmpty }
+        try incoming.newIdentity()
+        waitUntil(10, "refused") { sup.info(t.id)?.state == .failed(message: Wording.notThePairedReceiver) }
+        XCTAssertEqual(incoming.snapshot.computers, [])
+        // Pairing again takes the old one's place.
+        waitUntil(5, "listening") { isListening }
+        let again = try pair()
+        XCTAssertNotEqual(again.hostKey, m.hostKey)
+    }
+
+    func testPairingAgainReplacesTheOldKeyOnThisComputer() throws {
+        try on()
+        let first = try pair(port: 2223), second = try pair(port: 2224)
+        XCTAssertEqual(try ConnectStore(url: linux.appendingPathComponent("connect.json")).load().macs.map(\.id), [second.id])
+        let p = Pairing(directory: linux)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: p.keyPath(first.id)))
+        // The Mac never replaces one by itself.
+        XCTAssertEqual(incoming.snapshot.computers.count, 2)
+        try p.forget(second.id)
+        XCTAssertEqual(files(linux), ["connect", "connect.json"])
+    }
+
+    func testNothingStartsWhenItIsOffOrTheKeychainIsLocked() throws {
+        try incoming.startIfOn()
+        XCTAssertEqual(incoming.snapshot.receiver, .off)
+        XCTAssertNil(identities.identity)
+        XCTAssertThrowsError(try incoming.invite(host: "127.0.0.1"))
+        try on()
+        let before = identities.identity
+        incoming.shutdown()
+        make()
+        identities.broken = true
+        XCTAssertThrowsError(try incoming.startIfOn()) { XCTAssertEqual($0 as? Incoming.Problem, .identity) }
+        XCTAssertFalse(incoming.snapshot.on)
+        XCTAssertEqual(identities.identity, before, "a locked Keychain must not lead to a new identity")
+    }
+
+    func testDamagedSettingsLetNobodyIn() throws {
+        try on()
+        _ = try pair()
+        incoming.shutdown()
+        let url = mac.appendingPathComponent("connect.json")
+        try AppPaths.writePrivate(Data("{\"version\":9}".utf8), to: url)
+        make()
+        XCTAssertEqual(incoming.snapshot.problem, Wording.connectSettings(ConnectStore.Problem.newer))
+        XCTAssertThrowsError(try incoming.turnOn())
+        XCTAssertEqual(incoming.snapshot.receiver, .off)
+        XCTAssertEqual(try String(contentsOf: url, encoding: .utf8), "{\"version\":9}")
+        // A damaged one is set aside, and it can be turned on with nobody in it.
+        try AppPaths.writePrivate(Data("{".utf8), to: url)
+        make()
+        XCTAssertNotNil(incoming.snapshot.problem)
+        XCTAssertFalse(try ConnectStore(url: url).load().incoming.on)
+        try on()
+        XCTAssertEqual(incoming.snapshot.computers, [])
+    }
+
+    func testRevokingHoldsEvenWhenItCannotBeSaved() throws {
+        try on()
+        let m = try pair()
+        let sup = supervisor()
+        defer { sup.shutdown() }
+        let t = try connector(m)
+        sup.apply([t])
+        waitUntil(10, "connected") { !incoming.snapshot.connected.isEmpty }
+        let url = mac.appendingPathComponent("connect.json")
+        try FileManager.default.removeItem(at: url)
+        try FileManager.default.createDirectory(at: url.appendingPathComponent("in the way"), withIntermediateDirectories: true)
+        XCTAssertThrowsError(try incoming.revoke(incoming.snapshot.computers[0].id)) { XCTAssertEqual($0 as? Incoming.Problem, .notSaved) }
+        waitUntil(5, "cut off") { if case .failed = sup.info(t.id)?.state { return true }; return false }
+        XCTAssertNotNil(incoming.snapshot.problem)
+    }
+
+    func testTheTokenIsInNoArgumentOrEnvironment() throws {
+        #if os(Linux)
+        try on()
+        let i = try incoming.invite(host: "127.0.0.1")
+        let a = Attempt(i, in: linux)
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        let secrets = [i.token.bytes.base64EncodedString(), i.text, identities.identity!.seed.bytes.base64EncodedString()]
+        var looked = 0
+        for p in try FileManager.default.contentsOfDirectory(atPath: "/proc") where Int(p) != nil {
+            for n in ["cmdline", "environ"] {
+                guard let d = FileManager.default.contents(atPath: "/proc/\(p)/\(n)") else { continue }
+                let s = String(decoding: d, as: UTF8.self)
+                if s.contains("tunnels-connect-pair") || s.contains("tunnels-receiver") { looked += 1 }
+                for x in secrets { XCTAssertFalse(s.contains(x), "/proc/\(p)/\(n)") }
+            }
+        }
+        XCTAssertGreaterThanOrEqual(looked, 2, "neither program was found")
+        incoming.cancelInvitation()
+        waitUntil(10, "over") { a.result != nil }
+        #else
+        throw XCTSkip("Reads /proc")
+        #endif
+    }
+}
+

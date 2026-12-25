@@ -6,7 +6,9 @@
   Go receiver and the four changed project rules.
 - **Gate 2, transport:** passed on 25 December 2026, with the gaps under
   [Not tested](#not-tested). Reported to the owner.
-- **Production code:** stage A, on the local branch `claude/tunnels-connect`.
+- **Gate 3, pairing and authorization:** stage B is built and passes on Linux. The
+  Mac checks (Keychain, app build) are still to be done.
+- **Production code:** stages A and B, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
 ## Baseline (2026-12-25)
@@ -131,13 +133,41 @@ The Mac shows every connection from the VM as coming from `127.0.0.1`.
 | App killed while another program holds the pipe | The receiver ends within seconds |
 | Identity in arguments, environment or output | Not found |
 
+## Stage B results (2026-12-25)
+
+On Linux, with the real receiver and the real `ssh`:
+
+| Check | Result |
+| --- | --- |
+| All tests | 487 run, 0 failures, 0 skipped (23 new) |
+| The receiver's own tests | Pass with the race detector, and against OpenSSH 10.2 without it |
+| Altered pairing messages, 20 s | 873,586 tries, no crash |
+| Pair, approve, connect, restart the app, connect again | Pass |
+| Invitation used twice, expired, cancelled, replaced, wrong token | Refused, and no key or pairing is left on the connector |
+| Five wrong tokens | The invitation closes, and the right token is refused too |
+| Receiver with another key | `ssh` stops; the invitation stays open, so the token was not sent |
+| Refused by the owner, or either side ends in the middle | Nothing is kept on either side |
+| Revoking | The live session ends in under 1 second, also when the change can't be saved. The app then says that it could come back after a restart. |
+| New receiver identity | Every computer is locked out and has to pair again |
+| Damaged, newer or shared-writable `connect.json` | Nobody is let in |
+| Token and identity in settings, activity, arguments, environments | Not found |
+| `tunnels connect pair` in a real terminal | The invitation is hidden, the terminal is put back after Ctrl-C, an invitation given as an argument is refused |
+
+### Open after stage B
+
+- **Ports are not enforced yet.** The app stores which services and ports the
+  owner approved, but the receiver still refuses every port. Checking each
+  port against the list is stage C.
+- A pairing made with `tunnels connect pair` does not count toward
+  `tunnelsd`'s login limit yet (stage D). It makes one login each time it is run.
+- The app has no page for any of this yet (stage E).
+
 ## Not tested
 
 - Developer ID signing and notarization of the receiver.
 - The Intel half of the receiver: built and signed, never run.
 - The receiver's limit on starting programs, on its own. The sandbox was shown.
 - The changed workflow has not run.
-
 - The Mac firewall with our own program, or `sshd` without root.
 - Omarchy itself. The trial used Ubuntu 26.04's OpenSSH.
 - Arm Linux.
