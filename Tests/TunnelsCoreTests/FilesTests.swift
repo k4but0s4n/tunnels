@@ -167,7 +167,7 @@ final class FileSessionTests: XCTestCase {
         var a = sockaddr_un()
         a.sun_family = sa_family_t(AF_UNIX)
         withUnsafeMutableBytes(of: &a.sun_path) { $0.copyBytes(from: cp.utf8) }
-        let ok = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(sock, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
+        let ok = withUnsafePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bound(sock, $0, socklen_t(MemoryLayout<sockaddr_un>.size)) } }
         XCTAssertEqual(ok, 0)
         // `slow` in the folder makes it wait after each put; `gone` ends it.
         let fake = dir.appendingPathComponent("sftp")
@@ -438,3 +438,6 @@ final class FileSessionTests: XCTestCase {
         until("saved") { self.read("package.json") == "4444" }
     }
 }
+
+/// `bind`, out of the test class: on a Mac an NSObject has a `bind` of its own.
+private func bound(_ s: Int32, _ a: UnsafePointer<sockaddr>, _ n: socklen_t) -> Int32 { bind(s, a, n) }
