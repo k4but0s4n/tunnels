@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [3.6.0] - 2026-12-25
+
+For the Mac and Linux. Linux gets a window of its own, and a computer that you
+can't reach can now connect to your Mac.
+
 ### Added
 
 - **Incoming: reach a computer that you can't connect to.** A virtual machine, a
@@ -912,7 +917,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...HEAD
+[3.6.0]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...v3.5.0
 [3.4.1]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...v3.4.1
 [3.4.0]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...v3.4.0

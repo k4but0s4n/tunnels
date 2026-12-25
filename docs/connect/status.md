@@ -14,8 +14,8 @@
 - **Stage E, the Mac app (Gate 5):** the Incoming page is built and passes
   its tests on the Mac. The Linux window has its **Connect to a Mac** page.
   The owner's pairing test is open.
-- **Production code:** stages A to E, on the local branch `claude/tunnels-connect`.
-  It holds `main` at `01ba338` (the 3.6 work). Incoming is off until turned on.
+- **Released** in 3.6.0 on the owner's decision, after the independent review and
+  before the full acceptance test on Omarchy. Incoming is off until turned on.
 
 ## Baseline (2026-12-25)
 
