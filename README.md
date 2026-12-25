@@ -34,7 +34,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-3-tour.mp4"><img src="docs/media/tunnels-3-tour.gif" width="100%" alt="Demo of Tunnels 3: a new port on the server is forwarded with one click; the hosts are filtered by a tag, and a session opens on web-1 in the same window; sessions are dragged together until four share the view; web-1 gets its own theme; Settings shows the terminal themes and the app turns dark; a local server is shared with a public link and a QR code; a webhook arrives in Requests; and the menu bar menu switches a tunnel on."></a>
+  <a href="docs/media/tunnels-3-tour.mp4"><img src="docs/media/tunnels-3-tour.gif" width="100%" alt="Demo of Tunnels: a new port on the server is forwarded with one click; terminal sessions are dragged together until four share the window; a local server is shared with a public link and a QR code; and the menu bar menu switches a tunnel on. Click for the full tour."></a>
 </p>
 
 <p>
