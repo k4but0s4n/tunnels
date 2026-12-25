@@ -252,9 +252,9 @@ sign --identifier "$BUNDLE_ID.cli" "$APP/Contents/Helpers/tunnels"
 ENTITLEMENTS=build/Widgets.entitlements sign "$WEX"
 if [ -d "$RECEIVER" ]; then
   ENTITLEMENTS=Resources/Receiver.entitlements sign "$RECEIVER"
-  # Never ship it with more rights than these two.
-  rights="$(codesign -d --entitlements - --xml "$RECEIVER" 2>/dev/null | plutil -convert json -o - -)"
-  [ "$(tr -d ' \n' <<<"$rights")" = '{"com.apple.security.app-sandbox":true,"com.apple.security.network.server":true}' ] \
+  # Never ship it with other rights than these two, in whatever order they come.
+  rights="$(codesign -d --entitlements - --xml "$RECEIVER" 2>/dev/null | plutil -convert json -o - - | tr -d '{} \n' | tr ',' '\n' | sort)"
+  [ "$rights" = $'"com.apple.security.app-sandbox":true\n"com.apple.security.network.server":true' ] \
     || { echo "The receiver has other entitlements than expected: $rights" >&2; exit 1; }
 fi
 sign "$APP"

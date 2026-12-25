@@ -101,6 +101,21 @@ Apple silicon, Remote Login off, ad-hoc signed with the hardened runtime):
 
 The Mac shows every connection from the VM as coming from `127.0.0.1`.
 
+**The receiver and the tests on the Mac** (macOS 27.2, Apple silicon, OpenSSH
+10.5, Remote Login off, universal bundle, ad-hoc signed, commit `4e7d079`):
+
+| Check | Result |
+| --- | --- |
+| The receiver's own tests with the race detector | Pass |
+| Swift tests, using the sandboxed bundle | 462 run, 0 failures, 11 skipped: 9 need `TUNNELS_REAL_SSHD=1`, 2 a newer bash |
+| Listens on | `127.0.0.1` only |
+| Approved key, unknown key | Connected, `Permission denied (publickey)` |
+| Starting program killed with `kill -9` during a session | Receiver gone in 0.02 s, port closed |
+| Memory, processor when idle | 9 to 12 MB, none measurable over 20 s |
+| Identity in arguments or environment | Not found |
+| `govulncheck` | No vulnerabilities found |
+| `scripts/build-app.sh` | Failed first: its own check of the receiver's entitlements expected them in one order. Fixed. |
+
 **On Linux**, with the code on the branch:
 
 | Check | Result |
@@ -118,9 +133,10 @@ The Mac shows every connection from the VM as coming from `127.0.0.1`.
 
 ## Not tested
 
-- The receiver itself on the Mac, its process limit, and Developer ID signing.
-- `govulncheck`: its database can't be reached from the build machine used here.
-  It is set up in the workflow, which has not run.
+- Developer ID signing and notarization of the receiver.
+- The Intel half of the receiver: built and signed, never run.
+- The receiver's limit on starting programs, on its own. The sandbox was shown.
+- The changed workflow has not run.
 
 - Anything on macOS: the existing Mac build and tests were not run for this
   report, nor was the Mac firewall with our own
