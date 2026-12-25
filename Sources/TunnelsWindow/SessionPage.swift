@@ -100,7 +100,7 @@ final class SessionPage: Pane {
         barSignature = sig
         let jump = { (up: Bool) in { if s.term?.heard == true { s.term?.jump(up: up); s.term?.focus() } else { askMarks(s) } } }
         let arrows: W? = marks ? hbox(4, iconButton(.up, "The command before (Ctrl Shift ↑)", .soft, jump(true)), iconButton(.fall, "The command after (Ctrl Shift ↓)", .soft, jump(false))) : nil
-        let tight = w.room != .wide
+        let tight = w.room != .wide || v.isSplit && gtk_widget_get_width(w.window) < 1360
         func tool(_ n: String, _ g: Glyph, _ tip: String, _ look: Look = .soft, _ f: @escaping () -> Void) -> W { tight ? iconButton(g, n + " " + tip, look, f) : help(button(n, g, look, f), n + " " + tip) }
         var snip: W!
         snip = tool("Snippets", .code, "(Ctrl Shift S)") { [self] in snippets(from: snip) }
@@ -170,7 +170,11 @@ final class SessionPage: Pane {
                       iconButton(.open, "Take \(s.host.name) out of the split", small: true) { [self] in sessions.takeOut(s) },
                       iconButton(.close, "Close \(s.host.name)", small: true) { [self] in sessions.close(s) }])
         // The terminal stays in place, with what it said, also when it ended.
-        if let r = s.term?.root, gtk_widget_get_parent(r) == nil { tg_clear(b.body); tg_append(b.body, r) }
+        if let r = s.term?.root, gtk_widget_get_parent(r) == nil {
+            tg_clear(b.body)
+            tg_append(b.body, r)
+            if focused { focus() }
+        }
         if case .refused(let why) = s.phase {
             if let r = s.term?.root, gtk_widget_get_parent(r) == b.body { visible(r, false) }
             fill(b.more, [])
@@ -314,7 +318,7 @@ final class SessionPage: Pane {
         let list = v.inReadingOrder.compactMap { sessions.get($0) }
         var picked: Set<UUID> = sessions.together.map { Set($0.receiving) } ?? [v.focus]
         let d = Dialog("Type in several sessions", width: 480)
-        let ok = button("", nil, .primary) { [self] in d.close(); sessions.typeTogether(v.id, picked) }
+        let ok = button("Type", nil, .primary) { [self] in d.close(); sessions.typeTogether(v.id, picked) }
         func count() {
             let n = picked.filter { sessions.get($0)?.phase == .connected }.count
             tg_button_child(ok, tg_label(n > 1 ? "Type in \(n) sessions" : "Tick two or more"))

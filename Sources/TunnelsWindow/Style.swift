@@ -193,7 +193,7 @@ final class Style {
         .theme { border: 2px solid \(p.line); border-radius: 9px; padding: 10px; } .theme.on { border-color: \(p.acc); }
         button.tb.small.plain { padding: 0 10px; border-radius: 9px; background: \(p.btn); }
         .headcell { font-size: 12.5px; font-weight: 600; color: \(p.dim); }
-        scrollbar { background: transparent; border: none; } scrollbar slider { background: \(p.off); min-width: 5px; min-height: 5px; }
+        scrollbar { background: transparent; border: none; } scrollbar trough { background: transparent; border: none; outline: none; box-shadow: none; } scrollbar slider { background: \(p.off); background-clip: padding-box; border: 3px solid transparent; outline: none; box-shadow: none; border-radius: 99px; min-width: 5px; min-height: 24px; margin: 0; }
         """
     }
 }

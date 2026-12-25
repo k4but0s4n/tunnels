@@ -394,7 +394,7 @@ func keepingFocus(_ part: W, _ build: () -> Void) {
     }
     let at = tg_find(part, "scroll").map { tg_scroll_value($0) } ?? 0
     build()
-    if let name, !name.hasPrefix("Gtk"), let w = tg_find(part, name) { gtk_widget_grab_focus(w) }
+    if let name, !name.hasPrefix("Gtk"), !name.hasPrefix("Vte"), let w = tg_find(part, name) { gtk_widget_grab_focus(w) }
     if at > 0, let s = tg_find(part, "scroll") { onMain { tg_scroll_to(s, at) } }
 }
 

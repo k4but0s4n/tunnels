@@ -55,7 +55,7 @@ func drawn(_ g: Glyph, _ s: Int = 16, weight: Double = 1.8) -> W {
         gdk_cairo_set_source_rgba(cr, &c)
         cairo_translate(cr, (w - Double(s)) / 2, (h - Double(s)) / 2)
         cairo_scale(cr, Double(s) / 24, Double(s) / 24)
-        cairo_set_line_width(cr, weight)
+        cairo_set_line_width(cr, g == .dots ? 3.2 : weight)
         cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND)
         cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND)
         Outline.trace(strokes, cr)

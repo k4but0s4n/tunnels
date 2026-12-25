@@ -81,6 +81,66 @@ final class ServiceTests: XCTestCase {
         XCTAssertNil(TunnelManager.unknownServer(of: t, known: { _, _ in true }))
     }
 
+    // MARK: Sessions of the Linux app
+
+    private func policy(_ most: Int) {
+        var p = Policy()
+        p.killGrace = 0.3
+        p.maxPrivateLoginAttempts = most
+        sup = Supervisor(policy: p, builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false))
+    }
+
+    /// The window runs ssh itself, so the service must have counted the login
+    /// before it says how.
+    func testASessionAndATunnelShareOneLoginLimit() throws {
+        policy(3)
+        let web = tunnel("Web")
+        try start([web])
+        waitUntil(5, "up") { manager.summaries().first?.state == "up" }
+        var other = tunnel("Db")
+        other.id = UUID()
+        for used in 2...3 {
+            let r = manager.handle(ControlRequest(command: "session", tunnel: other))
+            XCTAssertTrue(r.ok, r.message ?? "")
+            XCTAssertEqual(r.login, true)
+            XCTAssertEqual(r.logins?.used, used, "the tunnel's own login counts too")
+            XCTAssertEqual(r.logins?.limit, 3)
+        }
+        let no = manager.handle(ControlRequest(command: "session", tunnel: other))
+        XCTAssertFalse(no.ok)
+        XCTAssertNil(no.arguments, "nothing to run ssh with")
+        XCTAssertNotNil(no.logins?.freesAt)
+        XCTAssertEqual(manager.handle(ControlRequest(command: "logins", tunnel: other)).logins?.used, 3, "a refused one isn't counted")
+        // A test login and a scan wait for the same limit.
+        XCTAssertFalse(manager.handle(ControlRequest(command: "test", tunnel: other)).ok)
+        XCTAssertEqual(manager.handle(ControlRequest(command: "logins", tunnel: other)).logins?.used, 3)
+    }
+
+    /// The server counted is the one that ssh goes to, not one sent beside it.
+    func testASavedHostDecidesWhereASessionGoes() throws {
+        policy(3)
+        try start([])
+        let key = fake.makeKey()
+        let host = SavedHost(host: "localhost", port: 2200, user: "me", identity: key)
+        var decoy = tunnel("Decoy")
+        decoy.host = "127.0.0.9"
+        let r = manager.handle(ControlRequest(command: "session", tunnel: decoy, saved: host))
+        XCTAssertTrue(r.ok, r.message ?? "")
+        XCTAssertEqual(r.arguments?.contains { $0.contains("127.0.0.9") }, false)
+        XCTAssertEqual(manager.handle(ControlRequest(command: "logins", tunnel: host.server)).logins?.used, 1)
+        XCTAssertEqual(manager.handle(ControlRequest(command: "logins", tunnel: decoy)).logins?.used, 0)
+    }
+
+    /// A session keeps every rule of a tunnel's ssh.
+    func testASessionsSSHKeepsTheRules() throws {
+        policy(3)
+        try start([])
+        let a = try XCTUnwrap(manager.handle(ControlRequest(command: "session", tunnel: tunnel("Web"))).arguments).joined(separator: " ")
+        for rule in ["-F none", "IdentitiesOnly=yes", "PasswordAuthentication=no", "StrictHostKeyChecking="] { XCTAssertTrue(a.contains(rule), "\(rule) in \(a)") }
+        XCTAssertFalse(a.contains("StrictHostKeyChecking=no") || a.contains("StrictHostKeyChecking=accept-new"), a)
+        XCTAssertFalse(manager.handle(ControlRequest(command: "session", tunnel: tunnel("Web"), reattach: "rm -rf")).ok, "only tmux and zellij")
+    }
+
     func testTrustNeedsTheFingerprintThatWasShown() throws {
         try start([tunnel("Web", paused: true)])
         let r = manager.handle(ControlRequest(command: "trust", name: "Web", fingerprint: "SHA256:made-up"))
