@@ -184,7 +184,9 @@ public enum TunnelValidator {
     }
 
     /// True if nothing listens on the port on this Mac's loopback.
-    public static func isLocalPortFree(_ port: Int) -> Bool {
+    public static func isLocalPortFree(_ port: Int) -> Bool { isPortFree(port, on: "127.0.0.1") }
+
+    static func isPortFree(_ port: Int, on address: String) -> Bool {
         #if os(Linux)
         let fd = socket(AF_INET, Int32(SOCK_STREAM.rawValue), 0)
         #else
@@ -197,7 +199,7 @@ public enum TunnelValidator {
         var addr = sockaddr_in()
         addr.sin_family = sa_family_t(AF_INET)
         addr.sin_port = in_port_t(UInt16(port).bigEndian)
-        addr.sin_addr.s_addr = inet_addr("127.0.0.1")
+        addr.sin_addr.s_addr = inet_addr(address)
         let r = withUnsafePointer(to: &addr) {
             $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { bind(fd, $0, socklen_t(MemoryLayout<sockaddr_in>.size)) }
         }

@@ -17,6 +17,8 @@ final class MainNav: ObservableObject {
         case terminal
         /// The session picked in the sidebar (`TerminalModel.selected`).
         case session
+        /// Computers that connect to this Mac.
+        case incoming
         case shares, keys, snippets, servers
         case settings(SettingsPage)
     }
@@ -99,6 +101,7 @@ struct MainWindow: View {
         case .terminal: TerminalStartPage()
         case .session:
             if let tab = terminal.current, let l = terminal.layout(with: tab) { LayoutPage(layout: l).id(l.id) } else { TerminalStartPage() }
+        case .incoming: IncomingPage()
         case .shares: SharesPage()
         case .keys: KeychainPage()
         case .snippets: SnippetsPage()
@@ -175,6 +178,7 @@ private struct Sidebar: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var nav = MainNav.shared
     @ObservedObject private var terminal = TerminalModel.shared
+    @ObservedObject private var incoming = IncomingModel.shared
     @ObservedObject private var updates = Updates.shared
 
     var body: some View {
@@ -195,6 +199,7 @@ private struct Sidebar: View {
                     if !terminal.tabs.isEmpty {
                         SessionList().padding(.leading, 14)
                     }
+                    row(.ports, "Incoming", incomingHint, .incoming)
                     row(.share, "Shared links", live == 0 ? "" : "\(live) live", .shares)
                     Text("Library").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
                         .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
@@ -214,6 +219,14 @@ private struct Sidebar: View {
         .frame(width: width)
         .background(Tint.side)
         .overlay(alignment: .trailing) { Tint.line.frame(width: 1) }
+    }
+
+    /// "2 of 3", "On", or "" when it is off.
+    private var incomingHint: String {
+        let n = incoming.now
+        if !n.on { return "" }
+        if case .failed = n.receiver { return "Stopped" }
+        return n.countLine.isEmpty ? "On" : n.countLine
     }
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {

@@ -11,6 +11,12 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Incoming: reach a computer that you can't connect to.** A virtual machine, a
+  home server or a cloud server running Linux connects out to your Mac, and you
+  use its SSH, databases and web apps on `127.0.0.1`. Pair it once with an
+  invitation, compare the key and choose what you want to use. It is off until
+  you turn it on, and needs no Remote Login. On the Linux computer:
+  **Connect to a Mac** in the window, or `tunnels connect pair`.
 - **Linux: a window**, like the Mac's, in a package of its own
   (`tunnels-app`, for Ubuntu 24.04, Debian 13, Arch and newer). It has your
   tunnels, their editor, Test connection, log and server's ports. Closing it
@@ -29,6 +35,9 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **A release can be only for the Mac or only for Linux**, so you're asked to
+  update only when something changes for you. On a Mac, `tunnels update --check`
+  looks at the Mac's releases.
 - **Linux**: `tunnels update` updates the window together with the service.
 - **Mac**: Files is no longer a page of its own. It belongs to the session you
   open it from, starts in that terminal's folder, and closes with it.

@@ -64,7 +64,8 @@ what's new in the [changelog](CHANGELOG.md).
 ### macOS
 
 - **Download:** get `Tunnels-X.Y.Z.dmg` from
-  [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), open it
+  [Releases](https://github.com/k4but0s4n/tunnels/releases/latest) (if that
+  one is only for Linux, its first line links the Mac's), open it
   and drag Tunnels onto Applications. It is notarized by Apple, so it opens
   without a Gatekeeper warning. Each release lists the DMG's SHA-256.
   Tunnels then updates itself.
