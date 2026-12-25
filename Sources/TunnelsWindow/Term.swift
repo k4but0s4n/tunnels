@@ -323,6 +323,9 @@ final class Term {
     }
     private var topRow: Double { gtk_adjustment_get_value(tg_terminal_adjustment(vte)) }
 
+    /// What is on the last lines, oldest first.
+    var lastLines: [String] { rows(max(range.low, range.high - 60), range.high).split(separator: "\n").map(String.init) }
+
     /// The text from the start of the line to the cursor.
     var lineToCursor: String {
         var c = 0, r = 0

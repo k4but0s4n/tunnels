@@ -197,6 +197,15 @@ final class SessionPage: Pane {
             tg_append(b.body, blank(unknown ? .shield : .clock, unknown ? "acc" : "warn", "Not connected", why,
                                     unknown ? button("Check its identity", nil, .primary) { [self] in showTrust(s.host.server) { [self] in sessions.reconnect(s, byHand: true) } } : button("Try again", .retry, .primary) { [self] in sessions.reconnect(s, byHand: true) },
                                     button("Edit host", .edit) { editHost(s.host) }, button("Close") { [self] in sessions.close(s) }))
+        } else if case .ended = s.phase, let r = s.stopped {
+            let key = r != .loginRefused
+            let words = r == .hostKeyChanged ? "\(s.host.name) has a different identity than before, so Tunnels didn't log in."
+                : key ? "This computer doesn't know \(s.host.name) yet." : "\(s.host.name) refused the login. Check the user and the \(s.host.saved?.auth == .password ? "password" : "key")."
+            fill(b.more, [pad(note(words, r == .hostKeyChanged ? .bad : .warn,
+                                   key ? button("Check its identity", nil, .primary, small: true) { [self] in showTrust(s.host.server) { [self] in sessions.reconnect(s, byHand: true) } }
+                                       : button("Edit host", .edit, .primary, small: true) { editHost(s.host) },
+                                   key ? nil : button("Open again", .retry, small: true) { [self] in sessions.reconnect(s, byHand: true) },
+                                   button("Close", small: true) { [self] in sessions.close(s) }), 0, 8, 8, 8)])
         } else if case .ended(let code) = s.phase {
             let words = s.note.isEmpty ? (code == 0 ? "The session ended." : code == 255 ? "The connection ended." : "The session ended with exit code \(code ?? -1).") : s.note
             fill(b.more, [pad(note(words, s.note.isEmpty ? .info : .warn, button("Open again", .retry, .primary, small: true) { [self] in sessions.reconnect(s, byHand: true) }, button("Close", small: true) { [self] in sessions.close(s) }), 0, 8, 8, 8)])

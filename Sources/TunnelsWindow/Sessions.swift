@@ -72,6 +72,8 @@ final class Session {
     var sharesLogin = false
     var fromSplit = false
     var everConnected = false
+    /// Why ssh gave up before the shell: only its own words, never a server's.
+    var stopped: ExitReason?
     var tries = 0
     var connectedAt: Date?
     var wasRaw = false
@@ -485,12 +487,19 @@ final class Sessions {
 
     private func ended(_ s: Session, _ code: Int32?) {
         guard all.contains(where: { $0 === s }) else { return }
+        s.stopped = nil
+        if s.phase != .connected, code == 255, let lines = s.term?.lastLines {
+            switch FailureClassifier.classify(lines: lines, authenticated: false, exitCode: 255) {
+            case let r where r == .hostKeyChanged || r == .hostKeyUnknown || r == .loginRefused: s.stopped = r
+            default: break
+            }
+        }
         s.phase = .ended(code)
         forget(s)
         s.wasRaw = false
         s.watch.ended()
         checkTyping()
-        let attempt = retries.dropped(tab: s.id, decision: TabReconnect.decide(exitCode: code, wasConnected: s.everConnected, tries: s.tries, online: online))
+        let attempt = retries.dropped(tab: s.id, decision: TabReconnect.decide(exitCode: code, wasConnected: s.everConnected && s.stopped == nil, tries: s.tries, online: online))
         s.note = ""
         if retries.isWaitingForNetwork(s.id) { s.note = "The connection was lost. It opens again when the network is back." } else if let attempt {
             s.note = "The connection was lost. Opening it again…"
