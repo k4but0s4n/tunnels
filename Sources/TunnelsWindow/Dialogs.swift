@@ -156,7 +156,9 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
     let j = t.jump.map { !HostKeys.knownFingerprints(host: $0.host, port: $0.port).isEmpty } ?? true
     let unknown = TunnelManager.unknownServer(of: t)
     guard let server = unknown else { return showChanged(t) }
-    let name = Wording.shortHost(server.host)
+    // Behind a port here is another computer, which has a name.
+    let isPort = ["127.0.0.1", "localhost"].contains(server.host) && t.jump == nil && !t.name.isEmpty && t.name != server.host
+    let name = isPort ? SafeText.line(t.name) : Wording.shortHost(server.host)
     let d = Dialog("Is this really \(name)?", width: 560)
     if j, t.jump != nil {
         d.add(para(Wording.hostKeyUnknown(t), selectable: true))
@@ -176,7 +178,7 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
     enabled(ok, false)
     // A relay is someone else's server: nobody here can look on it.
     let relay = t.shareRelay != nil
-    d.add(para("This computer has never connected to \(server.host). " + (relay ? "It is a public service, so you can't look on the server itself. Compare the fingerprint with another computer that already uses it. If it ever changes, Tunnels stops and tells you."
+    d.add(para("This computer has never connected to \(isPort ? "\(name), at port \(server.port) here" : server.host). " + (relay ? "It is a public service, so you can't look on the server itself. Compare the fingerprint with another computer that already uses it. If it ever changes, Tunnels stops and tells you."
               : "Compare its fingerprint with the one on the server, or the one its owner or hosting panel shows."), selectable: true),
           box, relay ? nil : text("On the server, run", "dim s"), how, why)
     d.foot(nil, button("Not now") { d.close() }, ok)

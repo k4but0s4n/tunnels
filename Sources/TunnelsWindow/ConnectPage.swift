@@ -318,7 +318,7 @@ final class ConnectPage: Pane {
         let name = pressable(hbox(8, text(m.name, "b"), live("s \(look.tone == "off" ? "dim" : look.tone)") { [self] in now(m.id).map { Self.look($0).words } ?? "" }, drawn(.right, 14)),
                              name: "\(m.name), \(look.words), details") { [self] in pick(.out(m.id)) }
         gtk_widget_set_name(name, "mac:" + id)
-        let add = button("Add a service…", .plus, .link) { [self] in addService(m) }
+        let add = slim ? iconButton(.plus, "Add a service for \(m.name)") { [self] in addService(m) } : button("Add a service…", .plus, .link) { [self] in addService(m) }
         gtk_widget_set_name(add, "add:" + id)
         let more = menuButton(.dots, "More for \(m.name)") { [self] in
             [m.state == "paused" || m.state == "failed" ? .item("Connect") { self.links.tell("connect-start", m.id) } : .item("Disconnect") { self.links.tell("connect-stop", m.id) },
@@ -349,8 +349,8 @@ final class ConnectPage: Pane {
         gtk_widget_set_name(sw, "use:" + key)
         let more = menuButton(.dots, "More for \(v.name)") { [self] in [.item("Remove from the list", danger: true) { self.remove(v, m, on: s != nil) }] }
         gtk_widget_set_name(more, "more:" + key)
-        return css("row", hbox(12, badge(look.0, look.1), middle(wide(vbox(1, text(v.name, "sb"), para(sub, "dim s")))),
-                               middle(text(look.2, "sb s " + (look.1 == "off" ? "dim" : look.1))), more, sw))
+        return css("row", hbox(12, badge(look.0, look.1), middle(wide(vbox(1, text(v.name, "sb"), para(slim ? "\(look.2). \(sub)" : sub, "dim s")))),
+                               slim ? nil : middle(text(look.2, "sb s " + (look.1 == "off" ? "dim" : look.1))), more, sw))
     }
 
     private func remove(_ v: ConnectService, _ m: ConnectStatus, on: Bool) {

@@ -7,7 +7,10 @@ import TunnelsCore
 final class Receive {
     static let shared = Receive()
 
-    private(set) var now = Incoming.Snapshot()
+    private(set) var now = Incoming.Snapshot() { didSet { if now != oldValue { version += 1 } } }
+    /// Goes up when anything here is new. Sets have no fixed order, so they
+    /// can't be compared as text.
+    private var version = 0
     private(set) var suggested: [Int] = []
     private(set) var loaded = false
     /// Why the service can't say, such as an older one.
@@ -21,7 +24,7 @@ final class Receive {
     /// Closed without an answer: the page still has it.
     private var later: UInt64?
 
-    var signature: String { "\(loaded) \(problem ?? "") \(now)" }
+    var signature: String { "\(loaded) \(problem ?? "") \(version)" }
 
     func start() {
         Service.shared.onChange.append { [self] in if !loaded { look() } }
@@ -377,10 +380,9 @@ func reach(_ then: @escaping () -> Void = {}) {
 func showActivity() {
     Receive.shared.send("activity") { p, a in
         guard let all = a?.incoming?.activity else { return MainWindow.shared.toast(p ?? Service.notRunning) }
-        let d = Dialog("Activity", width: 600), f = DateFormatter()
-        f.dateStyle = .medium
-        f.timeStyle = .short
-        f.doesRelativeDateFormatting = true
+        let d = Dialog("Activity", width: 600), today = DateFormatter(), before = DateFormatter()
+        today.timeStyle = .short
+        before.setLocalizedDateFormatFromTemplate("dMMMjmm")
         func look(_ k: ConnectActivity.Kind) -> (Glyph, String) {
             switch k {
             case .connected, .approved, .turnedOn, .serviceAllowed: return (.check, "ok")
@@ -394,7 +396,7 @@ func showActivity() {
         let newest = Array(all.reversed())
         d.add(newest.isEmpty ? para("Nothing has happened yet.", "dim") : card(newest.map { a in
             let w = Wording.activity(a), l = look(a.kind)
-            return line(w.title, w.detail, left: badge(l.0, l.1), text(f.string(from: a.date), "dim s"))
+            return line(w.title, w.detail, left: badge(l.0, l.1), size(text((Calendar.current.isDateInToday(a.date) ? today : before).string(from: a.date), "dim s"), 100))
         }), para("Kept on this computer only. It never holds keys, invitations or what you send.", "dim s"))
         let iso = ISO8601DateFormatter()
         let cp = button("Copy", .copy) {
