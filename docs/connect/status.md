@@ -11,8 +11,8 @@
 - **Gate 4, forwarding:** passed on 25 December 2026, on Linux and the Mac, with
   the gaps under [Open after stage C](#open-after-stage-c).
 - **Stage D, Linux connector:** built, passes on Linux.
-- **Stage E, the Mac app (Gate 5):** the Incoming page is written. It has not
-  been compiled or seen on a Mac yet.
+- **Stage E, the Mac app (Gate 5):** the Incoming page is built and passes
+  its tests on the Mac. The owner has not tried it yet.
 - **Production code:** stages A to E, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
@@ -265,6 +265,13 @@ away an event that came early. It was replaced by a stricter one.
 On Linux: 498 tests run, 0 failures, 0 skipped. They cover what the page shows
 and proposes, not the page itself, and that nothing runs while Connect is off:
 no receiver, no port, no key and no file.
+
+On the Mac (macOS 27.2, Apple silicon, commit `e7527fd`): the app compiled as
+written; one new test needed a fix to compile. Swift: 496 run, 484 passed, 0
+failed, 12 skipped. The receiver's own tests: 48 of 49 passed; one needed port
+2223, which the owner's receiver was using, and passed with another port. It
+now picks a free one. Build 287: app and DMG notarized, stapled, accepted; the
+receiver has the hardened runtime and only its two sandbox rights.
 
 Differences from the approved mockup:
 

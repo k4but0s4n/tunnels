@@ -1,6 +1,9 @@
 import XCTest
 @testable import TunnelsCore
 
+// On a Mac, `bind` inside a test case is a method of NSObject.
+private func bindSocket(_ fd: Int32, _ address: UnsafePointer<sockaddr>, _ size: socklen_t) -> Int32 { bind(fd, address, size) }
+
 final class IncomingPageTests: XCTestCase {
     private let web = ConnectService(name: "Web", host: "127.0.0.1", port: 3000), db = ConnectService(name: "DB", host: "127.0.0.1", port: 5432)
 
@@ -42,7 +45,7 @@ final class IncomingPageTests: XCTestCase {
             a.sin_family = sa_family_t(AF_INET)
             inet_pton(AF_INET, address, &a.sin_addr)
             withUnsafeMutablePointer(to: &a) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1) { p in
-                XCTAssertEqual(bind(fd, p, size), 0)
+                XCTAssertEqual(bindSocket(fd, p, size), 0)
                 XCTAssertEqual(listen(fd, 1), 0)
                 getsockname(fd, p, &size)
             } }
