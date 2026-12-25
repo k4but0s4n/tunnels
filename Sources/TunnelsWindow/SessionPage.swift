@@ -15,7 +15,7 @@ final class SessionPage: Pane {
         init(_ s: Session) { session = s; zone = css("drophere", hbox(0)) }
     }
     private var boxes: [UUID: Box] = [:]
-    private var bar: W, strip = vbox(0), foot = css("dim s", hbox(12)), fixed = tg_fixed()!, area: W!, findBar: W!, findEntry: W!, findWords: W!
+    private var bar: W, strip = vbox(0), foot = css("dim s", hbox(12)), fixed = tg_fixed()!, area: W!, beside = hbox(10), body: W!, filesAt: W?, findBar: W!, findEntry: W!, findWords: W!
     private var dividers: [UUID: W] = [:]
     private var barSignature = ""
     private var viewID: UUID?
@@ -51,7 +51,15 @@ final class SessionPage: Pane {
                                                    iconButton(.close, "Close (Esc)", small: true) { [unowned self] in stopFinding() })))), 10, 18, 0, 0)
         visible(findBar, false)
         tg_overlay_add(area, findBar)
-        fill(root, [bar, strip, pad(area, 0, 14, 8, 14), pad(foot, 0, 18, 12, 18)])
+        // Laid over an empty ground, the terminals and Files never keep the
+        // window from getting smaller.
+        let floor = canvas(-1, -1) { _, _, _, _ in }
+        g_signal_connect_data(floor, "resize", unsafeBitCast(resize, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+        body = tall(wide(tg_overlay(floor)))
+        gtk_widget_set_overflow(body, GTK_OVERFLOW_HIDDEN)
+        fill(beside, [area])
+        tg_overlay_add(body, beside)
+        fill(root, [bar, strip, pad(body, 0, 14, 8, 14), pad(foot, 0, 18, 12, 18)])
     }
 
     private var sessions: Sessions { Sessions.shared }
@@ -65,7 +73,10 @@ final class SessionPage: Pane {
         return r.width / 2 < 300 && r.height / 2 >= 110 ? .bottom : .right
     }
 
-    override func focus() { onMain { [self] in if !finding, MainWindow.shared.dialogs.isEmpty { sessions.current?.term?.focus() } } }
+    override func focus() { onMain { [self] in 
+        guard !finding, MainWindow.shared.dialogs.isEmpty else { return }
+        if let v = view, let f = sessions.filesSession(in: v)?.files, f.hadKeyboard || !gtkVisible(area) { f.focus() } else { sessions.current?.term?.focus() }
+    } }
 
     override func content() -> String { "\(Date().timeIntervalSince1970)" }
 
@@ -82,6 +93,7 @@ final class SessionPage: Pane {
             boxes[id] = nil
         }
         for id in want { if let s = sessions.get(id) { show(s, v) } }
+        showFiles(v)
         place()
         let u = now.host.server
         let left = Wording.showsLogins(u) ? now.logins.map { Wording.loginsLeft(used: $0.used, limit: $0.limit, freesAt: $0.freesAt, now: Date()) } : nil
@@ -94,7 +106,7 @@ final class SessionPage: Pane {
         let w = MainWindow.shared
         let heard = s.term?.heard == true, up = s.phase == .connected
         let marks = heard || up && s.controlPath != nil && !WindowSettings.shared.noMarks.contains(s.host.id)
-        let sig = "\(s.id) \(s.host.name) \(up) \(marks) \(w.room) \(w.sideHidden) \(v.isFull) \(v.isSplit)"
+        let sig = "\(s.id) \(s.host.name) \(up) \(marks) \(w.room) \(w.sideHidden) \(v.isFull) \(v.isSplit) \(s.showsFiles) \(s.remoteFiles != nil)"
         guard sig != barSignature else { return }
         barSignature = sig
         let jump = { (up: Bool) in { if s.term?.heard == true { s.term?.jump(up: up); s.term?.focus() } else { askMarks(s) } } }
@@ -107,6 +119,10 @@ final class SessionPage: Pane {
         enabled(sp, up && !v.isFull)
         let tunnel = s.host.tunnel(in: Service.shared.tunnels)
         let ports = tunnel.map { t in tool("Ports", .ports, "on the server") { showPorts(t) } }
+        let filesLook: Look = .soft, canFiles = s.showsFiles || s.remoteFiles != nil
+        let files = tool("Files", .folder, "(Ctrl Shift O)", filesLook) { [self] in if let s = sessions.current { sessions.toggleFiles(s) } }
+        css(files, "on", s.showsFiles)
+        enabled(files, canFiles)
         let several = v.isSplit ? tool("Type in several", .keyboard, "sessions at once") { [self] in chooseTogether() } : nil
         if w.room == .slim {
             // One menu instead of a row of buttons.
@@ -117,9 +133,9 @@ final class SessionPage: Pane {
                        .item("Find", hint: "Ctrl Shift F") { [self] in startFinding() }]
                     + (tunnel.map { t in [.item("Server's ports") { showPorts(t) }] } ?? []) + (v.isSplit ? [.item("Type in several sessions…") { [self] in chooseTogether() }] : [])
             }
-            return fill(bar, [w.bar(s.host.name, find: false, more, iconButton(.plus, "New session (Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
+            return fill(bar, [w.bar(s.host.name, find: false, files, more, iconButton(.plus, "New session (Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
         }
-        fill(bar, [w.bar(s.host.name, find: false, arrows, w.room == .slim ? nil : ports, several, snip, sp,
+        fill(bar, [w.bar(s.host.name, find: false, arrows, files, w.room == .slim ? nil : ports, several, snip, sp,
                          tool("Find", .search, "(Ctrl Shift F)") { [self] in startFinding() },
                          tool("New session", .plus, "(Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
     }
@@ -171,13 +187,17 @@ final class SessionPage: Pane {
         let focused = v.focus == s.id
         css(b.root, "focus", focused && v.isSplit && !gets)
         css(b.root, "also", gets)
-        let sig = "\(MainWindow.shared.room) \(s.phase) \(s.note) \(focused) \(v.isSplit) \(gets) \(out) \(s.host.name) \(s.term.map { ObjectIdentifier($0).hashValue } ?? 0)"
+        css(b.root, "alone", !v.isSplit)
+        let sig = "\(MainWindow.shared.room) \(s.phase) \(s.note) \(focused) \(v.isSplit) \(gets) \(out) \(s.host.name) \(s.showsFiles) \(s.remoteFiles != nil) \(s.term.map { ObjectIdentifier($0).hashValue } ?? 0)"
         guard sig != b.signature else { return }
         b.signature = sig
         visible(b.head, v.isSplit)
         let role = gets ? (focused ? "Typing here" : "Typing here too") : out ? Wording.typingLeftOut : t != nil ? "Not included" : ""
+        let files = iconButton(.folder, "Files on \(s.host.name)", small: true) { [self] in sessions.toggleFiles(s) }
+        css(files, "on", s.showsFiles)
+        enabled(files, s.showsFiles || s.remoteFiles != nil)
         fill(b.head, [dot(s.tone), text(s.host.name, "sb s"), wide(text(MainWindow.shared.room == .slim ? "" : s.host.server.host, "dim xs")), role.isEmpty ? nil : middle(css(gets ? "warn sb xs" : "dim xs", tg_label(role))),
-                      iconButton(.open, "Take \(s.host.name) out of the split", small: true) { [self] in sessions.takeOut(s) },
+                      files, iconButton(.open, "Take \(s.host.name) out of the split", small: true) { [self] in sessions.takeOut(s) },
                       iconButton(.close, "Close \(s.host.name)", small: true) { [self] in sessions.close(s) }])
         // The terminal stays in place, with what it said, also when it ended.
         if let r = s.term?.root, gtk_widget_get_parent(r) == nil {
@@ -217,9 +237,27 @@ final class SessionPage: Pane {
         PaneLayout.edge(atX: x, y: y, width: Double(gtk_widget_get_width(b.root)), height: Double(gtk_widget_get_height(b.root)))
     }
 
+    // MARK: Files
+
+    /// The panel at the end of the row, or over the terminals when there is
+    /// no room for both.
+    private func showFiles(_ v: PaneLayout) {
+        let p = sessions.filesSession(in: v)?.files
+        if filesAt != p?.root {
+            if let old = filesAt { tg_remove(beside, old) }
+            filesAt = p?.root
+            if let p { tg_append(beside, p.root) }
+        }
+        let covers = p != nil && gtk_widget_get_width(body) > 1 && gtk_widget_get_width(body) < 760
+        if gtkVisible(area) == covers { visible(area, !covers) }
+        p?.covers = covers
+        p?.update()
+    }
+
     // MARK: Where each one is
 
     private func place() {
+        if let v = view { showFiles(v) }
         guard let v = view else { return }
         let w = Double(gtk_widget_get_width(area)), h = Double(gtk_widget_get_height(area))
         guard w > 1, h > 1 else { return }
@@ -258,6 +296,8 @@ final class SessionPage: Pane {
     /// sidebar.
     func keys(_ k: UInt32, _ m: Mods) -> Bool {
         guard let s = sessions.current, let t = s.term, !m.alt, m.ctrl else { return false }
+        // Copying and the others below are the terminal's: not in Files.
+        if let v = view, let f = sessions.filesSession(in: v)?.files, f.hasKeyboard, Key.letter(k) != "o" { return false }
         if !m.shift {
             if Key.letter(k) == "0" { sessions.usualText(s); return true }
             guard let c = Key.letter(k), let step = TerminalFont.Step(key: String(c)) else { return false }
@@ -282,6 +322,7 @@ final class SessionPage: Pane {
         case "e": sessions.split(s, edge: .bottom)
         case "w": sessions.close(s)
         case "s": snippets(from: bar)
+        case "o": if s.showsFiles || s.remoteFiles != nil { sessions.toggleFiles(s) }
         case "+", "=": sessions.resizeText(.larger, s)
         case "_": sessions.resizeText(.smaller, s)
         default: return false

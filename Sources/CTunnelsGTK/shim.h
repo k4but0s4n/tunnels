@@ -269,6 +269,33 @@ static inline gpointer tg_drop_text(TW *w) {
     return t;
 }
 static inline const char *tg_value_string(const GValue *v) { return G_VALUE_HOLDS_STRING(v) ? g_value_get_string(v) : NULL; }
+/// Files from a file manager. Their list comes with the first motion.
+static inline gpointer tg_drop_files(TW *w) {
+    GtkDropTarget *t = gtk_drop_target_new(GDK_TYPE_FILE_LIST, GDK_ACTION_COPY);
+    gtk_drop_target_set_preload(t, TRUE);
+    gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(t));
+    return t;
+}
+static inline const GValue *tg_drop_value(gpointer t) { return gtk_drop_target_get_value(GTK_DROP_TARGET(t)); }
+/// The paths of a list of files, each ended by a byte no path is asked with.
+static inline char *tg_paths(GSList *l) {
+    GString *s = g_string_new(NULL);
+    for (; l; l = l->next) {
+        char *p = g_file_get_path(G_FILE(l->data));
+        if (p) { g_string_append(s, p); g_string_append_c(s, '\x1f'); }
+        g_free(p);
+    }
+    return g_string_free(s, FALSE);
+}
+static inline char *tg_value_paths(const GValue *v) {
+    return v && G_VALUE_HOLDS(v, GDK_TYPE_FILE_LIST) ? tg_paths((GSList *)g_value_get_boxed(v)) : NULL;
+}
+/// The name of the row at a point, looking up from what is drawn there.
+static inline const char *tg_named_at(TW *w, double x, double y, const char *prefix) {
+    for (TW *a = gtk_widget_pick(w, x, y, GTK_PICK_DEFAULT); a && a != w; a = gtk_widget_get_parent(a))
+        if (g_str_has_prefix(gtk_widget_get_name(a), prefix)) return gtk_widget_get_name(a);
+    return NULL;
+}
 static inline void tg_cursor(TW *w, const char *name) { gtk_widget_set_cursor_from_name(w, name); }
 
 // MARK: Drawing
@@ -384,6 +411,50 @@ static inline void tg_file(TW *win, const char *title, const char *name, const c
     TGPending *w = g_new0(TGPending, 1); w->f = f; w->data = data; w->save = save;
     if (save) gtk_file_dialog_save(d, GTK_WINDOW(win), NULL, tg_file_done, w); else gtk_file_dialog_open(d, GTK_WINDOW(win), NULL, tg_file_done, w);
     g_object_unref(d);
+}
+static inline void tg_files_done(GObject *o, GAsyncResult *r, gpointer p) {
+    TGPending *w = (TGPending *)p;
+    GListModel *m = w->save ? gtk_file_dialog_select_multiple_folders_finish(GTK_FILE_DIALOG(o), r, NULL) : gtk_file_dialog_open_multiple_finish(GTK_FILE_DIALOG(o), r, NULL);
+    GSList *l = NULL;
+    for (guint i = 0; m && i < g_list_model_get_n_items(m); i++) l = g_slist_append(l, g_list_model_get_item(m, i));
+    char *all = l ? tg_paths(l) : NULL;
+    w->f(all, w->data);
+    g_free(all); g_slist_free_full(l, g_object_unref); if (m) g_object_unref(m); g_free(w);
+}
+/// Several files, or several folders, to upload.
+static inline void tg_files(TW *win, const char *title, const char *yes, gboolean folders, TGText f, gpointer data) {
+    GtkFileDialog *d = gtk_file_dialog_new();
+    gtk_file_dialog_set_title(d, title);
+    gtk_file_dialog_set_accept_label(d, yes);
+    TGPending *w = g_new0(TGPending, 1); w->f = f; w->data = data; w->save = folders;
+    if (folders) gtk_file_dialog_select_multiple_folders(d, GTK_WINDOW(win), NULL, tg_files_done, w); else gtk_file_dialog_open_multiple(d, GTK_WINDOW(win), NULL, tg_files_done, w);
+    g_object_unref(d);
+}
+static inline const char *tg_downloads(void) { return g_get_user_special_dir(G_USER_DIRECTORY_DOWNLOAD); }
+/// Shows a file in the file manager.
+static inline void tg_show_file(TW *win, const char *path) {
+    GFile *f = g_file_new_for_path(path);
+    GtkFileLauncher *l = gtk_file_launcher_new(f);
+    gtk_file_launcher_open_containing_folder(l, GTK_WINDOW(win), NULL, NULL, NULL);
+    g_object_unref(l); g_object_unref(f);
+}
+/// The program for plain text, whatever the file is: the program for its own
+/// type could run it.
+static inline char *tg_text_editor(void) {
+    GAppInfo *a = g_app_info_get_default_for_type("text/plain", FALSE);
+    char *n = a ? g_strdup(g_app_info_get_name(a)) : NULL;
+    if (a) g_object_unref(a);
+    return n;
+}
+static inline gboolean tg_edit(const char *path) {
+    GAppInfo *a = g_app_info_get_default_for_type("text/plain", FALSE);
+    if (!a) return FALSE;
+    GFile *f = g_file_new_for_path(path);
+    GList *l = g_list_append(NULL, f);
+    GdkAppLaunchContext *c = gdk_display_get_app_launch_context(gdk_display_get_default());
+    gboolean ok = g_app_info_launch(a, l, G_APP_LAUNCH_CONTEXT(c), NULL);
+    g_object_unref(c); g_list_free(l); g_object_unref(f); g_object_unref(a);
+    return ok;
 }
 /// A notification whose click runs `app.show` with `target`.
 static inline void tg_notify(GApplication *app, const char *id, const char *title, const char *body, const char *target) {
