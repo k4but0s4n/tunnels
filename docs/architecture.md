@@ -46,6 +46,8 @@ where the tests can reach it.
 | `ProjectFile.swift`, `AgentGate.swift` | `.tunnels.toml`, and what an AI agent may do before you answer, and who may answer. |
 | `DemandRelay.swift`, `WiFiName.swift` | On-demand tunnels, and the Wi-Fi rules. |
 | `WidgetSnapshot.swift` | What the widgets show. |
+| `Incoming.swift`, `IncomingPage.swift`, `Receiver.swift`, `ReceiverMessages.swift` | The Mac's side of Tunnels Connect: the paired computers, what the Incoming page shows, and the receiver program. |
+| `Connector.swift`, `Pairing.swift`, `Invitation.swift`, `ConnectFile.swift`, `ConnectActivity.swift` | The other side, which connects out, how the two pair, and their settings. The design is in [connect/decision.md](connect/decision.md). |
 | `WidgetHelper.swift` | Which widget helper process an update left behind, and when to end it. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
 
@@ -104,6 +106,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `TunnelsPage.swift` | The tunnel list, a tunnel's details, and its right-click menu. |
 | `TerminalModel.swift`, `TerminalPages.swift`, `HostLabels.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
 | `LibraryPages.swift`, `FilesView.swift`, `KeychainView.swift` | Shared links, Files, Snippets, Keys and Known servers. |
+| `IncomingPage.swift`, `IncomingSheets.swift`, `IncomingModel.swift`, `ConnectIdentity.swift` | Incoming, its questions, and the receiver's key in the Keychain. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |

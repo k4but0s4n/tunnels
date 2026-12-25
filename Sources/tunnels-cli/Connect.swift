@@ -49,7 +49,28 @@ func connectCommand(_ args: [String]) -> Never {
         fail(connectHelp, code: 2)
     }
     #else
-    fail("Pairing with a Mac is for Linux computers. On this Mac, open Tunnels to let other computers connect.")
+    guard args.first == "devices", args.count == 1 || Array(args.dropFirst()) == ["--json"] else {
+        fail("""
+        Usage:
+          tunnels connect devices [--json]
+                                        The computers that may connect to this Mac
+
+        Approve and revoke them in Tunnels, under Incoming. Pairing with a Mac is for
+        Linux computers: run tunnels connect pair there.
+        """, code: 2)
+    }
+    guard let r = ask(ControlRequest(command: "connect-devices")) else { requireRunning("this") }
+    guard r.ok, let all = r.connect else { fail(r.message ?? "Update Tunnels, then try again.") }
+    if args.count == 2 { printJSON(all); exit(0) }
+    if all.isEmpty { print("No computer is paired.") }
+    for c in all {
+        print("\(c.state == "up" ? "●" : "○") \(SafeText.line(c.name))  \(c.status)")
+        for s in c.services {
+            print("  \(SafeText.line(s.service.name))  " + (s.macPort == 0 ? "off" : "127.0.0.1:\(s.macPort) → \(s.service.host):\(s.service.port) there")
+                  + (s.answers == false ? "  (nothing answers there)" : ""))
+        }
+    }
+    exit(0)
     #endif
 }
 

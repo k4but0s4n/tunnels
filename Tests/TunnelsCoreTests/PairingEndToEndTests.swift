@@ -315,6 +315,50 @@ final class PairingEndToEndTests: XCTestCase {
         }
     }
 
+    // MARK: The page
+
+    /// Until it is turned on, there is no receiver, no port, no key and no
+    /// file.
+    func testNothingRunsWhileItIsOff() throws {
+        let dir = linux.appendingPathComponent("off"), ids = MemoryIdentities()
+        let i = Incoming(program: "/nonexistent", identities: ids, macName: "Mac", directory: dir)
+        try i.startIfOn()
+        XCTAssertEqual(i.snapshot, Incoming.Snapshot())
+        XCTAssertNil(try ids.load())
+        XCTAssertFalse(FileManager.default.fileExists(atPath: dir.path))
+        XCTAssertThrowsError(try i.invite(host: "10.0.2.2"))
+        XCTAssertFalse(i.handle(ControlRequest(command: "connect-devices")).ok)
+    }
+
+    func testWhatThePageShowsOfAComputer() throws {
+        let ssh = try EchoService(greeting: "SSH-2.0-a\r\n")
+        defer { ssh.close() }
+        let one = ConnectService(name: "SSH", host: "127.0.0.1", port: ssh.port), gone = ConnectService(name: "Gone", host: "127.0.0.1", port: try free())
+        try on()
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [one, gone])
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        // Both sides are this computer here: the port that nobody answers on
+        // must not be the one the receiver opens.
+        let ports = IncomingPorts.suggest(for: [one, gone], taken: incoming.snapshot.takenPorts.union([gone.port]))
+        try incoming.approve(incoming.snapshot.asking!.id, ports: ports)
+        waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
+        let d = Daemon(linux, supervisor())
+        defer { d.sup.shutdown() }
+        waitUntil(10, "looked at") { incoming.snapshot.list(incoming.snapshot.computers[0]).map(\.look) == [.available, .noAnswer] }
+        XCTAssertTrue(incoming.snapshot.list(incoming.snapshot.computers[0])[0].isSSH)
+        let r = incoming.handle(ControlRequest(command: "connect-devices"))
+        XCTAssertEqual(r.connect?.first?.services.map(\.answers), [true, false])
+        XCTAssertFalse(incoming.handle(ControlRequest(command: "connect-revoke")).ok, "it only looks")
+
+        // A receiver on a service's port, or on every network unasked.
+        let before = incoming.snapshot
+        XCTAssertThrowsError(try incoming.setAddress("127.0.0.1", port: ports[0])) { XCTAssertEqual($0 as? Incoming.Problem, .badPorts) }
+        XCTAssertThrowsError(try incoming.setAddress("0.0.0.0", port: before.port))
+        XCTAssertEqual(incoming.snapshot.port, before.port)
+        XCTAssertEqual(incoming.snapshot.address, "127.0.0.1")
+        XCTAssertEqual(incoming.snapshot.connected, before.connected)
+    }
+
     // MARK: It fails safely
 
     func testAnInvitationWorksOnceAndOnlyWhileOpen() throws {

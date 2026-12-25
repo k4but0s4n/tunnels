@@ -117,6 +117,110 @@ public enum Wording {
         }
     }
 
+    // MARK: The Incoming page
+
+    public static func incoming(_ p: Incoming.Problem) -> String {
+        switch p {
+        case .notListening: return "The receiver isn't listening yet. Wait a moment, then try again."
+        case .noSuchRequest: return "This request is over. Make a new invitation and pair again."
+        case .notFound: return "This is no longer there. The other computer may have disconnected."
+        case .tooMany: return "\(ConnectFile.mostComputers) computers are paired, the most Tunnels allows. Revoke one first."
+        case .badPorts: return "Choose a port from 1024 to 65535 that no other service here uses."
+        case .badName: return "Use a short name of up to 64 visible characters."
+        case .notSaved: return "The change could not be saved. Check the disk space, then try again."
+        case .settings(let m): return m.isEmpty ? "The Tunnels Connect settings could not be read, so nothing can connect." : m
+        case .identity: return "This Mac's receiver key could not be read from the Keychain, so nothing can connect. Unlock the login keychain, then try again."
+        }
+    }
+
+    /// "Only this Mac and its virtual machines can reach it"
+    public static func reachLine(_ address: String, everyNetwork: Bool) -> String {
+        if everyNetwork { return "Every network this Mac is on can reach it" }
+        return address.hasPrefix("127.") || address == "::1" ? "Only this Mac and its virtual machines can reach it" : "Everyone on that network can reach it"
+    }
+
+    public static func incomingLook(_ l: IncomingService.Look) -> String {
+        switch l {
+        case .available: return "Available"
+        case .checking: return "Checking…"
+        case .noAnswer: return "No answer"
+        case .refused("port-in-use"): return "Port in use"
+        case .refused: return "Not open"
+        case .notConnected: return "Not connected"
+        case .asks: return "Wants to be used"
+        case .off: return "Off"
+        }
+    }
+
+    /// What is wrong and what to do about it; nil when nothing is.
+    public static func incomingHelp(_ s: IncomingService, on name: String) -> String? {
+        let name = SafeText.line(name)
+        switch s.look {
+        case .available, .checking, .off: return nil
+        case .noAnswer: return "\(name) is connected, but nothing answers on its port \(s.service.port). Is \(s.isSSH ? "the SSH server" : s.service.name) running there?"
+        case .refused("port-in-use"): return "Another program on this Mac uses port \(s.localPort ?? 0). Close it, or choose another port. \(name) keeps trying."
+        case .refused: return "This Mac could not open port \(s.localPort ?? 0). Choose another port."
+        case .notConnected: return "\(name) isn't connected now. It connects by itself when it is on and can reach this Mac."
+        case .asks: return "\(name) offers this since you approved it. Nothing opens until you turn it on."
+        }
+    }
+
+    /// One line of the activity list, and the smaller one under it.
+    public static func activity(_ a: ConnectActivity) -> (title: String, detail: String) {
+        let who = a.computer.map { SafeText.line($0) } ?? "A computer"
+        let times = a.count > 1 ? " \(a.count) times" : ""
+        let key = a.fingerprint.map { "Key " + SafeText.line($0) } ?? ""
+        switch a.kind {
+        case .turnedOn: return ("Turned on", "Approved computers can connect")
+        case .turnedOff: return ("Turned off", "Nothing can connect")
+        case .receiverProblem: return ("Not listening", a.reason.map { SafeText.line($0, limit: 300) } ?? "")
+        case .newIdentity: return ("New key for this Mac", "Computers that were paired before have to pair again")
+        case .invited: return ("Invitation made", "It works once, for 10 minutes")
+        case .invitationClosed: return ("Invitation closed", invitationEnd(a.reason))
+        case .pairingAsked: return ("\(who) used the invitation", key)
+        case .pairingEnded: return ("Pairing with \(who) was not finished", "Nothing was kept")
+        case .approved: return ("You approved \(who)", key)
+        case .refused: return ("You refused \(who)", key)
+        case .revoked: return ("You revoked \(who)", "It can't log in again")
+        case .connected: return ("\(who) connected", a.from.map { "From " + SafeText.line($0) } ?? "")
+        case .disconnected: return ("\(who) disconnected", disconnectReason(a.reason))
+        case .loginRefused:
+            let why = a.reason == "unknown-key" ? "A key this Mac doesn't know" : "It did not log in correctly"
+            return ("Login refused" + times, why + (a.from.map { ", from " + SafeText.line($0) } ?? ""))
+        case .portRefused:
+            let port = a.port.map { "port \($0)" } ?? "a port"
+            switch a.reason {
+            case "port-in-use": return ("\(who) could not open \(port)" + times, "Another program on this Mac uses it")
+            case "too-many-connections": return ("\(who): too many connections" + times, "New ones on \(port) were turned away")
+            default: return ("\(who) asked for \(port)" + times, "Refused, because you didn't approve it")
+            }
+        case .serviceAllowed: return ("You allowed \(SafeText.line(a.service ?? "a service")) on \(who)", a.port.map { "On 127.0.0.1:\($0)" } ?? "")
+        case .serviceRefused: return ("You turned off \(SafeText.line(a.service ?? "a service")) on \(who)", "What went through it ended")
+        }
+    }
+
+    private static func invitationEnd(_ reason: String?) -> String {
+        switch reason {
+        case "used": return "It was used and can't be used again"
+        case "expired": return "Nobody used it for 10 minutes"
+        case "cancelled": return "You cancelled it"
+        case "too-many-tries": return "Someone tried it with a wrong code too often"
+        default: return "It can't be used any more"
+        }
+    }
+
+    private static func disconnectReason(_ reason: String?) -> String {
+        switch reason {
+        case "closed": return "The connection was closed"
+        case "no-answer": return "It stopped answering, as when it sleeps"
+        case "replaced": return "It connected again"
+        case "revoked": return "You revoked it"
+        case "stopped": return "The receiver stopped"
+        case "too-many-requests": return "It asked for too much at once"
+        default: return "The connection ended"
+        }
+    }
+
     public static let notAnInvitation = "That is not an invitation from Tunnels. Copy it again on the Mac, all of it."
 
     static func knownHostsName(_ t: Tunnel) -> String {

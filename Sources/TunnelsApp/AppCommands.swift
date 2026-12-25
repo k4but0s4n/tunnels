@@ -58,6 +58,7 @@ struct AppCommands: Commands {
             Button("Terminal") { model.show(.terminal(nil)) }.keyboardShortcut("2")
             Button("Shared Links") { model.show(.main(.shares)) }.keyboardShortcut("3")
             Button("Files") { model.show(.main(.files)) }.keyboardShortcut("4")
+            Button("Incoming") { model.show(.main(.incoming)) }
             Button("Keys") { model.show(.main(.keys)) }
             Button("Snippets") { model.show(.main(.snippets)) }
             Button("Known Servers") { model.show(.main(.servers)) }

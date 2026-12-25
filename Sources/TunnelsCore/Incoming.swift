@@ -3,9 +3,11 @@ import Foundation
 /// The Mac's side of Tunnels Connect: the receiver, the invitation, and the
 /// computers the owner approved. All state lives on one serial queue; the
 /// callbacks come on it.
-public final class Incoming {
+public final class Incoming: @unchecked Sendable {
     public struct Snapshot: Equatable, Sendable {
         public var on = false
+        /// Where it listens, or would.
+        public var address = "127.0.0.1", port = 8443, everyNetwork = false
         public var receiver: Receiver.State = .off
         public var computers: [ConnectFile.PairedComputer] = []
         /// The computers with a live session.
@@ -91,7 +93,15 @@ public final class Incoming {
         return try queue.sync(execute: body)
     }
 
-    public var snapshot: Snapshot { sync { now } }
+    public var snapshot: Snapshot {
+        sync {
+            var s = now
+            s.address = file.incoming.address
+            s.port = file.incoming.port
+            s.everyNetwork = file.incoming.everyNetwork
+            return s
+        }
+    }
     /// The newest last.
     public var activity: [ConnectActivity] { sync { log.items } }
 
@@ -123,8 +133,13 @@ public final class Incoming {
     /// which the app sets after asking a second time.
     public func setAddress(_ address: String, port: Int, everyNetwork: Bool = false) throws {
         try sync {
-            try change { $0.incoming.address = address; $0.incoming.port = port; $0.incoming.everyNetwork = everyNetwork }
-            if now.on { try start() }
+            var after = file
+            after.incoming.address = address
+            after.incoming.port = port
+            after.incoming.everyNetwork = everyNetwork
+            guard after.isValid else { throw Problem.badPorts }
+            try change { $0 = after }
+            if now.on { try start() } else { tell() }
         }
     }
 
@@ -471,7 +486,7 @@ public final class Incoming {
         }
     }
 
-    private func tell() { onChange?(now) }
+    private func tell() { onChange?(snapshot) }
 
     /// The file keeps whole seconds.
     private static func seconds(_ d: Date) -> Date { Date(timeIntervalSince1970: d.timeIntervalSince1970.rounded(.down)) }

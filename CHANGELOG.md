@@ -9,6 +9,15 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Incoming: reach a computer that you can't connect to.** A virtual machine, a
+  home server or a cloud server running Linux connects out to your Mac, and you
+  use its SSH, databases and web apps on `127.0.0.1`. Pair it once with an
+  invitation, compare the key and choose what you want to use. It is off until
+  you turn it on, and needs no Remote Login. On the Linux computer:
+  `tunnels connect pair`.
+
 ## [3.5.0] - 2026-12-24
 
 For Linux: Ubuntu and Debian get updates from an APT repository, every

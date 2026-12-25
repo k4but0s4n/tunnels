@@ -1,0 +1,494 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+
+// Incoming's questions: pair, approve, who can reach this Mac, a port, a
+// name, revoke, a new key, and the activity.
+
+/// The one sheet, whatever it asks now: an invitation turns into the
+/// question whether to approve the computer that used it.
+struct IncomingSheet: View {
+    @ObservedObject private var model = IncomingModel.shared
+    /// What it showed last, while it closes.
+    @State private var last: IncomingModel.Sheet?
+
+    var body: some View {
+        Group {
+            switch model.sheet ?? last {
+            case .pair?: PairSheet()
+            case .approve(let r)?: ApproveSheet(request: r).id(r.id)
+            case .reach?: ReachSheet()
+            case .activity?: ActivitySheet()
+            case .newIdentity?:
+                Question(title: "Make a new key for this Mac?",
+                         text: "Every paired computer is removed, because each one trusts the old key only. Pair them again afterwards. Do this if someone else may have got hold of this Mac's key.",
+                         action: "Make a new key") { model.newIdentity() }
+            case .revoke(let c)?:
+                Question(title: "Revoke \(c.name)?",
+                         text: "Its connection closes at once, and what you have open through it ends. It can't log in to this Mac again until you pair it with a new invitation. Nothing on \(c.name) itself is changed or deleted.",
+                         action: "Revoke \(c.name)") { model.revoke(c) }
+            case .rename(let c)?: RenameSheet(computer: c)
+            case .port(let c, let s)?: PortSheet(computer: c, service: s)
+            case nil: EmptyView()
+            }
+        }
+        .foregroundStyle(Tint.text)
+        .background(Tint.card)
+        .tint(Tint.blue)
+        .onAppear { last = model.sheet }
+        .onChange(of: model.sheet) { _, s in if let s { last = s } }
+    }
+}
+
+// MARK: - Parts
+
+private struct SheetFrame<Content: View, Foot: View>: View {
+    let title: String
+    var width: CGFloat = 560
+    @ViewBuilder let content: Content
+    @ViewBuilder let foot: Foot
+    @ObservedObject private var model = IncomingModel.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 15) {
+            Text(title).font(.system(size: 17, weight: .bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
+            content
+            if let p = model.problem { Warning(text: p, bad: true) }
+            HStack(spacing: 8) { foot }.padding(.top, 3)
+        }
+        .padding(22)
+        .frame(width: width)
+    }
+}
+
+private struct Warning: View {
+    let text: String
+    var bad = false
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Icon(.warning, 16).foregroundStyle(bad ? Tint.red : Tint.amber)
+            Text(text).font(.system(size: 13)).lineSpacing(2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 13).padding(.vertical, 11)
+        .background(bad ? Tint.redBack : Tint.amberBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+private struct Small: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineSpacing(1.5).fixedSize(horizontal: false, vertical: true)
+    }
+}
+
+/// A key's fingerprint in groups of four, as the other computer prints it.
+private struct FingerprintBox: View {
+    let title: String
+    let fingerprint: String
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(HostKeys.grouped(fingerprint)).font(.system(size: 13, weight: .medium, design: .monospaced)).lineSpacing(4)
+                .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// One of several answers.
+private struct Choice: View {
+    let on: Bool
+    let title: String
+    let text: String
+    let pick: () -> Void
+    var body: some View {
+        Button(action: pick) {
+            HStack(alignment: .top, spacing: 11) {
+                Circle().strokeBorder(on ? Tint.link : Tint.dim, lineWidth: on ? 5 : 1.5).frame(width: 16, height: 16).padding(.top, 2)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
+                    Small(text).multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(on ? Tint.selected : .clear)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+}
+
+private struct Question: View {
+    let title: String, text: String, action: String
+    let run: () -> Void
+    @ObservedObject private var model = IncomingModel.shared
+    var body: some View {
+        SheetFrame(title: title, width: 460) {
+            Text(text).font(.system(size: 13.5)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button(action, action: run).buttonStyle(.pill(.danger, 32)).disabled(model.busy)
+        }
+    }
+}
+
+// MARK: - Pair
+
+private struct PairSheet: View {
+    private enum Place { case vm, network, elsewhere }
+    @ObservedObject private var model = IncomingModel.shared
+    @EnvironmentObject private var app: AppModel
+    @State private var place = Place.vm
+    @State private var host = "10.0.2.2"
+    @State private var port = ""
+    @State private var shown = false
+
+    private var address: String { model.now.address }
+    private var onlyHere: Bool { address.hasPrefix("127.") }
+    /// The invitation with the address as typed; nil while that isn't one.
+    private var ready: Invitation? {
+        guard let i = model.invitation, let p = Int(port) else { return nil }
+        return try? i.at(host: host.trimmingCharacters(in: .whitespaces), port: p)
+    }
+
+    private func pick(_ p: Place) {
+        place = p
+        host = p == .vm ? "10.0.2.2" : p == .network && !onlyHere && !model.now.everyNetwork ? address : ""
+    }
+
+    var body: some View {
+        SheetFrame(title: "Pair a computer") {
+            Text("Where is the other computer?").font(.system(size: 13.5, weight: .semibold))
+            VStack(spacing: 0) {
+                Choice(on: place == .vm, title: "A virtual machine on this Mac", text: "It reaches this Mac at the address its network gives, often 10.0.2.2.") { pick(.vm) }
+                Rule()
+                Choice(on: place == .network, title: "Another computer on my network", text: "A home server or a laptop. This Mac has to listen on your network first.") { pick(.network) }
+                Rule()
+                Choice(on: place == .elsewhere, title: "Somewhere else", text: "A cloud server, over a VPN or an address you type.") { pick(.elsewhere) }
+            }
+            .whiteCard(10)
+            if place != .vm && onlyHere {
+                HStack(spacing: 8) {
+                    Warning(text: "This Mac listens for itself and its virtual machines only, so that computer can't reach it.")
+                    Button("Change…") { let m = model; m.cancelInvitation(); m.sheet = .reach }.buttonStyle(.pill(.soft, 32))
+                }
+            }
+            HStack(spacing: 8) {
+                Small("This Mac's address, as seen from there").frame(maxWidth: .infinity, alignment: .leading)
+                TextField("", text: $host, prompt: Text(verbatim: "192.168.1.20")).frame(width: 190).accessibilityLabel("Address")
+                Small("port")
+                TextField("", text: $port).frame(width: 66).accessibilityLabel("Port")
+            }
+            .textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced))
+            Rule()
+            invitation
+        } foot: {
+            Button { model.invite() } label: { Tag("New invitation", .retry) }.buttonStyle(.pill(.soft, 32)).disabled(model.busy)
+            Spacer(minLength: 0)
+            Button("Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+        }
+        .onAppear {
+            port = String(model.now.port)
+            model.invite()
+        }
+        // Closed in another way: the invitation must not stay open unseen.
+        .onDisappear { if model.sheet == nil, model.now.invitedUntil != nil { model.cancelInvitation() } }
+    }
+
+    @ViewBuilder private var invitation: some View {
+        let left = model.now.invitedUntil.map { max(0, Int($0.timeIntervalSince(app.now))) }
+        HStack {
+            Text("Invitation").font(.system(size: 13.5, weight: .semibold))
+            Spacer()
+            if model.invitation != nil, let left {
+                HStack(spacing: 6) {
+                    Icon(.clock, 14)
+                    Text("Works once, for \(left / 60) min \(left % 60) s").font(.system(size: 12.5, weight: .semibold)).monospacedDigit()
+                }
+                .foregroundStyle(Tint.amber)
+            }
+        }
+        if model.invitation == nil {
+            Small(model.busy ? "Making an invitation…" : "This invitation has ended. Make a new one.")
+        } else {
+            HStack(spacing: 8) {
+                Text(verbatim: shown ? ready?.text ?? "" : "tunnels1-" + String(repeating: "•", count: 26))
+                    .font(.system(size: 13, weight: .medium, design: .monospaced)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle)
+                    .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    .background(Tint.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    .accessibilityLabel(shown ? "The invitation" : "The invitation, hidden")
+                Button(shown ? "Hide" : "Show") { shown.toggle() }.buttonStyle(.pill(.soft, 32))
+                Button { if let i = ready { model.copy(i) } } label: { Tag("Copy invitation", .copy) }.buttonStyle(.pill(.primary, 32)).disabled(ready == nil)
+            }
+            if ready == nil { Small("Type an address and a port first.") }
+            Small("Treat it like a password. On the other computer, run this and paste the invitation when it asks:")
+            CodeLine("tunnels connect pair")
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Small("Waiting for the other computer…")
+            }
+        }
+    }
+}
+
+// MARK: - Approve
+
+private struct ApproveSheet: View {
+    let request: PairingRequest
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var same = false
+    @State private var on: [Bool] = []
+    @State private var ports: [String] = []
+    @State private var sent = false
+
+    /// The port of each service, 0 for one left off; nil while one is wrong.
+    private var chosen: [Int]? {
+        guard on.count == request.services.count else { return nil }
+        var out: [Int] = []
+        for i in on.indices {
+            guard on[i] else { out.append(0); continue }
+            guard let p = Int(ports[i]), (1024...65535).contains(p) else { return nil }
+            out.append(p)
+        }
+        return out
+    }
+
+    var body: some View {
+        SheetFrame(title: "\(request.name) wants to connect to this Mac") {
+            Small("It used your invitation just now. The name is what the computer calls itself.")
+            FingerprintBox(title: "Its key", fingerprint: request.fingerprint)
+            Toggle("The other computer shows the same key", isOn: $same).toggleStyle(.checkbox).font(.system(size: 13))
+            Text("What you want to use from it").font(.system(size: 13.5, weight: .semibold))
+            VStack(spacing: 0) {
+                if request.services.isEmpty { Small("It offers nothing yet. You can allow services later.").padding(14) }
+                ForEach(on.indices, id: \.self) { i in
+                    row(i)
+                    if i != on.indices.last { Rule() }
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .whiteCard(10)
+            Small("Only this Mac can use these ports, and \(request.name) gets no other access: no shell, no files and no commands here. You can change this or revoke it at any time.")
+        } foot: {
+            Button("Refuse") { model.refuse(request) }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Spacer(minLength: 0)
+            // No key approves it: a stray Return must not.
+            Button(sent && model.problem == nil ? "Approving…" : "Approve \(request.name)") {
+                guard let p = chosen else { return }
+                sent = true
+                model.approve(request, name: request.name, ports: p)
+            }
+            .buttonStyle(.pill(.primary, 32))
+            .disabled(!same || chosen == nil || (sent && model.problem == nil))
+        }
+        .interactiveDismissDisabled()
+        .onAppear {
+            guard on.isEmpty else { return }
+            ports = model.proposedPorts(request.services).map(String.init)
+            // SSH protects itself. Anything else is the person's choice.
+            on = request.services.map { $0.port == 22 && $0.isLocal }
+        }
+    }
+
+    private func row(_ i: Int) -> some View {
+        let s = request.services[i]
+        return HStack(spacing: 11) {
+            Toggle(s.name, isOn: $on[i]).toggleStyle(Switch())
+            VStack(alignment: .leading, spacing: 1) {
+                Text(s.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                Small(s.isLocal ? "Port \(s.port) on \(request.name)" : "\(s.host):\(s.port), another machine, through \(request.name)")
+            }
+            Spacer(minLength: 8)
+            Small("127.0.0.1:")
+            TextField("", text: $ports[i]).textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced)).frame(width: 66)
+                .disabled(!on[i]).accessibilityLabel("Port on this Mac for \(s.name)")
+        }
+        .padding(.horizontal, 14).padding(.vertical, 10)
+    }
+}
+
+// MARK: - Who can reach this Mac
+
+private struct ReachSheet: View {
+    private enum Reach { case here, network, every }
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var reach = Reach.here
+    @State private var networks: [LocalNetwork] = []
+    @State private var names: [String: String] = [:]
+    @State private var address = ""
+    @State private var port = ""
+    @State private var sure = false
+
+    private func name(_ n: LocalNetwork) -> String { "\(names[n.interface] ?? n.interface), \(n.address)" }
+    private var target: String { reach == .here ? "127.0.0.1" : reach == .every ? "0.0.0.0" : address }
+    private var valid: Bool {
+        guard let p = Int(port), (1024...65535).contains(p) else { return false }
+        return !target.isEmpty && (reach != .every || sure)
+    }
+
+    var body: some View {
+        SheetFrame(title: "Who can reach this Mac") {
+            Text("Paired computers log in on this address. Anyone who can reach it still needs a key you approved.")
+                .font(.system(size: 13)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            VStack(spacing: 0) {
+                Choice(on: reach == .here, title: "Only this Mac and its virtual machines", text: "127.0.0.1. Recommended") { reach = .here }
+                Rule()
+                Choice(on: reach == .network, title: "One network",
+                       text: networks.isEmpty ? "This Mac is on no network now." : "For computers at home or at work.") { if !networks.isEmpty { reach = .network } }
+                Rule()
+                Choice(on: reach == .every, title: "Every network", text: "0.0.0.0. Asks you to confirm again.") { reach = .every }
+            }
+            .whiteCard(10)
+            if reach == .network {
+                Picker("Network", selection: $address) {
+                    ForEach(networks, id: \.self) { Text(verbatim: name($0)).tag($0.address) }
+                    if !networks.contains(where: { $0.address == address }), !address.isEmpty { Text(verbatim: "\(address), not here now").tag(address) }
+                }
+                Warning(text: "Everyone on this network can reach port \(port) and try to log in. Without an approved key they are refused. If this Mac moves to another network, Tunnels stops listening. It never switches to a wider address by itself.")
+            }
+            if reach == .every {
+                Warning(text: "Everyone on every network this Mac joins, public Wi-Fi too, can reach port \(port) and try to log in. Without an approved key they are refused.")
+                Toggle("I want this Mac to listen on every network", isOn: $sure).toggleStyle(.checkbox).font(.system(size: 13))
+            }
+            HStack(spacing: 10) {
+                Small("Port")
+                TextField("", text: $port).textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced)).frame(width: 80).accessibilityLabel("Port")
+                Small("The ports you use, such as 127.0.0.1:2223, stay on this Mac only.")
+            }
+            if !model.now.computers.isEmpty {
+                Small("Paired computers keep the address they were paired with. Pair them again if it changes for them.")
+            }
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Listen on \(target)") { if let p = Int(port) { model.listen(on: target, port: p, everyNetwork: reach == .every) } }
+                .buttonStyle(.pill(.primary, 32)).disabled(!valid || model.busy)
+        }
+        .onAppear {
+            let s = model.now
+            networks = LocalNetwork.list()
+            names = IncomingModel.networkNames()
+            port = String(s.port)
+            reach = s.everyNetwork ? .every : s.address.hasPrefix("127.") ? .here : .network
+            address = reach == .network ? s.address : networks.first?.address ?? ""
+        }
+    }
+}
+
+// MARK: - One computer, one service
+
+private struct RenameSheet: View {
+    let computer: ConnectFile.PairedComputer
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var name = ""
+    var body: some View {
+        SheetFrame(title: "Rename \(computer.name)", width: 420) {
+            TextField("Name", text: $name).textFieldStyle(.roundedBorder)
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Rename") { model.rename(computer, to: name.trimmingCharacters(in: .whitespaces)) }
+                .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction).disabled(name.isEmpty || model.busy)
+        }
+        .onAppear { name = computer.name }
+    }
+}
+
+private struct PortSheet: View {
+    let computer: ConnectFile.PairedComputer
+    let service: IncomingService
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var port = ""
+    var body: some View {
+        SheetFrame(title: "Port for \(service.service.name) on \(computer.name)", width: 440) {
+            HStack(spacing: 8) {
+                Small("127.0.0.1:")
+                TextField("", text: $port).textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced)).frame(width: 90).accessibilityLabel("Port")
+            }
+            Small("What you have open through the old port ends. \(computer.name) hears of the new one by itself.")
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Use this port") { if let p = Int(port) { model.setPort(service, p) } }
+                .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+                .disabled(Int(port).map { !(1024...65535).contains($0) } ?? true || model.busy)
+        }
+        .onAppear { port = String(service.localPort ?? 0) }
+    }
+}
+
+// MARK: - Activity
+
+private struct ActivitySheet: View {
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var items: [ConnectActivity] = []
+
+    private func look(_ k: ConnectActivity.Kind) -> Status {
+        switch k {
+        case .connected, .approved, .turnedOn, .serviceAllowed: return Status(glyph: .check, color: Tint.green, back: Tint.greenBack, words: "")
+        case .loginRefused, .receiverProblem: return Status(glyph: .warning, color: Tint.red, back: Tint.redBack, words: "")
+        case .portRefused: return Status(glyph: .warning, color: Tint.amber, back: Tint.amberBack, words: "")
+        case .invited, .pairingAsked, .newIdentity: return Status(glyph: .key, color: Tint.blueText, back: Tint.blueBack, words: "")
+        case .disconnected: return Status(glyph: .offline, color: Tint.dim, back: Tint.well, words: "")
+        case .turnedOff, .invitationClosed, .pairingEnded, .refused, .revoked, .serviceRefused:
+            return Status(glyph: .close, color: Tint.dim, back: Tint.well, words: "")
+        }
+    }
+
+    private func when(_ d: Date) -> String {
+        Calendar.current.isDateInToday(d) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(date: .abbreviated, time: .shortened)
+    }
+
+    var body: some View {
+        SheetFrame(title: "Activity", width: 600) {
+            if items.isEmpty { Small("Nothing has happened yet.") } else {
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(Array(items.enumerated()), id: \.offset) { i, a in
+                            let w = Wording.activity(a)
+                            HStack(spacing: 12) {
+                                Badge(status: look(a.kind))
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(w.title).font(.system(size: 13.5, weight: .semibold))
+                                    if !w.detail.isEmpty { Small(w.detail) }
+                                }
+                                Spacer(minLength: 8)
+                                Small(when(a.date))
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 9)
+                            .accessibilityElement(children: .combine)
+                            if i != items.count - 1 { Rule() }
+                        }
+                    }
+                }
+                .frame(height: 380)
+                .whiteCard(10)
+            }
+            HStack(spacing: 8) {
+                Icon(.lock, 15).foregroundStyle(Tint.dim)
+                Small("Kept on this Mac only. It never holds keys, invitations or what you send.")
+            }
+        } foot: {
+            Button {
+                let lines = items.map { a -> String in
+                    let w = Wording.activity(a)
+                    return "\(a.date.formatted(.iso8601))  \(w.title). \(w.detail)"
+                }
+                AppModel.shared.copy(lines.joined(separator: "\n"), toast: "Copied the activity")
+            } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.soft, 32)).disabled(items.isEmpty)
+            Spacer(minLength: 0)
+            Button("Done") { model.sheet = nil }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+        }
+        .onAppear { items = model.incoming.activity.reversed() }
+        .onChange(of: model.now) { _, _ in items = model.incoming.activity.reversed() }
+    }
+}

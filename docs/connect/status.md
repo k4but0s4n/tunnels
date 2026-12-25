@@ -11,7 +11,9 @@
 - **Gate 4, forwarding:** passed on 25 December 2026, on Linux and the Mac, with
   the gaps under [Open after stage C](#open-after-stage-c).
 - **Stage D, Linux connector:** built, passes on Linux.
-- **Production code:** stages A to D, on the local branch `claude/tunnels-connect`.
+- **Stage E, the Mac app (Gate 5):** the Incoming page is written. It has not
+  been compiled or seen on a Mac yet.
+- **Production code:** stages A to E, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
 ## Baseline (2026-12-25)
@@ -253,6 +255,22 @@ away an event that came early. It was replaced by a stricter one.
   the Omarchy acceptance.
 - The real systemd service was not run, only `tunnelsd` itself.
 - The Linux window has no page for this yet (stage E).
+
+## Stage E so far (2026-12-25)
+
+On Linux: 498 tests run, 0 failures, 0 skipped. They cover what the page shows
+and proposes, not the page itself, and that nothing runs while Connect is off:
+no receiver, no port, no key and no file.
+
+Differences from the approved mockup:
+
+- No **Disconnect** button. The other computer would connect again at once.
+  Turning its services off, or **Revoke**, does what the button promised.
+- Addresses say `127.0.0.1` instead of `localhost`, for the reason given under
+  stage C.
+- The Linux window's page waits. That window is on `claude/linux-window`,
+  which is not released. Until then the Linux side is the `tunnels connect`
+  commands.
 
 ## Not tested
 

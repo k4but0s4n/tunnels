@@ -112,6 +112,8 @@ final class AppModel: ObservableObject {
         guard !started else { return }
         started = true
 
+        let incoming = IncomingModel.shared.incoming
+        manager.extraCommands["connect-devices"] = { incoming.handle($0) }
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
         do {
             try server.start()
@@ -131,6 +133,7 @@ final class AppModel: ObservableObject {
         watchNetworkAndSleep()
         watchWiFi()
         manager.start()
+        IncomingModel.shared.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
@@ -167,6 +170,7 @@ final class AppModel: ObservableObject {
         pathMonitor?.cancel()
         history.save()
         supervisor.shutdown()
+        IncomingModel.shared.shutdown()
     }
 
     // MARK: Windows
