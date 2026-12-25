@@ -69,7 +69,10 @@ jobs:
             scripts/build-app-linux.sh scripts/test-app-linux.sh \
             scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh scripts/sign-apt.sh \
             scripts/apt-site.sh scripts/apt-verify.sh scripts/test-apt.sh scripts/try-apt.sh \
-            scripts/build-receiver.sh scripts/try-receiver.sh
+            scripts/build-receiver.sh scripts/try-receiver.sh \
+            scripts/finish-release.sh scripts/test-finish-release.sh
+      - name: Who is offered which release
+        run: scripts/test-finish-release.sh
 
   # The .deb, built as a release builds it (Ubuntu 22.04, for an old glibc),
   # installed with the commands in docs/linux.md on every Ubuntu LTS and Debian

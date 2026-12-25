@@ -103,6 +103,32 @@ spctl -a -vv /Applications/Tunnels.app
 
 Both should say `accepted` and `source=Notarized Developer ID`.
 
+## One system or both
+
+Nobody should be asked to install a version that changes nothing for them.
+So a release is for the Mac, for Linux, or for both, whichever it changes.
+Code they share (`TunnelsCore`) usually means both. There is one series of
+version numbers: each system skips the ones that aren't for it.
+
+| | Title | What to attach | Last step |
+| --- | --- | --- | --- |
+| **Both** | `Tunnels X.Y.Z` | The DMG, its `.sha256` and `appcast.xml`; sign the Linux files | `scripts/finish-release.sh X.Y.Z both` |
+| **Linux** | `Tunnels X.Y.Z for Linux` | Nothing by hand; sign the Linux files | `scripts/finish-release.sh X.Y.Z linux` |
+| **Mac** | `Tunnels X.Y.Z for Mac` | The DMG, its `.sha256` and `appcast.xml` | `scripts/finish-release.sh X.Y.Z mac` |
+
+Always publish it as a pre-release first. The title matters: the **Linux
+release** workflow builds nothing for one that ends in "for Mac".
+
+Copies that are already installed look at the release GitHub calls the latest:
+Linux at its version, the Mac at the `appcast.xml` in it. `finish-release.sh`
+keeps both right. A Linux release becomes the latest and takes the Mac's
+`appcast.xml` along unchanged. A Mac release doesn't become the latest; its
+`appcast.xml` goes into the one that is. It refuses a release that is missing
+a file or a signature, and `scripts/test-finish-release.sh` tries every case.
+
+After a Mac release, update [Homebrew](#homebrew). After a Linux one, update
+[the AUR package](#the-aur-package).
+
 ## Automatic updates (Sparkle)
 
 Tunnels updates itself with [Sparkle 2](https://sparkle-project.org), from
@@ -140,16 +166,16 @@ or to move the key to another Mac:
    the DMG with the private key (`sign_update`, from the Keychain), and writes
    `build/appcast.xml` describing that one version.
 
-2. Publish a **full release** (not a pre-release) with the DMG, its
-   `.sha256` and `build/appcast.xml`:
+2. Publish it as a pre-release with the DMG, its `.sha256` and
+   `build/appcast.xml`, then finish it as in [One system or both](#one-system-or-both):
 
    ```sh
    (cd build && shasum -a 256 Tunnels-X.Y.Z.dmg > Tunnels-X.Y.Z.dmg.sha256)
-   gh release create vX.Y.Z build/Tunnels-X.Y.Z.dmg build/Tunnels-X.Y.Z.dmg.sha256 build/appcast.xml …
+   gh release create vX.Y.Z --prerelease build/Tunnels-X.Y.Z.dmg build/Tunnels-X.Y.Z.dmg.sha256 build/appcast.xml …
    ```
 
-   `releases/latest/download/appcast.xml` always points at the newest full
-   release, so copies of Tunnels find it. Pre-releases are skipped, so test
+   `releases/latest/download/appcast.xml` always describes the newest version
+   for the Mac, so copies of Tunnels find it. Pre-releases are skipped, so test
    builds never reach other people automatically.
 
 Copies built without the key (0.11.0 and earlier test builds) can't update
@@ -225,7 +251,7 @@ Mac too:
 gh release create vX.Y.Z --prerelease …    # then wait for the Linux release workflow
 scripts/sign-linux.sh X.Y.Z
 scripts/sign-apt.sh X.Y.Z
-gh release edit vX.Y.Z --prerelease=false --latest
+scripts/finish-release.sh X.Y.Z both
 ```
 
 ### The APT repository
@@ -286,7 +312,7 @@ The cask is in `packaging/homebrew/tunnels.rb`. It is published in a tap,
 a separate public repository named `homebrew-tap`, so people can run
 `brew install --cask k4but0s4n/tap/tunnels`.
 
-After each full release:
+After each release for the Mac:
 
 ```sh
 scripts/update-cask.sh X.Y.Z          # sets version and sha256 from build/Tunnels-X.Y.Z.dmg

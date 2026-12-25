@@ -27,6 +27,7 @@
   - [Files](#files)
   - [The library](#the-library)
   - [Themes](#themes)
+- [Incoming](#incoming)
 - [Sharing a port](#sharing-a-port)
 - [Shortcuts and widgets](#shortcuts-and-widgets)
 - [What each status means](#what-each-status-means)
@@ -716,6 +717,38 @@ Tunnels; your `~/.ssh/config` stays as it is. The colours come from
 [iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)
 (MIT). The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
+
+## Incoming
+
+Some computers can't be reached from your Mac: a virtual machine, a home
+server behind a router, a cloud server that lets nobody in. With **Incoming**
+they connect out to your Mac instead, and you use their SSH, databases and web
+apps on `127.0.0.1`. The other computer runs Tunnels for Linux, 3.6 or newer.
+
+It is off until you turn it on, and it does not need or use macOS's Remote
+Login.
+
+1. On the Mac, open **Incoming**, turn it on, and choose **Pair a computer…**.
+   Copy the invitation. It works once, for 10 minutes. Treat it like a
+   password.
+2. On the Linux computer, open **Connect to a Mac** in the window, or run
+   `tunnels connect pair`, and paste it. Choose what your Mac may use.
+3. The Mac shows the computer's key. Compare it with the one on the Linux
+   screen, choose a port for each service, and approve.
+
+From then on Tunnels keeps the connection by itself. SSH on port 2223, say, is
+then `ssh -p 2223 you@127.0.0.1`.
+
+- **Only you decide.** Each computer has a key of its own and can open only the
+  ports you allowed, for programs on this Mac alone. It gets no shell, files or
+  commands here. The Linux computer decides too: your Mac reaches only what is
+  switched on there.
+- A service offered later waits for your approval.
+- **Revoke…** ends a computer's connection at once, and its key never works
+  again.
+- **Who can reach this Mac…** starts at this Mac and its virtual machines only
+  (`127.0.0.1`). Choose a network there if the other computer isn't on this
+  Mac.
 
 ## Sharing a port
 

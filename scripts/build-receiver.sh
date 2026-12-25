@@ -33,7 +33,9 @@ for a in ${ARCHS:-arm64 x86_64}; do
   GOOS=darwin GOARCH=$goarch build "$out/tunnels-receiver-$a"
   bins+=("$out/tunnels-receiver-$a")
 done
-mkdir -p "$bundle/Contents/MacOS"
+mkdir -p "$bundle/Contents/MacOS" "$bundle/Contents/Resources"
+# Go and its ssh library have the same licence, which has to come along.
+cp receiver/vendor/golang.org/x/crypto/LICENSE "$bundle/Contents/Resources/LICENSE-Go.txt"
 lipo -create "${bins[@]}" -output "$bundle/Contents/MacOS/tunnels-receiver"
 sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/${BUILD_NUMBER:-1}/" \
   Resources/Receiver-Info.plist > "$bundle/Contents/Info.plist"

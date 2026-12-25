@@ -35,6 +35,9 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **A release can be only for the Mac or only for Linux**, so you're asked to
+  update only when something changes for you. On a Mac, `tunnels update --check`
+  looks at the Mac's releases.
 - **Linux**: `tunnels update` updates the window together with the service.
 - **Mac**: Files is no longer a page of its own. It belongs to the session you
   open it from, starts in that terminal's folder, and closes with it.

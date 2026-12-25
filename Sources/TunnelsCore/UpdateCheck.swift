@@ -8,6 +8,10 @@ import Foundation
 /// are never "latest", so test builds don't reach anyone. Nothing about you or
 /// your tunnels is sent: it is the same request a browser makes for the
 /// releases page.
+///
+/// On a Mac it reads `appcast.xml` in that release instead, as the app's own
+/// updates do: a release only for Linux has a newer number, and there the
+/// appcast still names the newest version for the Mac.
 public enum UpdateCheck {
     public static let repository = "k4but0s4n/tunnels"
     /// The public half of the key that signs the Linux downloads (one
@@ -18,6 +22,7 @@ public enum UpdateCheck {
     public static let releaseSigner = "release@tunnels"
     public static let releaseNamespace = "tunnels-release"
     public static var latestURL: URL { URL(string: "https://github.com/\(repository)/releases/latest")! }
+    static var appcastURL: URL { latestURL.appendingPathComponent("download/appcast.xml") }
     /// How often the services check, at most.
     public static let interval: TimeInterval = 24 * 3600
 
@@ -34,13 +39,22 @@ public enum UpdateCheck {
         return SemanticVersion(tag) == nil ? nil : tag
     }
 
+    /// The version an appcast offers: "…<sparkle:shortVersionString>1.2.0</…" → "1.2.0".
+    public static func version(fromAppcast xml: String) -> String? {
+        guard let open = xml.range(of: "<sparkle:shortVersionString>"),
+              let close = xml.range(of: "</sparkle:shortVersionString>", range: open.upperBound..<xml.endIndex)
+        else { return nil }
+        let v = xml[open.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+        return SemanticVersion(v) == nil ? nil : v
+    }
+
     /// True when `candidate` is a later version than `current`.
     public static func isNewer(_ candidate: String, than current: String) -> Bool {
         guard let a = SemanticVersion(candidate), let b = SemanticVersion(current) else { return false }
         return a > b
     }
 
-    /// The latest release's version, or nil when GitHub can't be reached.
+    /// The latest version for this system, or nil when GitHub can't be reached.
     /// Blocks for up to `timeout` seconds; call it off the main thread.
     public static func fetchLatest(timeout: Int = 15) -> String? {
         #if os(Linux)
@@ -52,17 +66,17 @@ public enum UpdateCheck {
               out.status == 0 else { return nil }
         return version(fromReleaseURL: out.stdout.trimmingCharacters(in: .whitespacesAndNewlines))
         #else
-        var request = URLRequest(url: latestURL, timeoutInterval: TimeInterval(timeout))
-        request.httpMethod = "HEAD"
-        final class Box: @unchecked Sendable { var url: String? }
+        let request = URLRequest(url: appcastURL, cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: TimeInterval(timeout))
+        final class Box: @unchecked Sendable { var xml: String? }
         let box = Box()
         let done = DispatchSemaphore(value: 0)
-        URLSession.shared.dataTask(with: request) { _, response, _ in
-            box.url = response?.url?.absoluteString
+        URLSession.shared.dataTask(with: request) { data, response, _ in
+            if (response as? HTTPURLResponse)?.statusCode == 200 { box.xml = data.map { String(decoding: $0, as: UTF8.self) } }
             done.signal()
         }.resume()
-        _ = done.wait(timeout: .now() + .seconds(timeout + 1))
-        return box.url.flatMap(version(fromReleaseURL:))
+        guard done.wait(timeout: .now() + .seconds(timeout + 1)) == .success else { return nil }
+        return box.xml.flatMap(version(fromAppcast:))
         #endif
     }
 }

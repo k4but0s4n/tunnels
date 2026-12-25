@@ -42,7 +42,7 @@ Unreleased branches that overlap, left unchanged: `claude/linux-window` (3.6),
 Provided by the owner, not repeated by us.
 
 - On the Mac: `nc -l 127.0.0.1 8443` printed `TUNNELS_TEST`.
-- Mac `astra`; Omarchy `10.0.2.15/24`; gateway `10.0.2.2`; Remote Login off; no
+- Omarchy in a virtual machine on a Mac; gateway `10.0.2.2`; Remote Login off; no
   extra port forwarding; no root; UFW unchanged.
 
 **Passed:** the VM can open a TCP connection to an ordinary program on the Mac's
