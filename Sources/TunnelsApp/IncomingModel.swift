@@ -1,0 +1,222 @@
+import AppKit
+import SwiftUI
+import SystemConfiguration
+import TunnelsCore
+
+/// Tunnels Connect on this Mac, for the Incoming page. With it off, no port
+/// is open and the receiver isn't running: this only reads the settings.
+@MainActor
+final class IncomingModel: ObservableObject {
+    static let shared = IncomingModel()
+
+    enum Sheet: Equatable {
+        case pair, reach, activity, newIdentity
+        case approve(PairingRequest)
+        case revoke(ConnectFile.PairedComputer)
+        case rename(ConnectFile.PairedComputer)
+        case port(ConnectFile.PairedComputer, IncomingService)
+    }
+
+    let incoming: Incoming
+    @Published private(set) var now: Incoming.Snapshot
+    @Published var sheet: Sheet?
+    /// The service whose details are shown.
+    @Published var picked: IncomingService.ID?
+    /// Why the last change didn't happen, on the page or in the open sheet.
+    @Published var problem: String?
+    /// A change is on its way.
+    @Published private(set) var busy = false
+    /// The open invitation. Never logged and never written to disk.
+    @Published private(set) var invitation: Invitation?
+
+    /// One change after the other, away from the main thread: the Keychain
+    /// and the disk may take a while.
+    private let changes = DispatchQueue(label: "tunnels.incoming.changes")
+    /// The pasteboard's count after the invitation was copied.
+    private var copied: Int?
+
+    private init() {
+        incoming = Incoming(program: Receiver.bundledPath(), identities: KeychainIdentityStore(), macName: Host.current().localizedName ?? "Mac")
+        now = incoming.snapshot
+        incoming.onChange = { s in
+            DispatchQueue.main.async { MainActor.assumeIsolated { IncomingModel.shared.changed(s) } }
+        }
+    }
+
+    /// Starts the receiver if the person left it on.
+    func start() { change { try $0.startIfOn() } }
+
+    func shutdown() {
+        forgetCopy()
+        incoming.shutdown()
+    }
+
+    private func changed(_ s: Incoming.Snapshot) {
+        let before = now
+        guard s != before else { return }
+        now = s
+        if s.invitedUntil == nil, invitation != nil, !busy {
+            invitation = nil
+            forgetCopy()
+        }
+        if let r = s.asking, r != before.asking {
+            // The person made an invitation, so this is what they wait for.
+            problem = nil
+            sheet = .approve(r)
+            NSSound.beep()
+            AppModel.shared.show(.main(.incoming))
+        }
+        if before.asking != nil, s.asking == nil, case .approve? = sheet {
+            sheet = nil
+            let old = Set(before.computers.map(\.id))
+            if let new = s.computers.first(where: { !old.contains($0.id) }) {
+                picked = s.list(new).first?.id
+                AppModel.shared.showToast("\(new.name) can connect now")
+            } else {
+                AppModel.shared.showToast("The pairing ended. Nothing was kept.")
+            }
+        }
+    }
+
+    /// Runs a change, then `done` if it worked. If not, `problem` says why.
+    private func change(_ body: @escaping (Incoming) throws -> Void, done: @escaping @MainActor () -> Void = {}) {
+        problem = nil
+        busy = true
+        let incoming = self.incoming
+        changes.async {
+            var failed: String?
+            do { try body(incoming) } catch {
+                failed = (error as? Incoming.Problem).map(Wording.incoming) ?? "The change could not be made. Try again."
+            }
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated {
+                    let model = IncomingModel.shared
+                    model.busy = false
+                    if let failed { model.problem = failed } else { done() }
+                }
+            }
+        }
+    }
+
+    // MARK: The receiver
+
+    func turnOn() { change { try $0.turnOn() } }
+    func turnOff() { change { try $0.turnOff() } }
+
+    func listen(on address: String, port: Int, everyNetwork: Bool) {
+        change({ try $0.setAddress(address, port: port, everyNetwork: everyNetwork) }) { self.sheet = nil }
+    }
+
+    func newIdentity() { change({ try $0.newIdentity() }) { self.sheet = nil } }
+
+    var isListening: Bool { if case .listening = now.receiver { return true }; return false }
+
+    // MARK: Pairing
+
+    func invite() {
+        forgetCopy()
+        // The address is put in when it is copied: the person may still
+        // change it, and it says nothing about who may come in.
+        change { incoming in
+            let i = try incoming.invite(host: "127.0.0.1")
+            DispatchQueue.main.async { MainActor.assumeIsolated { IncomingModel.shared.invitation = i } }
+        }
+    }
+
+    func cancelInvitation() {
+        sheet = nil
+        invitation = nil
+        forgetCopy()
+        change { $0.cancelInvitation() }
+    }
+
+    /// Copies it for this Mac alone, not for other devices, and asks
+    /// clipboard managers not to keep it. It is taken off again when the
+    /// invitation ends.
+    func copy(_ i: Invitation) {
+        let p = NSPasteboard.general
+        p.prepareForNewContents(with: .currentHostOnly)
+        p.setString(i.text, forType: .string)
+        p.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
+        copied = p.changeCount
+        AppModel.shared.showToast("Copied the invitation")
+    }
+
+    private func forgetCopy() {
+        guard let c = copied else { return }
+        copied = nil
+        if NSPasteboard.general.changeCount == c { NSPasteboard.general.clearContents() }
+    }
+
+    func approve(_ r: PairingRequest, name: String, ports: [Int]) { change { try $0.approve(r.id, name: name, ports: ports) } }
+
+    func refuse(_ r: PairingRequest) {
+        sheet = nil
+        change { try $0.refuse(r.id) }
+    }
+
+    // MARK: Paired computers
+
+    func revoke(_ c: ConnectFile.PairedComputer) {
+        change({ try $0.revoke(c.id) }) {
+            self.sheet = nil
+            AppModel.shared.showToast("Revoked \(c.name)")
+        }
+    }
+
+    func rename(_ c: ConnectFile.PairedComputer, to name: String) { change({ try $0.rename(c.id, to: name) }) { self.sheet = nil } }
+
+    func setPort(_ s: IncomingService, _ port: Int) { change({ try $0.allow(s.service, of: s.id.computer, at: port) }) { self.sheet = nil } }
+
+    /// Turning one on gives it a port that is free now.
+    func set(_ s: IncomingService, on: Bool) {
+        let taken = now.takenPorts.union(tunnelPorts)
+        change { incoming in
+            let port = on ? IncomingPorts.suggest(for: s.service, taken: taken) : 0
+            if on && port == 0 { throw Incoming.Problem.badPorts }
+            try incoming.allow(s.service, of: s.id.computer, at: port)
+        }
+    }
+
+    /// The ports of the person's own tunnels, also of those that are paused.
+    private var tunnelPorts: Set<Int> { Set(AppModel.shared.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }) }
+
+    func proposedPorts(_ all: [ConnectService]) -> [Int] { IncomingPorts.suggest(for: all, taken: now.takenPorts.union(tunnelPorts)) }
+
+    // MARK: Using a service
+
+    /// The saved host, or the ~/.ssh/config one, that goes to this port.
+    func host(_ s: IncomingService) -> HostList.Host? {
+        guard let p = s.localPort else { return nil }
+        return TerminalModel.shared.hostList().all.first { ["127.0.0.1", "localhost"].contains($0.server.host) && $0.server.port == p }
+    }
+
+    /// A session through the port. The first time, the other computer's own
+    /// identity is checked and the login is chosen, as for any new server.
+    func openTerminal(_ s: IncomingService, on c: ConnectFile.PairedComputer) {
+        guard let p = s.localPort else { return }
+        if let h = host(s) { return AppModel.shared.show(.shell(h)) }
+        let hosts = HostsModel.shared
+        var h = SavedHost(host: "127.0.0.1", port: p, user: "", identity: hosts.firstKey)
+        h.label = c.name
+        MainNav.shared.go(.terminal)
+        hosts.newHost(filled: h)
+        if HostKeys.knownFingerprints(host: "127.0.0.1", port: p).isEmpty {
+            AppModel.shared.show(.trust(TrustTarget(kind: .unknown, host: "127.0.0.1", port: p, tunnelID: nil)))
+        }
+    }
+
+    func sshCommand(_ s: IncomingService) -> String {
+        let user = host(s)?.server.user ?? ""
+        return "ssh -p \(s.localPort ?? 0) " + (user.isEmpty ? "" : user + "@") + "127.0.0.1"
+    }
+
+    /// "Wi-Fi" for en0, as in System Settings.
+    static func networkNames() -> [String: String] {
+        var names: [String: String] = [:]
+        for i in (SCNetworkInterfaceCopyAll() as? [SCNetworkInterface]) ?? [] {
+            if let id = SCNetworkInterfaceGetBSDName(i) as String?, let name = SCNetworkInterfaceGetLocalizedDisplayName(i) as String? { names[id] = name }
+        }
+        return names
+    }
+}

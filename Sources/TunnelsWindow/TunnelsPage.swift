@@ -105,7 +105,7 @@ final class TunnelsPage: Pane {
         enabled(new, service.running)
         let bar = win.bar("Tunnels", up, new)
         guard service.running else {
-            fill(root, [bar, service.tried ? stopped() : vspacer()])
+            fill(root, [bar, service.tried ? serviceStopped() : vspacer()])
             return
         }
         guard !service.list.isEmpty else {
@@ -169,12 +169,6 @@ final class TunnelsPage: Pane {
     }
 
     // MARK: Nothing to show
-
-    private func stopped() -> W {
-        blank(.alert, "warn", "Tunnels isn't running",
-              "The background service holds your tunnels, and it isn't answering. Start it and the ones that were up come back.",
-              button("Start it", .play, .primary) { [self] in service.startService() })
-    }
 
     private func empty() -> W {
         let hosts = SSHConfig.load().hostAliases.count
@@ -384,6 +378,12 @@ final class TunnelsPage: Pane {
     private func setGroup(_ t: Tunnel, _ g: String?) {
         service.ask(ControlRequest(command: "group", name: t.id.uuidString, group: g)) { MainWindow.shared.toast($0?.message ?? Service.notRunning) }
     }
+}
+
+func serviceStopped() -> W {
+    blank(.alert, "warn", "Tunnels isn't running",
+          "The background service holds your tunnels, and it isn't answering. Start it and the ones that were up come back.",
+          button("Start it", .play, .primary) { Service.shared.startService() })
 }
 
 /// A picture, a title and a few words where a page has nothing yet.

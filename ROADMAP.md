@@ -2,8 +2,10 @@
 
 Tunnels is an **open-source Mac and Linux app for people**, not for
 companies: one person, their own computer, their own servers and keys. It
-stays a client only. There is no server component, account, cloud service or
-telemetry, and it has no admin features.
+has no server run by the project, no account, no cloud service and no
+telemetry, and it has no admin features. The one part that accepts connections
+is [Tunnels Connect](docs/connect/decision.md), a receiver on the user's own
+Mac that is off until they turn it on.
 
 Three goals, for every version:
 
@@ -64,5 +66,6 @@ The [changelog](CHANGELOG.md) has the details.
 ## Out of scope, on purpose
 
 Windows, MDM and managed settings, team sharing of tunnel lists, SSH
-certificate authorities, audit logs, any server or sync service run by the
+certificate authorities, audit logs (Tunnels Connect keeps a short local list of
+its own events, sent nowhere), any server or sync service run by the
 project, and telemetry.

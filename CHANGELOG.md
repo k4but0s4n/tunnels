@@ -11,6 +11,34 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Linux: Known servers**, a page with every server in `~/.ssh/known_hosts`,
+  its fingerprints, and what uses it. One whose identity changed says so, with
+  both fingerprints to compare. **Forget this server** takes one out.
+- **Linux: Keys**, a page with the keys in `~/.ssh` and whether each can be
+  used now, the ssh agents on this computer, and logins shared by several
+  hosts. Generate a key, add a passphrase, or put a key on a server: Tunnels
+  adds it, and checks that it works.
+
+### Fixed
+
+- **Known servers** shows a server's name, not the comment on its line in
+  `known_hosts`, and finds the names of your servers when ssh scrambled them.
+- Installing a key on a server works when its `authorized_keys` doesn't end in
+  a new line, and when the account's shell is fish.
+
+## [3.6.0] - 2026-12-25
+
+For the Mac and Linux. Linux gets a window of its own, and a computer that you
+can't reach can now connect to your Mac.
+
+### Added
+
+- **Incoming: reach a computer that you can't connect to.** A virtual machine, a
+  home server or a cloud server running Linux connects out to your Mac, and you
+  use its SSH, databases and web apps on `127.0.0.1`. Pair it once with an
+  invitation, compare the key and choose what you want to use. It is off until
+  you turn it on, and needs no Remote Login. On the Linux computer:
+  **Connect to a Mac** in the window, or `tunnels connect pair`.
 - **Linux: a window**, like the Mac's, in a package of its own
   (`tunnels-app`, for Ubuntu 24.04, Debian 13, Arch and newer). It has your
   tunnels, their editor, Test connection, log and server's ports. Closing it
@@ -27,26 +55,17 @@ Tunnels and how a release is made.
   download files and whole folders, also by dropping them, with progress, Stop
   and Try again, and rename, delete or make folders.
 
-- **Linux: Known servers**, a page with every server in `~/.ssh/known_hosts`,
-  its fingerprints, and what uses it. One whose identity changed says so, with
-  both fingerprints to compare. **Forget this server** takes one out.
-- **Linux: Keys**, a page with the keys in `~/.ssh` and whether each can be
-  used now, the ssh agents on this computer, and logins shared by several
-  hosts. Generate a key, add a passphrase, or put a key on a server: Tunnels
-  adds it, and checks that it works.
-
 ### Changed
 
+- **A release can be only for the Mac or only for Linux**, so you're asked to
+  update only when something changes for you. On a Mac, `tunnels update --check`
+  looks at the Mac's releases.
 - **Linux**: `tunnels update` updates the window together with the service.
 - **Mac**: Files is no longer a page of its own. It belongs to the session you
   open it from, starts in that terminal's folder, and closes with it.
 
 ### Fixed
 
-- **Known servers** shows a server's name, not the comment on its line in
-  `known_hosts`, and finds the names of your servers when ssh scrambled them.
-- Installing a key on a server works when its `authorized_keys` doesn't end in
-  a new line, and when the account's shell is fish.
 - Uploading a file whose name is taken asks what to do: Replace, Keep both or
   Skip. It replaced the server's file without a word before. An upload that
   stops halfway no longer leaves half a file in its place.
@@ -915,7 +934,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...HEAD
+[3.6.0]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...v3.5.0
 [3.4.1]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...v3.4.1
 [3.4.0]: https://github.com/k4but0s4n/tunnels/compare/v3.3.0...v3.4.0

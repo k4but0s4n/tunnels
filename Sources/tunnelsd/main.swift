@@ -46,6 +46,12 @@ let manager = TunnelManager(supervisor: supervisor)
 manager.localNames = LocalNames.shared
 if let w = manager.loadWarning { log(w) }
 
+// Tunnels Connect: the connections out to paired Macs.
+let connector = Connector(supervisor: supervisor)
+connector.onLog = { log($0) }
+manager.others = { connector.tunnels }
+for c in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
+
 let server = ControlServer(handler: { manager.handle($0) })
 server.snapshot = { manager.statusResponse() }
 
@@ -93,6 +99,7 @@ manager.extraCommands["update-reload"] = { _ in
 supervisor.onChange = { _ in updates.poke() }
 supervisor.onNotice = { notifier.send($0, tunnel: manager.tunnel($0.tunnelID)) }
 manager.onListChange = { updates.poke() }
+connector.onChange = { manager.applyAll(); updates.poke() }
 
 do {
     try server.start()

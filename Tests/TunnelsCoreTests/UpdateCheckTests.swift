@@ -12,6 +12,21 @@ final class UpdateCheckTests: XCTestCase {
         XCTAssertNil(UpdateCheck.version(fromReleaseURL: "https://github.com/a/b/releases/tag/nightly"))
     }
 
+    func testVersionFromAppcast() {
+        let appcast = """
+        <item>
+          <sparkle:version>120</sparkle:version>
+          <sparkle:shortVersionString>1.10.3</sparkle:shortVersionString>
+        </item>
+        """
+        XCTAssertEqual(UpdateCheck.version(fromAppcast: appcast), "1.10.3")
+        XCTAssertNil(UpdateCheck.version(fromAppcast: "<sparkle:shortVersionString>1.10.3"))
+        XCTAssertNil(UpdateCheck.version(fromAppcast: "<sparkle:shortVersionString>latest</sparkle:shortVersionString>"))
+        XCTAssertNil(UpdateCheck.version(fromAppcast: "Not Found"))
+        XCTAssertEqual(UpdateCheck.appcastURL.absoluteString,
+                       "https://github.com/k4but0s4n/tunnels/releases/latest/download/appcast.xml")
+    }
+
     func testOrdering() {
         XCTAssertTrue(UpdateCheck.isNewer("1.2.0", than: "1.1.0"))
         XCTAssertTrue(UpdateCheck.isNewer("1.10.0", than: "1.9.9"))

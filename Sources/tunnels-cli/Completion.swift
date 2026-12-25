@@ -4,7 +4,7 @@ import Foundation
 /// they follow the list as it changes.
 enum Completion {
     static let commands = ["list", "status", "pause", "resume", "reconnect", "ssh", "pause-all", "resume-all", "add", "import",
-                           "edit", "remove", "removed", "restore", "group", "on-demand", "networks", "wifi", "test", "ports", "forward", "ignore", "open", "share", "share-check", "trust", "log", "diagnostics",
+                           "edit", "remove", "removed", "restore", "group", "on-demand", "networks", "wifi", "test", "ports", "forward", "ignore", "open", "share", "share-check", "trust", "connect", "log", "diagnostics",
                            "watch", "run", "project", "up", "down", "hook", "ui", "update", "completion", "help"]
     /// Commands whose argument is a tunnel name.
     static let takesName = ["pause", "resume", "reconnect", "ssh", "edit", "remove", "test", "trust", "log", "group", "on-demand", "networks", "ports", "forward", "ignore", "open", "share", "share-check"]

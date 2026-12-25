@@ -4,7 +4,7 @@ import TunnelsCore
 
 /// Where the window is.
 enum Page: Equatable {
-    case tunnels, terminal, session(UUID), keys, snippets, known, settings(SettingsTab)
+    case tunnels, terminal, session(UUID), connect, keys, snippets, known, settings(SettingsTab)
 
     var isTerminal: Bool { switch self { case .terminal, .session: return true; default: return false } }
 }
@@ -53,6 +53,7 @@ final class MainWindow {
         Service.shared.onChange.append { [self] in refresh() }
         Sessions.shared.onChange.append { [self] in refresh() }
         Style.shared.onChange.append { [self] in gtk_widget_queue_draw(window) }
+        MacLinks.shared.start()
         every(1) { [self] in if isShown { pane.tick() }; return true }
         rebuildSide()
         show(page)
@@ -74,6 +75,7 @@ final class MainWindow {
         case .terminal: key = "terminal"
         case .session: key = "session"
         case .keys: key = "keys"
+        case .connect: key = "connect"
         case .snippets: key = "snippets"
         case .known: key = "known"
         case .settings: key = "settings"
@@ -85,6 +87,7 @@ final class MainWindow {
         case .terminal: p = HostsPage()
         case .session: p = SessionPage()
         case .keys: p = KeysPage()
+        case .connect: p = ConnectPage()
         case .snippets: p = SnippetsPage()
         case .known: p = KnownPage()
         case .settings: p = SettingsPane()
@@ -166,7 +169,7 @@ final class MainWindow {
         }
         let sessions = Sessions.shared
         let rows = sessions.rows
-        let sig = "\(page) \(Service.shared.upLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "")"
+        let sig = "\(page) \(Service.shared.upLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(MacLinks.shared.hint)"
         guard sig != sideSignature else { return }
         sideSignature = sig
 
@@ -179,6 +182,7 @@ final class MainWindow {
             kids.append(nav(.tunnel, "Tunnels", Service.shared.upLine, .tunnels, on: page == .tunnels))
             kids.append(nav(.terminal, "Terminal", rows.isEmpty ? "" : "\(sessions.count) open", .terminal, on: page == .terminal))
             if !rows.isEmpty { kids.append(sessionCard(rows)) }
+            kids.append(nav(.laptop, "Connect to a Mac", MacLinks.shared.hint, .connect, on: page == .connect))
             kids.append(css("group", text("Library")))
             kids.append(nav(.key, "Keys", "", .keys, on: page == .keys))
             let n = SnippetStore().load().count

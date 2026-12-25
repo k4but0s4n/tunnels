@@ -36,6 +36,10 @@ public struct Policy: Sendable {
     public var portWatchEvery: TimeInterval = 30
     public var portWatchFirst: TimeInterval = 3
 
+    /// A Connect receiver that starts again gets every connector back at
+    /// once. Each waits up to this share longer, never shorter.
+    public var receiverJitter: Double = 0.2
+
     public init() {}
     public static let standard = Policy()
 }
@@ -110,6 +114,8 @@ public final class Supervisor {
     public var onChange: ((UUID) -> Void)?
     /// A notification worth showing. Called on the supervisor's queue.
     public var onNotice: ((Notice) -> Void)?
+    /// A Connect receiver wrote a line. Called on the supervisor's queue.
+    public var onReceiverLine: ((UUID, String) -> Void)?
     /// A listing of a tunnel's server came back from the port watch (for
     /// `DockerFollow`). Called on the supervisor's queue.
     public var onPortsSeen: ((UUID, ServerPorts.Listing) -> Void)?
@@ -674,6 +680,7 @@ public final class Supervisor {
         r.log.append("\(stamp) \(line)")
         r.launchLines.append(line)
         if r.launchLines.count > 200 { r.launchLines.removeFirst() }
+        if r.tunnel.receiver != nil, line.hasPrefix("{") { onReceiverLine?(r.tunnel.id, line) }
         // The relay may hand out a new address during the session; the
         // newest one wins.
         if let url = ShareRelay.named(r.tunnel.shareRelay)?.url(in: line), url != r.relayURL {
@@ -713,6 +720,8 @@ public final class Supervisor {
     /// Starts listing the server's ports over this connection. A new
     /// connection starts a new baseline.
     private func startWatch(_ r: Runner) {
+        // A receiver runs no commands: asking would only be refused.
+        guard r.tunnel.receiver == nil else { return }
         r.watchGen += 1
         r.watch = PortWatch()
         let g = r.watchGen
@@ -769,10 +778,10 @@ public final class Supervisor {
         case .loginRefused:
             if r.failures.record(at: t) {
                 event(r, .refused, nil)
-                fail(r, Wording.refusedStop)
+                fail(r, r.tunnel.receiver == nil ? Wording.refusedStop : Wording.macRefusedKey)
             } else {
                 event(r, .refused, nil)
-                retry(r, problem: Wording.refusedOnce(retryIn: policy.backoff.delay(forRetry: r.retries)))
+                retry(r, problem: r.tunnel.receiver != nil ? Wording.macRefusedKey : Wording.refusedOnce(retryIn: policy.backoff.delay(forRetry: r.retries)))
             }
         default:
             retry(r, problem: Wording.problem(reason, tunnel: r.tunnel))
@@ -783,7 +792,8 @@ public final class Supervisor {
         r.lastProblem = problem
         guard online && !sleeping else { set(r, .offline); return }
         let t = now()
-        let wait = policy.backoff.delay(forRetry: r.retries)
+        var wait = policy.backoff.delay(forRetry: r.retries)
+        if r.tunnel.receiver != nil { wait *= 1 + Double.random(in: 0...policy.receiverJitter) }
         r.retries += 1
         let byBackoff = t.addingTimeInterval(wait)
         let byLimit = limiter.nextAllowed(r.tunnel.servers, now: byBackoff)
