@@ -44,7 +44,7 @@ k 'keystroke "k" using command down'; sleep 1; k 'keystroke "web-1"'; sleep 1; p
 k 'keystroke "4" using command down'; sleep 3; p 04-files
 c c:640,382; sleep 1; p 05-picked
 # upload
-c c:957,124; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/\""; sleep 1; k 'key code 36'; sleep 1.5; k 'keystroke "a" using command down'; sleep .7; p 06-panel; k 'key code 36'; sleep 2.5; p 07-asks
+c c:957,124; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/index.html\""; sleep 1; k 'key code 36'; sleep 1.5; k 'keystroke "a" using command down'; sleep .7; p 06-panel; k 'key code 36'; sleep 2.5; p 07-asks
 k 'key code 36'; sleep 2.5; p 08-transfers
 c c:957,124; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/nginx.conf\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 2.5; p 09-one; k 'key code 53'; sleep 1
 c c:640,350; sleep .5; k 'key code 51'; sleep 1; p 10-delete; k 'key code 53'; sleep 1
