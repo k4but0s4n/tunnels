@@ -50,11 +50,12 @@ final class MainWindow {
         onKey(window, first: true) { [self] k, m in shortcut(k, m) }
         onAsk(window, "close-request") { [self] in !mayClose() }
 
-        Service.shared.onChange.append { [self] in refresh() }
+        Service.shared.onChange.append { [self] in refresh(); Agents.shared.look() }
         Sessions.shared.onChange.append { [self] in refresh() }
         Style.shared.onChange.append { [self] in gtk_widget_queue_draw(window) }
         MacLinks.shared.start()
         every(1) { [self] in if isShown { pane.tick() }; return true }
+        every(3) { [self] in if isShown { Projects.shared.look() }; return true }
         rebuildSide()
         show(page)
         tg_present(window)
@@ -169,7 +170,7 @@ final class MainWindow {
         }
         let sessions = Sessions.shared
         let rows = sessions.rows
-        let sig = "\(page) \(Service.shared.upLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(MacLinks.shared.hint)"
+        let sig = "\(page) \(Service.shared.upLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(MacLinks.shared.hint) \(Agents.shared.state.waiting.map(\.id))"
         guard sig != sideSignature else { return }
         sideSignature = sig
 
@@ -189,6 +190,9 @@ final class MainWindow {
             kids.append(nav(.code, "Snippets", n == 0 ? "" : "\(n)", .snippets, on: page == .snippets))
             kids.append(nav(.shield, "Known servers", "", .known, on: page == .known))
             kids.append(vspacer())
+            if let r = Agents.shared.state.waiting.first {
+                kids.append(pad(note("\(SafeText.line(r.client, limit: 40)) waits for your answer.", .warn, button("Answer", nil, .link) { Agents.shared.open() }), 0, 0, 8, 0))
+            }
             if let v = Service.shared.update {
                 kids.append(pad(note(Wording.updateReady(v), .info, button("See it", nil, .link) { openLink(UpdateCheck.releasePage(v)) }), 0, 0, 8, 0))
             }
@@ -245,6 +249,7 @@ final class MainWindow {
     private func appMenu() -> [MenuItem] {
         [.item("New tunnel", hint: "Ctrl N") { editTunnel() },
          .item("Paste an ssh command…") { pasteCommand() },
+         .item("Tunnels from a project…") { addProject() },
          .item("New session", hint: "Ctrl Shift T") { [self] in show(.terminal) },
          .line,
          .item("Import tunnels…") { importTunnels() },
@@ -367,7 +372,7 @@ final class MainWindow {
     func opened(_ d: W) { dialogs.append(d) }
     func closed(_ d: W) {
         dialogs.removeAll { $0 == d }
-        if dialogs.isEmpty { pane.focus() }
+        if dialogs.isEmpty { pane.focus(); onMain { Agents.shared.look() } }
     }
 }
 

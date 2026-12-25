@@ -75,6 +75,34 @@ final class AgentGateTests: XCTestCase {
         XCTAssertEqual(g.status("nope").0, .expired)
     }
 
+    func testTellsAWindowAndTakesBackOneFolder() {
+        let g = gate()
+        var told = 0
+        g.onChange = { told += 1 }
+        for d in ["/one", "/two"] { g.answer(g.ask(client: "x", action: .start("A"), directory: d), .always) }
+        XCTAssertEqual(told, 4, "each question, and each answer")
+        XCTAssertEqual(g.state, AgentGate.State(waiting: [], allowed: ["/one": ["A"], "/two": ["A"]]))
+        g.forgetAllowances(in: "/one")
+        XCTAssertEqual(told, 5)
+        XCTAssertEqual(g.state.allowed, ["/two": ["A"]])
+        let again = g.ask(client: "x", action: .start("A"), directory: "/one")
+        XCTAssertEqual(g.state.waiting.map(\.id), [again], "one folder asks again")
+        XCTAssertEqual(g.status(g.ask(client: "x", action: .start("A"), directory: "/two")).0, .allowed, "the other doesn't")
+    }
+
+    func testWordsOfTheQuestion() {
+        let t = Tunnel(name: "Staging DB", host: "db.staging.example.net", user: "u", keyPath: "/k", forwards: [.local(5433, 5432), .local(8025, 8025)])
+        let r = AgentGate.Request(client: "Claude\nCode", action: .start("Staging DB"), directory: "/home/me/code/acme-web")
+        XCTAssertEqual(Wording.agentTitle(r), "Claude\\u{A}Code wants to start a tunnel", "an agent can't write a second line")
+        XCTAssertEqual(Wording.agentQuestion(r), "Start “Staging DB”?")
+        let routes = Wording.routes(t)
+        XCTAssertEqual(routes.count, 2)
+        XCTAssertEqual(Wording.agentDetail(r, tunnel: t, home: "/home/me"), "From ~/code/acme-web. It opens \(routes[0]), \(routes[1]). It never sees your key.", "every forward is named")
+        let s = AgentGate.Request(client: "Cursor", action: .share(3000), directory: "/home/me")
+        XCTAssertEqual(Wording.agentTitle(s), "Cursor wants to share a port")
+        XCTAssertTrue(Wording.agentDetail(s, tunnel: nil, home: "/home/me").hasPrefix("From ~. Anyone with the address can open it for 1 hour"))
+    }
+
     func testAmbiguousShortIdIsRefused() {
         let g = gate()
         _ = g.ask(client: "x", action: .start("A"), directory: "/d")

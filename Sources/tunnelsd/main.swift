@@ -53,7 +53,11 @@ manager.others = { connector.tunnels }
 for c in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
 
 let server = ControlServer(handler: { manager.handle($0) })
-server.snapshot = { manager.statusResponse() }
+server.snapshot = {
+    var r = manager.statusResponse()
+    r.agents = manager.agents.state
+    return r
+}
 
 // Many small changes (each ssh log line is one) become one update for the
 // watchers, at most every 150 ms.
@@ -98,6 +102,10 @@ manager.extraCommands["update-reload"] = { _ in
 
 supervisor.onChange = { _ in updates.poke() }
 supervisor.onNotice = { notifier.send($0, tunnel: manager.tunnel($0.tunnelID)) }
+manager.agents.onAsk = { r in
+    if case .start(let name) = r.action { notifier.ask(r, tunnel: manager.tunnels.first { $0.name == name }) } else { notifier.ask(r, tunnel: nil) }
+}
+manager.agents.onChange = { updates.poke() }
 manager.onListChange = { updates.poke() }
 connector.onChange = { manager.applyAll(); updates.poke() }
 
@@ -155,6 +163,7 @@ log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), sock
 let tickQueue = DispatchQueue(label: "tunnelsd.tick")
 let ticker = DispatchSource.makeTimerSource(queue: tickQueue)
 var ticks = 0
+var asking = 0
 // The "Last 24 hours" bar: a mark each time a tunnel goes up, down or
 // paused, saved every 30 s (and on stop) to history.json.
 var history = UptimeLog.load()
@@ -168,6 +177,9 @@ ticker.setEventHandler {
     history.forget(except: Set(list.map(\.id)))
     ticks += 1
     if ticks % 30 == 0 && history.dirty { history.save() }
+    // A question that nobody answered goes away by itself.
+    let asked = manager.agents.waiting.count
+    if asked != asking { asking = asked; updates.poke() }
     if ticks % 15 == 0 { updates.poke() }
     if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
     if ticks % 5 == 0 && manager.tunnels.contains(where: { $0.stopsAt != nil }) {

@@ -12,6 +12,7 @@ final class Service {
     /// The tunnels in full, from the file the service saves before it tells.
     private(set) var tunnels: [Tunnel] = []
     private(set) var update: String?
+    private(set) var agents = AgentGate.State()
     private(set) var history = UptimeLog()
     var onChange: [() -> Void] = []
 
@@ -42,12 +43,14 @@ final class Service {
         list = r.tunnels ?? []
         tunnels = full
         update = r.update
+        agents = r.agents ?? AgentGate.State()
         tell()
     }
 
     private func gone() {
         guard running || !tried else { return }
         running = false
+        agents = AgentGate.State()
         tried = true
         tell()
     }

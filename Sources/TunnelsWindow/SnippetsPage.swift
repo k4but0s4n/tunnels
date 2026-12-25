@@ -11,13 +11,20 @@ final class SnippetsPage: Pane {
     /// Run goes to the session used last.
     private var target: Session? { Sessions.shared.lastUsed }
 
-    override func content() -> String { "\(SnippetStore().load()) \(target?.id.uuidString ?? "") \(Hosts.shared.saved.map(\.startupSnippet))" }
+    override func content() -> String { "\(SnippetStore().load()) \(target?.id.uuidString ?? "") \(Hosts.shared.saved.map(\.startupSnippet)) \(Projects.shared.snippets)" }
 
     override func build() {
-        let win = MainWindow.shared, list = SnippetStore().load()
+        let win = MainWindow.shared, list = SnippetStore().load(), theirs = Projects.shared.snippets
         let new = slim ? iconButton(.plus, "New snippet", .primary) { editSnippet(nil) } : button("New snippet", .plus, .primary) { editSnippet(nil) }
         let bar = win.bar("Snippets", list.isEmpty ? "" : "\(list.count)", find: false, new)
+        // From projects you approved: to run, not to change here.
+        let more = theirs.isEmpty ? nil : vbox(6, heading("From your projects"), card(theirs.map { s in
+            let run = button("Run…") { [self] in go(s) }
+            enabled(run, target.map { s.applies(to: $0.host.server.host) } ?? false)
+            return line(SafeText.line(s.name), SafeText.line(s.command), tag(SafeText.line(s.project ?? "")), named(run, "Run \(SafeText.line(s.name))"))
+        }))
         guard let one = list.first(where: { $0.id == picked }) ?? list.first else {
+            if let more { return fill(root, [bar, keptScroll(pad(vbox(12, more, target == nil ? text("Open a session to run one.", "dim s") : nil), 6, slim ? 14 : 18, 18, slim ? 14 : 20))]) }
             return fill(root, [bar, blank(.code, "acc", "Commands you type often", "Save one and run it in any session with a click. A host can also run one each time you connect.",
                                           button("New snippet", .plus, .primary) { editSnippet(nil) })])
         }
@@ -34,7 +41,7 @@ final class SnippetsPage: Pane {
             onPress(r, button: 3) { x, a, c in openMenu(r, [.item("Edit…") { editSnippet(s) }, .item("Delete…", danger: true) { deleteSnippet(s) }], at: (a, c)) }
             return r
         })
-        let left = wide(keptScroll(pad(vbox(12, rows, target == nil ? text("Open a session to run one.", "dim s") : nil), 6, slim ? 14 : 18, 18, slim ? 14 : 20)))
+        let left = wide(keptScroll(pad(vbox(12, rows, more, target == nil ? text("Open a session to run one.", "dim s") : nil), 6, slim ? 14 : 18, 18, slim ? 14 : 20)))
         guard !slim else { return fill(root, [bar, left]) }
         fill(root, [bar, tall(hbox(0, left, pad(size(css("panel", vbox(0, tall(details(one)))), 312), 4, 18, 18, 0)))])
     }

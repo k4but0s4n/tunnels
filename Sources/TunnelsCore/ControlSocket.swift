@@ -20,6 +20,7 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var port: Int?
     public var localPort: Int?
     /// For "agent-ask": the agent ("Claude Code") and the folder it works in.
+    /// For "agent-forget": the folder to forget (nil: every one).
     public var client: String?
     public var directory: String?
     /// For "agent-answer": once, always or deny.
@@ -114,6 +115,8 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     /// (waiting, allowed, denied or expired).
     public var agentRequest: String?
     public var agentStatus: String?
+    /// For "watch": what AI agents ask (Linux service only).
+    public var agents: AgentGate.State?
     /// For "terminal": the arguments for /usr/bin/ssh.
     public var arguments: [String]?
     /// For "connect-status": the Macs this computer is paired with.

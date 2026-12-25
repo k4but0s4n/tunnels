@@ -370,7 +370,7 @@ final class SessionPage: Pane {
 
     private func snippets(from w: W) {
         guard let s = sessions.current else { return }
-        let list = Snippet.offered(own: SnippetStore().load(), projects: [], host: s.host.server.host)
+        let list = Snippet.offered(own: SnippetStore().load(), projects: Projects.shared.snippets, host: s.host.server.host)
         openMenu(w, list.map { n in .item(n.name, hint: n.asksFirst ? "Asks first" : "", enabled: s.phase == .connected) { [self] in sessions.send(n, to: s) } }
             + (list.isEmpty ? [] : [.line]) + [.item("New snippet…") { editSnippet(nil) }, .item("All snippets") { MainWindow.shared.show(.snippets) }])
     }

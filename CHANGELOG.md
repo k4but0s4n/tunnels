@@ -18,6 +18,14 @@ Tunnels and how a release is made.
   used now, the ssh agents on this computer, and logins shared by several
   hosts. Generate a key, add a passphrase, or put a key on a server: Tunnels
   adds it, and checks that it works.
+- **Linux: AI agents ask in the window.** When Claude Code or Cursor wants to
+  start a tunnel or share a port, the window asks: allow once, always allow in
+  this project, or deny. A notification brings you there when it is closed.
+  **Settings → AI agents** connects one, and takes back what you always allowed.
+- **Linux: a project's tunnels in the window.** Choose **Tunnels from a
+  project** in the menu, see all that its `.tunnels.toml` asks for, and approve
+  it. When the file changes, the window shows what is different and asks again.
+  A project's snippets show in the terminal, and always ask before they run.
 
 ### Fixed
 

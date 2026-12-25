@@ -31,7 +31,7 @@ final class TunnelsPage: Pane {
             s.status = ""
             return "\(s)"
         }
-        return "\(service.running) \(service.tried) \(list) \(service.tunnels.hashValue) \(shown?.uuidString ?? "") \(opened) \(WindowSettings.shared.foldedGroups) \(Service.shared.update ?? "")"
+        return "\(service.running) \(service.tried) \(list) \(service.tunnels.hashValue) \(shown?.uuidString ?? "") \(opened) \(WindowSettings.shared.foldedGroups) \(Service.shared.update ?? "") \(Projects.shared.files.map { "\($0) \($1)" }.sorted())"
     }
 
     /// The picked tunnel, else the one that needs you, else the first.
@@ -135,6 +135,9 @@ final class TunnelsPage: Pane {
             self.update(force: true)
         }
         gtk_widget_set_name(head, "group:" + title)
+        // From a project's file: the group has its name.
+        let project = items.lazy.compactMap { [self] in service.tunnel($0.id)?.project }.first { ($0 as NSString).lastPathComponent.lowercased() == real?.lowercased() }
+        let file = project.flatMap { Projects.shared.files[$0] }
         let shares = items.contains { $0.share == true }
         let all = button(running ? "Pause group" : "Resume group", nil, .link) { [self] in
             if let real, !shares { service.run(running ? "pause" : "resume", "@" + real) } else {
@@ -142,7 +145,12 @@ final class TunnelsPage: Pane {
             }
         }
         gtk_widget_set_name(all, "all:" + title)
-        let top = hbox(8, start(head), spacer(), all)
+        let from = project.map { p -> W in
+            let b = file == .changed ? button("Review the changes", .alert, .link) { openProject(p) } : button("Project", nil, .link) { openProject(p) }
+            gtk_widget_set_name(b, "project:" + p)
+            return help(b, tilde(p) + "/" + ProjectFile.fileName + (file == .changed ? " changed since you approved it" : ""))
+        }
+        let top = hbox(8, start(head), spacer(), from, all)
         return vbox(6, top, isShut ? nil : card(items.map(row)))
     }
 

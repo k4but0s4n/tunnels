@@ -204,6 +204,25 @@ final class Notifier: @unchecked Sendable {
         }
     }
 
+    /// An AI agent waits for an answer. Pressing it opens the window on the
+    /// question; the notification itself can't say yes.
+    func ask(_ r: AgentGate.Request, tunnel: Tunnel?) {
+        let title = Wording.agentTitle(r), window = LinuxWindow.program != nil
+        let body = Wording.agentQuestion(r) + " " + Wording.agentDetail(r, tunnel: tunnel) + (window ? "" : " To answer: tunnels agents")
+        DispatchQueue.global().async { [cli] in
+            let what = "agent:" + r.id
+            if let omarchy = Spawn.which("omarchy-notification-send"),
+               Spawn.run(omarchy, ["--app-name", "Tunnels", "-u", "critical", "-i", "network-transmit-receive", title, body]
+                   + (window ? ["--action", "Answer", cli, "app", what] : []))?.status == 0 { return }
+            guard let ns = Spawn.which("notify-send") else { return }
+            // As long as the question waits.
+            let words = ["-a", "Tunnels", "-u", "critical", "-t", "120000"]
+            if window, Spawn.run("/bin/sh", ["-c", Self.waits, "sh", cli, what, ns] + words
+                + ["-i", LinuxWindow.id, "-A", "default=Answer", "-A", "show=Answer", title, body])?.status == 0 { return }
+            _ = Spawn.run(ns, words + ["-i", "network-transmit-receive", title, body])
+        }
+    }
+
     /// $1 is `tunnels`, $2 the tunnel, the rest the notification.
     static let waits = """
     "$3" --help 2>/dev/null | grep -q -- --action || exit 1

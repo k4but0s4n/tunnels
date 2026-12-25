@@ -56,6 +56,12 @@ func openApp(_ what: String?) {
     guard let what, !what.isEmpty else { return }
     if what == "--settings" { return w.show(.settings(.general)) }
     if what.hasPrefix("session:"), let id = UUID(uuidString: String(what.dropFirst(8))) { return Sessions.shared.reveal(id) }
+    if what.hasPrefix("agent:") {
+        func ask(_ tries: Int) {
+            if Agents.shared.state.waiting.isEmpty, tries > 0 { after(0.3) { ask(tries - 1) } } else { Agents.shared.open(String(what.dropFirst(6))) }
+        }
+        return ask(6)
+    }
     func find(_ tries: Int) {
         let s = Service.shared
         if let t = s.list.first(where: { $0.id.uuidString == what || $0.name.lowercased() == what.lowercased() }) {

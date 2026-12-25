@@ -758,7 +758,8 @@ public final class TunnelManager {
             guard agents.answer(id, a) else { return ControlResponse(ok: false, message: "That request isn't waiting any more.") }
             return ControlResponse(ok: true, message: a == .deny ? "Denied." : a == .always ? "Allowed, and always in that project." : "Allowed once.")
         case "agent-forget":
-            agents.forgetAllowances()
+            agents.forgetAllowances(in: req.directory)
+            if let d = req.directory { return ControlResponse(ok: true, message: "AI agents in \(SafeText.line((d as NSString).lastPathComponent)) ask again before starting a tunnel.") }
             return ControlResponse(ok: true, message: "AI agents now ask again before starting any tunnel.")
         case "agents":
             let w = agents.waiting
