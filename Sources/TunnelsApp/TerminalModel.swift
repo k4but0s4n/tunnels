@@ -162,6 +162,19 @@ final class TerminalModel: ObservableObject {
         // What ssh printed itself: nothing here is from a server's shell.
         if tab.phase == .connecting, code == 255, let v = tab.pane {
             tab.identity = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved)
+            // ssh's exit can arrive before its last words do: look once more.
+            if tab.identity == nil {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak tab, weak v] in
+                    MainActor.assumeIsolated {
+                        guard let tab, let v, case .ended = tab.phase, self.tabs.contains(where: { $0 === tab }),
+                              let stop = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved) else { return }
+                        tab.identity = stop
+                        tab.note = ""
+                        self.retries.forget(tab: tab.id)
+                        self.objectWillChange.send()
+                    }
+                }
+            }
         }
         tab.phase = .ended(code)
         checkTyping()
