@@ -259,6 +259,7 @@ func TestOtherKeyTypesAndCertificatesAreRefused(t *testing.T) {
 }
 
 func TestNothingIsGrantedAfterLogin(t *testing.T) {
+	port := freePorts(t, 1)[0]
 	k, pub, _ := newKey(t)
 	a := ready(t, quick(), pub)
 	c := a.connect(k)
@@ -286,13 +287,13 @@ func TestNothingIsGrantedAfterLogin(t *testing.T) {
 		p := ssh.Marshal(struct {
 			Host string
 			Port uint32
-		}{"127.0.0.1", 2223})
+		}{"127.0.0.1", uint32(port)})
 		if ok, _, err := c.SendRequest(kind, true, p); ok || err != nil {
 			t.Error("request:", kind, ok, err)
 		}
 	}
-	if l, err := net.Listen("tcp4", "127.0.0.1:2223"); err != nil {
-		t.Error("something listens on 2223:", err)
+	if l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", port)); err != nil {
+		t.Error("something listens:", err)
 	} else {
 		l.Close()
 	}
