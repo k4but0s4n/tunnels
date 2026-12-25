@@ -237,6 +237,23 @@ private struct PaneView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { model.focus(tab) }
+                } else if case .ended = tab.phase, let stop = tab.identity {
+                    let t = tab.host.server
+                    EmptyNote(glyph: stop.changed ? .warning : .shield,
+                              title: stop.changed ? "\(tab.title)'s identity has changed" : "First time meeting \(tab.title)",
+                              text: stop.server == nil ? (stop.changed ? Wording.hostKeyChanged(t) : Wording.hostKeyUnknown(t))
+                                  : stop.changed ? "Tunnels didn't log in. The server may have been reinstalled, or someone may be intercepting the connection."
+                                  : "This Mac doesn't know this server yet, so Tunnels didn't log in. Check its identity once, and it is remembered.") {
+                        if let s = stop.server {
+                            Button(stop.changed ? "Compare…" : "Check its identity…") {
+                                AppModel.shared.show(.trust(TrustTarget(kind: stop.changed ? .changed : .unknown, host: s.host, port: s.port, tunnelID: nil)))
+                            }
+                            .buttonStyle(.pill(.primary, 32))
+                        }
+                        Button("Try again") { model.reconnect(tab, byHand: true) }.buttonStyle(.pill(.soft, 32))
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.focus(tab) }
                 } else {
                     if let v = tab.pane {
                         MarkedTerminal(tab: tab, marks: v.marks, focused: focused)

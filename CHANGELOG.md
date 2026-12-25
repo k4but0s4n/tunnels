@@ -27,6 +27,12 @@ Tunnels and how a release is made.
 
 - **Linux**: `tunnels update` updates the window together with the service.
 
+### Fixed
+
+- **Mac**: opening a terminal on a host that this Mac hasn't met yet offers to
+  check its identity. It only showed ssh's "No ED25519 host key is known"
+  before, every time.
+
 ## [3.5.0] - 2026-12-24
 
 For Linux: Ubuntu and Debian get updates from an APT repository, every
