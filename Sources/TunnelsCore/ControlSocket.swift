@@ -26,10 +26,14 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var answer: String?
     /// For "terminal": off, tmux or zellij (Reattach).
     public var reattach: String?
+    /// For "session": the saved host, when the session is on one. Its server
+    /// travels in `tunnel`.
+    public var saved: SavedHost?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
                 port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
-                reattach: String? = nil) {
+                reattach: String? = nil, saved: SavedHost? = nil) {
         self.reattach = reattach
+        self.saved = saved
         self.client = client
         self.directory = directory
         self.answer = answer
@@ -43,6 +47,19 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     }
 }
 
+/// How many logins a server has had lately, out of how many.
+public struct LoginBudget: Codable, Equatable, Sendable {
+    public var used: Int
+    public var limit: Int
+    /// When the oldest of them stops counting.
+    public var freesAt: Date?
+    public init(used: Int, limit: Int, freesAt: Date?) {
+        self.used = used
+        self.limit = limit
+        self.freesAt = freesAt
+    }
+}
+
 /// Everything about one tunnel, for "get" (the TUI's detail view).
 public struct TunnelDetails: Codable, Equatable, Sendable {
     public var tunnel: Tunnel
@@ -52,9 +69,15 @@ public struct TunnelDetails: Codable, Equatable, Sendable {
     public var events: [TunnelEvent]
     public var service: String?
     public var command: String
+    /// Its ssh, for measuring traffic, and its server's logins. Nil from an
+    /// older service.
+    public var pid: Int32?
+    public var logins: LoginBudget?
 
     public init(tunnel: Tunnel, state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent],
-                service: String?, command: String) {
+                service: String?, command: String, pid: Int32? = nil, logins: LoginBudget? = nil) {
+        self.pid = pid
+        self.logins = logins
         self.tunnel = tunnel
         self.state = state
         self.lastProblem = lastProblem
@@ -92,12 +115,28 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var arguments: [String]?
     /// For "connect-status": the Macs this computer is paired with.
     public var connect: [ConnectStatus]?
+    /// For "session": the shared connection it goes over or opens, and
+    /// whether it is the one that logs in.
+    public var controlPath: String?
+    public var login: Bool?
+    /// For "session" and "logins".
+    public var logins: LoginBudget?
+
+    /// "test": how far it came (`TestOutcome.Stage`), why it ended
+    /// (`ExitReason.word`), and what ssh said.
+    public var stage: String?
+    public var reason: String?
+    public var output: [String]?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
                 overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,
                 serverPorts: ServerPorts.Listing? = nil, shareCheck: Share.Check? = nil,
-                agentRequest: String? = nil, agentStatus: String? = nil, arguments: [String]? = nil, connect: [ConnectStatus]? = nil) {
+                agentRequest: String? = nil, agentStatus: String? = nil, arguments: [String]? = nil,
+                controlPath: String? = nil, login: Bool? = nil, logins: LoginBudget? = nil, connect: [ConnectStatus]? = nil) {
         self.connect = connect
+        self.controlPath = controlPath
+        self.login = login
+        self.logins = logins
         self.arguments = arguments
         self.agentRequest = agentRequest
         self.agentStatus = agentStatus
@@ -399,11 +438,13 @@ public struct ControlClient {
         }
     }
 
-    public func send(_ req: ControlRequest) throws -> ControlResponse {
+    /// `timeout`: how long to wait for the answer. A test login or a look at a
+    /// server's ports takes longer than the rest.
+    public func send(_ req: ControlRequest, timeout: Int = 5) throws -> ControlResponse {
         let fd = socket(AF_UNIX, Sock.stream, 0)
         guard fd >= 0, var addr = Sock.address(path) else { throw ClientError.notRunning }
         defer { close(fd) }
-        Sock.setTimeout(fd, seconds: 5)
+        Sock.setTimeout(fd, seconds: timeout)
         guard Sock.withAddr(&addr, { connect(fd, $0, $1) }) == 0 else { throw ClientError.notRunning }
         var data = try JSONEncoder().encode(req)
         data.append(0x0A)

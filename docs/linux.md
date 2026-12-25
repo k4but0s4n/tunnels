@@ -1,11 +1,13 @@
 # Tunnels on Linux
 
-Tunnels on Linux is three small pieces:
+Tunnels on Linux is four small pieces:
 
 - **tunnelsd**, a background service (a systemd user unit) that runs your
   tunnels with exactly the same rules as the Mac app;
 - **tunnels**, the command, with a full-screen terminal interface
   (`tunnels ui`);
+- on a desktop, **the window** (`tunnels-app`, a package of its own): your
+  tunnels, and terminal sessions on your servers (see [The window](#the-window));
 - on [Omarchy](https://omarchy.org) 4.6 and later, a **bar plugin**: an icon in
   the top bar and a panel in Omarchy's own style that follows your theme.
 
@@ -36,14 +38,14 @@ Add the Tunnels repository once, and updates then come with your system's own:
 ```bash
 curl -fsSL https://k4but0s4n.github.io/tunnels/tunnels.asc | sudo tee /etc/apt/keyrings/tunnels.asc >/dev/null
 echo "deb [signed-by=/etc/apt/keyrings/tunnels.asc] https://k4but0s4n.github.io/tunnels stable main" | sudo tee /etc/apt/sources.list.d/tunnels.list >/dev/null
-printf 'Package: *\nPin: origin k4but0s4n.github.io\nPin-Priority: -1\n\nPackage: tunnels\nPin: origin k4but0s4n.github.io\nPin-Priority: 500\n' | sudo tee /etc/apt/preferences.d/tunnels >/dev/null
+printf 'Package: *\nPin: origin k4but0s4n.github.io\nPin-Priority: -1\n\nPackage: tunnels tunnels-app\nPin: origin k4but0s4n.github.io\nPin-Priority: 500\n' | sudo tee /etc/apt/preferences.d/tunnels >/dev/null
 sudo apt-get update
 sudo apt-get install -y tunnels
 systemctl --user enable --now tunnels
 ```
 
 Your system trusts the key for this repository only, and the third line lets
-the repository install nothing but `tunnels`. The key stays on the
+the repository install nothing but Tunnels' own packages. The key stays on the
 maintainer's own computer, never on GitHub.
 
 **Without the repository:** download `tunnels_X.Y.Z-1_amd64.deb` (or
@@ -60,6 +62,30 @@ It puts `tunnels` and `tunnelsd` in `/usr/bin` and the unit in
 you, with your keys, so each person who uses Tunnels on the computer starts
 it for themselves with the `systemctl --user` line (no sudo). To remove it:
 `sudo apt remove tunnels` (your `~/.config/tunnels` stays).
+
+### The window, on Ubuntu 24.04, Debian 13 and newer
+
+```bash
+sudo apt-get install -y tunnels-app
+```
+
+Then open **Tunnels** from your apps, or run `tunnels app`. If you added the
+repository before 3.6, run its third line above once more first: it now lets
+the repository install `tunnels-app` too. Without the repository, download
+`tunnels-app_X.Y.Z-1_amd64.deb` (or `_arm64.deb`) beside the `tunnels` one and
+give both to `apt install`.
+
+It needs GTK 4.14, libadwaita 1.5 and VTE 0.76, so Ubuntu 22.04 and Debian 12
+keep `tunnels ui`.
+
+On Arch and Omarchy, install `tunnels` first (below), then the window from
+`tunnels-app-X.Y.Z-linux-x86_64.tar.gz` (or `aarch64`), in your home folder:
+
+```bash
+sudo pacman -S --needed gtk4 libadwaita vte4 libsecret
+tar -xzf tunnels-app-*-linux-*.tar.gz
+tunnels-app-*-linux-*/install.sh        # --uninstall removes it
+```
 
 ### From the .rpm
 
@@ -154,6 +180,30 @@ linux/install.sh
 ```
 
 ## Use it
+
+### The window
+
+Close it whenever you like: the service keeps your tunnels up. Only your open
+terminal sessions need it, so it asks first when there are any.
+
+- **Tunnels** has every tunnel with its state, a switch, its traffic and its
+  last 24 hours, the editor, **Test connection**, the log, and the server's
+  ports.
+- **Terminal** has your hosts, from your tunnels, from `~/.ssh/config` and
+  the ones you add, in groups and with tags. A session goes over a tunnel that
+  is already up when there is one, so it costs no login. Otherwise its login
+  counts toward the same limit as your tunnels: 3 for a server in 10 minutes.
+- A session can be split in up to four, searched, and set to reopen in tmux or
+  zellij. **Type in several** sends what you type to more than one.
+- With **command marks** (bash and zsh, offered once for each server; fish 4
+  has its own), each command shows whether it worked and how long it took, and
+  you can copy its output.
+- A host can log in with a password. It is kept in your desktop's keyring and
+  counts as one try. Tunnels themselves still never use passwords.
+- **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
+  a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
+
+It follows your desktop's light or dark look and, on Omarchy, its theme.
 
 ### In the Omarchy bar
 
@@ -253,7 +303,8 @@ tunnelsd tells you when a tunnel stops for good (with **Reconnect** and
 **Show log** buttons on Omarchy) and when one comes back after a long time
 down. Everything else (a dropped connection that comes back) stays quiet.
 On Omarchy they go through Omarchy's own notifications; elsewhere through
-`notify-send` (the `libnotify-bin` or `libnotify` package). Either kind can
+`notify-send` (the `libnotify-bin` or `libnotify` package). With the window
+installed, a click opens it at that tunnel. Either kind can
 be turned off in the panel's Settings, or in `~/.config/tunnels/settings.json`:
 
 ```json
@@ -266,7 +317,7 @@ On desktops other than Omarchy, `tunnels tray` shows Tunnels in the top
 bar: a line with what needs you ("2 up · 1 needs you"), each tunnel with its
 state and a submenu (Pause, Resume, Reconnect, Open its page, Open a
 shell on the server), then **Share a
-port…**, **Pause all**, **Open Tunnels** (`tunnels ui` in your terminal) and
+port…**, **Pause all**, **Open Tunnels** (the window, or `tunnels ui` in your terminal without it) and
 **Quit**. Every state has a symbol as well as a colour: ✓ up, ❙❙ paused,
 ! failed, … waiting.
 

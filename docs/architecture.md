@@ -9,6 +9,8 @@ Sources/TunnelsCore/   all the logic. Foundation only, so it also builds on Linu
 Sources/TunnelsApp/    the SwiftUI app: a window and a menu (macOS only)
 Sources/tunnels-cli/   the `tunnels` command, and `tunnels ui` (the terminal interface)
 Sources/tunnelsd/      the Linux background service (Linux only)
+Sources/TunnelsWindow/ the Linux window, tunnels-app (built with TUNNELS_APP=1)
+Sources/CTunnelsGTK/   the GTK, VTE and libsecret calls it makes, for Swift
 linux/                 the Omarchy bar plugin (QML), the systemd unit and install.sh
 Tests/TunnelsCoreTests/
 ```
@@ -39,7 +41,8 @@ where the tests can reach it.
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
 | `SSHKeys.swift`, `Agent.swift` | Keys in `~/.ssh`, new keys, installing one on a server, and keys that live in an ssh agent. |
-| `RemoteFiles.swift` | A server's folders over a session's own connection, and the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
+| `RemoteFiles.swift` | A server's folders over a session's own connection: listing, uploading under a temporary name, renaming, deleting. Also the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
+| `FilePlan.swift`, `FileSession.swift` | What an upload or a download would do before it starts (what is new, what is taken, what to ask), and one session's Files: the folder, the questions, and the transfers. Both windows draw it. |
 | `SafeText.swift` | Writes out control characters in text that came from someone else. |
 | `ServerPorts.swift`, `OpenWith.swift`, `LocalNames.swift` | What listens on the server, which app opens it, and `.localhost` names. |
 | `Share.swift`, `ShareRelay.swift`, `ShareGate.swift`, `ShareInspector.swift` | Sharing a port: through your server or a free relay, its password, and the requests that came in. |
@@ -105,8 +108,9 @@ to run quickly, while the app always uses `Policy.standard`.
 | `SplitView.swift` | Up to four sessions in one view: the panes, the edges between them, and dragging a session (`PaneDrag`). |
 | `TunnelsPage.swift` | The tunnel list, a tunnel's details, and its right-click menu. |
 | `TerminalModel.swift`, `TerminalPages.swift`, `HostLabels.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
-| `LibraryPages.swift`, `FilesView.swift`, `KeychainView.swift` | Shared links, Files, Snippets, Keys and Known servers. |
 | `IncomingPage.swift`, `IncomingSheets.swift`, `IncomingModel.swift`, `ConnectIdentity.swift` | Incoming, its questions, and the receiver's key in the Keychain. |
+| `FilesView.swift` | Files beside a session's terminal, and its questions. |
+| `LibraryPages.swift`, `KeychainView.swift` | Shared links, Snippets, Keys and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |
@@ -148,13 +152,36 @@ TunnelsCore applies unchanged.
 | `tunnels-cli/FormCommand.swift` | `tunnels form …`: one JSON object in or out per call, for the panel's form, log, settings and keys pages, with the same checks as `tunnels ui`. |
 | `linux/omarchy-plugin/` | The Omarchy bar plugin: `Service.qml` runs `tunnels watch` and keeps the latest state, `Panel.qml` is the icon and panel (built from Omarchy's own `qs.Ui` parts), `TunnelForm.qml`, `TunnelDetails.qml` and `TunnelSettings.qml` its pages, `Model.js` the wording. |
 | `linux/install.sh`, `linux/get.sh` | Installs for one user without sudo; `get.sh` downloads and checks a release first. |
+| `TunnelsCore/LinuxWindow.swift` | Opens the window for the command, the tray, the notifications and the panel: over D-Bus, so the desktop starts it and it doesn't stop with whoever asked. |
+| `TunnelsWindow/`, `CTunnelsGTK/` | The window, `tunnels-app` (see below). |
 | `packaging/linux/`, `scripts/package-linux.sh` | The `.deb`, made with nfpm from the release download. |
+| `scripts/build-app-linux.sh`, `test-app-linux.sh` | The window's own `.deb` and `.tar.gz`, and the check that installs them on clean systems, opens the window on a virtual screen and closes it. |
 | `scripts/apt-index.py`, `apt-site.sh`, `sign-apt.sh`, `packaging/apt/` | The APT repository: its index, the checks on the finished site, signing on the maintainer's computer, and the public key. `scripts/test-apt.sh` tries it all with throwaway keys. |
 
 The control socket gains a `watch` request on both systems: the connection
 stays open and gets one JSON line per change (each watcher is sent a line
 only when its contents changed). That is what the bar plugin and
 `tunnels ui` read, so neither polls.
+
+### The window
+
+`tunnels-app` is GTK 4 and libadwaita from Swift, through a thin C module
+(`Sources/CTunnelsGTK/shim.h`) and no binding library. `Package.swift` adds it
+only with `TUNNELS_APP=1`, so a server build needs no GTK. It is a client: it
+owns no tunnel, and everything that logs in asks tunnelsd first.
+
+- **Sessions share the login limit.** Before each ssh it sends a `session`
+  request. tunnelsd answers with the arguments: over a tunnel's connection when
+  one is up (no login), or a login it has counted, or a wait. With no service
+  there is no session.
+- **The terminal** is VTE for drawing only. `Term.swift` runs ssh on a
+  pseudo-terminal of its own, so `TerminalStream` (in TunnelsCore, tested) can
+  read command marks before the text reaches VTE.
+- **Passwords**, for terminal hosts only, are in the desktop's keyring through
+  libsecret. ssh runs `tunnels-app` as its askpass helper; it answers a password
+  question only, and only when its parent is `/usr/bin/ssh` started by itself.
+- Pages are `Pane`s that are built again when what they show changed, keeping
+  the focus.
 
 ## Tests
 
@@ -173,6 +200,7 @@ only when its contents changed). That is what the bar plugin and
 | `VersionTests.swift` | The `VERSION` file and the code agree, and the version is semantic. |
 | `HostKeyBudgetTests.swift` | Reading a host key counts against the same login limit, and a known key is never replaced. |
 | `UptimeLogTests.swift` | The 24-hour history (short drops stay visible, a start isn't counted as down) and the Linux settings file. |
-| `ServiceTests.swift` | What the Linux service and the bar read: the live status fields, `watch` sending each change once, an imported tunnel staying paused, and trusting only the fingerprint that was shown. |
+| `TerminalStreamTests.swift` | Command marks read out of a session's bytes, however they are cut up. |
+| `ServiceTests.swift` | Sessions and tunnels sharing one login limit, and what the Linux service and the bar read: the live status fields, `watch` sending each change once, an imported tunnel staying paused, and trusting only the fingerprint that was shown. |
 
 `linux/tests/model.test.js` (run with Node) covers the bar plugin's wording.

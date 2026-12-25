@@ -86,7 +86,7 @@ private struct SessionPage: View {
                 }
             } else {
                 if let t = model.together, t.layout == layout.id { TogetherBanner(together: t, focus: layout.focus) }
-                SessionPanes(layout: layout)
+                SessionWithFiles(layout: layout)
                 StatusStrip(tab: tab)
             }
         }
@@ -103,11 +103,10 @@ private struct SessionPage: View {
 
     private func toolbar(words: Bool) -> some View {
         HStack(spacing: 0) {
-            ToolButton(glyph: .files, title: "Files", words: words, help: "Browse, upload and edit files over this session's login") {
-                model.showFiles(tab.host)
-                MainNav.shared.reveal()
-            }
-            .disabled(tab.phase != .connected || tab.controlPath == nil)
+            let open = model.filesOpen.contains(tab.id)
+            ToolButton(glyph: .files, title: "Files", words: words, on: open,
+                       help: open ? "Close Files (⌘4)" : "Browse, upload and edit files over this session's login (⌘4)") { model.toggleFiles(tab) }
+                .disabled(!open && (tab.phase != .connected || tab.controlPath == nil))
             ToolButton(glyph: .ports, title: "Ports", words: words, help: "What's listening on this server, to use on this Mac") {
                 if let t = tab.host.tunnel(in: AppModel.shared.tunnels) { AppModel.shared.show(.ports(t.id)) }
             }
@@ -363,7 +362,7 @@ struct SessionActions: View {
             }
         }
         if model.layout(with: tab)?.isSplit == true { Button("Take out of the split") { model.takeOut(tab) } }
-        Button("Files") { model.showFiles(tab.host) }
+        Button("Files") { model.openFiles(tab) }.disabled(tab.phase != .connected || tab.controlPath == nil)
         EditorButtons(host: tab.host)
         if model.isInOwnWindow(tab) {
             Button("Move back into the main window") { model.bringBack(tab) }

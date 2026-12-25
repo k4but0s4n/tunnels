@@ -113,7 +113,7 @@ final class Asking: ObservableObject {
     func open(_ h: HostList.Host, in e: RemoteEditor) {
         let model = TerminalModel.shared
         let tabs = model.tabs.filter { $0.host.id == h.id && $0.phase == .connected && $0.controlPath != nil }
-        guard let tab = tabs.first(where: { $0.id == model.selected }) ?? tabs.first, let files = model.files(tab)?.files else {
+        guard let tab = tabs.first(where: { $0.id == model.selected }) ?? tabs.first, let files = model.remoteFiles(tab) else {
             return AppModel.shared.showToast("Open a session on \(h.name) first, so Tunnels knows its folders")
         }
         let said = tab.says.folder ?? "~"

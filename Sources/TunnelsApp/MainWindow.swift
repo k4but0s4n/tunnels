@@ -3,7 +3,7 @@ import SwiftUI
 import TunnelsCore
 
 // The app's window: a sidebar with Tunnels, Terminal (and its open
-// sessions), Shared links, Files and the library, one page beside it, and
+// sessions), Shared links and the library, one page beside it, and
 // Settings in the same place.
 
 /// Where the window is.
@@ -17,9 +17,9 @@ final class MainNav: ObservableObject {
         case terminal
         /// The session picked in the sidebar (`TerminalModel.selected`).
         case session
-        case shares, files, keys, snippets, servers
         /// Computers that connect to this Mac.
         case incoming
+        case shares, keys, snippets, servers
         case settings(SettingsPage)
     }
 
@@ -103,7 +103,6 @@ struct MainWindow: View {
             if let tab = terminal.current, let l = terminal.layout(with: tab) { LayoutPage(layout: l).id(l.id) } else { TerminalStartPage() }
         case .incoming: IncomingPage()
         case .shares: SharesPage()
-        case .files: FilesPage()
         case .keys: KeychainPage()
         case .snippets: SnippetsPage()
         case .servers: KnownHostsPage()
@@ -202,7 +201,6 @@ private struct Sidebar: View {
                     }
                     row(.ports, "Incoming", incomingHint, .incoming)
                     row(.share, "Shared links", live == 0 ? "" : "\(live) live", .shares)
-                    row(.files, "Files", "", .files)
                     Text("Library").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
                         .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
                         .accessibilityAddTraits(.isHeader)

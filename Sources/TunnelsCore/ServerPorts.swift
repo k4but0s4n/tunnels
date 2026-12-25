@@ -63,6 +63,11 @@ public enum ServerPorts {
         /// The command's own section came back (false: the server's shell
         /// is unusual, or the login ended early).
         public var complete: Bool
+        public init(ports: [Port], docker: Bool, complete: Bool) {
+            self.ports = ports
+            self.docker = docker
+            self.complete = complete
+        }
     }
 
     /// Reads the marked lines out of ssh's output.

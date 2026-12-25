@@ -9,7 +9,9 @@ public struct TrayMenu: Equatable, Sendable {
         case pause(UUID), resume(UUID), reconnect(UUID), shell(UUID)
         case openURL(String)
         case pauseAll, resumeAll
-        case share, openUI, startService, quit
+        case share, startService, quit
+        /// The window, or `tunnels ui` where it isn't installed; at a tunnel, or not.
+        case openUI(UUID?)
     }
 
     public struct Item: Equatable, Sendable {
@@ -54,7 +56,8 @@ public struct TrayMenu: Equatable, Sendable {
         return parts.joined(separator: " · ")
     }
 
-    public static func make(_ list: [TunnelSummary]?) -> TrayMenu {
+    /// `window`: the app's window is installed, so it opens instead of `tunnels ui`.
+    public static func make(_ list: [TunnelSummary]?, window: Bool = false) -> TrayMenu {
         var next: Int32 = 1
         func item(_ label: String, _ action: Action?, enabled: Bool = true, children: [Item] = []) -> Item {
             defer { next += 1 }
@@ -81,7 +84,7 @@ public struct TrayMenu: Equatable, Sendable {
             var sub: [Item] = []
             if t.state == "failed" {
                 sub.append(item("Reconnect", .reconnect(t.id)))
-                sub.append(item("Open Tunnels to fix it", .openUI))
+                sub.append(item("Open Tunnels to fix it", .openUI(t.id)))
             } else if t.paused {
                 sub.append(item("Resume", .resume(t.id)))
             } else {
@@ -101,7 +104,7 @@ public struct TrayMenu: Equatable, Sendable {
             let allPaused = list.allSatisfy(\.paused)
             items.append(allPaused ? item("Resume all", .resumeAll) : item("Pause all", .pauseAll))
         }
-        items.append(item("Open Tunnels (tunnels ui)", .openUI))
+        items.append(item(window ? "Open Tunnels" : "Open Tunnels (tunnels ui)", .openUI(nil)))
         items.append(item("Quit", .quit))
 
         let failed = list.contains { $0.state == "failed" }
@@ -281,7 +284,7 @@ public final class TrayIcon: @unchecked Sendable {
             return m.reply([.variant(v)])
         case (Self.itemPath, "org.kde.StatusNotifierItem", "Activate"),
              (Self.itemPath, "org.kde.StatusNotifierItem", "SecondaryActivate"):
-            onAction(.openUI)
+            onAction(.openUI(nil))
             return m.reply()
         case (Self.itemPath, "org.kde.StatusNotifierItem", _):
             return m.reply()

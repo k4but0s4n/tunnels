@@ -38,9 +38,32 @@ jobs:
             build/*.deb
             build/*.sha256
 
+  # The window (tunnels-app), on the oldest system it supports: Ubuntu 24.04.
+  window:
+    strategy:
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 40
+    container: swift:6.0-noble@sha256:2534616661192dcd95b129fa6f6a2b776ec1b3f38e31ef758f20f5b986d4f222
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Build and package
+        run: |
+          apt-get update -qq
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq curl libadwaita-1-dev libvte-2.91-gtk4-dev libsecret-1-dev >/dev/null
+          PATH="$(scripts/get-nfpm.sh):$PATH" scripts/build-app-linux.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: linux-window-${{ matrix.runner }}
+          path: |
+            build/*.tar.gz
+            build/*.deb
+            build/*.sha256
+
   attach:
     if: github.event_name == 'release'
-    needs: build
+    needs: [build, window]
     runs-on: ubuntu-latest
     permissions:
       contents: write

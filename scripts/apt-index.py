@@ -19,7 +19,7 @@ import sys
 import tarfile
 from email.utils import formatdate
 
-NAME = re.compile(r"tunnels_(\d+\.\d+\.\d+)-1_(amd64|arm64)\.deb")
+NAME = re.compile(r"(tunnels|tunnels-app)_(\d+\.\d+\.\d+)-1_(amd64|arm64)\.deb")
 ARCHITECTURES = ("amd64", "arm64")
 POOL = "pool/main/t/tunnels/"
 SUITE = "dists/stable"
@@ -73,11 +73,11 @@ def make(out, debs):
     entries = {a: [] for a in ARCHITECTURES}
     for path in sorted(debs):
         match = NAME.fullmatch(os.path.basename(path)) or fail(f"unexpected name: {path}")
-        version, arch = match.groups()
+        package, version, arch = match.groups()
         data = read(path)
         text = control(data, path)
         said = fields(text)
-        if "\n\n" in text or (said.get("Package"), said.get("Version"), said.get("Architecture")) != ("tunnels", version + "-1", arch):
+        if "\n\n" in text or (said.get("Package"), said.get("Version"), said.get("Architecture")) != (package, version + "-1", arch):
             fail(f"{path} is not what its name says")
         entries[arch].append(f"{text}\nFilename: {POOL}{os.path.basename(path)}\nSize: {len(data)}\nSHA256: {sha256(data)}\n")
     if not all(entries.values()):

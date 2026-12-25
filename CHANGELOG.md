@@ -17,6 +17,36 @@ Tunnels and how a release is made.
   invitation, compare the key and choose what you want to use. It is off until
   you turn it on, and needs no Remote Login. On the Linux computer:
   `tunnels connect pair`.
+- **Linux: a window**, like the Mac's, in a package of its own
+  (`tunnels-app`, for Ubuntu 24.04, Debian 13, Arch and newer). It has your
+  tunnels, their editor, Test connection, log and server's ports. Closing it
+  keeps every tunnel running.
+- **Linux: the terminal**, in the same window: hosts with groups and tags,
+  sessions over a tunnel's own login, split view, find, 30 themes, snippets,
+  command marks, and hosts with a password, kept in your desktop's keyring.
+  Sessions and tunnels share one login limit.
+- **Linux**: **Open Tunnels** in the tray and the Omarchy panel opens the
+  window, a click on a notification opens it at that tunnel, and so does
+  `tunnels app NAME`.
+- **Files beside the terminal**, on the Mac and in the Linux window: open it
+  from the session with **Files** (⌘4, or Ctrl Shift O on Linux). Upload and
+  download files and whole folders, also by dropping them, with progress, Stop
+  and Try again, and rename, delete or make folders.
+
+### Changed
+
+- **Linux**: `tunnels update` updates the window together with the service.
+- **Mac**: Files is no longer a page of its own. It belongs to the session you
+  open it from, starts in that terminal's folder, and closes with it.
+
+### Fixed
+
+- Uploading a file whose name is taken asks what to do: Replace, Keep both or
+  Skip. It replaced the server's file without a word before. An upload that
+  stops halfway no longer leaves half a file in its place.
+- **Mac**: opening a terminal on a host that this Mac hasn't met yet offers to
+  check its identity. It only showed ssh's "No ED25519 host key is known"
+  before, every time.
 
 ## [3.5.0] - 2026-12-24
 

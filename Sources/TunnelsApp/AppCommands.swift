@@ -51,13 +51,17 @@ struct AppCommands: Commands {
         CommandGroup(replacing: .sidebar) {
             Button(nav.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") { nav.sidebarHidden.toggle() }
                 .keyboardShortcut("s", modifiers: [.command, .control])
+            Button(session.map { terminal.filesOpen.contains($0.id) } == true ? "Hide Files" : "Show Files") {
+                if let tab = session { terminal.toggleFiles(tab) }
+            }
+            .keyboardShortcut("4")
+            .disabled(session == nil)
             Button("Larger Terminal Text") { resizeText(.larger) }.keyboardShortcut("+")
             Button("Smaller Terminal Text") { resizeText(.smaller) }.keyboardShortcut("-")
             Divider()
             Button("Tunnels") { model.show(.main(.tunnels)) }.keyboardShortcut("1")
             Button("Terminal") { model.show(.terminal(nil)) }.keyboardShortcut("2")
             Button("Shared Links") { model.show(.main(.shares)) }.keyboardShortcut("3")
-            Button("Files") { model.show(.main(.files)) }.keyboardShortcut("4")
             Button("Incoming") { model.show(.main(.incoming)) }
             Button("Keys") { model.show(.main(.keys)) }
             Button("Snippets") { model.show(.main(.snippets)) }

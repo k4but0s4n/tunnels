@@ -33,7 +33,7 @@ jobs:
           gh release download "v$VERSION" --repo "$GITHUB_REPOSITORY" --dir work --pattern "apt-dists-$VERSION.tar"
           tar -xf "work/apt-dists-$VERSION.tar" -C work/index dists/stable/main/binary-{amd64,arm64}/Packages
           python3 scripts/apt-index.py files work/index | while read -r name _; do
-            version=${name#tunnels_}
+            version=${name#*_}
             gh release download "v${version%%-*}" --repo "$GITHUB_REPOSITORY" --dir work/debs --pattern "$name" </dev/null
           done
           scripts/apt-site.sh "work/apt-dists-$VERSION.tar" work/debs site

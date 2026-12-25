@@ -64,9 +64,19 @@ about 20 seconds. The nine end-to-end tests are skipped unless
 `~/.ssh/known_hosts`, so run them only in Docker, through
 `scripts/test-linux.sh`, never on your own Mac.
 
+The Linux window needs GTK's development files (Ubuntu 24.04:
+`libadwaita-1-dev libvte-2.91-gtk4-dev libsecret-1-dev`) and is built only when
+asked:
+
+```bash
+TUNNELS_APP=1 swift build --product tunnels-app
+scripts/build-app-linux.sh --docker   # its packages, in Docker
+scripts/test-app-linux.sh             # installs them, opens the window, takes pictures
+```
+
 ## On GitHub
 
-Three workflows in `.github/workflows`:
+The workflows in `.github/workflows`:
 
 - **Linux tests** (`linux-tests.yml`) runs every test, the real-sshd ones
   included, in the same `swift:6.0-noble` container as

@@ -189,7 +189,7 @@ final class TUI {
                         tunnels = GroupSections.make(r.tunnels ?? [], group: \.group).flatMap(\.items)
                         update = r.update
                         running = true
-                        if let name = selectName, let i = tunnels.firstIndex(where: { $0.name.lowercased() == name.lowercased() }) {
+                        if let name = selectName, let i = tunnels.firstIndex(where: { $0.name.lowercased() == name.lowercased() || $0.id.uuidString == name }) {
                             selected = i
                             selectName = nil
                         }

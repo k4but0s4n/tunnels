@@ -1,0 +1,32 @@
+# Maintainer: kabutosan <271223604+k4but0s4n@users.noreply.github.com>
+#
+# Not published yet: it goes to the AUR as tunnels-app-bin with the first
+# release that has the window (see docs/releasing.md).
+#
+# tunnels-app-bin: the window, from the release download. tunnels-bin has the
+# command and the service that it needs. scripts/update-aur.sh sets pkgver
+# and the sha256sums after each release.
+pkgname=tunnels-app-bin
+pkgver=3.5.0
+pkgrel=1
+pkgdesc="The Tunnels window: SSH tunnels that stay up, and terminal sessions"
+arch=('x86_64' 'aarch64')
+url="https://github.com/k4but0s4n/tunnels"
+license=('MIT')
+depends=("tunnels>=$pkgver" 'gtk4' 'libadwaita' 'vte4' 'libsecret' 'gcc-libs' 'glibc')
+optdepends=('gnome-keyring: keeps the password of a terminal host'
+            'libnotify: notifications outside Omarchy')
+provides=('tunnels-app')
+conflicts=('tunnels-app')
+source_x86_64=("$url/releases/download/v$pkgver/tunnels-app-$pkgver-linux-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/tunnels-app-$pkgver-linux-aarch64.tar.gz")
+sha256sums_x86_64=('0000000000000000000000000000000000000000000000000000000000000000')
+sha256sums_aarch64=('0000000000000000000000000000000000000000000000000000000000000000')
+
+package() {
+  cd "tunnels-app-$pkgver-linux-$CARCH"
+  install -Dm755 bin/tunnels-app "$pkgdir/usr/bin/tunnels-app"
+  cp -R share "$pkgdir/usr/share"
+  chmod -R u=rwX,go=rX "$pkgdir/usr/share"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
