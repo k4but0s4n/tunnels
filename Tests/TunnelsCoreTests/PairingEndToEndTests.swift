@@ -356,6 +356,7 @@ final class PairingEndToEndTests: XCTestCase {
         make()
         XCTAssertNotNil(incoming.snapshot.problem)
         XCTAssertFalse(try ConnectStore(url: url).load().incoming.on)
+        try incoming.setAddress("127.0.0.1", port: port) // the usual one may be in use on this computer
         try on()
         XCTAssertEqual(incoming.snapshot.computers, [])
     }
