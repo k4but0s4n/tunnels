@@ -362,7 +362,7 @@ func dot(_ tone: String) -> W { middle(css("dot \(tone)", size(hbox(0), 8, 8))) 
 
 /// "Server   db.example.com", as rows.
 func fact(_ k: String, _ v: String, _ more: W? = nil, tone: String = "") -> W {
-    hbox(8, top(size(text(k, "dim s"), 92)), wide(para(v, "s \(tone)", selectable: true)), more)
+    hbox(8, (more == nil ? top : middle)(size(text(k, "dim s"), 92)), wide(para(v, "s \(tone)", selectable: true)), more)
 }
 
 // MARK: Menus
