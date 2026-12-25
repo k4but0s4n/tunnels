@@ -94,6 +94,12 @@ func onPress(_ w: W, button: UInt32 = 1, first: Bool = false, _ f: @escaping (_ 
     connect(tg_click(w, button, first ? 1 : 0), "pressed", unsafeBitCast(cb, to: GCallback.self)) { $0.press = { f(Int($0), $1, $2) } }
 }
 
+/// A gesture's signal, when only that it happened matters.
+func on2(_ g: UnsafeMutableRawPointer, _ signal: String, _ f: @escaping () -> Void) {
+    let cb: @convention(c) (gpointer?, gint, Double, Double, gpointer?) -> Void = { _, _, _, _, d in hook(d).plain() }
+    connect(g, signal, unsafeBitCast(cb, to: GCallback.self)) { $0.plain = f }
+}
+
 /// A click with the modifier keys held at the time.
 func onRelease(_ w: W, first: Bool = false, _ f: @escaping (_ x: Double, _ y: Double, _ mods: Mods) -> Void) {
     let g = tg_click(w, 1, first ? 1 : 0)!
@@ -419,6 +425,19 @@ func pasted(primary: Bool = false, _ f: @escaping (String?) -> Void) {
 }
 func pickFile(_ win: W, _ title: String, name: String? = nil, folder: String? = nil, save: Bool = false, _ f: @escaping (String) -> Void) {
     tg_file(win, title, name, folder, save ? 1 : 0, textCall, Unmanaged.passRetained(TextCall { if let p = $0 { f(p) } }).toOpaque())
+}
+
+// MARK: Files and programs
+
+private final class FDCall { let f: () -> Bool; init(_ f: @escaping () -> Bool) { self.f = f } }
+/// Until `f` returns false.
+func watch(fd: Int32, writing: Bool = false, _ f: @escaping () -> Bool) {
+    let cb: GUnixFDSourceFunc = { _, _, d in Unmanaged<FDCall>.fromOpaque(d!).takeUnretainedValue().f() ? 1 : 0 }
+    _ = tg_watch_fd(fd, writing ? 1 : 0, cb, Unmanaged.passRetained(FDCall(f)).toOpaque()) { Unmanaged<FDCall>.fromOpaque($0!).release() }
+}
+private final class ChildCall { let f: (Int32) -> Void; init(_ f: @escaping (Int32) -> Void) { self.f = f } }
+func watchChild(_ pid: pid_t, _ f: @escaping (Int32) -> Void) {
+    tg_watch_child(pid, { _, s, d in Unmanaged<ChildCall>.fromOpaque(d!).takeUnretainedValue().f(s) }, Unmanaged.passRetained(ChildCall(f)).toOpaque()) { Unmanaged<ChildCall>.fromOpaque($0!).release() }
 }
 
 // MARK: Drawing

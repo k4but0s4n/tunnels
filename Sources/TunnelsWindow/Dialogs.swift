@@ -404,12 +404,16 @@ func importTunnels() {
 
 func showShortcuts() {
     let d = Dialog("Keyboard shortcuts", width: 560)
+    shortcutCards().forEach { d.add($0) }
+    d.open()
+}
+
+func shortcutCards() -> [W] {
     func part(_ title: String, _ l: [(String, String)]) -> W {
         vbox(6, text(title, "b"), card(l.map { a, k in css("row tight", hbox(8, wide(text(a)), keycap(k))) }))
     }
-    d.add(part("Anywhere", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
+    return [part("Anywhere", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
           part("Outside a terminal", [("New tunnel", "Ctrl N"), ("Tunnels, Terminal, Snippets", "Ctrl 1 to 3"), ("Settings", "Ctrl ,"), ("Close the window", "Ctrl W"), ("Quit", "Ctrl Q")]),
           part("In a session", [("Copy and paste", "Ctrl Shift C, V"), ("Find in what it printed", "Ctrl Shift F"), ("Split right, split down", "Ctrl Shift D, E"), ("Next pane", "Ctrl Shift arrows"),
-                                ("Previous and next command", "Ctrl Shift ↑ ↓ in one pane"), ("Snippets", "Ctrl Shift S"), ("Close the pane", "Ctrl Shift W"), ("Bigger, smaller, usual text", "Ctrl + − 0")]))
-    d.open()
+                                ("Previous and next command", "Ctrl Shift ↑ ↓ in one pane"), ("Snippets", "Ctrl Shift S"), ("Close the pane", "Ctrl Shift W"), ("Bigger, smaller, usual text", "Ctrl + − 0")])]
 }

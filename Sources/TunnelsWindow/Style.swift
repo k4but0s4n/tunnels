@@ -191,8 +191,9 @@ final class Style {
         .findbar entry { background: transparent; border: none; box-shadow: none; outline: none; min-height: 28px; color: \(p.ink); }
         .foot { border-top: 1px solid \(p.line); padding: 12px 20px; }
         .theme { border: 2px solid \(p.line); border-radius: 9px; padding: 10px; } .theme.on { border-color: \(p.acc); }
+        button.tb.small.plain { padding: 0 10px; border-radius: 9px; background: \(p.btn); }
         .headcell { font-size: 12.5px; font-weight: 600; color: \(p.dim); }
-        scrollbar { background: transparent; border: none; } scrollbar slider { background: \(p.off); }
+        scrollbar { background: transparent; border: none; } scrollbar slider { background: \(p.off); min-width: 5px; min-height: 5px; }
         """
     }
 }

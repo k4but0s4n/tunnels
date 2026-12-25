@@ -13,6 +13,7 @@
 #include <termios.h>
 #include <unistd.h>
 #include <math.h>
+#include <glib-unix.h>
 
 typedef GtkWidget TW;
 
@@ -77,6 +78,19 @@ static inline TW *tg_label(const char *s) {
 }
 static inline void tg_label_set(TW *l, const char *s) { gtk_label_set_text(GTK_LABEL(l), s); }
 static inline void tg_label_ellipsis(TW *l, gboolean middle) { gtk_label_set_ellipsize(GTK_LABEL(l), middle ? PANGO_ELLIPSIZE_MIDDLE : PANGO_ELLIPSIZE_END); }
+/// Labels in `w` take the room they are given, not what their words want.
+static inline void tg_label_narrow(TW *w) {
+    if (GTK_IS_LABEL(w)) { gtk_label_set_max_width_chars(GTK_LABEL(w), 1); gtk_widget_set_hexpand(w, TRUE); return; }
+    for (TW *c = gtk_widget_get_first_child(w); c; c = gtk_widget_get_next_sibling(c)) if (!gtk_widget_has_css_class(c, "tag")) tg_label_narrow(c);
+}
+/// Scrolls just enough to show `w`.
+static inline void tg_scroll_into(TW *s, TW *w) {
+    GtkAdjustment *a = gtk_scrolled_window_get_vadjustment(GTK_SCROLLED_WINDOW(s));
+    graphene_rect_t r;
+    if (!gtk_widget_compute_bounds(w, gtk_widget_get_parent(w), &r)) return;
+    double top = r.origin.y - 24, end = r.origin.y + r.size.height + 12, at = gtk_adjustment_get_value(a), page = gtk_adjustment_get_page_size(a);
+    if (top < at) gtk_adjustment_set_value(a, top); else if (end > at + page) gtk_adjustment_set_value(a, end - page);
+}
 static inline void tg_label_ellipsis_off(TW *l) { gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_NONE); }
 static inline void tg_label_wrap(TW *l, int most) {
     gtk_label_set_wrap(GTK_LABEL(l), TRUE);
@@ -199,6 +213,7 @@ static inline TW *tg_dialog(const char *title, TW *child, int width, int height)
     return GTK_WIDGET(d);
 }
 static inline void tg_dialog_open(TW *d, TW *over) { adw_dialog_present(ADW_DIALOG(d), over); }
+static inline void tg_dialog_height(TW *d, int h) { adw_dialog_set_content_height(ADW_DIALOG(d), h); }
 static inline void tg_dialog_close(TW *d) { adw_dialog_force_close(ADW_DIALOG(d)); }
 static inline void tg_dialog_focus(TW *d, TW *w) { adw_dialog_set_focus(ADW_DIALOG(d), w); }
 static inline void tg_dialog_default(TW *d, TW *w) { adw_dialog_set_default_widget(ADW_DIALOG(d), w); }
@@ -262,6 +277,28 @@ static inline GdkRGBA tg_color(TW *w) {
     gtk_style_context_get_color(gtk_widget_get_style_context(w), &c);
 #endif
     return c;
+}
+
+static inline void tg_round_rect(cairo_t *c, double x, double y, double w, double h, double r) {
+    cairo_new_sub_path(c);
+    cairo_arc(c, x + w - r, y + r, r, -G_PI / 2, 0);
+    cairo_arc(c, x + w - r, y + h - r, r, 0, G_PI / 2);
+    cairo_arc(c, x + r, y + h - r, r, G_PI / 2, G_PI);
+    cairo_arc(c, x + r, y + r, r, G_PI, 3 * G_PI / 2);
+    cairo_close_path(c);
+}
+/// Small words that end at `right`, in the middle of `y`.
+static inline void tg_draw_words(cairo_t *c, TW *w, const char *s, double right, double y) {
+    PangoLayout *l = gtk_widget_create_pango_layout(w, s);
+    PangoAttrList *a = pango_attr_list_new();
+    pango_attr_list_insert(a, pango_attr_size_new_absolute(12 * PANGO_SCALE));
+    pango_layout_set_attributes(l, a);
+    int ww, hh;
+    pango_layout_get_pixel_size(l, &ww, &hh);
+    cairo_move_to(c, right - ww, y - hh / 2.0);
+    pango_cairo_show_layout(c, l);
+    pango_attr_list_unref(a);
+    g_object_unref(l);
 }
 
 // MARK: Style
@@ -430,15 +467,38 @@ static inline int tg_is_raw(int fd) { struct termios t; if (fd < 0 || tcgetattr(
 static inline int tg_status_exited(int s) { return WIFEXITED(s); }
 static inline int tg_status_code(int s) { return WEXITSTATUS(s); }
 
+/// Calls `f` while there is something to read (or to write), after the screen
+/// was drawn, so much output never freezes the window.
+static inline guint tg_watch_fd(int fd, gboolean writing, GUnixFDSourceFunc f, gpointer data, GDestroyNotify gone) {
+    return g_unix_fd_add_full(writing ? G_PRIORITY_DEFAULT : GDK_PRIORITY_REDRAW + 5, fd, writing ? G_IO_OUT : (GIOCondition)(G_IO_IN | G_IO_HUP | G_IO_ERR), f, data, gone);
+}
+static inline void tg_watch_child(pid_t pid, GChildWatchFunc f, gpointer data, GDestroyNotify gone) { g_child_watch_add_full(G_PRIORITY_DEFAULT_IDLE + 10, pid, f, data, gone); }
+static inline void tg_nonblocking(int fd) { g_unix_set_fd_nonblocking(fd, TRUE, NULL); }
+static inline void tg_terminal_paste(TW *t, const char *s) { vte_terminal_paste_text(VTE_TERMINAL(t), s); }
+static inline void tg_terminal_unselect(TW *t) { vte_terminal_unselect_all(VTE_TERMINAL(t)); }
+static inline void tg_terminal_blink(TW *t, gboolean on) { vte_terminal_set_cursor_blink_mode(VTE_TERMINAL(t), on ? VTE_CURSOR_BLINK_SYSTEM : VTE_CURSOR_BLINK_OFF); }
+static inline TW *tg_scrollbar(GtkAdjustment *a) { return gtk_scrollbar_new(GTK_ORIENTATION_VERTICAL, a); }
+static inline void tg_claim(gpointer gesture) { gtk_gesture_set_state(GTK_GESTURE(gesture), GTK_EVENT_SEQUENCE_CLAIMED); }
+static inline gboolean tg_online(void) { return g_network_monitor_get_network_available(g_network_monitor_get_default()); }
+static inline gpointer tg_network(void) { return g_network_monitor_get_default(); }
+/// Fixed-width font families, one name on each line. The caller frees it.
+static inline char *tg_mono_fonts(TW *w) {
+    PangoFontFamily **f; int n; GString *s = g_string_new(NULL);
+    pango_context_list_families(gtk_widget_get_pango_context(w), &f, &n);
+    for (int i = 0; i < n; i++) if (pango_font_family_is_monospace(f[i])) g_string_append_printf(s, "%s\n", pango_font_family_get_name(f[i]));
+    g_free(f);
+    return g_string_free(s, FALSE);
+}
+
 // MARK: The desktop's keyring (Secret Service)
 
 static inline const SecretSchema *tg_schema(void) {
     static const SecretSchema s = { "io.github.k4but0s4n.Tunnels.Password", SECRET_SCHEMA_NONE, { { "account", SECRET_SCHEMA_ATTRIBUTE_STRING }, { NULL, (SecretSchemaAttributeType)0 } } };
     return &s;
 }
-static inline gboolean tg_secret_save(const char *account, const char *label, const char *password, char **problem) {
+static inline gboolean tg_secret_save(const char *account, const char *label, const char *password, gboolean keep, char **problem) {
     GError *e = NULL;
-    gboolean ok = secret_password_store_sync(tg_schema(), SECRET_COLLECTION_DEFAULT, label, password, NULL, &e, "account", account, NULL);
+    gboolean ok = secret_password_store_sync(tg_schema(), keep ? SECRET_COLLECTION_DEFAULT : SECRET_COLLECTION_SESSION, label, password, NULL, &e, "account", account, NULL);
     if (e) { if (problem) *problem = g_strdup(e->message); g_error_free(e); }
     return ok;
 }

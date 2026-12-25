@@ -67,6 +67,15 @@ final class Service {
         }
     }
 
+    /// Pauses or resumes every tunnel but the shares, one after another.
+    func all(_ command: String) {
+        let ids = plain.filter { $0.paused == (command == "resume") }.map(\.id.uuidString)
+        guard !ids.isEmpty else { return MainWindow.shared.toast(command == "pause" ? "No tunnel is running" : "No tunnel is paused") }
+        background({ ids.filter { (try? ControlClient().send(ControlRequest(command: command, name: $0)))?.ok == true }.count }) { n in
+            MainWindow.shared.toast("\(command == "pause" ? "Paused" : "Resumed") \(n) tunnel\(n == 1 ? "" : "s")")
+        }
+    }
+
     static let notRunning = "The background service isn't running."
 
     func startService() {

@@ -45,7 +45,7 @@ final class MainWindow {
         for (px, r) in [(900, Room.narrow), (680, Room.slim)] {
             let b = tg_breakpoint(window, gint(px))!
             on(b, "apply") { [self] in resized(r) }
-            on(b, "unapply") { [self] in resized(.wide) }
+            on(b, "unapply") { MainWindow.shared.resized(.wide) }
         }
         onKey(window, first: true) { [self] k, m in shortcut(k, m) }
         onAsk(window, "close-request") { [self] in !mayClose() }
@@ -57,7 +57,7 @@ final class MainWindow {
         rebuildSide()
         show(page)
         tg_present(window)
-        if !WindowSettings.shared.welcomed { after(0.6) { [self] in welcomeIfNew() } }
+        if !WindowSettings.shared.welcomed { after(0.6) { welcomeIfNew() } }
     }
 
     var isShown: Bool { window != nil && gtk_widget_get_mapped(window) != 0 }
@@ -91,6 +91,7 @@ final class MainWindow {
     }
 
     func show(_ p: Page) {
+        if case .session(let id) = p { Sessions.shared.visited(id) }
         let same = page == p
         page = p
         let v = pane
@@ -105,10 +106,15 @@ final class MainWindow {
         tg_window_title(window, v.windowTitle)
     }
 
+    /// The keyboard went to another session of the view.
+    func focused(_ id: UUID) {
+        if case .session(let p) = page, p != id, Sessions.shared.view(p)?.contains(id) == true { page = .session(id) }
+    }
+
     func refresh() {
         guard window != nil else { return }
         rebuildSide()
-        if case .session(let id) = page, !Sessions.shared.has(id) { return show(Sessions.shared.views.first.map { .session($0.id) } ?? .terminal) }
+        if case .session(let id) = page, !Sessions.shared.has(id) { return show(Sessions.shared.views.first.map { .session($0.focus) } ?? .terminal) }
         pane.update(force: false)
         tg_window_title(window, pane.windowTitle)
     }
@@ -155,7 +161,7 @@ final class MainWindow {
             gtk_widget_set_halign(side, GTK_ALIGN_FILL)
         }
         let sessions = Sessions.shared
-        let rows = sessions.views.map { sessions.row($0) }
+        let rows = sessions.rows
         let sig = "\(page) \(Service.shared.upLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "")"
         guard sig != sideSignature else { return }
         sideSignature = sig
@@ -164,6 +170,7 @@ final class MainWindow {
             let head = hbox(2, pad(wide(text("Tunnels", "b")), 0, 0, 0, 8),
                             iconButton(.sidebar, "Hide the sidebar (F9)") { [self] in toggleSide() },
                             menuButton(.menu, "Menu") { [self] in appMenu() })
+            if case .settings(let tab) = page { return settingsSide(tab) }
             var kids: [W?] = [hbox(0, tg_window_controls(0)), size(head, -1, 48)]
             kids.append(nav(.tunnel, "Tunnels", Service.shared.upLine, .tunnels, on: page == .tunnels))
             kids.append(nav(.terminal, "Terminal", rows.isEmpty ? "" : "\(sessions.count) open", .terminal, on: page == .terminal))
@@ -175,11 +182,23 @@ final class MainWindow {
             if let v = Service.shared.update {
                 kids.append(pad(note(Wording.updateReady(v), .info, button("See it", nil, .link) { openLink(UpdateCheck.releasePage(v)) }), 0, 0, 8, 0))
             }
-            var onSettings = false
-            if case .settings = page { onSettings = true }
-            kids.append(nav(.gear, "Settings", "Ctrl ,", .settings(.general), on: onSettings))
+            kids.append(nav(.gear, "Settings", "Ctrl ,", .settings(.general), on: false))
             fill(side, kids)
         }
+    }
+
+    /// In Settings the sidebar lists its pages.
+    private func settingsSide(_ now: SettingsTab) {
+        let list = vbox(0)
+        func draw(_ q: String) {
+            let found = SettingsTab.allCases.filter { FindText.matches(q, [$0.title] + $0.items) }
+            fill(list, found.isEmpty ? [pad(para("Nothing matches.", "dim s"), 8, 11, 0, 11)] : found.map { nav($0.glyph, $0.title, "", .settings($0), on: $0 == now) })
+        }
+        draw("")
+        let e = entry("", hint: "Search settings") { draw($0) }
+        gtk_widget_set_name(e, "search")
+        named(e, "Search settings")
+        fill(side, [hbox(0, tg_window_controls(0)), size(pressable(hbox(8, drawn(.left, 15), text("Back to Tunnels", "sb")), "nav", name: "Back to Tunnels") { [self] in show(.tunnels) }, -1, 48), pad(e, 0, 0, 8, 0), list])
     }
 
     private func nav(_ g: Glyph, _ name: String, _ more: String, _ to: Page, on: Bool) -> W {
@@ -201,7 +220,7 @@ final class MainWindow {
             onPress(b, button: 3) { _, x, y in openMenu(b, Sessions.shared.menu(r.id), at: (x, y)) }
             tg_append(list, b)
         }
-        let c = css("card", hbox(0, wide(tall(tg_scroll(list, 0)))))
+        let c = css("card", hbox(0, wide(tg_scroll(list, 0))))
         gtk_widget_set_overflow(c, GTK_OVERFLOW_HIDDEN)
         tg_scroll_natural(gtk_widget_get_first_child(c), 260)
         return pad(c, 3, 0, 4, 16)
@@ -391,10 +410,13 @@ final class Dialog {
     private(set) var widget: W!
     private var after: (() -> Void)?
     private let title: String, width: Int, height: Int
+    /// Without the title and the edges: the rows are all there is.
+    private let bare: Bool
     private var onClose: [() -> Void] = []
     private var isOpen = false
 
-    init(_ title: String, width: Int = 560, height: Int = 0) {
+    init(_ title: String, width: Int = 560, height: Int = 0, bare: Bool = false) {
+        self.bare = bare
         self.title = title
         self.width = width
         self.height = height
@@ -411,11 +433,27 @@ final class Dialog {
 
     func open(focus: W? = nil, enter: W? = nil) {
         let head = size(css("bar", hbox(8, wide(text(title, "b l")), iconButton(.close, "Close") { [self] in close() })), -1, 56)
-        pad(body, 2, 20, 18, 20)
-        let s = tg_scroll(body, 0)!
+        if !bare { pad(body, 2, 20, 18, 20) }
+        let s = bare ? body : tg_scroll(body, 0)!
         tall(s)
-        if height == 0 { tg_scroll_natural(s, 620) }
-        widget = tg_dialog(title, vbox(0, head, s, footer), gint(width), gint(height))
+        if bare { gtk_box_set_spacing(tg_box(body), 0) }
+        widget = tg_dialog(title, bare ? body : vbox(0, head, s, footer), gint(width), gint(height))
+        isOpen = true
+        // As high as its rows, also when they change while it is open.
+        if height == 0 {
+            var high: Int32 = -1
+            let fit = { [self] in
+                func want(_ w: W) -> Int32 {
+                    var least: Int32 = 0, natural: Int32 = 0
+                    gtk_widget_measure(w, GTK_ORIENTATION_VERTICAL, gint(width), &least, &natural, nil, nil)
+                    return natural
+                }
+                let h = min(want(body), 640) + 56 + (gtk_widget_get_visible(footer) != 0 ? want(footer) : 0)
+                if h != high { high = h; tg_dialog_height(widget, h) }
+            }
+            fit()
+            every(0.1) { [self] in if isOpen { fit() }; return isOpen }
+        }
         if let focus { tg_dialog_focus(widget, focus) }
         if let enter { tg_dialog_default(widget, enter) }
         // It holds itself while it is open.
@@ -426,7 +464,6 @@ final class Dialog {
             onClose.forEach { $0() }
             onClose = []
         }
-        isOpen = true
         MainWindow.shared.opened(widget)
         tg_dialog_open(widget, MainWindow.shared.window)
     }

@@ -30,6 +30,7 @@ enum Glyph: String {
     case ports = "M3 12h11M10 8l4 4-4 4M20 5v14"
     case file = "M6 3h8l4 4v14H6zM14 3v4h4"
     case up = "M12 19V5M6 11l6-6 6 6"
+    case fall = "M12 5v14M6 13l6 6 6-6"
     case download = "M12 4v11M7 11l5 5 5-5M5 20h14"
     case bell = "M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"
     case laptop = "M6 5h12a1 1 0 0 1 1 1v8a1 1 0 0 1 -1 1h-12a1 1 0 0 1 -1 -1v-8a1 1 0 0 1 1 -1zM2 19h20"
