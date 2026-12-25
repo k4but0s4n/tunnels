@@ -10,6 +10,7 @@ import (
 	"math/rand/v2"
 	"net"
 	"os/exec"
+	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -624,5 +625,95 @@ func TestStrangeOffers(t *testing.T) {
 	}
 	if _, err := readOffer(coded(good)); err != nil {
 		t.Error(err)
+	}
+}
+
+// Requests that nobody reads any more must not keep a session, its port or
+// the program alive.
+func TestEndlessChannelRequestsHoldNothingUp(t *testing.T) {
+	for range 5 {
+		p := freePorts(t, 1)[0]
+		a, c, _ := shared(t, quick(), p)
+		if !ask(c, "tcpip-forward", "127.0.0.1", p) {
+			t.Fatal("no port")
+		}
+		ch, reqs, err := c.OpenChannel("session", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		go ssh.DiscardRequests(reqs)
+		for range 400 {
+			if _, err := ch.SendRequest("x", false, nil); err != nil {
+				break
+			}
+		}
+		c.Close()
+		a.until("disconnected")
+		if l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p)); err != nil {
+			t.Fatal("its port is still taken:", err)
+		} else {
+			l.Close()
+		}
+		a.in.Close()
+		a.exit()
+	}
+}
+
+func TestPairingLoginsLeaveNothingBehind(t *testing.T) {
+	k, _, _ := newKey(t)
+	a := ready(t, quick())
+	a.invite(newToken(), 60)
+	before := runtime.NumGoroutine()
+	for range 60 {
+		c, err := a.dial(pairUser, ssh.PublicKeys(k))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if ch, reqs, err := c.OpenChannel("session", nil); err == nil {
+			go ssh.DiscardRequests(reqs)
+			for range 200 {
+				if _, err := ch.SendRequest("x", false, nil); err != nil {
+					break
+				}
+			}
+		}
+		c.Close()
+	}
+	for end := time.Now().Add(5 * time.Second); runtime.NumGoroutine() > before+5; time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatalf("%d goroutines, %d before", runtime.NumGoroutine(), before)
+		}
+	}
+}
+
+// Only one login at a time waits for an old session, however many come.
+func TestManySecondLoginsDoNotPileUp(t *testing.T) {
+	k, pub, _ := newKey(t)
+	lim := quick()
+	lim.takeover = 2 * time.Second
+	a := ready(t, lim, pub)
+	a.frozen(k)()
+	a.until("connected")
+	var kept atomic.Int32
+	var all sync.WaitGroup
+	for range 6 {
+		all.Go(func() {
+			c, err := a.dial(connectUser, ssh.PublicKeys(k))
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			ended := make(chan struct{})
+			go func() { c.Wait(); close(ended) }()
+			select {
+			case <-ended:
+			case <-time.After(time.Second):
+				kept.Add(1)
+			}
+		})
+	}
+	all.Wait()
+	if n := kept.Load(); n > 1 {
+		t.Fatalf("%d logins wait", n)
 	}
 }

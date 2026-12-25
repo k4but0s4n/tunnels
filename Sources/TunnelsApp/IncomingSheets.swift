@@ -277,7 +277,8 @@ private struct ApproveSheet: View {
             }
             .frame(maxWidth: .infinity)
             .whiteCard(10)
-            Small("Only this Mac can use these ports, and \(request.name) gets no other access: no shell, no files and no commands here. You can change this or revoke it at any time.")
+            Small("\(request.name) gets no other access: no shell, no files and no commands here. You can change this or revoke it at any time.")
+            Small("Every program on this Mac can use these ports, also web pages open in a browser. Turn on a service that asks for no password only if that is fine.")
         } foot: {
             Button("Refuse") { model.refuse(request) }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
             Spacer(minLength: 0)

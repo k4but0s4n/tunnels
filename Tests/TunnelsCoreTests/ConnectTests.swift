@@ -130,6 +130,18 @@ final class ConnectTests: XCTestCase {
         XCTAssertNoThrow(try store.save(f))
     }
 
+    /// The other end may send a line that never ends.
+    func testAnEndlessLineIsNotKept() {
+        var lines: [String] = []
+        let j = OutputJoiner(onLine: { lines.append($0) }, onExit: { _ in })
+        for _ in 0..<100 { j.feed(Data(repeating: 0x61, count: 32_768)) }
+        XCTAssertEqual(lines.count, 1)
+        XCTAssertLessThan(lines[0].count, 300)
+        j.feed(Data("rest\nnext\n".utf8))
+        XCTAssertEqual(lines.last, "next")
+        XCTAssertEqual(lines.count, 2)
+    }
+
     // MARK: Activity
 
     func testRefusedLoginsCannotPushTheRestOut() {
@@ -141,7 +153,10 @@ final class ConnectTests: XCTestCase {
         for _ in 0..<10 { log.add(.init(date: Date(), kind: .loginRefused, reason: "no-login", from: "127.0.0.1")) }
         XCTAssertEqual(log.items.last?.count, 10)
         for _ in 0..<1000 { log.add(.init(date: Date(), kind: .connected, computer: "a")) }
-        XCTAssertEqual(log.items.count, ConnectActivityLog.mostOthers + ConnectActivityLog.mostRefused)
+        XCTAssertEqual(log.items.count, 1 + ConnectActivityLog.mostConnections + ConnectActivityLog.mostRefused)
+        XCTAssertEqual(log.items.first?.kind, .approved, "a computer that reconnects pushed it out")
+        for _ in 0..<1000 { log.add(.init(date: Date(), kind: .invited)) }
+        XCTAssertEqual(log.items.count, ConnectActivityLog.mostOthers + ConnectActivityLog.mostConnections + ConnectActivityLog.mostRefused)
         log.save()
         XCTAssertEqual(ConnectActivityLog(url: log.url).items.count, log.items.count)
     }

@@ -12,6 +12,8 @@ public final class Incoming: @unchecked Sendable {
         public var computers: [ConnectFile.PairedComputer] = []
         /// The computers with a live session.
         public var connected: Set<UUID> = []
+        /// A second computer tried to use the same key while they were connected.
+        public var twice: Set<UUID> = []
         /// Each connected computer's ports here, as the receiver last said.
         /// One that is approved and missing wasn't asked for.
         public var services: [UUID: [Int: ReceiverEvent.ServiceState]] = [:]
@@ -270,6 +272,7 @@ public final class Incoming: @unchecked Sendable {
             file.incoming.computers.removeAll { $0.id == id }
             receiver.setDevices(devices)
             now.connected.remove(id)
+            now.twice.remove(id)
             now.services[id] = nil
             now.offers[id] = nil
             now.computers = file.incoming.computers
@@ -385,6 +388,9 @@ public final class Incoming: @unchecked Sendable {
             do {
                 try change { $0.incoming.computers.append(a.computer) }
                 note(.approved, a.computer.name, fingerprint: a.computer.fingerprint)
+                // Its key works from the moment you approved it, so it may
+                // have logged in before it was on the list here.
+                if receiver.sessions.values.contains(where: { $0.device == a.computer.id.uuidString }) { now.connected.insert(a.computer.id) }
             } catch {
                 // It would not be on the list after a restart. Better not now
                 // either.
@@ -423,8 +429,9 @@ public final class Incoming: @unchecked Sendable {
             let id = file.incoming.computers[i].id
             now.services[id, default: [:]][port] = state == .closed ? nil : state
         case .refused(let reason, let from, let fingerprint, let device, let port, let skipped):
-            let computer = device.flatMap(index).map { file.incoming.computers[$0].name }
-            var a = ConnectActivity(date: Date(), kind: device == nil ? .loginRefused : .portRefused, computer: computer,
+            let one = device.flatMap(index).map { file.incoming.computers[$0] }, computer = one?.name
+            if reason == "already-connected", let one { now.twice.insert(one.id) }
+            var a = ConnectActivity(date: Date(), kind: port == nil ? .loginRefused : .portRefused, computer: computer,
                                     reason: reason, fingerprint: fingerprint, from: from, port: port)
             a.count += skipped
             log.add(a)

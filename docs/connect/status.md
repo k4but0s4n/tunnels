@@ -300,6 +300,27 @@ Differences from the approved mockup:
 - A service that is off here stays in this computer's list (`off` in
   `connect.json`) and is not offered to the Mac.
 
+## Independent security review (2026-12-25)
+
+A fresh reviewer who had not worked on it read the code at `5a51c9e` and tried
+attacks on the receiver. Nothing critical or high. No way was found past the
+login, the pairing approval, the port list or the loopback binding.
+
+| Finding | | Now |
+| --- | --- | --- |
+| A paired computer could keep the receiver and its port alive with requests nobody read | Medium | Fixed, with a test that failed before |
+| The promised warning about a copied key was missing | Medium | Fixed: a notice at the computer on the Incoming page |
+| The same for logins as `pair`: memory was not given back | Low | Fixed, tested |
+| Second logins with one key could pile up | Low | Fixed, tested: one waits, the rest are refused |
+| A session opened during the approval was shown as not connected | Low | Fixed |
+| A Mac could make `tunnelsd` keep an endless line in memory | Low | Fixed, tested: a line is cut at 64 KB |
+| Many reconnects pushed your own actions out of the activity list | Low | Fixed, tested |
+| The approval did not say that every program here can use the ports | Low | Fixed |
+| Strangers who can reach the receiver can fill its login slots, or close an invitation with wrong tokens | Low | Accepted: it gives no access, and by default only this Mac and its virtual machines can reach it |
+
+The app shows the fingerprint that the receiver computed, and does not compute
+it again. That matters only if the sandboxed receiver itself is taken over.
+
 ## Not tested
 
 - The Intel half of the receiver: built and signed, never run.

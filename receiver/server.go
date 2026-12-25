@@ -31,6 +31,8 @@ type limits struct {
 	aliveMisses int
 	// How long an old session has to answer when the same key logs in again.
 	takeover time.Duration
+	// How long the end may take before the program leaves anyway.
+	closeTime time.Duration
 	// Requests a session may have refused before it is closed.
 	refusals int
 	// At most one refused event in this time.
@@ -53,7 +55,7 @@ type limits struct {
 var standardLimits = limits{
 	waiting: 8, loginTime: 10 * time.Second, keyTries: 3,
 	failures: 30, failWindow: time.Minute, slowDown: 2 * time.Second,
-	aliveEvery: 15 * time.Second, aliveMisses: 3, takeover: 3 * time.Second,
+	aliveEvery: 15 * time.Second, aliveMisses: 3, takeover: 3 * time.Second, closeTime: time.Second,
 	refusals: 100, refusedEvery: time.Second,
 	inviteAtMost: 10 * time.Minute, tokenTries: 5,
 	pairAtOnce: 4, pairAtMost: 10 * time.Minute,
@@ -78,6 +80,8 @@ type server struct {
 	mu       sync.Mutex
 	devices  map[string]device // by public key (wire form)
 	sessions map[string]*session
+	// Keys with a login that waits for an older session to answer or end.
+	takeovers map[string]bool
 	// Every open connection, logged in or not.
 	conns    map[net.Conn]struct{}
 	last     uint64
@@ -118,6 +122,7 @@ func newServer(seed secret, devices map[string]device, lim limits, report *repor
 		slots:     make(chan struct{}, lim.waiting),
 		pairSlots: make(chan struct{}, lim.pairAtOnce),
 		streams:   make(chan struct{}, lim.allStreams),
+		takeovers: map[string]bool{},
 		sessions:  map[string]*session{}, conns: map[net.Conn]struct{}{},
 		quit: make(chan struct{}),
 	}
@@ -250,8 +255,16 @@ func (s *server) handle(c net.Conn) {
 	}
 	se, problem := s.admit(conn, key)
 	if problem != "" {
+		drain(chans, reqs)
 		conn.Close()
-		s.refused(event{Reason: problem, From: from(c), Fingerprint: fingerprint(key)})
+		e := event{Reason: problem, From: from(c), Fingerprint: fingerprint(key)}
+		if problem == "already-connected" {
+			// Two computers may have the same key: the owner has to know whose.
+			s.mu.Lock()
+			e.Device = s.devices[key].id
+			s.mu.Unlock()
+		}
+		s.refused(e)
 		return
 	}
 	done := make(chan struct{})
@@ -319,6 +332,18 @@ func (s *server) tooManyFailures() bool {
 func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 	s.mu.Lock()
 	old := s.sessions[key]
+	if old != nil && s.takeovers[key] {
+		s.mu.Unlock()
+		return nil, "busy" // one at a time waits for the old session's answer
+	}
+	if old != nil {
+		s.takeovers[key] = true
+		defer func() {
+			s.mu.Lock()
+			delete(s.takeovers, key)
+			s.mu.Unlock()
+		}()
+	}
 	s.mu.Unlock()
 	if old != nil {
 		if old.answers(s.lim.takeover) {
@@ -410,7 +435,16 @@ func (s *server) close() {
 	for _, c := range open {
 		c.Close()
 	}
-	s.work.Wait()
+	// The program ends next, whatever another computer still holds up.
+	done := make(chan struct{})
+	go func() {
+		s.work.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(s.lim.closeTime):
+	}
 }
 
 // refused reports a refusal, at most one every refusedEvery: someone who
@@ -511,6 +545,19 @@ func (se *session) requests(reqs <-chan *ssh.Request, most int) {
 		if alive {
 			n--
 		}
+	}
+}
+
+// drain reads what nobody will answer. A connection whose requests are not
+// read never notices that it was closed.
+func drain(chans <-chan ssh.NewChannel, reqs <-chan *ssh.Request) {
+	go func() {
+		for c := range chans {
+			c.Reject(ssh.Prohibited, "not allowed")
+		}
+	}()
+	if reqs != nil {
+		go ssh.DiscardRequests(reqs)
 	}
 }
 

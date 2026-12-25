@@ -184,6 +184,8 @@ public enum Wording {
         case .revoked: return ("You revoked \(who)", "It can't log in again")
         case .connected: return ("\(who) connected", a.from.map { "From " + SafeText.line($0) } ?? "")
         case .disconnected: return ("\(who) disconnected", disconnectReason(a.reason))
+        case .loginRefused where a.reason == "already-connected":
+            return ("\(who) logged in twice" + times, "The second login was refused" + (a.from.map { ", from " + SafeText.line($0) } ?? "") + ". Another computer may have a copy of its key")
         case .loginRefused:
             let why = a.reason == "unknown-key" ? "A key this Mac doesn't know" : "It did not log in correctly"
             return ("Login refused" + times, why + (a.from.map { ", from " + SafeText.line($0) } ?? ""))
@@ -197,6 +199,11 @@ public enum Wording {
         case .serviceAllowed: return ("You allowed \(SafeText.line(a.service ?? "a service")) on \(who)", a.port.map { "On 127.0.0.1:\($0)" } ?? "")
         case .serviceRefused: return ("You turned off \(SafeText.line(a.service ?? "a service")) on \(who)", "What went through it ended")
         }
+    }
+
+    /// Two live logins with one key. The first may be the copy.
+    public static func loggedInTwice(_ name: String) -> String {
+        "Something else logged in with the key of \(SafeText.line(name)) while it was connected, and was refused. If you don't know what that was, the key may be copied: revoke \(SafeText.line(name)) and pair it again."
     }
 
     private static func invitationEnd(_ reason: String?) -> String {

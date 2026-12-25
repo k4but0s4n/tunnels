@@ -316,6 +316,23 @@ final class PairingEndToEndTests: XCTestCase {
         d.sup.shutdown()
     }
 
+    /// A copied key: whoever comes second is refused, and the owner hears of it.
+    func testASecondComputerWithTheSameKeyIsTold() throws {
+        try on()
+        let m = try pair(port: try free())
+        let one = Daemon(linux, supervisor())
+        waitUntil(10, "connected") { !incoming.snapshot.connected.isEmpty }
+        XCTAssertEqual(incoming.snapshot.twice, [])
+        let two = Daemon(linux, supervisor())
+        waitUntil(10, "told") { !incoming.snapshot.twice.isEmpty }
+        XCTAssertEqual(incoming.snapshot.computers.first?.id, incoming.snapshot.twice.first)
+        XCTAssertTrue(incoming.activity.contains { $0.reason == "already-connected" && $0.kind == .loginRefused && $0.computer == "omarchy" })
+        try incoming.revoke(incoming.snapshot.twice.first!)
+        XCTAssertEqual(incoming.snapshot.twice, [])
+        one.sup.shutdown(); two.sup.shutdown()
+        _ = m
+    }
+
     /// Closing the dialog ends it: ssh is gone, and so is the new key.
     func testCancelWhileTheMacDecides() throws {
         try on()

@@ -47,6 +47,10 @@ final class OutputJoiner {
     private var exitCode: Int32?
     private var eof = false
     private var fired = false
+    /// The rest of a line that was too long is thrown away: what is at the
+    /// other end must not decide how much is kept.
+    private var skipping = false
+    static let longestLine = 65_536
     private let onLine: (String) -> Void
     private let onExit: (Int32) -> Void
 
@@ -62,7 +66,13 @@ final class OutputJoiner {
         while let i = buffer.firstIndex(where: { $0 == 0x0A || $0 == 0x0D }) {
             let line = buffer[buffer.startIndex..<i]
             buffer.removeSubrange(buffer.startIndex...i)
+            if skipping { skipping = false; continue }
             if !line.isEmpty { lines.append(String(decoding: line, as: UTF8.self)) }
+        }
+        if skipping { buffer = Data() } else if buffer.count > Self.longestLine {
+            lines.append(String(decoding: buffer.prefix(200), as: UTF8.self) + "…")
+            buffer = Data()
+            skipping = true
         }
         lock.unlock()
         lines.forEach(onLine)

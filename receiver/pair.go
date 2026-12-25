@@ -193,6 +193,7 @@ func (s *server) pair(conn *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-
 	case s.pairSlots <- struct{}{}:
 		defer func() { <-s.pairSlots }()
 	default:
+		drain(chans, reqs)
 		s.refused(event{Reason: "busy", From: from(conn), Fingerprint: fingerprint(key)})
 		return
 	}
@@ -208,6 +209,7 @@ func (s *server) pair(conn *ssh.ServerConn, chans <-chan ssh.NewChannel, reqs <-
 	go se.requests(reqs, s.lim.refusals)
 	ch := s.commandChannel(se, chans, func(c string) bool { return c == pairCommand })
 	if ch == nil {
+		drain(chans, nil)
 		s.refused(event{Reason: "no-token", From: from(conn), Fingerprint: fingerprint(key)})
 		return
 	}
@@ -317,6 +319,7 @@ func (s *server) commandChannel(se *session, chans <-chan ssh.NewChannel, known 
 				break
 			}
 		}
+		go ssh.DiscardRequests(reqs)
 		ch.Close()
 		return nil
 	}

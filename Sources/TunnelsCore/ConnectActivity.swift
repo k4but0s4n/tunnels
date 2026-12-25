@@ -25,13 +25,19 @@ public struct ConnectActivity: Codable, Equatable, Sendable {
     public var count = 1
 }
 
-/// The newest events, on disk. Refused logins, which a stranger can cause,
-/// have a share of their own so they can't push the rest out.
+/// The newest events, on disk. What another computer can cause as often as
+/// it likes has a share of its own, so it can't push out what you did.
 struct ConnectActivityLog {
-    /// What another computer can cause as often as it likes.
-    private static func isRefusal(_ k: ConnectActivity.Kind) -> Bool { k == .loginRefused || k == .portRefused }
+    private enum Share { case refusals, connections, others }
+    private static func share(_ k: ConnectActivity.Kind) -> Share {
+        switch k {
+        case .loginRefused, .portRefused: return .refusals
+        case .connected, .disconnected: return .connections
+        default: return .others
+        }
+    }
 
-    static let mostRefused = 50, mostOthers = 150
+    static let mostRefused = 50, mostConnections = 50, mostOthers = 150
     let url: URL
     private(set) var items: [ConnectActivity]
 
@@ -43,8 +49,8 @@ struct ConnectActivityLog {
     }
 
     mutating func add(_ a: ConnectActivity) {
-        let refused = Self.isRefusal(a.kind)
-        if refused, let i = items.lastIndex(where: {
+        let share = Self.share(a.kind)
+        if share == .refusals, let i = items.lastIndex(where: {
             $0.kind == a.kind && $0.computer == a.computer && $0.port == a.port && $0.reason == a.reason && $0.fingerprint == a.fingerprint && $0.from == a.from
         }), i >= items.count - 10 {
             var same = items.remove(at: i)
@@ -54,9 +60,9 @@ struct ConnectActivityLog {
             return
         }
         items.append(a)
-        let most = refused ? Self.mostRefused : Self.mostOthers
-        if items.filter({ Self.isRefusal($0.kind) == refused }).count > most,
-           let oldest = items.firstIndex(where: { Self.isRefusal($0.kind) == refused }) {
+        let most = share == .refusals ? Self.mostRefused : share == .connections ? Self.mostConnections : Self.mostOthers
+        if items.filter({ Self.share($0.kind) == share }).count > most,
+           let oldest = items.firstIndex(where: { Self.share($0.kind) == share }) {
             items.remove(at: oldest)
         }
     }

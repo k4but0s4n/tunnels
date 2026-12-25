@@ -198,6 +198,12 @@ private struct ComputerGroup: View {
                 IconMenu(glyph: .more, label: "More for \(computer.name)", size: 26) { ComputerActions(computer: computer) }
             }
             .lineLimit(1).padding(.horizontal, 4)
+            if model.now.twice.contains(computer.id) {
+                Text(Wording.loggedInTwice(computer.name)).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 13).padding(.vertical, 11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Tint.redBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
             VStack(spacing: 0) {
                 if list.isEmpty {
                     Text("It offers nothing yet. On \(computer.name): tunnels connect services --add NAME=PORT")
