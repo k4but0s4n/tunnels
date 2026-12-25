@@ -593,6 +593,27 @@ public final class TunnelManager {
         }
     }
 
+    /// One of the two logins that put a key on a server: with today's login,
+    /// to add the key, then with only the key, to see that it works. Never
+    /// over an open connection, and counted before it is handed out. What it
+    /// runs on the server is fixed here, not sent.
+    private func keyLogin(_ req: ControlRequest) -> ControlResponse {
+        guard let h = req.saved else { return ControlResponse(ok: false, message: "Say which server.") }
+        if let why = h.problem { return ControlResponse(ok: false, message: why) }
+        var command = "true"
+        if let k = req.publicKey {
+            guard let c = SSHKeys.installCommand(publicKey: k) else { return ControlResponse(ok: false, message: "That isn't one ssh public key.") }
+            command = c
+        }
+        let t = h.server
+        switch supervisor.singleLogin(for: t, command: command, saved: h) {
+        case .login(let args, _), .reuse(let args, _, _):
+            return ControlResponse(ok: true, arguments: args, login: true, logins: loginBudget(t))
+        case .refused(let why):
+            return ControlResponse(ok: false, message: why, logins: loginBudget(t))
+        }
+    }
+
     /// The bug-report text (see `Diagnostics`).
     public func diagnostics(showNames: Bool, now: Date = Date()) -> String {
         let snaps = tunnels.map { t -> Diagnostics.TunnelSnapshot in
@@ -646,6 +667,8 @@ public final class TunnelManager {
             }
         case "session":
             return session(req)
+        case "key-login":
+            return keyLogin(req)
         case "logins":
             guard let t = req.tunnel else { return ControlResponse(ok: false, message: "Say which server.") }
             return ControlResponse(ok: true, logins: loginBudget(t))

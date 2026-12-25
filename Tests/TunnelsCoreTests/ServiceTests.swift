@@ -141,6 +141,29 @@ final class ServiceTests: XCTestCase {
         XCTAssertFalse(manager.handle(ControlRequest(command: "session", tunnel: tunnel("Web"), reattach: "rm -rf")).ok, "only tmux and zellij")
     }
 
+    /// Putting a key on a server is two logins of the same count, and what
+    /// they run there isn't up to who asks.
+    func testInstallingAKeyIsTwoCountedLogins() throws {
+        policy(3)
+        try start([])
+        let h = SavedHost(host: "localhost", port: 2200, user: "me", identity: fake.makeKey())
+        let pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3mZr8b0bW2y1n5u6PZb6t1yJ8m0kR4j3cN2s7x9QwA new"
+        XCTAssertFalse(manager.handle(ControlRequest(command: "key-login", saved: h, publicKey: "rm -rf ~")).ok)
+        XCTAssertFalse(manager.handle(ControlRequest(command: "key-login", tunnel: h.server)).ok)
+        XCTAssertEqual(manager.handle(ControlRequest(command: "logins", tunnel: h.server)).logins?.used, 0, "a bad request costs nothing")
+        XCTAssertTrue(manager.handle(ControlRequest(command: "session", tunnel: h.server, saved: h)).ok)
+        let add = manager.handle(ControlRequest(command: "key-login", saved: h, publicKey: pub))
+        XCTAssertEqual(add.arguments?.last, SSHKeys.installCommand(publicKey: pub))
+        let a = try XCTUnwrap(add.arguments).joined(separator: " ")
+        for rule in ["-F none", "IdentitiesOnly=yes", "StrictHostKeyChecking=yes"] { XCTAssertTrue(a.contains(rule), "\(rule) in \(a)") }
+        let check = manager.handle(ControlRequest(command: "key-login", saved: h))
+        XCTAssertEqual(check.arguments?.last, "true")
+        XCTAssertEqual(check.logins?.used, 3, "with the session's")
+        let no = manager.handle(ControlRequest(command: "key-login", saved: h))
+        XCTAssertFalse(no.ok)
+        XCTAssertNil(no.arguments)
+    }
+
     func testTrustNeedsTheFingerprintThatWasShown() throws {
         try start([tunnel("Web", paused: true)])
         let r = manager.handle(ControlRequest(command: "trust", name: "Web", fingerprint: "SHA256:made-up"))

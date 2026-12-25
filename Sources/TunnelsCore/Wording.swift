@@ -217,6 +217,7 @@ extension Wording {
     static let thisComputer = "This Mac"
     /// Mid-sentence: "this Mac" / "this computer".
     public static let here = "this Mac"
+    static let passwordKept = "password in Keychain"
     /// Where a person types commands.
     public static let terminal = "Terminal"
     /// What to press to check a new server.
@@ -224,6 +225,7 @@ extension Wording {
     #else
     static let thisComputer = "This computer"
     public static let here = "this computer"
+    static let passwordKept = "password in the desktop keyring"
     public static let terminal = "a terminal"
     static func checkIdentity(_ t: Tunnel) -> String { "Run `tunnels trust \(shellQuote(t.name))` (or press i in tunnels ui)" }
     #endif

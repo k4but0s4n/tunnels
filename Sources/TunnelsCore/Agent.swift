@@ -137,6 +137,33 @@ public struct AgentPreset: Hashable, Sendable {
     }
 }
 
+/// An ssh agent that is on this computer, and what it holds now.
+public struct LocalAgent: Equatable, Sendable {
+    public var name: String
+    public var socket: String
+    /// The one ssh, and so Tunnels, asks about key files.
+    public var isDefault: Bool
+
+    /// Where the agents of a Linux desktop have their sockets. The one in
+    /// `$SSH_AUTH_SOCK` comes first; one socket is listed once.
+    public static func found(environment env: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory(),
+                             isSocket: (String) -> Bool = AgentList.isSocket) -> [LocalAgent] {
+        let run = env["XDG_RUNTIME_DIR"] ?? "/run/user/\(getuid())"
+        let known = [("GNOME Keyring", run + "/gcr/ssh"), ("GNOME Keyring", run + "/keyring/ssh"), ("1Password", home + "/.1password/agent.sock"),
+                     ("Bitwarden", home + "/.bitwarden-ssh-agent.sock"), ("GnuPG", run + "/gnupg/S.gpg-agent.ssh"),
+                     ("OpenSSH agent", run + "/ssh-agent.socket"), ("OpenSSH agent", run + "/openssh_agent"), ("yubikey-agent", run + "/yubikey-agent/yubikey-agent.sock")]
+        var out: [LocalAgent] = [], seen = Set<String>()
+        let own = env["SSH_AUTH_SOCK"] ?? ""
+        for (name, path) in [(known.first { $0.1 == own }?.0 ?? "OpenSSH agent", own)] + known where !path.isEmpty && isSocket(path) {
+            guard seen.insert(URL(fileURLWithPath: path).resolvingSymlinksInPath().path).inserted else { continue }
+            // GNOME's two sockets lead to the same keys.
+            if path != own, name == "GNOME Keyring", out.contains(where: { $0.name == name }) { continue }
+            out.append(LocalAgent(name: name, socket: path, isDefault: path == own))
+        }
+        return out
+    }
+}
+
 /// Reads which keys an agent offers. Only talks to the agent on this Mac;
 /// nothing goes to any server, and nothing is signed.
 public enum AgentList {

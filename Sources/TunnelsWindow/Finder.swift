@@ -103,6 +103,7 @@ enum Finder {
         if !q.isEmpty {
             all += [(.edit, "New tunnel from an ssh command", "paste", { pasteCommand() }), (.pause, "Pause all tunnels", "stop", { s.all("pause") }), (.play, "Resume all tunnels", "start", { s.all("resume") }),
                     (.menu, "Log and history", "", { showLog() }), (.server, "Add servers from ~/.ssh/config", "import", { showWelcome() }), (.code, "Snippets", "commands", { w.show(.snippets) }),
+                    (.key, "Keys", "ssh identities agent passphrase", { w.show(.keys) }), (.plus, "Generate a key", "ssh-keygen new", { generateKey() }), (.shield, "Known servers", "known_hosts identity fingerprint", { w.show(.known) }),
                     (.download, "Import tunnels", "", { importTunnels() }), (.up, "Export tunnels", "", { exportTunnels() }), (.keyboard, "Keyboard shortcuts", "keys", { showShortcuts() })]
         }
         return FindText.ranked(all, q, name: { $0.1 }, also: { [$0.2] }).prefix(4).map { g, title, _, f in Item(section: "Commands and settings", glyph: g, title: title, act: "Run") { _ in f() } }

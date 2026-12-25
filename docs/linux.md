@@ -200,6 +200,16 @@ terminal sessions need it, so it asks first when there are any.
   you can copy its output.
 - A host can log in with a password. It is kept in your desktop's keyring and
   counts as one try. Tunnels themselves still never use passwords.
+- **Keys** has the keys in `~/.ssh`, whether each can be used now, and the ssh
+  agents on this computer. **Generate key** makes one; `ssh-keygen` itself asks
+  for the passphrase, in a small terminal, and Tunnels doesn't keep it.
+  **Install on a server** takes two logins: one the way you log in now, to add
+  the key, and one with only the key, to see that it works. An **identity** is
+  a user name and its login, shared by several hosts.
+- **Known servers** has what is in `~/.ssh/known_hosts`. When a server's
+  identity changed, compare both fingerprints there. Tunnels never accepts the
+  new one for you: once you know why it changed, **Forget this server**, and the
+  next connection asks you to check it again.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
 

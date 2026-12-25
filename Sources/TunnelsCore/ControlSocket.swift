@@ -29,9 +29,12 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     /// For "session": the saved host, when the session is on one. Its server
     /// travels in `tunnel`.
     public var saved: SavedHost?
+    /// For "key-login": the public key to add to the server. Nil: only log in.
+    public var publicKey: String?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
                 port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
-                reattach: String? = nil, saved: SavedHost? = nil) {
+                reattach: String? = nil, saved: SavedHost? = nil, publicKey: String? = nil) {
+        self.publicKey = publicKey
         self.reattach = reattach
         self.saved = saved
         self.client = client

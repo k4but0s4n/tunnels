@@ -700,7 +700,7 @@ final class Sessions {
     // MARK: Look
 
     static func theme(_ h: SavedHost?) -> TerminalTheme { TerminalTheme.named(h?.theme ?? WindowSettings.shared.theme, dark: Style.shared.isDark) }
-    private func style(_ t: Term, _ h: SavedHost?) {
+    func style(_ t: Term, _ h: SavedHost?) {
         let s = WindowSettings.shared
         t.style(Self.theme(h), font: h?.font ?? s.font, size: TerminalFont.clamp(h?.fontSize ?? s.fontSize), controlH: h?.backspace == .controlH)
     }

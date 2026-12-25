@@ -4,7 +4,7 @@ import TunnelsCore
 
 /// Where the window is.
 enum Page: Equatable {
-    case tunnels, terminal, session(UUID), snippets, settings(SettingsTab)
+    case tunnels, terminal, session(UUID), keys, snippets, known, settings(SettingsTab)
 
     var isTerminal: Bool { switch self { case .terminal, .session: return true; default: return false } }
 }
@@ -73,7 +73,9 @@ final class MainWindow {
         case .tunnels: key = "tunnels"
         case .terminal: key = "terminal"
         case .session: key = "session"
+        case .keys: key = "keys"
         case .snippets: key = "snippets"
+        case .known: key = "known"
         case .settings: key = "settings"
         }
         if let p = pages[key] { return p }
@@ -82,7 +84,9 @@ final class MainWindow {
         case .tunnels: p = TunnelsPage()
         case .terminal: p = HostsPage()
         case .session: p = SessionPage()
+        case .keys: p = KeysPage()
         case .snippets: p = SnippetsPage()
+        case .known: p = KnownPage()
         case .settings: p = SettingsPane()
         }
         pages[key] = p
@@ -176,8 +180,10 @@ final class MainWindow {
             kids.append(nav(.terminal, "Terminal", rows.isEmpty ? "" : "\(sessions.count) open", .terminal, on: page == .terminal))
             if !rows.isEmpty { kids.append(sessionCard(rows)) }
             kids.append(css("group", text("Library")))
+            kids.append(nav(.key, "Keys", "", .keys, on: page == .keys))
             let n = SnippetStore().load().count
             kids.append(nav(.code, "Snippets", n == 0 ? "" : "\(n)", .snippets, on: page == .snippets))
+            kids.append(nav(.shield, "Known servers", "", .known, on: page == .known))
             kids.append(vspacer())
             if let v = Service.shared.update {
                 kids.append(pad(note(Wording.updateReady(v), .info, button("See it", nil, .link) { openLink(UpdateCheck.releasePage(v)) }), 0, 0, 8, 0))

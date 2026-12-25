@@ -27,6 +27,14 @@ Tunnels and how a release is made.
   download files and whole folders, also by dropping them, with progress, Stop
   and Try again, and rename, delete or make folders.
 
+- **Linux: Known servers**, a page with every server in `~/.ssh/known_hosts`,
+  its fingerprints, and what uses it. One whose identity changed says so, with
+  both fingerprints to compare. **Forget this server** takes one out.
+- **Linux: Keys**, a page with the keys in `~/.ssh` and whether each can be
+  used now, the ssh agents on this computer, and logins shared by several
+  hosts. Generate a key, add a passphrase, or put a key on a server: Tunnels
+  adds it, and checks that it works.
+
 ### Changed
 
 - **Linux**: `tunnels update` updates the window together with the service.
@@ -35,6 +43,10 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **Known servers** shows a server's name, not the comment on its line in
+  `known_hosts`, and finds the names of your servers when ssh scrambled them.
+- Installing a key on a server works when its `authorized_keys` doesn't end in
+  a new line, and when the account's shell is fish.
 - Uploading a file whose name is taken asks what to do: Replace, Keep both or
   Skip. It replaced the server's file without a word before. An upload that
   stops halfway no longer leaves half a file in its place.
