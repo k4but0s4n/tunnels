@@ -54,6 +54,7 @@ final class MainWindow {
         Sessions.shared.onChange.append { [self] in refresh() }
         Style.shared.onChange.append { [self] in gtk_widget_queue_draw(window) }
         MacLinks.shared.start()
+        Receive.shared.start()
         every(1) { [self] in if isShown { pane.tick() }; return true }
         every(3) { [self] in if isShown { Projects.shared.look() }; return true }
         rebuildSide()
@@ -172,7 +173,7 @@ final class MainWindow {
         }
         let sessions = Sessions.shared
         let rows = sessions.rows
-        let sig = "\(page) \(Service.shared.upLine) \(Service.shared.liveLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(MacLinks.shared.hint) \(Agents.shared.state.waiting.map(\.id))"
+        let sig = "\(page) \(Service.shared.upLine) \(Service.shared.liveLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(connectHint) \(Agents.shared.state.waiting.map(\.id))"
         guard sig != sideSignature else { return }
         sideSignature = sig
 
@@ -185,8 +186,8 @@ final class MainWindow {
             kids.append(nav(.tunnel, "Tunnels", Service.shared.upLine, .tunnels, on: page == .tunnels))
             kids.append(nav(.terminal, "Terminal", rows.isEmpty ? "" : "\(sessions.count) open", .terminal, on: page == .terminal))
             if !rows.isEmpty { kids.append(sessionCard(rows)) }
+            kids.append(nav(.laptop, "Connect", connectHint, .connect, on: page == .connect))
             kids.append(nav(.globe, "Shared links", Service.shared.liveLine, .shared, on: page == .shared))
-            kids.append(nav(.laptop, "Connect", MacLinks.shared.hint, .connect, on: page == .connect))
             kids.append(css("group", text("Library")))
             kids.append(nav(.key, "Keys", "", .keys, on: page == .keys))
             let n = SnippetStore().load().count
@@ -379,7 +380,7 @@ final class MainWindow {
     func opened(_ d: W) { dialogs.append(d) }
     func closed(_ d: W) {
         dialogs.removeAll { $0 == d }
-        if dialogs.isEmpty { pane.focus(); onMain { Agents.shared.look() } }
+        if dialogs.isEmpty { pane.focus(); onMain { Agents.shared.look(); Receive.shared.askIfNew() } }
     }
 }
 

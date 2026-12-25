@@ -30,6 +30,8 @@ public final class Incoming: @unchecked Sendable {
         /// Something the person has to know, such as settings that could not
         /// be read or saved.
         public var problem: String?
+
+        public init() {}
     }
 
     public enum Problem: Error, Equatable {
