@@ -29,6 +29,17 @@ public enum ExitReason: Equatable, Sendable {
         return true
     }
 
+    /// For the control socket: which of these it is, without its details.
+    public var word: String {
+        switch self {
+        case .loginRefused: return "refused"
+        case .hostKeyChanged: return "changed"
+        case .hostKeyUnknown: return "unknown"
+        case .localPortInUse, .remotePortBusy, .dropped: return "connected"
+        case .unreachable, .closedBeforeLogin, .other: return "unreachable"
+        }
+    }
+
     /// True when retrying cannot help without the person doing something.
     public var isFatal: Bool {
         switch self {

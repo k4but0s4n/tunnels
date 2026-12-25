@@ -441,6 +441,20 @@ public final class TunnelManager {
                                hostKeys: keys.map { HostKeyInfo(type: $0.shortType, fingerprint: $0.fingerprint) })
     }
 
+    /// The keys a server sends now, to show beside the ones known here. Only
+    /// to look at: nothing here can be trusted from it.
+    func seen(_ t: Tunnel) -> ControlResponse {
+        let server = ServerKey(host: t.host, port: t.port)
+        guard t.jump == nil else { return ControlResponse(ok: false, message: "It is behind a jump host, so it can't be read from here.") }
+        if let wait = supervisor.reserveConnection(to: [server]) {
+            return ControlResponse(ok: false, message: "Not asking now: " + Wording.loginLimitWait(wait, now: Date(), servers: [server],
+                                                                                            limit: supervisor.loginLimit(for: server)))
+        }
+        let keys = HostKeys.scan(host: server.host, port: server.port)
+        guard !keys.isEmpty else { return ControlResponse(ok: false, message: "\(server.description) did not answer with a key.") }
+        return ControlResponse(ok: true, hostKeys: keys.map { HostKeyInfo(type: $0.shortType, fingerprint: $0.fingerprint) })
+    }
+
     func trust(_ t: Tunnel, fingerprint: String) -> ControlResponse {
         guard let server = Self.unknownServer(of: t) else {
             return ControlResponse(ok: false, message: "\(Wording.thisComputer) already knows the servers \(t.name) uses.")
@@ -468,7 +482,11 @@ public final class TunnelManager {
         supervisor.test(t) { box.outcome = $0; done.signal() }
         _ = done.wait(timeout: .now() + 45)
         guard let o = box.outcome else { return ControlResponse(ok: false, message: "The test did not finish.") }
-        return ControlResponse(ok: o.ok, message: o.message)
+        var r = ControlResponse(ok: o.ok, message: o.message, logins: loginBudget(t))
+        r.stage = o.stage.rawValue
+        r.reason = o.reason?.word
+        r.output = o.lines
+        return r
     }
 
     /// "What's on this server?" Blocks for at most 45 s.
@@ -544,7 +562,35 @@ public final class TunnelManager {
         let state = info?.state ?? (t.paused ? .paused : .connecting)
         return TunnelDetails(tunnel: t, state: state, lastProblem: info?.lastProblem, log: info?.log ?? [],
                              events: info?.events ?? [], service: state.isUp ? serviceStatus?(t.id) : nil,
-                             command: supervisor.builder.commandLine(for: t))
+                             command: supervisor.builder.commandLine(for: t), pid: info?.pid, logins: loginBudget(t))
+    }
+
+    private func loginBudget(_ t: Tunnel) -> LoginBudget {
+        let b = supervisor.loginBudget(for: ServerKey(host: t.host, port: t.port))
+        return LoginBudget(used: b.used, limit: b.limit, freesAt: b.freesAt)
+    }
+
+    /// A session of the Linux app's terminal. The app runs ssh itself, but
+    /// only with what this answers: here is the one count of logins that
+    /// tunnels and sessions share, and a login is recorded before it is
+    /// handed out.
+    private func session(_ req: ControlRequest) -> ControlResponse {
+        guard let server = req.tunnel else { return ControlResponse(ok: false, message: "Say which server.") }
+        guard let reattach = Reattach(rawValue: req.reattach ?? "off") else {
+            return ControlResponse(ok: false, message: "Reattach to tmux or zellij, or leave it out.")
+        }
+        if let why = req.saved?.problem { return ControlResponse(ok: false, message: why) }
+        // The saved host decides where it goes, not what was sent beside it.
+        let t = req.saved?.server ?? server
+        switch supervisor.terminalPlan(for: t, command: reattach.command, saved: req.saved) {
+        case .reuse(let args, let via, let cp):
+            return ControlResponse(ok: true, message: reattach.note + "over " + via, arguments: args, controlPath: cp, login: false, logins: loginBudget(t))
+        case .login(let args, let cp):
+            return ControlResponse(ok: true, message: reattach.note + "one login (" + Wording.countsToward(supervisor.loginLimit(for: t)) + ")",
+                                   arguments: args, controlPath: cp, login: true, logins: loginBudget(t))
+        case .refused(let why):
+            return ControlResponse(ok: false, message: why, logins: loginBudget(t))
+        }
     }
 
     /// The bug-report text (see `Diagnostics`).
@@ -598,13 +644,23 @@ public final class TunnelManager {
             case .refused(let why):
                 return ControlResponse(ok: false, message: why)
             }
-        case "scan", "trust", "test":
-            guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
+        case "session":
+            return session(req)
+        case "logins":
+            guard let t = req.tunnel else { return ControlResponse(ok: false, message: "Say which server.") }
+            return ControlResponse(ok: true, logins: loginBudget(t))
+        case "scan", "trust", "test", "seen":
+            // `tunnel`: one that isn't saved yet (the app's editor), or a
+            // terminal host's server.
             let t: Tunnel
-            do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            if let sent = req.tunnel { t = sent } else {
+                guard let name = req.name else { return ControlResponse(ok: false, message: "Say which tunnel.") }
+                do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+            }
             switch req.command {
             case "scan": return scan(t)
             case "test": return test(t)
+            case "seen": return seen(t)
             default:
                 guard let fp = req.fingerprint else { return ControlResponse(ok: false, message: "Say which fingerprint you checked.") }
                 return trust(t, fingerprint: fp)

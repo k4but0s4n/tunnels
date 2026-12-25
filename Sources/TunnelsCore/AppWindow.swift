@@ -238,7 +238,7 @@ extension Wording {
         case .dynamic:
             s = end(f, of: t) + " → " + shortHost(t.host)
         case .local, .remote:
-            let far = !isLoopbackHost(f.targetHost) ? shortHost(f.targetHost) : f.kind == .local ? shortHost(t.host) : "this Mac"
+            let far = !isLoopbackHost(f.targetHost) ? shortHost(f.targetHost) : f.kind == .local ? shortHost(t.host) : here
             s = end(f, of: t) + " → " + far + (f.targetPort == f.listenPort ? "" : ":\(f.targetPort)")
         }
         if t.forwards.count > 1 { s += ", \(t.forwards.count - 1) more" }

@@ -1,0 +1,65 @@
+import CTunnelsGTK
+import Foundation
+import TunnelsCore
+
+// ssh asks for a terminal host's password by running this program with the
+// question. It answers from the desktop's keyring, and only that question.
+if let account = ProcessInfo.processInfo.environment[SSHCommandBuilder.askpassAccountVariable] {
+    Askpass.answer(account: account, prompt: CommandLine.arguments.dropFirst().first ?? "")
+}
+
+let arguments = Array(CommandLine.arguments.dropFirst())
+if arguments.contains("--version") { print("Tunnels \(TunnelsVersion.string)"); exit(0) }
+if arguments.contains("--help") || arguments.contains("-h") {
+    print("""
+    tunnels-app            opens the window
+    tunnels-app NAME       opens the window on that tunnel
+    tunnels-app --settings opens Settings
+    """)
+    exit(0)
+}
+
+signal(SIGPIPE, SIG_IGN)
+gtk_window_set_default_icon_name("io.github.k4but0s4n.Tunnels")
+g_set_prgname("io.github.k4but0s4n.Tunnels")
+g_set_application_name("Tunnels")
+
+let gtkApp = UnsafeMutableRawPointer(adw_application_new("io.github.k4but0s4n.Tunnels", G_APPLICATION_HANDLES_COMMAND_LINE)!)
+let theApp = gtkApp.assumingMemoryBound(to: GApplication.self)
+
+/// A second start only shows the window that is there, at what was asked.
+let commandLine: @convention(c) (gpointer?, UnsafeMutablePointer<GApplicationCommandLine>?, gpointer?) -> gint = { _, cl, _ in
+    var n: gint = 0
+    let v = g_application_command_line_get_arguments(cl, &n)
+    var words: [String] = []
+    for i in 0..<Int(n) { if let s = v?[i] { words.append(String(cString: s)) } }
+    g_strfreev(v)
+    openApp(words.dropFirst().first)
+    return 0
+}
+g_signal_connect_data(gtkApp, "command-line", unsafeBitCast(commandLine, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+
+let showAction: @convention(c) (gpointer?, OpaquePointer?, gpointer?) -> Void = { _, v, _ in openApp(tg_variant_string(v).map { String(cString: $0) }) }
+tg_action(theApp, "show", 1, unsafeBitCast(showAction, to: GCallback.self))
+
+func openApp(_ what: String?) {
+    let w = MainWindow.shared
+    if w.window == nil {
+        Style.shared.start()
+        Service.shared.start()
+        w.build(gtkApp.assumingMemoryBound(to: GtkApplication.self))
+    } else { w.present() }
+    guard let what, !what.isEmpty else { return }
+    if what == "--settings" { return w.show(.settings(.general)) }
+    if what.hasPrefix("session:"), let id = UUID(uuidString: String(what.dropFirst(8))) { return Sessions.shared.reveal(id) }
+    func find(_ tries: Int) {
+        let s = Service.shared
+        if let t = s.list.first(where: { $0.id.uuidString == what || $0.name.lowercased() == what.lowercased() }) {
+            w.show(.tunnels)
+            TunnelsPage.current?.pick(t.id)
+        } else if tries > 0 { after(0.3) { find(tries - 1) } } else { w.toast("No tunnel is called “\(what)”.") }
+    }
+    find(6)
+}
+
+exit(g_application_run(theApp, CommandLine.argc, CommandLine.unsafeArgv))
