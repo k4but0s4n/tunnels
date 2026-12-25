@@ -43,6 +43,11 @@ type limits struct {
 	// answer included.
 	pairAtOnce int
 	pairAtMost time.Duration
+	// Connections through one computer's ports, and through all of them.
+	streams, allStreams int
+	// How long the other computer may take to reach its service, and how
+	// long the first test waits for the service to speak.
+	openTime, greetingTime time.Duration
 }
 
 var standardLimits = limits{
@@ -52,6 +57,7 @@ var standardLimits = limits{
 	refusals: 100, refusedEvery: time.Second,
 	inviteAtMost: 10 * time.Minute, tokenTries: 5,
 	pairAtOnce: 4, pairAtMost: 10 * time.Minute,
+	streams: 32, allStreams: 128, openTime: 15 * time.Second, greetingTime: 3 * time.Second,
 }
 
 // The account name of an approved computer. The only other one is pairUser.
@@ -66,9 +72,11 @@ type server struct {
 	slots    chan struct{}
 	// Logins as "pair".
 	pairSlots chan struct{}
+	// Connections through the opened ports.
+	streams chan struct{}
 
 	mu       sync.Mutex
-	devices  map[string]string // public key (wire form) to device id
+	devices  map[string]device // by public key (wire form)
 	sessions map[string]*session
 	// Every open connection, logged in or not.
 	conns    map[net.Conn]struct{}
@@ -88,13 +96,15 @@ type session struct {
 	device string
 	key    string
 	conn   *ssh.ServerConn
+	ports  *forwards     // nil for a computer that pairs
+	gone   chan struct{} // closed when its ports are closed too
 
 	mu     sync.Mutex
 	probe  chan struct{} // closed when the question in flight is answered
 	reason string
 }
 
-func newServer(seed secret, devices map[string]string, lim limits, report *reporter) (*server, error) {
+func newServer(seed secret, devices map[string]device, lim limits, report *reporter) (*server, error) {
 	if len(seed) != ed25519.SeedSize {
 		return nil, errors.New("the identity is not an Ed25519 seed")
 	}
@@ -106,6 +116,7 @@ func newServer(seed secret, devices map[string]string, lim limits, report *repor
 		lim: lim, report: report, devices: devices, public: signer.PublicKey(),
 		slots:     make(chan struct{}, lim.waiting),
 		pairSlots: make(chan struct{}, lim.pairAtOnce),
+		streams:   make(chan struct{}, lim.allStreams),
 		sessions:  map[string]*session{}, conns: map[net.Conn]struct{}{},
 		quit: make(chan struct{}),
 	}
@@ -248,7 +259,9 @@ func (s *server) handle(c net.Conn) {
 	se.requests(reqs, s.lim.refusals)
 	close(done)
 	conn.Close()
+	se.ports.end()
 	s.leave(se)
+	close(se.gone)
 }
 
 // login does the key exchange and the login, within the time limit.
@@ -311,10 +324,16 @@ func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 			return nil, "already-connected"
 		}
 		old.end("replaced")
+		// Its ports have to be free for the new one.
+		select {
+		case <-old.gone:
+		case <-time.After(s.lim.takeover):
+			return nil, "already-connected"
+		}
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	device, known := s.devices[key]
+	d, known := s.devices[key]
 	if !known || s.stopped {
 		return nil, "unknown-key"
 	}
@@ -323,9 +342,10 @@ func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 		return nil, "already-connected"
 	}
 	s.last++
-	se := &session{number: s.last, device: device, key: key, conn: conn}
+	se := &session{number: s.last, device: d.id, key: key, conn: conn, gone: make(chan struct{})}
+	se.ports = newForwards(s, se)
 	s.sessions[key] = se
-	s.report.send(event{Event: "connected", Device: device, Session: se.number, From: from(conn)})
+	s.report.send(event{Event: "connected", Device: d.id, Session: se.number, From: from(conn)})
 	return se, ""
 }
 
@@ -339,20 +359,32 @@ func (s *server) leave(se *session) {
 }
 
 // setDevices replaces the list. A session whose key is no longer on it ends
-// at once.
-func (s *server) setDevices(devices map[string]string) {
+// at once, and so does a port that is no longer approved.
+func (s *server) setDevices(devices map[string]device) {
 	s.mu.Lock()
 	s.devices = devices
-	var gone []*session
+	var gone, stay []*session
 	for key, se := range s.sessions {
-		if devices[key] != se.device {
+		if devices[key].id != se.device {
 			gone = append(gone, se)
+		} else {
+			stay = append(stay, se)
 		}
 	}
 	s.mu.Unlock()
 	for _, se := range gone {
 		se.end("revoked")
 	}
+	for _, se := range stay {
+		se.ports.keep(devices[se.key].ports)
+	}
+}
+
+// approved says whether the owner approved this port for this key.
+func (s *server) approved(key string, port uint16) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.stopped && s.devices[key].ports[port]
 }
 
 // close stops listening, ends every connection and waits for them.
@@ -457,13 +489,17 @@ func (se *session) watch(lim limits, done <-chan struct{}) {
 }
 
 // requests answers what the other side asks for until the connection ends.
-// Nothing is granted here: there is no shell, command, file or port.
+// Only an approved port is ever granted: there is no shell, command or file.
 func (se *session) requests(reqs <-chan *ssh.Request, most int) {
 	n := 0
 	for r := range reqs {
 		alive := r.Type == "keepalive@openssh.com"
+		ok := false
+		if se.ports != nil && (r.Type == "tcpip-forward" || r.Type == "cancel-tcpip-forward") {
+			ok = se.ports.request(r)
+		}
 		if r.WantReply {
-			r.Reply(false, nil)
+			r.Reply(ok, nil)
 		}
 		if n++; !alive && n > most {
 			se.end("too-many-requests")

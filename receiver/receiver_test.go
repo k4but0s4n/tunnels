@@ -29,6 +29,7 @@ func quick() limits {
 	l.loginTime, l.slowDown = time.Second, 300*time.Millisecond
 	l.aliveEvery, l.takeover = 200*time.Millisecond, 300*time.Millisecond
 	l.refusedEvery = 0
+	l.openTime, l.greetingTime = time.Second, 300*time.Millisecond
 	return l
 }
 
@@ -293,7 +294,7 @@ func TestEndlessRequestsEndTheSession(t *testing.T) {
 			break
 		}
 	}
-	if e := a.next("disconnected"); e.Reason != "too-many-requests" {
+	if e := a.until("disconnected"); e.Reason != "too-many-requests" {
 		t.Fatalf("%+v", e)
 	}
 }
@@ -715,7 +716,7 @@ func FuzzCommand(f *testing.F) {
 // Broken input before login must never stop the receiver.
 func FuzzHandshake(f *testing.F) {
 	f.Add([]byte("SSH-2.0-OpenSSH_10.2\r\n\x00\x00\x00\x0c\x0a\x14"))
-	s, err := newServer(newSeed(), map[string]string{}, quick(), newReporter(io.Discard))
+	s, err := newServer(newSeed(), map[string]device{}, quick(), newReporter(io.Discard))
 	if err != nil {
 		f.Fatal(err)
 	}
@@ -762,4 +763,21 @@ func TestAKilledAppLeavesNothingBehind(t *testing.T) {
 	} else {
 		l.Close()
 	}
+}
+
+func writeFile(t *testing.T, path, text string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func writeKey(t *testing.T, dir string, k ed25519.PrivateKey) string {
+	t.Helper()
+	b, err := ssh.MarshalPrivateKey(k, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, dir+"/key", string(pem.EncodeToMemory(b)))
+	return dir + "/key"
 }

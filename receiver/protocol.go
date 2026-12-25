@@ -75,6 +75,14 @@ type command struct {
 type deviceEntry struct {
 	ID  string `json:"id"`
 	Key string `json:"key"`
+	// The ports on 127.0.0.1 that the owner approved for it.
+	Ports []int `json:"ports,omitempty"`
+}
+
+// device is a computer that may connect.
+type device struct {
+	id    string
+	ports map[uint16]bool
 }
 
 // readCommand reads one line. An unknown field or command is an error: a
@@ -122,11 +130,11 @@ func parseListen(s string, everyNetwork bool) (netip.AddrPort, error) {
 
 // parseDevices turns the app's list into keys to accept. The map's key is the
 // public key's wire form.
-func parseDevices(list []deviceEntry) (map[string]string, error) {
+func parseDevices(list []deviceEntry) (map[string]device, error) {
 	if len(list) > maxDevices {
 		return nil, errors.New("too many devices")
 	}
-	keys, ids := map[string]string{}, map[string]bool{}
+	keys, ids, taken := map[string]device{}, map[string]bool{}, map[int]bool{}
 	for _, d := range list {
 		if d.ID == "" || len(d.ID) > 64 {
 			return nil, errors.New("a device has no usable id")
@@ -136,10 +144,20 @@ func parseDevices(list []deviceEntry) (map[string]string, error) {
 			return nil, errors.New("a device's key is not one Ed25519 public key")
 		}
 		wire := string(k.Marshal())
-		if keys[wire] != "" || ids[d.ID] {
+		if keys[wire].id != "" || ids[d.ID] {
 			return nil, errors.New("a device is listed twice")
 		}
-		keys[wire], ids[d.ID] = d.ID, true
+		if len(d.Ports) > maxServices {
+			return nil, errors.New("too many ports")
+		}
+		ports := map[uint16]bool{}
+		for _, p := range d.Ports {
+			if p < 1024 || p > 65535 || taken[p] {
+				return nil, errors.New("a port is wrong or listed twice")
+			}
+			taken[p], ports[uint16(p)] = true, true
+		}
+		keys[wire], ids[d.ID] = device{d.ID, ports}, true
 	}
 	return keys, nil
 }
@@ -161,6 +179,11 @@ type event struct {
 	Reason      string `json:"reason,omitempty"`
 	// refused: how many like it were left out since the last one
 	Skipped int `json:"skipped,omitempty"`
+	// service: open, available, unreachable, closed or refused, and "ssh"
+	// when that is what answered
+	Port   uint16 `json:"port,omitempty"`
+	State  string `json:"state,omitempty"`
+	Speaks string `json:"speaks,omitempty"`
 	// pairing, paired and pairing-ended
 	Request  uint64    `json:"request,omitempty"`
 	Key      string    `json:"key,omitempty"`

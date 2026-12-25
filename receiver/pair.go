@@ -145,7 +145,7 @@ func (s *server) decide(number uint64, a answer) error {
 	if p == nil || p.number != number {
 		return nil // it stopped waiting, and the app has been told
 	}
-	if a.approve && s.devices[p.key] == "" {
+	if a.approve && s.devices[p.key].id == "" {
 		return errors.New("approved a key that is not on the list")
 	}
 	if !a.approve {
@@ -162,7 +162,7 @@ func (s *server) decide(number uint64, a answer) error {
 // mayPair says whether a login as "pair" is open to this key now. It needs
 // the lock.
 func (s *server) mayPair(key string) bool {
-	return s.invited != nil && time.Now().Before(s.invited.until) && s.devices[key] == ""
+	return s.invited != nil && time.Now().Before(s.invited.until) && s.devices[key].id == ""
 }
 
 // redeem checks the token. The right one closes the invitation at once, so it
