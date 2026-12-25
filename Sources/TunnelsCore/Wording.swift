@@ -451,7 +451,7 @@ extension Wording {
         return f.string(from: d)
     }
 
-    static func transfersTitle(_ l: [Transfer]) -> String {
+    public static func transfersTitle(_ l: [Transfer]) -> String {
         let bad = l.filter(\.hasFailed)
         guard !bad.isEmpty else { return "Transfers" }
         let what = bad.allSatisfy { $0.direction == .up } ? "upload" : bad.allSatisfy { $0.direction == .down } ? "download" : "transfer"

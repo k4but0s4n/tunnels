@@ -358,7 +358,7 @@ private struct FilesPanel: View {
                 Spacer(minLength: 0)
             }
         } else {
-            if !files.transfers.isEmpty { TransferList(files: files) }
+            if !files.transfers.isEmpty { TransferList(all: files.transfers, connected: files.isConnected, files: files) }
             if let f = files.selectedFile, files.isConnected {
                 bar {
                     Text(f.name).font(.system(size: 13, weight: .semibold)).lineLimit(1).truncationMode(.middle).help(f.name)
@@ -509,37 +509,42 @@ private struct DropOnFolder: ViewModifier {
 
 // MARK: - Uploads and downloads
 
+/// `files` is only for what the buttons do. What shows comes as values: a
+/// view whose only input is the same object isn't drawn again.
 private struct TransferList: View {
+    let all: [Transfer]
+    let connected: Bool
     let files: FileSession
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
             HStack {
-                Text(files.transfersTitle).font(.system(size: 12.5, weight: .semibold))
+                Text(Wording.transfersTitle(all)).font(.system(size: 12.5, weight: .semibold))
                 Spacer()
-                if files.transfers.contains(where: \.isOver) {
+                if all.contains(where: \.isOver) {
                     Button("Clear finished") { files.clearFinished() }.buttonStyle(.pill(.ghost, 26, padding: 10))
                 }
             }
             .frame(minHeight: 26)
-            let rows = VStack(spacing: 9) { ForEach(files.transfers) { TransferRow(t: $0, files: files) } }
+            let rows = VStack(spacing: 9) { ForEach(all) { TransferRow(t: $0, connected: connected, files: files) } }
             ViewThatFits(in: .vertical) {
                 rows
                 ScrollView { rows }
             }
             .frame(maxHeight: 216)
-            .fixedSize(horizontal: false, vertical: files.transfers.count < 5)
+            .fixedSize(horizontal: false, vertical: all.count < 5)
         }
         .padding(EdgeInsets(top: 11, leading: 14, bottom: 13, trailing: 14))
         .background(Tint.window)
         .overlay(alignment: .top) { Rule() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(files.transfersTitle)
+        .accessibilityLabel(Wording.transfersTitle(all))
     }
 }
 
 private struct TransferRow: View {
     let t: Transfer
+    let connected: Bool
     let files: FileSession
 
     private var look: (glyph: Glyph, color: Color, words: String, share: Double?) {
@@ -576,7 +581,7 @@ private struct TransferRow: View {
                     Button { files.stop(t.id) } label: { Icon(.close, 13) }.buttonStyle(.round(.ghost, 26))
                         .help("Stop \(t.name)").accessibilityLabel("Stop \(t.name)")
                 } else if t.canRetry {
-                    Button("Try again") { files.retry(t.id) }.buttonStyle(.pill(.soft, 26, padding: 10)).disabled(!files.isConnected)
+                    Button("Try again") { files.retry(t.id) }.buttonStyle(.pill(.soft, 26, padding: 10)).disabled(!connected)
                 } else if let u = t.local {
                     Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([u]) }.buttonStyle(.pill(.soft, 26, padding: 10))
                 }
