@@ -57,7 +57,23 @@ public enum Spawn {
         var cenv = env.map { strdup("\($0.key)=\($0.value)") } + [nil]
         defer { cargs.forEach { free($0) }; cenv.forEach { free($0) } }
         var pid: pid_t = 0
-        guard posix_spawn(&pid, path, &actions, nil, &cargs, &cenv) == 0 else { return nil }
+        // A thread of a Mac's dispatch queue has its signals blocked, and what it
+        // starts would have too: SIGTERM would never stop it.
+        #if os(Linux)
+        var attr = posix_spawnattr_t()
+        #else
+        var attr: posix_spawnattr_t?
+        #endif
+        posix_spawnattr_init(&attr)
+        defer { posix_spawnattr_destroy(&attr) }
+        var none = sigset_t(), usual = sigset_t()
+        sigemptyset(&none)
+        sigemptyset(&usual)
+        for s in [SIGTERM, SIGINT, SIGHUP, SIGPIPE] { sigaddset(&usual, s) }
+        posix_spawnattr_setsigmask(&attr, &none)
+        posix_spawnattr_setsigdefault(&attr, &usual)
+        posix_spawnattr_setflags(&attr, Int16(POSIX_SPAWN_SETSIGMASK | POSIX_SPAWN_SETSIGDEF))
+        guard posix_spawn(&pid, path, &actions, &attr, &cargs, &cenv) == 0 else { return nil }
         return pid
     }
 

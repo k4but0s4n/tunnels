@@ -396,6 +396,21 @@ final class FileSessionTests: XCTestCase {
         XCTAssertTrue(session.transfers.isEmpty)
     }
 
+    /// Started from a thread with its signals blocked, as a Mac's dispatch
+    /// queues have them.
+    func testStopWithSignalsBlocked() {
+        let ended = expectation(description: "ended")
+        Thread.detachNewThread {
+            var all = sigset_t()
+            sigfillset(&all)
+            pthread_sigmask(SIG_BLOCK, &all, nil)
+            let r = Spawn.start("/bin/sleep", ["20"])
+            r?.stop()
+            if r?.wait(5) == true { ended.fulfill() }
+        }
+        wait(for: [ended], timeout: 8)
+    }
+
     func testNotAllowed() throws {
         guard getuid() != 0 else { throw XCTSkip("root may write anywhere") }
         chmod(remote.path, 0o555)
