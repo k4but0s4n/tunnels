@@ -280,7 +280,7 @@ final class RealSSHDTests: XCTestCase {
         waitUntil(5, "socket gone") { !FileManager.default.fileExists(atPath: SSHCommandBuilder(controlDirectory: cm).controlPath(for: t)!) }
 
         // A tab that logs in itself shares its connection with the next tab.
-        guard case .login(let first, let master?) = s.terminalPlan(for: paused, command: "sleep 4") else { return XCTFail() }
+        guard case .login(let first, let master?) = s.terminalPlan(for: paused, command: "sleep 8") else { return XCTFail() }
         let tab = Process()
         tab.executableURL = URL(fileURLWithPath: "/usr/bin/ssh")
         tab.arguments = first
@@ -303,6 +303,17 @@ final class RealSSHDTests: XCTestCase {
         try "ls -la /etc\n".write(toFile: batch, atomically: true, encoding: .utf8)
         let listing = try XCTUnwrap(Spawn.run("/usr/bin/sftp", SSHCommandBuilder(controlDirectory: cm).sftpArguments(for: paused, over: master, batchFile: batch)))
         XCTAssertTrue(RemoteFiles.parseListing(listing.stdout).contains { $0.name == "passwd" }, listing.stdout)
+        let files = RemoteFiles(tunnel: paused, controlPath: master, builder: SSHCommandBuilder(controlDirectory: cm))
+        let mine = dir.appendingPathComponent("é [1].txt"), place = dir.appendingPathComponent("on server").path
+        try FileManager.default.createDirectory(atPath: place, withIntermediateDirectories: true)
+        try "one".write(to: mine, atomically: true, encoding: .utf8)
+        guard case .success = files.upload(mine, to: place + "/é [1].txt", replacing: false) else { return XCTFail("a new file") }
+        try "two".write(to: mine, atomically: true, encoding: .utf8)
+        guard case .failure(.exists) = files.upload(mine, to: place + "/é [1].txt", replacing: false) else { return XCTFail("a file that is there") }
+        XCTAssertEqual(try String(contentsOfFile: place + "/é [1].txt", encoding: .utf8), "one")
+        guard case .success = files.upload(mine, to: place + "/é [1].txt", replacing: true) else { return XCTFail("replacing it") }
+        XCTAssertEqual(try String(contentsOfFile: place + "/é [1].txt", encoding: .utf8), "two")
+        XCTAssertEqual(try files.list(place).get().map(\.name), ["é [1].txt"])
         XCTAssertEqual(s.loginAttempts(for: server), 2)
 
         tab.waitUntilExit()

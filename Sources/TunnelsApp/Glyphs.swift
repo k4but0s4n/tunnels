@@ -7,7 +7,8 @@ import SwiftUI
 enum Glyph: String {
     case tunnel, terminal, share, files, host, key, snippets, shield, gear, sliders, plus, search, funnel, check, retry, pause, warning, open, copy,
          split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, log, edit, enter, play, more,
-         lock, clock, offline, bolt, qr, trash, download, grip
+         lock, clock, offline, bolt, qr, trash, download, grip,
+         file, upload, newFolder, up, here
 
     private var shapes: String {
         switch self {
@@ -54,6 +55,11 @@ enum Glyph: String {
         case .bolt: return #"<path d="M13 3 5 13.500h6L10.500 21 19 10h-6.500z"/>"#
         case .qr: return #"<rect x="4" y="4" width="6" height="6" rx="1"/><rect x="14" y="4" width="6" height="6" rx="1"/><rect x="4" y="14" width="6" height="6" rx="1"/><path d="M14 14h2v2M20 14v.01M20 18v2h-4M14 20v.01"/>"#
         case .trash: return #"<path d="M5 7h14M10 7V5h4v2M7 7l1 13h8l1-13"/>"#
+        case .file: return #"<path d="M6 3h8l4 4v14H6z"/><path d="M14 3v4h4"/>"#
+        case .upload: return #"<path d="M12 16V5M7 9l5-5 5 5M5 20h14"/>"#
+        case .newFolder: return #"<path d="M21 11V9a2 2 0 0 0-2-2h-8L9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14v6M15 17h6"/>"#
+        case .up: return #"<path d="M12 19V5M6 11l6-6 6 6"/>"#
+        case .here: return #"<path d="M4 5v9a2 2 0 0 0 2 2h13M15 12l4 4-4 4"/>"#
         case .grip: return #"<path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/>"#
         case .download: return #"<path d="M12 4v11"/><path d="m7.500 11 4.500 4.500 4.500-4.500"/><path d="M5 20h14"/>"#
         }

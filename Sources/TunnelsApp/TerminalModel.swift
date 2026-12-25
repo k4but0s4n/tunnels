@@ -43,8 +43,6 @@ final class TerminalTab: ObservableObject, Identifiable {
     var connectedAt: Date?
     /// ssh has put its terminal in raw mode, as it does while a shell runs.
     var wasRaw = false
-    /// Opened from a Files button: show Files once connected.
-    var filesWhenConnected = false
 
     init(host: HostList.Host) { self.host = host }
 
@@ -86,8 +84,8 @@ final class TerminalModel: ObservableObject {
     /// The layouts in a window of their own instead of the main one.
     @Published private(set) var ownWindows: Set<UUID> = []
     @Published var snippets: [Snippet] = SnippetStore().load()
-    /// The session whose files the Files page shows.
-    @Published var filesFor: UUID?
+    /// The sessions whose files show beside them, one in each view.
+    @Published private(set) var filesOpen: Set<UUID> = []
     private var filesModels: [UUID: FilesModel] = [:]
     @AppStorage("terminalReattach") var reattach: Reattach = UserDefaults.standard.bool(forKey: "terminalTmux") ? .tmux : .off
 
@@ -177,6 +175,7 @@ final class TerminalModel: ObservableObject {
             }
         }
         tab.phase = .ended(code)
+        filesModels[tab.id]?.session.ended()
         checkTyping()
         tab.wasRaw = false
         tab.watch.ended()
@@ -217,10 +216,9 @@ final class TerminalModel: ObservableObject {
         fresh.fromSplit = tab.fromSplit
         fresh.everConnected = tab.everConnected
         fresh.tries = byHand ? 0 : tab.tries + 1
-        fresh.filesWhenConnected = tab.filesWhenConnected
-        filesModels[tab.id]?.stopWatching()
-        filesModels[tab.id] = nil
-        if filesFor == tab.id { filesFor = fresh.id }
+        // Its files stay, with what didn't finish and what is being edited.
+        if let m = filesModels.removeValue(forKey: tab.id) { m.move(to: fresh); filesModels[fresh.id] = m }
+        if filesOpen.remove(tab.id) != nil { filesOpen.insert(fresh.id) }
         waiting.removeAll { $0 == tab.id }
         for (k, v) in leading where v == tab.id { leading[k] = fresh.id }
         tabs[i] = fresh
@@ -252,10 +250,9 @@ final class TerminalModel: ObservableObject {
 
     /// Opens a new session on `host`: on its own, or beside the current one.
     @discardableResult
-    func open(_ host: HostList.Host, split: Bool = false, files: Bool = false) -> TerminalTab {
+    func open(_ host: HostList.Host, split: Bool = false) -> TerminalTab {
         recents.add(host.id)
         let tab = TerminalTab(host: host)
-        tab.filesWhenConnected = files
         tabs.append(tab)
         if split, let now = current, !isInOwnWindow(now) {
             if !show(tab, beside: now) { layouts.append(PaneLayout(tab.id)) }
@@ -378,21 +375,44 @@ final class TerminalModel: ObservableObject {
 
     // MARK: Files
 
-    /// The files of a connected session, kept while it is open so a file
-    /// being edited still saves back after you look at another page.
-    func files(_ tab: TerminalTab) -> FilesModel? {
+    /// The session's files, kept while it is open: a file being edited still
+    /// saves back, and an upload goes on, when the panel is closed.
+    func files(_ tab: TerminalTab) -> FilesModel {
         if let m = filesModels[tab.id] { return m }
-        guard tab.phase == .connected, let m = FilesModel(tab: tab) else { return nil }
+        let m = FilesModel(tab: tab)
         filesModels[tab.id] = m
+        m.connect()
         return m
     }
 
-    /// Shows a host's files: over its open session, or a new one.
-    func showFiles(_ host: HostList.Host) {
-        let tab = live(on: host.id) ?? open(host)
-        filesFor = tab.id
-        MainNav.shared.go(.files)
+    /// sftp over a session's connection; nil when it has none to share.
+    func remoteFiles(_ tab: TerminalTab) -> RemoteFiles? {
+        guard tab.phase == .connected, let cp = tab.controlPath else { return nil }
+        return RemoteFiles(tunnel: tab.host.server, controlPath: cp, builder: SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory))
     }
+
+    /// The session of this view whose files are open.
+    func filesTab(in layout: PaneLayout) -> TerminalTab? { tab(layout.sessions.first { filesOpen.contains($0) }) }
+
+    func toggleFiles(_ tab: TerminalTab) { if filesOpen.contains(tab.id) { closeFiles(tab) } else { openFiles(tab) } }
+
+    func closeFiles(_ tab: TerminalTab) {
+        filesOpen.remove(tab.id)
+        // The keyboard goes back to the terminal.
+        if let v = tab.pane { v.window?.makeFirstResponder(v) }
+    }
+
+    /// Opens the panel beside a session, wherever that session is.
+    func openFiles(_ tab: TerminalTab) {
+        if let l = layout(with: tab) { filesOpen.subtract(l.sessions) }
+        filesOpen.insert(tab.id)
+        if isInOwnWindow(tab) { raiseWindow(tab); return }
+        if layout(with: tab)?.contains(selected ?? tab.id) != true || selected == nil { selected = tab.id }
+        MainNav.shared.go(.session)
+    }
+
+    /// Shows a host's files: beside its open session, or a new one.
+    func showFiles(_ host: HostList.Host) { openFiles(live(on: host.id) ?? open(host)) }
 
     // MARK: Windows of their own
 
@@ -614,11 +634,7 @@ final class TerminalModel: ObservableObject {
         }
         tab.everConnected = true
         tab.tries = 0
-        if tab.filesWhenConnected, tab.controlPath != nil {
-            tab.filesWhenConnected = false
-            filesFor = tab.id
-            MainNav.shared.go(.files)
-        }
+        if filesOpen.contains(tab.id) || filesModels[tab.id] != nil { files(tab).connect() }
     }
 
     /// The menu's open sessions: hosts with tabs open, then recent ones.
@@ -648,9 +664,8 @@ final class TerminalModel: ObservableObject {
         retries.forget(tab: tab.id)
         letGo(tab)
         waiting.removeAll { $0 == tab.id }
-        filesModels[tab.id]?.stopWatching()
-        filesModels[tab.id] = nil
-        if filesFor == tab.id { filesFor = nil }
+        filesModels.removeValue(forKey: tab.id)?.session.close()
+        filesOpen.remove(tab.id)
         var next: UUID?
         if let i = index(of: tab.id) {
             let id = layouts[i].id

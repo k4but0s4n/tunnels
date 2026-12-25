@@ -161,21 +161,17 @@ private struct PaneDrop: DropDelegate {
 struct SessionPanes: View {
     let layout: PaneLayout
     @ObservedObject private var model = TerminalModel.shared
-    @ObservedObject private var drag = PaneDrag.shared
 
     private static let gap = 10.0
 
     var body: some View {
-        // Alone, a session fills the page; it gets an outline while another
-        // one is dragged over it.
-        let boxed = layout.isSplit || layout.sessions.contains { $0 == drag.target?.session }
         GeometryReader { geo in
             let size = CGSize(width: max(geo.size.width, 1), height: max(geo.size.height, 1))
             let frames = layout.frames(width: size.width, height: size.height, gap: Self.gap)
             ZStack(alignment: .topLeading) {
                 ForEach(layout.sessions, id: \.self) { id in
                     if let tab = model.tab(id), let r = frames[id] {
-                        PaneView(tab: tab, split: layout.isSplit, boxed: boxed, focused: layout.focus == id,
+                        PaneView(tab: tab, split: layout.isSplit, focused: layout.focus == id,
                                  size: CGSize(width: r.width, height: r.height))
                             .frame(width: r.width, height: r.height)
                             .offset(x: r.x, y: r.y)
@@ -193,7 +189,7 @@ struct SessionPanes: View {
             .onChange(of: size) { _, s in model.shown(layout.id, at: s) }
         }
         .padding(Self.gap)
-        .background(boxed ? Tint.window : model.background(for: model.tab(layout.focus)?.host.saved))
+        .background(Tint.window)
     }
 }
 
@@ -217,7 +213,6 @@ private struct MarkedTerminal: View {
 private struct PaneView: View {
     @ObservedObject var tab: TerminalTab
     let split: Bool
-    let boxed: Bool
     let focused: Bool
     let size: CGSize
     @ObservedObject private var model = TerminalModel.shared
@@ -225,7 +220,7 @@ private struct PaneView: View {
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-        let ring = focused || drag.target?.session == tab.id
+        let ring = split && focused || drag.target?.session == tab.id
         let gets = role == .here || role == .too
         VStack(spacing: 0) {
             if split { bar }
@@ -269,10 +264,8 @@ private struct PaneView: View {
         .background(model.background(for: tab.host.saved))
         .clipShape(shape)
         .overlay {
-            if boxed {
-                shape.inset(by: ring || gets ? -2 : -1)
-                    .strokeBorder(gets ? Tint.amber : ring ? Tint.blue : Tint.line, lineWidth: ring || gets ? 2 : 1).allowsHitTesting(false)
-            }
+            shape.inset(by: ring || gets ? -2 : -1)
+                .strokeBorder(gets ? Tint.amber : ring ? Tint.blue : Tint.line, lineWidth: ring || gets ? 2 : 1).allowsHitTesting(false)
         }
         .overlay(alignment: .topLeading) { if let t = drag.target, t.session == tab.id { zone(t.edge) } }
         .contentShape(Rectangle())
@@ -322,7 +315,7 @@ private struct PaneView: View {
                 .foregroundStyle(gets ? Tint.amber : Tint.dim)
                 .layoutPriority(2)
             }
-            Color.clear.frame(width: 54, height: 1)
+            Color.clear.frame(width: 83, height: 1)
         }
         .lineLimit(1)
         .padding(.leading, 8).padding(.trailing, 6)
@@ -334,7 +327,16 @@ private struct PaneView: View {
         .accessibilityAction { model.focus(tab) }
         .overlay { DragSource(tab: tab, grab: true) { model.focus(tab) }.accessibilityHidden(true) }
         .overlay(alignment: .trailing) {
+            let files = model.filesOpen.contains(tab.id)
             HStack(spacing: 7) {
+                Button { model.toggleFiles(tab) } label: {
+                    Icon(.files, 15).foregroundStyle(files ? Tint.blueText : Tint.dim)
+                        .frame(width: 22, height: 22).background(files ? Tint.selected : .clear, in: Circle())
+                        .overlay(Circle().strokeBorder(files ? Tint.blue : .clear))
+                }
+                .disabled(!files && (tab.phase != .connected || tab.controlPath == nil))
+                .help(files ? "Close Files" : "Files on \(tab.title)").accessibilityLabel("Files on \(tab.title)")
+                .accessibilityAddTraits(files ? .isSelected : [])
                 Button { model.takeOut(tab) } label: { Icon(.window, 15) }
                     .help("Take out of the split").accessibilityLabel("Take \(tab.title) out of the split")
                 Button { model.close(tab) } label: { Icon(.close, 15) }

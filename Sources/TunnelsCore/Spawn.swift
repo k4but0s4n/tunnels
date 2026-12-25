@@ -26,6 +26,18 @@ public enum Spawn {
         defer { try? FileManager.default.removeItem(at: out) }
         guard FileManager.default.createFile(atPath: out.path, contents: nil,
                                              attributes: [.posixPermissions: 0o600]) else { return nil }
+        guard let pid = spawn(path, arguments, environment, out: out.path, err: "/dev/null") else { return nil }
+        var status: Int32 = 0
+        while waitpid(pid, &status, 0) == -1 {
+            if errno != EINTR { return nil }
+        }
+        // WEXITSTATUS, spelled out (the macro is not available in Swift).
+        let code = (status >> 8) & 0xff
+        let data = (try? Data(contentsOf: out)) ?? Data()
+        return Output(status: code, stdout: String(decoding: data, as: UTF8.self))
+    }
+
+    private static func spawn(_ path: String, _ arguments: [String], _ environment: [String: String?], out: String, err: String) -> pid_t? {
         #if os(Linux)
         var actions = posix_spawn_file_actions_t()
         #else
@@ -34,8 +46,8 @@ public enum Spawn {
         posix_spawn_file_actions_init(&actions)
         defer { posix_spawn_file_actions_destroy(&actions) }
         posix_spawn_file_actions_addopen(&actions, 0, "/dev/null", O_RDONLY, 0)
-        posix_spawn_file_actions_addopen(&actions, 1, out.path, O_WRONLY | O_TRUNC, 0o600)
-        posix_spawn_file_actions_addopen(&actions, 2, "/dev/null", O_WRONLY, 0)
+        posix_spawn_file_actions_addopen(&actions, 1, out, O_WRONLY | O_TRUNC, 0o600)
+        posix_spawn_file_actions_addopen(&actions, 2, err, O_WRONLY | O_TRUNC, 0o600)
         var env = ProcessInfo.processInfo.environment
         for (k, v) in environment {
             if let v { env[k] = v } else { env.removeValue(forKey: k) }
@@ -46,14 +58,71 @@ public enum Spawn {
         defer { cargs.forEach { free($0) }; cenv.forEach { free($0) } }
         var pid: pid_t = 0
         guard posix_spawn(&pid, path, &actions, nil, &cargs, &cenv) == 0 else { return nil }
-        var status: Int32 = 0
-        while waitpid(pid, &status, 0) == -1 {
-            if errno != EINTR { return nil }
+        return pid
+    }
+
+    /// A command that is running: it can be waited for in steps and stopped.
+    /// Its output and its errors are kept apart.
+    public final class Running: @unchecked Sendable {
+        private let pid: pid_t
+        private let out: URL, err: URL
+        private let over = DispatchSemaphore(value: 0)
+        private let lock = NSLock()
+        private var status: Int32?
+
+        fileprivate init(pid: pid_t, out: URL, err: URL) {
+            (self.pid, self.out, self.err) = (pid, out, err)
+            Thread.detachNewThread { [self] in
+                // Waits without collecting it, so that `stop` never signals
+                // another process that got the same number.
+                var info = siginfo_t()
+                while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1, errno == EINTR {}
+                lock.lock()
+                var s: Int32 = 0
+                while waitpid(pid, &s, 0) == -1 { if errno != EINTR { s = 0xff00; break } }
+                status = s
+                lock.unlock()
+                over.signal()
+            }
         }
-        // WEXITSTATUS, spelled out (the macro is not available in Swift).
-        let code = (status >> 8) & 0xff
-        let data = (try? Data(contentsOf: out)) ?? Data()
-        return Output(status: code, stdout: String(decoding: data, as: UTF8.self))
+
+        /// True once it has ended.
+        public func wait(_ seconds: Double) -> Bool {
+            guard over.wait(timeout: .now() + seconds) == .success else { return false }
+            over.signal()
+            return true
+        }
+
+        public func stop() {
+            lock.lock()
+            defer { lock.unlock() }
+            if status == nil { kill(pid, SIGTERM) }
+        }
+
+        /// What it said, after it has ended.
+        public func result() -> (status: Int32, stdout: String, stderr: String) {
+            while !wait(3600) {}
+            defer { for u in [out, err] { try? FileManager.default.removeItem(at: u) } }
+            func text(_ u: URL) -> String { String(decoding: (try? Data(contentsOf: u)) ?? Data(), as: UTF8.self) }
+            lock.lock()
+            let s = status ?? 0xff00
+            lock.unlock()
+            // Ended by a signal is not a success.
+            return (s & 0x7f != 0 ? 128 + (s & 0x7f) : (s >> 8) & 0xff, text(out), text(err))
+        }
+    }
+
+    /// Starts `path` without waiting for it. Nil when it cannot start.
+    public static func start(_ path: String, _ arguments: [String], environment: [String: String?] = [:]) -> Running? {
+        let files = ["out", "err"].map { FileManager.default.temporaryDirectory.appendingPathComponent("tunnels-spawn-\(UUID().uuidString)-\($0)") }
+        for f in files {
+            guard FileManager.default.createFile(atPath: f.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return nil }
+        }
+        guard let pid = spawn(path, arguments, environment, out: files[0].path, err: files[1].path) else {
+            files.forEach { try? FileManager.default.removeItem(at: $0) }
+            return nil
+        }
+        return Running(pid: pid, out: files[0], err: files[1])
     }
 
     /// The full path of the running program. argv[0] is only "tunnels" when

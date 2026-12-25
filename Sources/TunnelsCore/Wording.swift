@@ -384,4 +384,247 @@ extension Wording {
         if let s = f.targetSocket { return here + " · " + s }
         return here
     }
+
+    // MARK: Files
+
+    static let filesConnectionGone = "Files needs the session, and its connection ended."
+    static let filesNotAllowed = "The server doesn't allow that."
+    static let filesMissing = "It isn't there any more."
+    static let filesExists = "Something with that name is there already."
+    static let filesStopped = "Stopped."
+    static let filesNoSftp = "This server doesn't offer file transfer (sftp), so its files can't be shown."
+    static let filesNoSpace = "There is no room left on the disk."
+    static let filesRefused = "The server refused, and didn't say why."
+    static let filesNoTerminalFolder = "The terminal's shell doesn't say which folder it is in."
+    static let filesBadName = "That name can't be used: it has a slash or an invisible character in it, or is too long."
+    static let filesTooBigToEdit = "That is too big to edit here. Download it instead."
+    static func filesTooMany(_ n: Int) -> String { "There are more than \(n) files in that folder. Pack it into one file first, for example with tar." }
+    static func filesNameTaken(_ name: String) -> String { "\(name) is already here. Pick another name." }
+    static func filesNotHere(_ name: String) -> String { "\(name) isn't there any more, so it can't be uploaded." }
+    static func filesCantLook(_ folder: String) -> String { "Tunnels may not look in \(folder) on this computer." }
+    static func filesCantWriteHere(_ folder: String) -> String { "Tunnels can't write to \(folder) on this computer." }
+
+    /// "deploy", or "This login" when ssh picks the user.
+    private static func who(_ user: String) -> String { user.isEmpty ? "This login" : user }
+
+    static func filesCantRead(_ path: String, _ e: RemoteFiles.Failure, user: String) -> String {
+        switch e {
+        case .notAllowed: return "\(who(user)) can't read \(path)."
+        case .missing: return "\(path) isn't there."
+        default: return e.description
+        }
+    }
+
+    static func filesCantWrite(_ folder: String, _ e: RemoteFiles.Failure, user: String) -> String {
+        e == .notAllowed ? "\(who(user)) can't write to \(folder)." : e.description
+    }
+
+    static func filesCantDelete(_ q: DeleteQuestion, _ e: RemoteFiles.Failure, user: String) -> String {
+        let why = e == .notAllowed ? "\(who(user)) may not delete it." : e.description
+        return q.isDirectory && q.inside > 0 ? "\(q.name) wasn't deleted, or not all of it: \(why)" : "\(q.name) wasn't deleted: \(why)"
+    }
+
+    /// Over a panel whose session ended.
+    public static let filesOldList = "Files needs the session. This list is from before the connection ended."
+    public static let filesDropHere = "Drop files here to upload"
+    public static let filesChecking = "Looking what is there already…"
+    public static let filesEmpty = "This folder is empty."
+    public static func filesCount(_ n: Int) -> String { n == 1 ? "1 item" : "\(n) items" }
+    public static func filesLetGo(_ n: Int, to folder: String) -> String {
+        "Let go to upload \(n == 1 ? "1 file" : "\(n) files") to \(folder)"
+    }
+
+    /// When a file changed: "Today, 10:02", "Yesterday, 17:20", "19 Dec",
+    /// "19 Dec 2024".
+    public static func fileDate(_ d: Date?, now: Date = Date(), calendar: Calendar = .current) -> String {
+        guard let d else { return "" }
+        let ago = now.timeIntervalSince(d)
+        // Listings have minutes, no seconds.
+        if ago >= -60, ago < 90 { return "Just now" }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.calendar = calendar
+        f.timeZone = calendar.timeZone
+        if calendar.isDate(d, inSameDayAs: now) { f.dateFormat = "'Today', HH:mm" }
+        else if let y = calendar.date(byAdding: .day, value: -1, to: now), calendar.isDate(d, inSameDayAs: y) { f.dateFormat = "'Yesterday', HH:mm" }
+        else { f.dateFormat = calendar.component(.year, from: d) == calendar.component(.year, from: now) ? "d MMM" : "d MMM yyyy" }
+        return f.string(from: d)
+    }
+
+    static func transfersTitle(_ l: [Transfer]) -> String {
+        let bad = l.filter(\.hasFailed)
+        guard !bad.isEmpty else { return "Transfers" }
+        let what = bad.allSatisfy { $0.direction == .up } ? "upload" : bad.allSatisfy { $0.direction == .down } ? "download" : "transfer"
+        return "\(bad.count) \(what)\(bad.count == 1 ? "" : "s") didn’t finish"
+    }
+
+    static let transferSaved = "Saved"
+    static func editNotSaved(_ name: String, server: String) -> String { "\(name) wasn’t saved to \(server). Files says why." }
+    static func editChanged(_ name: String, server: String) -> String { "\(name) changed on \(server) too. Files asks what to do." }
+    public static let filesWaiting = "Its files show here as soon as the login is done."
+    public static let filesNoSharing = "Files need a session whose connection can be shared, and this one's can't."
+    public static func filesNoSession(_ name: String) -> String { "The session on \(name) ended. Reconnect to see its files." }
+    static func transferDone(_ d: TransferDirection, place: String, replaced: Bool, files: Int?, links: Int) -> String {
+        var s = d == .down ? "In \(place)" : replaced ? "Replaced" : "Uploaded"
+        if let files { s += " · \(files == 1 ? "1 file" : "\(files) files")" }
+        if links > 0 { s += ", without \(links == 1 ? "1 link" : "\(links) links")" }
+        return s
+    }
+
+    static func transferFailed(_ e: RemoteFiles.Failure, at fraction: Double?) -> String {
+        switch e {
+        case .connectionGone: return fraction.map { "Stopped at \(Int($0 * 100))%" } ?? "Not started"
+        case .notAllowed: return "Not allowed"
+        case .exists: return "Name taken"
+        case .missing: return "Not found"
+        case .stopped: return "Stopped"
+        case .failed: return "Failed"
+        }
+    }
+
+    static func uploadTrouble(_ e: RemoteFiles.Failure, name: String, folder: String, server: String, user: String,
+                              replacing: Bool, safe: Bool, done: Int?, of: Int) -> String? {
+        var s: String?
+        switch e {
+        case .notAllowed: s = "\(who(user)) can’t write to \(folder)."
+        case .exists: s = "Something with that name appeared on \(server) in the meantime. It is untouched."
+        case .missing: s = "\(folder) or the file here isn’t there any more."
+        case .connectionGone, .stopped: break
+        case .failed(let why): s = why
+        }
+        if !safe { s = [s, "The \(name) on \(server) may be incomplete. Upload it again."].compactMap { $0 }.joined(separator: " ") }
+        else if s == nil, done == nil, replacing { s = "The \(name) that was on \(server) is untouched." }
+        if let done { s = [s, "\(done) of \(of) files are there."].compactMap { $0 }.joined(separator: " ") }
+        return s
+    }
+
+    static func downloadTrouble(_ e: RemoteFiles.Failure, name: String, place: String, user: String, replacing: Bool, done: Int?, of: Int) -> String? {
+        var s: String?
+        switch e {
+        case .notAllowed: s = "\(who(user)) can’t read \(name)."
+        case .exists: s = "Something with that name appeared in \(place) in the meantime. It is untouched."
+        case .missing: s = "\(name) isn’t on the server any more."
+        case .connectionGone, .stopped: break
+        case .failed(let why): s = why
+        }
+        if s == nil, done == nil, replacing { s = "The \(name) that was in \(place) is untouched." }
+        if let done { s = [s, "\(done) of \(of) files are here."].compactMap { $0 }.joined(separator: " ") }
+        return s
+    }
+}
+
+extension TakenChoice {
+    public var title: String {
+        switch self {
+        case .replace: return "Replace"
+        case .keepBoth: return "Keep both"
+        case .skip: return "Skip"
+        }
+    }
+}
+
+extension FileSide {
+    /// "3.2 KB", or "Folder".
+    public var sizeWords: String { isDirectory ? "Folder" : Wording.fileSize(size) }
+}
+
+extension TakenQuestion {
+    private var on: String { direction == .up ? "on \(place)" : "in \(place)" }
+
+    public var title: String {
+        let n = rows.count, all = n + fresh.count
+        if isOne { return "\(rows[0].path) is already \(on)" }
+        if n == all { return "\(n == 2 ? "Both" : "All \(n)") files are already \(on)" }
+        return "\(n) of these \(all) files \(n == 1 ? "is" : "are") already \(on)"
+    }
+
+    public var intro: String {
+        let place = direction == .up ? "In \(folder)." : "On \(folder)."
+        if isOne { return place + " Replacing it can’t be undone." }
+        return place + " Nothing has been \(direction == .up ? "uploaded" : "downloaded") yet. Replacing can’t be undone."
+    }
+
+    /// The heads of the two sides: what is there, and what is coming.
+    public var thereTitle: String { "\(direction == .up ? "On" : "In") \(place) now" }
+    public var comingTitle: String { direction == .up ? "Yours" : "On \(server)" }
+
+    /// "Today, 10:02 · newer".
+    public func when(_ f: PlannedFile, now: Date = Date()) -> String {
+        Wording.fileDate(f.there?.date, now: now) + (f.isOlder ? " · newer" : "")
+    }
+
+    public var allTitle: String { rows.count == 1 ? "" : rows.count == 2 ? "For both:" : "For all \(rows.count):" }
+
+    /// Under a single file.
+    public var keepBothLine: String { "Keep both saves \(direction == .up ? "yours" : "the new one") as \(rows[0].second)." }
+
+    /// What the button will do, in words.
+    public var summary: String {
+        let verb = direction == .up ? "uploaded" : "downloaded", mine = direction == .up ? "Your " : "The new "
+        var out: [String] = []
+        if fresh.count == 1 { out.append("\(fresh[0]) is new.") } else if !fresh.isEmpty { out.append("\(fresh.count) are new.") }
+        if rows.count <= 3 {
+            for r in rows {
+                switch r.choice {
+                case .replace: out.append("\(mine)\(r.name) replaces the one there.")
+                case .keepBoth: out.append("\(mine)\(r.name) is saved as \(r.second).")
+                case .skip: out.append("\(r.name) is not \(verb).")
+                }
+            }
+            return out.joined(separator: " ")
+        }
+        func count(_ c: TakenChoice) -> Int { rows.filter { $0.choice == c }.count }
+        func say(_ n: Int, _ one: String, _ many: String) { if n > 0 { out.append(n == 1 ? "1 \(one)." : "\(n) \(many).") } }
+        say(count(.replace), "replaces the one there", "replace the ones there")
+        say(count(.keepBoth), "is saved under a second name", "are saved under a second name")
+        say(count(.skip), "is not \(verb)", "are not \(verb)")
+        return out.joined(separator: " ")
+    }
+
+    public var goTitle: String {
+        guard going > 0 else { return "Skip \(rows.count == 1 ? "it" : "them all")" }
+        return "\(direction == .up ? "Upload" : "Download") \(going == 1 ? "1 file" : "\(going) files")"
+    }
+}
+
+extension FolderQuestion {
+    private var on: String { direction == .up ? "on \(place)" : "in \(place)" }
+    public var title: String { "\(name) is already \(canMerge ? "a folder" : "there, and not a folder,") \(on)" }
+
+    public var intro: String {
+        guard canMerge else { return "A folder can’t take its place. It can go next to it, as \(second)." }
+        let whose = direction == .up ? "Your folder" : "The folder from the server"
+        let all = fresh + taken
+        guard all > 0 else { return "\(whose) has no files in it." }
+        let them = all == 1 ? "\(whose)’s 1 file goes into it." : "\(whose)’s \(all) files go into it."
+        let count = taken == 0 ? (all == 1 ? "It is new." : "All of them are new.")
+            : fresh == 0 ? (all == 1 ? "It is already there." : "All of them are already there.")
+            : "\(fresh) \(fresh == 1 ? "is" : "are") new and \(taken) \(taken == 1 ? "is" : "are") already there."
+        return "\(them) \(count) Files that are only \(on) stay."
+    }
+
+    /// Nil when there is nothing more to choose.
+    public var next: String? {
+        guard canMerge, taken > 0 else { return nil }
+        return "Next, you choose what to do with the \(taken == 1 ? "file that is there" : "\(taken) files")."
+    }
+
+    public var secondTitle: String { "\(direction == .up ? "Upload" : "Download") as \(second)" }
+    public var mergeTitle: String { next == nil ? (direction == .up ? "Upload" : "Download") : "Continue" }
+}
+
+extension DeleteQuestion {
+    public var title: String { "Delete \(name) from \(server)?" }
+    public var text: String {
+        let what = !isDirectory ? "It is" : inside == 0 ? "The folder is" : "The folder and the \(inside == 1 ? "file" : "\(inside) files") in it are"
+        let it = isDirectory && inside > 0 ? "they" : "it"
+        return "\(what) removed from \(folder) right away. A server has no trash, so \(it) can’t be brought back."
+    }
+}
+
+extension EditedQuestion {
+    public var title: String { "\(name) changed on \(server)" }
+    public var text: String { "It was changed there after you opened it. Replacing it with yours can’t be undone. Your copy stays open in the editor either way." }
+    public var keepTitle: String { "Keep the server’s" }
+    public var replaceTitle: String { "Replace it" }
 }
