@@ -200,6 +200,10 @@ terminal sessions need it, so it asks first when there are any.
   you can copy its output.
 - A host can log in with a password. It is kept in your desktop's keyring and
   counts as one try. Tunnels themselves still never use passwords.
+- **Shared links** gives a port of this computer a public address, through your
+  own server or a free relay, and shows the requests that reached it. **Quick
+  share** (Ctrl Shift S) lists the dev servers running here. See
+  [Sharing](sharing.md#in-the-linux-window).
 - **Keys** has the keys in `~/.ssh`, whether each can be used now, and the ssh
   agents on this computer. **Generate key** makes one; `ssh-keygen` itself asks
   for the passphrase, in a small terminal, and Tunnels doesn't keep it.
@@ -409,8 +413,8 @@ login, and `tunnels forward NAME PORT` adds a forward to one of them. In
 ### Sharing a port
 
 `tunnels share NAME 3000 --url share.example.net --for 8h` shares port 3000
-on this computer at that address, through NAME's server. See
-[Sharing](sharing.md).
+on this computer at that address, through NAME's server. In the window, use
+**Shared links → Share a port**. See [Sharing](sharing.md).
 
 ### On demand and Wi-Fi rules
 

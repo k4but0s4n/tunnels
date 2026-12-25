@@ -404,7 +404,9 @@ extension Wording {
     /// "cloud-01" from "cloud-01.example.net"; addresses stay whole.
     public static func shortHost(_ host: String) -> String {
         if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return host }
-        return String(host.split(separator: ".").first ?? Substring(host))
+        let first = String(host.split(separator: ".").first ?? Substring(host))
+        // localhost.run is a server far away, not this computer.
+        return first.lowercased() == "localhost" ? host : first
     }
 
     static func isLoopbackHost(_ h: String) -> Bool {

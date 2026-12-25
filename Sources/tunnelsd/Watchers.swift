@@ -251,3 +251,38 @@ final class Notifier: @unchecked Sendable {
     }
 }
 
+
+/// Keeps the computer from going to sleep by itself while a port is shared,
+/// if the person asked for it: systemd's inhibitor for being idle, which
+/// hypridle, KDE and logind go by. Closing the lid or choosing Suspend still
+/// works.
+final class Awake {
+    private var child: Process?
+    private var hold: Pipe?
+    private var next = Date.distantPast
+
+    func keep(_ on: Bool) {
+        if let c = child, !c.isRunning {
+            // No logind here, or it said no: not every three seconds again.
+            (child, hold, next) = (nil, nil, Date().addingTimeInterval(300))
+        }
+        guard on != (child != nil), !on || Date() >= next else { return }
+        guard on else {
+            // `cat` ends with its input, and the inhibitor with it; also when
+            // tunnelsd itself is killed.
+            try? hold?.fileHandleForWriting.close()
+            child?.terminate()
+            (child, hold, next) = (nil, nil, .distantPast)
+            return
+        }
+        guard let path = Spawn.which("systemd-inhibit") else { return }
+        let p = Process(), input = Pipe()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = ["--what=idle", "--mode=block", "--who=Tunnels", "--why=Sharing a port", "cat"]
+        p.standardInput = input
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return }
+        (child, hold) = (p, input)
+    }
+}

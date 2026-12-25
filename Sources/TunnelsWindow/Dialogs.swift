@@ -174,8 +174,11 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
         }
     }
     enabled(ok, false)
-    d.add(para("This computer has never connected to \(server.host). Compare its fingerprint with the one on the server, or the one its owner or hosting panel shows.", selectable: true),
-          box, text("On the server, run", "dim s"), how, why)
+    // A relay is someone else's server: nobody here can look on it.
+    let relay = t.shareRelay != nil
+    d.add(para("This computer has never connected to \(server.host). " + (relay ? "It is a public service, so you can't look on the server itself. Compare the fingerprint with another computer that already uses it. If it ever changes, Tunnels stops and tells you."
+              : "Compare its fingerprint with the one on the server, or the one its owner or hosting panel shows."), selectable: true),
+          box, relay ? nil : text("On the server, run", "dim s"), how, why)
     d.foot(nil, button("Not now") { d.close() }, ok)
     d.open()
     Service.shared.ask(ControlRequest(command: "scan", tunnel: t), wait: true) { r in
@@ -185,7 +188,7 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
         }
         print = k.fingerprint
         fill(box, [text("Fingerprint, \(k.type.lowercased())", "dim s"), para(HostKeys.grouped(k.fingerprint), "mono b m", selectable: true)])
-        fill(how, [codeLine("ssh-keygen -lf /etc/ssh/ssh_host_\(k.type.lowercased())_key.pub")])
+        fill(how, relay ? [] : [codeLine("ssh-keygen -lf /etc/ssh/ssh_host_\(k.type.lowercased())_key.pub")])
         fill(why, [note("Asking for the key used one of the \(ServerKey(host: server.host, port: server.port).isPrivate ? 10 : 3) logins allowed every 10 minutes. It will be added to ~/.ssh/known_hosts, as ssh does.")])
         enabled(ok, true)
     }
@@ -413,7 +416,7 @@ func shortcutCards() -> [W] {
         vbox(6, text(title, "b"), card(l.map { a, k in css("row tight", hbox(8, wide(text(a)), keycap(k))) }))
     }
     return [part("Anywhere", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
-          part("Outside a terminal", [("New tunnel", "Ctrl N"), ("Tunnels, Terminal, Snippets", "Ctrl 1 to 3"), ("Settings", "Ctrl ,"), ("Close the window", "Ctrl W"), ("Quit", "Ctrl Q")]),
+          part("Outside a terminal", [("New tunnel", "Ctrl N"), ("Tunnels, Terminal, Snippets, Shared links", "Ctrl 1 to 4"), ("Quick share", "Ctrl Shift S"), ("Settings", "Ctrl ,"), ("Close the window", "Ctrl W"), ("Quit", "Ctrl Q")]),
           part("In a session", [("Copy and paste", "Ctrl Shift C, V"), ("Find in what it printed", "Ctrl Shift F"), ("Split right, split down", "Ctrl Shift D, E"), ("Next pane", "Ctrl Shift arrows"),
                                 ("Previous and next command", "Ctrl Shift ↑ ↓ in one pane"), ("Files", "Ctrl Shift O"), ("Snippets", "Ctrl Shift S"), ("Close the pane", "Ctrl Shift W"), ("Bigger, smaller, usual text", "Ctrl + − 0")])]
 }

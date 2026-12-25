@@ -96,6 +96,8 @@ final class Service {
     func tunnel(_ id: UUID?) -> Tunnel? { id.flatMap { i in tunnels.first { $0.id == i } } }
     /// Those that aren't shares: Shared links lists those.
     var plain: [TunnelSummary] { list.filter { $0.share != true } }
+    var shares: [TunnelSummary] { list.filter { $0.share == true } }
+    var liveLine: String { let n = shares.filter { $0.state == "up" }.count; return n == 0 ? "" : "\(n) live" }
     var upLine: String {
         let l = plain
         return l.isEmpty ? "" : "\(l.filter { $0.state == "up" }.count) of \(l.count) up"

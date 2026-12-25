@@ -26,6 +26,14 @@ Tunnels and how a release is made.
   project** in the menu, see all that its `.tunnels.toml` asks for, and approve
   it. When the file changes, the window shows what is different and asks again.
   A project's snippets show in the terminal, and always ask before they run.
+- **Linux: share a port from the window.** **Shared links** gives a port of
+  this computer a public address, through your own server or the free relay,
+  with a password, a time to stop, and a QR code for your phone. **Quick share**
+  (Ctrl Shift S) lists the dev servers running here, one click each.
+- **Linux: the requests that reached a share**, with what your program answered.
+  Send one again, change it first, or copy it as a `curl` command.
+- **Linux: Keep this computer awake** while a port is shared. It is off until you
+  turn it on, in **Settings → General** or when you share.
 
 ### Fixed
 

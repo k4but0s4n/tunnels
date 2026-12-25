@@ -3,7 +3,7 @@ import Foundation
 /// The requests that reached a share, newest first, in memory only: the
 /// webhook inspector. Each one can be sent again to the shared port.
 public final class ShareInspector: @unchecked Sendable {
-    public struct Exchange: Identifiable, Equatable, Sendable {
+    public struct Exchange: Identifiable, Equatable, Codable, Sendable, ShareRequestLine {
         public var id: Int
         public var time: Date
         public var method: String
@@ -42,7 +42,7 @@ public final class ShareInspector: @unchecked Sendable {
         }
     }
 
-    public struct Header: Equatable, Sendable, Hashable {
+    public struct Header: Equatable, Codable, Sendable, Hashable {
         public var name: String
         public var value: String
         public init(_ name: String, _ value: String) { self.name = name; self.value = value }
@@ -103,7 +103,7 @@ public final class ShareInspector: @unchecked Sendable {
     }
 
     /// The case-insensitive filter of the list: method, path or status.
-    public static func filter(_ list: [Exchange], _ text: String) -> [Exchange] {
+    public static func filter<E: ShareRequestLine>(_ list: [E], _ text: String) -> [E] {
         let q = text.trimmingCharacters(in: .whitespaces).lowercased()
         if q.isEmpty { return list }
         return list.filter { e in
@@ -127,10 +127,93 @@ public final class ShareInspector: @unchecked Sendable {
         }.joined(separator: "\n")
     }
 
+    // MARK: For a window that isn't in this process
+
+    /// One line of the list: all but the headers and the bodies.
+    public struct Row: Identifiable, Equatable, Codable, Sendable, ShareRequestLine {
+        public var id: Int
+        public var time: Date
+        public var method: String
+        public var path: String
+        public var status: Int
+        public var duration: TimeInterval
+        public var replayed: Bool
+        public var refused: Bool
+
+        /// Whoever reaches the share writes the method and path, so they are
+        /// made safe to show.
+        public init(_ e: Exchange) {
+            id = e.id
+            time = e.time
+            method = SafeText.line(e.method, limit: 12)
+            path = SafeText.line(e.path, limit: 300)
+            status = e.status
+            duration = e.duration
+            replayed = e.replayed
+            refused = e.refused
+        }
+    }
+
+    /// "inspect" on the control socket: the list, or one request in full.
+    public struct View: Equatable, Codable, Sendable {
+        public var recording: Bool
+        /// The shared port on this computer.
+        public var port: Int
+        public var rows: [Row]
+        public var exchange: Exchange?
+    }
+
+    public func view(port: Int, of id: Int? = nil) -> View {
+        let list = exchanges
+        return View(recording: !paused, port: port, rows: id == nil ? list.map(Row.init) : [], exchange: id.flatMap { i in list.first { $0.id == i } })
+    }
+
+    /// A body to read: JSON indented, other text as it is without its control
+    /// characters, and binary as a note. Cut at `limit` characters.
+    public static func readable(_ body: Data, size: Int, limit: Int = 20_000) -> String {
+        var s: String
+        if let o = try? JSONSerialization.jsonObject(with: body),
+           let d = try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) {
+            s = String(decoding: d, as: UTF8.self)
+        } else if let t = String(data: body, encoding: .utf8) {
+            s = t.replacingOccurrences(of: "\r\n", with: "\n")
+        } else {
+            return "(\(size) bytes of binary data)"
+        }
+        let long = s.count > limit
+        if long { s = String(s.prefix(limit)) }
+        s = s.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.split(separator: "\t", omittingEmptySubsequences: false).map { SafeText.line(String($0)) }.joined(separator: "\t") }
+            .joined(separator: "\n")
+        return s + (long || size > body.count ? "\n… \(size) bytes in all" : "")
+    }
+
+    /// Headers as a person types them, one per line.
+    public static func headers(from text: String) -> [Header] {
+        text.split(whereSeparator: \.isNewline).compactMap { line in
+            guard let c = line.firstIndex(of: ":") else { return nil }
+            let name = line[..<c].trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? nil : Header(name, line[line.index(after: c)...].trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    /// The status in words, so it is never told by its colour alone.
+    public static func statusWords(_ s: Int) -> String {
+        switch s {
+        case 0: return "No answer"
+        case 401: return "401 Password needed"
+        case 429: return "429 Too many tries"
+        case 200..<300: return "\(s) OK"
+        case 300..<400: return "\(s) Redirect"
+        case 400..<500: return "\(s) Client error"
+        default: return "\(s) Server error"
+        }
+    }
+
     // MARK: Sending again
 
     /// A request as the inspector sends it again (Replay, Edit & resend).
-    public struct Request: Equatable, Sendable {
+    public struct Request: Equatable, Codable, Sendable {
         public var method: String
         public var path: String
         public var headers: [Header]
@@ -151,6 +234,16 @@ public final class ShareInspector: @unchecked Sendable {
             }
             head.set("Connection", "close")
             return head.bytes + body
+        }
+
+        /// What makes it no single request, in words: it would reach the port
+        /// as something else than what is shown.
+        public var problem: String? {
+            func bad(_ s: String) -> Bool { s.unicodeScalars.contains { $0.value < 0x20 && $0 != "\t" || $0.value == 0x7F } }
+            if method.isEmpty || !method.allSatisfy({ $0.isASCII && $0.isLetter }) { return "The method is a word such as GET or POST." }
+            if bad(path) || path.contains(" ") { return "The path can't have spaces or line breaks. Write a space as %20." }
+            if headers.contains(where: { bad($0.name) || bad($0.value) || $0.name.contains(" ") }) { return "Write each header as Name: value." }
+            return nil
         }
 
         /// The same request as a curl command to the shared port.
@@ -203,6 +296,13 @@ public final class ShareInspector: @unchecked Sendable {
         init() { fd = open("/dev/null", O_WRONLY) }
         deinit { DemandRelay.closeFD(fd) }
     }
+}
+
+/// What the inspector's filter looks at.
+public protocol ShareRequestLine {
+    var method: String { get }
+    var path: String { get }
+    var status: Int { get }
 }
 
 extension String {

@@ -165,14 +165,12 @@ public final class TunnelManager {
         case .share(let port):
             let key: String
             do { key = try ShareRelay.ensureKey() } catch { return (false, "\(error)") }
-            var name = "Share :\(port)"
-            var n = 2
-            while tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(port) (\(n))"; n += 1 }
-            let t = Share.make(relay: .defaultRelay, localPort: port, keyPath: key, stopsAt: Date().addingTimeInterval(3600), name: name)
+            let t = Share.make(relay: .defaultRelay, localPort: port, keyPath: key, stopsAt: Date().addingTimeInterval(3600),
+                               name: Share.freeName(port: port, among: tunnels))
             let problems = TunnelValidator.validate(t, others: tunnels).filter { !$0.isWarning }
             if let p = problems.first { return (false, p.message) }
             upsert(t)
-            return (true, "Sharing port \(port) as \"\(name)\" for 1 hour through \(ShareRelay.defaultRelay.name). Its address shows in list_tunnels once it's up.")
+            return (true, "Sharing port \(port) as \"\(t.name)\" for 1 hour through \(ShareRelay.defaultRelay.name). Its address shows in list_tunnels once it's up.")
         }
     }
 
@@ -526,6 +524,41 @@ public final class TunnelManager {
         return ControlResponse(ok: true, message: Wording.shareCheckSummary(c, host: t.host) + note, shareCheck: c)
     }
 
+    /// The requests that reached a share, for a window in another process:
+    /// the list or one of them (`port`: its number), Clear, Pause (kept with
+    /// the share), and one sent to the port again.
+    private func inspect(_ req: ControlRequest) -> ControlResponse {
+        guard let name = req.name else { return ControlResponse(ok: false, message: "Say which share.") }
+        let t: Tunnel
+        do { t = try find(name) } catch { return ControlResponse(ok: false, message: "\(error)") }
+        guard t.isShare else { return ControlResponse(ok: false, message: "\(t.name) isn't a share of a port on this computer.") }
+        if req.command == "inspect-pause" || req.command == "inspect-resume" {
+            mutate { list in
+                if let i = list.firstIndex(where: { $0.id == t.id }) { list[i].shareInspect = req.command == "inspect-pause" ? false : nil }
+            }
+            return ControlResponse(ok: true)
+        }
+        guard let s = supervisor.inspector(t.id) else { return ControlResponse(ok: false, message: "\(t.name) isn't running, so nothing is recorded.") }
+        var out = ControlResponse(ok: true)
+        switch req.command {
+        case "inspect-clear":
+            s.inspector.clear()
+        case "replay":
+            guard let r = req.request else { return ControlResponse(ok: false, message: "No request was sent.") }
+            if let p = r.problem { return ControlResponse(ok: false, message: p) }
+            final class Box: @unchecked Sendable { var e: ShareInspector.Exchange? }
+            let box = Box(), done = DispatchSemaphore(value: 0)
+            s.inspector.send(r, toPort: s.port) { box.e = $0; done.signal() }
+            guard done.wait(timeout: .now() + 40) == .success, let e = box.e else {
+                return ControlResponse(ok: false, message: "Nothing answered on port \(s.port).")
+            }
+            out.inspector = ShareInspector.View(recording: !s.inspector.paused, port: s.port, rows: [], exchange: e)
+        default:
+            out.inspector = s.inspector.view(port: s.port, of: req.port)
+        }
+        return out
+    }
+
     /// Pauses every tunnel whose `stopsAt` has passed (a share that should
     /// end). Returns them, for a notification.
     @discardableResult
@@ -777,6 +810,8 @@ public final class TunnelManager {
             }
             let list = s.inspector.exchanges
             return ControlResponse(ok: true, message: list.isEmpty ? "No requests to \(t.name) yet." : ShareInspector.listing(list))
+        case "inspect", "inspect-clear", "inspect-pause", "inspect-resume", "replay":
+            return inspect(req)
         case "diagnostics":
             // name "names" keeps tunnel, server and user names in.
             return ControlResponse(ok: true, message: diagnostics(showNames: req.name == "names"))

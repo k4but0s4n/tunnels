@@ -137,6 +137,8 @@ public struct Preferences: Codable, Equatable, Sendable {
     public var notifyBack = true
     /// Check for a new version once a day, and say when there is one.
     public var checkUpdates = true
+    /// Keep this computer from going to sleep by itself while a share is up.
+    public var keepAwakeWhileSharing = false
 
     public init() {}
 
@@ -145,6 +147,7 @@ public struct Preferences: Codable, Equatable, Sendable {
         notifyStops = try c.decodeIfPresent(Bool.self, forKey: .notifyStops) ?? true
         notifyBack = try c.decodeIfPresent(Bool.self, forKey: .notifyBack) ?? true
         checkUpdates = try c.decodeIfPresent(Bool.self, forKey: .checkUpdates) ?? true
+        keepAwakeWhileSharing = try c.decodeIfPresent(Bool.self, forKey: .keepAwakeWhileSharing) ?? false
     }
 
     public static var file: URL { AppPaths.directory.appendingPathComponent("settings.json") }

@@ -32,6 +32,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var saved: SavedHost?
     /// For "key-login": the public key to add to the server. Nil: only log in.
     public var publicKey: String?
+    /// For "replay": the request to send to the share's port again.
+    public var request: ShareInspector.Request?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
                 port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
                 reattach: String? = nil, saved: SavedHost? = nil, publicKey: String? = nil) {
@@ -117,6 +119,8 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var agentStatus: String?
     /// For "watch": what AI agents ask (Linux service only).
     public var agents: AgentGate.State?
+    /// For "inspect" and "replay": the requests that reached a share.
+    public var inspector: ShareInspector.View?
     /// For "terminal": the arguments for /usr/bin/ssh.
     public var arguments: [String]?
     /// For "connect-status": the Macs this computer is paired with.
@@ -455,7 +459,8 @@ public struct ControlClient {
         var data = try JSONEncoder().encode(req)
         data.append(0x0A)
         Sock.writeAll(fd, data)
-        guard let line = Sock.readLine(fd), let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else {
+        // One request with both its bodies is close to 1 MB.
+        guard let line = Sock.readLine(fd, limit: 1 << 22), let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else {
             throw ClientError.badReply
         }
         return resp

@@ -239,6 +239,24 @@ extension Share {
         return t
     }
 
+    /// "Share :3000", or with a number when that is taken.
+    public static func freeName(port: Int, among tunnels: [Tunnel]) -> String {
+        var name = "Share :\(port)"
+        var n = 2
+        while tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(port) (\(n))"; n += 1 }
+        return name
+    }
+
+    /// A share of `port` through the free relay: the one there is for this
+    /// port already, else a new one.
+    public static func relayed(port: Int, among tunnels: [Tunnel], keyPath: String = ShareRelay.keyPath) -> (tunnel: Tunnel, isNew: Bool) {
+        if var t = tunnels.first(where: { $0.shareRelay != nil && $0.forwards.first?.targetPort == port }) {
+            t.paused = false
+            return (t, false)
+        }
+        return (make(relay: .defaultRelay, localPort: port, keyPath: keyPath, name: freeName(port: port, among: tunnels)), true)
+    }
+
     /// Shares through one's own server that Quick share can point elsewhere:
     /// through a web server, with an HTTPS address.
     public static func reusable(_ tunnels: [Tunnel]) -> [Tunnel] {

@@ -85,7 +85,7 @@ enum Finder {
         let s = Service.shared
         return FindText.ranked(s.tunnels, q, name: { $0.name }, also: { [$0.host, $0.group ?? "", $0.forwards.map { "\($0.listenPort)" }.joined(separator: " ")] }).prefix(3).flatMap { t -> [Item] in
             guard let sum = s.summary(t.id) else { return [] }
-            return [Item(section: "Tunnels", glyph: .tunnel, title: t.name, sub: Wording.plainRoute(t), act: StateLook(sum).words) { _ in MainWindow.shared.show(.tunnels); TunnelsPage.current?.pick(t.id) },
+            return [Item(section: "Tunnels", glyph: .tunnel, title: t.name, sub: Wording.plainRoute(t), act: t.isShare ? ShareLook(sum).words : StateLook(sum).words) { _ in showTunnel(t.id) },
                     Item(section: "Tunnels", glyph: t.paused ? .play : .pause, title: (t.paused ? "Resume " : "Pause ") + t.name, act: "Run") { _ in s.run(t.paused ? "resume" : "pause", t.id.uuidString) }]
         }
     }
@@ -101,7 +101,7 @@ enum Finder {
         let w = MainWindow.shared, s = Service.shared
         var all: [(Glyph, String, String, () -> Void)] = [(.plus, "New tunnel", "", { editTunnel() }), (.terminal, "New host", "ssh server", { w.show(.terminal); editHost(nil) })]
         if !q.isEmpty {
-            all += [(.edit, "New tunnel from an ssh command", "paste", { pasteCommand() }), (.folder, "Tunnels from a project", ".tunnels.toml", { addProject() }), (.pause, "Pause all tunnels", "stop", { s.all("pause") }), (.play, "Resume all tunnels", "start", { s.all("resume") }),
+            all += [(.edit, "New tunnel from an ssh command", "paste", { pasteCommand() }), (.globe, "Share a port", "public link webhook", { sharePort() }), (.globe, "Quick share", "dev server link", { quickShare() }), (.globe, "Shared links", "requests webhook inspector", { w.show(.shared) }), (.folder, "Tunnels from a project", ".tunnels.toml", { addProject() }), (.pause, "Pause all tunnels", "stop", { s.all("pause") }), (.play, "Resume all tunnels", "start", { s.all("resume") }),
                     (.menu, "Log and history", "", { showLog() }), (.server, "Add servers from ~/.ssh/config", "import", { showWelcome() }), (.code, "Snippets", "commands", { w.show(.snippets) }),
                     (.key, "Keys", "ssh identities agent passphrase", { w.show(.keys) }), (.plus, "Generate a key", "ssh-keygen new", { generateKey() }), (.shield, "Known servers", "known_hosts identity fingerprint", { w.show(.known) }),
                     (.laptop, "Connect to a Mac", "pair incoming", { w.show(.connect) }), (.plus, "Pair with a Mac", "connect invitation", { w.show(.connect); pairWithMac() }),

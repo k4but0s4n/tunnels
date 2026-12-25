@@ -26,7 +26,7 @@ final class TunnelsPage: Pane {
 
     override func content() -> String {
         // Words that only move with the clock are not a change.
-        let list = service.list.map { s -> String in
+        let list = service.plain.map { s -> String in
             var s = s
             s.status = ""
             return "\(s)"
@@ -36,19 +36,14 @@ final class TunnelsPage: Pane {
 
     /// The picked tunnel, else the one that needs you, else the first.
     private var shown: UUID? {
-        if let p = picked, service.summary(p) != nil { return p }
-        return service.list.first { $0.state == "failed" }?.id ?? order.first?.id
+        if let p = picked, service.summary(p).map({ $0.share != true }) == true { return p }
+        return service.plain.first { $0.state == "failed" }?.id ?? order.first?.id
     }
     private var order: [TunnelSummary] {
         sections.filter { !folded($0.0) }.flatMap(\.1)
     }
-    /// The groups as they are shown; shared links last.
-    private var sections: [(String?, [TunnelSummary])] {
-        var out = GroupSections.make(service.plain, group: { $0.group }).map { ($0.name, $0.items) }
-        let shares = service.list.filter { $0.share == true }
-        if !shares.isEmpty { out.append(("Shared links", shares)) }
-        return out
-    }
+    /// The groups as they are shown. Shares have a page of their own.
+    private var sections: [(String?, [TunnelSummary])] { GroupSections.make(service.plain, group: { $0.group }).map { ($0.name, $0.items) } }
     private func folded(_ g: String?) -> Bool { g.map { n in WindowSettings.shared.foldedGroups.contains { $0.lowercased() == n.lowercased() } } ?? false }
 
     func pick(_ id: UUID, open: Bool = true) {
@@ -62,7 +57,7 @@ final class TunnelsPage: Pane {
     }
 
     override func key(_ k: UInt32, _ m: Mods) -> Bool {
-        guard m.none, !service.list.isEmpty else { return false }
+        guard m.none, !service.plain.isEmpty else { return false }
         if k == Key.escape, slim, opened { opened = false; update(force: true); return true }
         guard k == Key.up || k == Key.down, let now = shown, let i = order.firstIndex(where: { $0.id == now }) else { return false }
         let j = k == Key.down ? i + 1 : i - 1
@@ -108,7 +103,7 @@ final class TunnelsPage: Pane {
             fill(root, [bar, service.tried ? serviceStopped() : vspacer()])
             return
         }
-        guard !service.list.isEmpty else {
+        guard !service.plain.isEmpty else {
             fill(root, [bar, empty()])
             return
         }
@@ -138,9 +133,8 @@ final class TunnelsPage: Pane {
         // From a project's file: the group has its name.
         let project = items.lazy.compactMap { [self] in service.tunnel($0.id)?.project }.first { ($0 as NSString).lastPathComponent.lowercased() == real?.lowercased() }
         let file = project.flatMap { Projects.shared.files[$0] }
-        let shares = items.contains { $0.share == true }
         let all = button(running ? "Pause group" : "Resume group", nil, .link) { [self] in
-            if let real, !shares { service.run(running ? "pause" : "resume", "@" + real) } else {
+            if let real { service.run(running ? "pause" : "resume", "@" + real) } else {
                 for t in items { service.run(running ? "pause" : "resume", t.id.uuidString, quiet: true) }
             }
         }
@@ -172,7 +166,7 @@ final class TunnelsPage: Pane {
         let r = hbox(0, b, sw)
         css(r, "sel", s.id == shown && !slim)
         css(b, "sel", s.id == shown && !slim)
-        onPress(r, button: 3) { [self] _, x, y in openMenu(r, menu(s), at: (x, y)) }
+        onPress(r, button: 3) { _, x, y in openMenu(r, tunnelMenu(s), at: (x, y)) }
         return r
     }
 
@@ -200,7 +194,7 @@ final class TunnelsPage: Pane {
         let out = vbox(13)
         let words = live("sb s \(look.ink)") { [self] in service.summary(s.id).map { StateLook($0).words } ?? "" }
         tg_append(out, hbox(10, badge(look.glyph, look.tone, 40), wide(middle(vbox(1, help(text(s.name, "b m"), s.name), words))),
-                            middle(menuButton(.dots, "More for \(s.name)") { [self] in service.summary(s.id).map(menu) ?? [] })))
+                            middle(menuButton(.dots, "More for \(s.name)") { [self] in service.summary(s.id).map(tunnelMenu) ?? [] })))
         for w in primary(s, t) { tg_append(out, w) }
         let more = hbox(6, half(button("Terminal", .terminal) { Sessions.shared.open(tunnel: t) }),
                         half(button("Server's ports", .ports) { showPorts(t) }))
@@ -208,7 +202,7 @@ final class TunnelsPage: Pane {
         tg_append(out, rule())
 
         let inner = vbox(13)
-        if s.state == "failed" { tg_append(inner, failure(s, t)) }
+        if s.state == "failed" { tg_append(inner, failureNote(s, t)) }
         for p in newPorts(t) { tg_append(inner, p) }
         tg_append(inner, facts(s, t, d))
         if s.state == "waiting", let p = s.problem { tg_append(inner, para(p, "dim s", selectable: true)) }
@@ -250,8 +244,6 @@ final class TunnelsPage: Pane {
         return [button("Copy address", .copy, .primary) { copy(a, toast: "Copied \(a)") }]
     }
 
-    private func address(_ f: Forward, _ t: Tunnel) -> String { (f.kind == .remote ? Wording.shortHost(t.host) : "localhost") + ":\(f.listenPort)" }
-
     private func facts(_ s: TunnelSummary, _ t: Tunnel, _ d: TunnelDetails?) -> W {
         let b = vbox(5)
         for f in t.forwards {
@@ -275,20 +267,6 @@ final class TunnelsPage: Pane {
         }
         if let m = s.mode { tg_append(b, fact("Connects", m)) }
         return b
-    }
-
-    private func failure(_ s: TunnelSummary, _ t: Tunnel) -> W {
-        let m = s.problem ?? "It stopped."
-        let unknown = m == Wording.hostKeyUnknown(t), changed = m == Wording.hostKeyChanged(t)
-        let buttons = tg_flow(6)!
-        if unknown || changed {
-            tg_flow_add(buttons, button(unknown ? "Check its identity" : "What changed", nil, .danger, small: true) { showTrust(t) })
-        } else {
-            tg_flow_add(buttons, button(m == Wording.refusedStop ? "Choose a key" : "Edit tunnel", nil, .danger, small: true) { editTunnel(t.id) })
-            tg_flow_add(buttons, button("Try again", nil, .soft, small: true) { [self] in service.run("reconnect", t.id.uuidString, quiet: true) })
-        }
-        tg_flow_add(buttons, button("See the log", nil, .soft, small: true) { showLog(t.id) })
-        return css("note bad", vbox(9, para(Wording.stopped(t, message: m), selectable: true), buttons))
     }
 
     /// "New on cloud: 3000, node", with Forward and Ignore.
@@ -348,44 +326,70 @@ final class TunnelsPage: Pane {
         return vbox(7, hbox(8, text("Last 24 hours", "sb s"), end(wide(text(words, "dim xs")))), bars)
     }
 
-    // MARK: The menu
+}
 
-    private func menu(_ s: TunnelSummary) -> [MenuItem] {
-        guard let t = service.tunnel(s.id) else { return [] }
-        let id = s.id.uuidString
-        var m: [MenuItem] = [
-            s.paused ? .item("Resume") { [self] in service.run("resume", id, quiet: true) } : .item("Pause") { [self] in service.run("pause", id, quiet: true) },
-            .item("Reconnect now", hint: "One login") { [self] in service.run("reconnect", id, quiet: true) },
-        ]
-        if t.shareRelay == nil {
-            m += [.item("Terminal on this server") { Sessions.shared.open(tunnel: t) },
-                  .item("Test connection…") { showTest(t) },
-                  .item("What's on this server…") { showPorts(t) }]
-        }
-        m.append(.line)
-        for f in t.forwards {
-            if let u = f.localURL { m.append(.item("Open \(u.absoluteString)", enabled: s.state == "up" || s.state == "standby") { openLink(u.absoluteString) }) }
-            let a = address(f, t)
-            m.append(.item("Copy \(a)") { copy(a, toast: "Copied \(a)") })
-        }
-        if let p = t.publicURL { m.append(.item("Copy \(p)") { copy(p, toast: "Copied \(p)") }) }
-        m += [.line, .item("Edit…") { editTunnel(t.id) }]
-        if t.shareRelay == nil { m.append(.item("Add a forward…") { editForward(t, nil) }) }
-        if t.shareRelay == nil, !t.isShare {
-            let groups = GroupSections.make(service.plain, group: { $0.group }).compactMap(\.name)
-            m.append(.sub("Group", groups.map { g in .check(g, t.isIn(group: g)) { [self] in setGroup(t, t.isIn(group: g) ? nil : g) } }
-                          + (groups.isEmpty ? [] : [.line]) + [.item("New group…") { [self] in askLine("New group", "Name", yes: "Move here") { self.setGroup(t, $0) } }]
-                          + (t.group == nil ? [] : [.item("No group") { [self] in setGroup(t, nil) }])))
-        }
-        m += [.item("Duplicate…") { duplicateTunnel(t) }, .item("Log") { showLog(t.id) }, .item("Copy the ssh command") { [self] in
-            service.ask(ControlRequest(command: "get", name: id)) { r in if let c = r?.details?.command { copy(c, toast: "Copied the ssh command") } }
-        }, .line, .item("Remove", danger: true) { removeTunnel(t) }]
-        return m
-    }
+private func address(_ f: Forward, _ t: Tunnel) -> String { (f.kind == .remote ? Wording.shortHost(t.host) : "localhost") + ":\(f.listenPort)" }
 
-    private func setGroup(_ t: Tunnel, _ g: String?) {
-        service.ask(ControlRequest(command: "group", name: t.id.uuidString, group: g)) { MainWindow.shared.toast($0?.message ?? Service.notRunning) }
+/// Why it stopped, with what helps. `before`: closes what it is in.
+func failureNote(_ s: TunnelSummary, _ t: Tunnel, before: @escaping () -> Void = {}) -> W {
+    let m = s.problem ?? "It stopped."
+    let unknown = m == Wording.hostKeyUnknown(t), changed = m == Wording.hostKeyChanged(t)
+    let buttons = tg_flow(6)!
+    if unknown || changed {
+        tg_flow_add(buttons, button(unknown ? "Check its identity" : "What changed", nil, .danger, small: true) { before(); showTrust(t) { if t.isShare, let f = t.forwards.first(where: { $0.kind == .remote }) { showShare(t.id, port: f.targetPort, trusted: true) } } })
+    } else {
+        tg_flow_add(buttons, button(m == Wording.refusedStop ? "Choose a key" : "Edit tunnel", nil, .danger, small: true) { before(); editTunnel(t.id) })
+        tg_flow_add(buttons, button("Try again", nil, .soft, small: true) { Service.shared.run("reconnect", t.id.uuidString, quiet: true) })
     }
+    tg_flow_add(buttons, button("See the log", nil, .soft, small: true) { before(); showLog(t.id) })
+    // The service's words name a command; here there is a button for it.
+    let words = unknown && t.jump == nil ? "This computer has never connected to \(t.host). Check its identity once, before Tunnels logs in." : Wording.stopped(t, message: m)
+    return css("note bad", vbox(9, para(words, selectable: true), buttons))
+}
+
+// MARK: The menu
+
+func tunnelMenu(_ s: TunnelSummary) -> [MenuItem] {
+    guard let t = Service.shared.tunnel(s.id) else { return [] }
+    let id = s.id.uuidString
+    var m: [MenuItem] = [
+        s.paused ? .item("Resume") { Service.shared.run("resume", id, quiet: true) } : .item("Pause") { Service.shared.run("pause", id, quiet: true) },
+        .item("Reconnect now", hint: "One login") { Service.shared.run("reconnect", id, quiet: true) },
+    ]
+    if t.shareRelay == nil {
+        m += [.item("Terminal on this server") { Sessions.shared.open(tunnel: t) },
+              .item("Test connection…") { showTest(t) },
+                  .item("Share a port through it…") { sharePort(through: t) },
+              .item("What's on this server…") { showPorts(t) }]
+    }
+    m.append(.line)
+    for f in t.forwards {
+        if let u = f.localURL { m.append(.item("Open \(u.absoluteString)", enabled: s.state == "up" || s.state == "standby") { openLink(u.absoluteString) }) }
+        let a = address(f, t)
+        m.append(.item("Copy \(a)") { copy(a, toast: "Copied \(a)") })
+    }
+    if let p = t.publicURL { m.append(.item("Copy \(p)") { copy(p, toast: "Copied \(p)") }) }
+    m += [.line, .item("Edit…") { editTunnel(t.id) }]
+    if t.shareRelay == nil { m.append(.item("Add a forward…") { editForward(t, nil) }) }
+    if t.shareRelay == nil, !t.isShare {
+        let groups = GroupSections.make(Service.shared.plain, group: { $0.group }).compactMap(\.name)
+        m.append(.sub("Group", groups.map { g in .check(g, t.isIn(group: g)) { setGroup(t, t.isIn(group: g) ? nil : g) } }
+                      + (groups.isEmpty ? [] : [.line]) + [.item("New group…") { askLine("New group", "Name", yes: "Move here") { setGroup(t, $0) } }]
+                      + (t.group == nil ? [] : [.item("No group") { setGroup(t, nil) }])))
+    }
+    m += [.item("Duplicate…") { duplicateTunnel(t) }, .item("Log") { showLog(t.id) }, .item("Copy the ssh command") {
+        Service.shared.ask(ControlRequest(command: "get", name: id)) { r in if let c = r?.details?.command { copy(c, toast: "Copied the ssh command") } }
+    }, .line, .item("Remove", danger: true) { removeTunnel(t) }]
+    return m
+}
+
+private func setGroup(_ t: Tunnel, _ g: String?) {
+    Service.shared.ask(ControlRequest(command: "group", name: t.id.uuidString, group: g)) { MainWindow.shared.toast($0?.message ?? Service.notRunning) }
+}
+
+/// Its page, with it picked.
+func showTunnel(_ id: UUID) {
+    if Service.shared.summary(id)?.share == true { MainWindow.shared.show(.shared); SharedPage.current?.pick(id) } else { MainWindow.shared.show(.tunnels); TunnelsPage.current?.pick(id) }
 }
 
 func serviceStopped() -> W {

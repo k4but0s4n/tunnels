@@ -65,8 +65,7 @@ func openApp(_ what: String?) {
     func find(_ tries: Int) {
         let s = Service.shared
         if let t = s.list.first(where: { $0.id.uuidString == what || $0.name.lowercased() == what.lowercased() }) {
-            w.show(.tunnels)
-            TunnelsPage.current?.pick(t.id)
+            showTunnel(t.id)
         } else if tries > 0 { after(0.3) { find(tries - 1) } } else { w.toast("No tunnel is called “\(what)”.") }
     }
     find(6)

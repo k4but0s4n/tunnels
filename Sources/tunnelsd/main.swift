@@ -161,6 +161,7 @@ log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), sock
 // Every second: service checks. Every 15 s: refresh watchers, so "Up for…"
 // texts stay current for clients that show them as sent.
 let tickQueue = DispatchQueue(label: "tunnelsd.tick")
+let awake = Awake()
 let ticker = DispatchSource.makeTimerSource(queue: tickQueue)
 var ticks = 0
 var asking = 0
@@ -182,6 +183,10 @@ ticker.setEventHandler {
     if asked != asking { asking = asked; updates.poke() }
     if ticks % 15 == 0 { updates.poke() }
     if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
+    if ticks % 3 == 0 {
+        let up = list.contains { $0.isShare && info[$0.id]?.state.isUp == true }
+        awake.keep(up && Preferences.load().keepAwakeWhileSharing)
+    }
     if ticks % 5 == 0 && manager.tunnels.contains(where: { $0.stopsAt != nil }) {
         for t in manager.expireShares() { notifier.send(.shareEnded(t), tunnel: t) }
     }

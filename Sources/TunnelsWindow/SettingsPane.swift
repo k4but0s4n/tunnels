@@ -11,7 +11,7 @@ enum SettingsTab: String, CaseIterable {
     var items: [String] {
         switch self {
         case .general: return ["Start your tunnels when you log in", "Open the window too", "Notifications: a tunnel stopped", "Notifications: a tunnel is back", "Notifications: a long command ended", "Notifications: a program needs you",
-                               "Servers from ~/.ssh/config", "Import and export tunnels"]
+                               "Servers from ~/.ssh/config", "Import and export tunnels", "Keep this computer awake while sharing"]
         case .appearance: return ["Look: match the desktop, light or dark"] + (OmarchyTheme.current() == nil ? [] : ["Colours: follow Omarchy's theme"]) + ["Icon in the top bar", "Terminal theme", "Font and size", "Keep sessions with tmux or zellij"]
         case .shortcuts: return ["Keyboard shortcuts"]
         case .agents: return ["Connect Claude Code, Cursor or VS Code", "Always allowed", "What an agent can do"]
@@ -71,6 +71,8 @@ final class SettingsPane: Pane {
                            toggle(s.notifyCommands, "A long command ended") { WindowSettings.shared.notifyCommands = $0 }),
                       line("A program needs you", "Such as a coding agent waiting for an answer", toggle(s.notifyNeedsYou, "A program needs you") { WindowSettings.shared.notifyNeedsYou = $0 })]),
                 para("A notification from a session shows the host's name and the time only. Never the command, its output, or words the server sent.", "dim s"),
+                heading("Sharing"),
+                card([line("Keep this computer awake", "While a port is shared. The lid and Suspend still work.", toggle(p.keepAwakeWhileSharing, "Keep this computer awake while sharing") { on in changePreferences { $0.keepAwakeWhileSharing = on } })]),
                 heading("Your tunnels"),
                 card([line("Servers from ~/.ssh/config", "", button("Add…") { showWelcome() }),
                       line("Tunnel list", "Holds key paths, never keys", button("Import…") { importTunnels() }, button("Export…") { exportTunnels() })])]
