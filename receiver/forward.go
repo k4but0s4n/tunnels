@@ -144,15 +144,20 @@ func (f *forwards) keep(approved map[uint16]bool) {
 	}
 }
 
-// end closes everything and waits for it. The connection must be closed
-// already, or a channel that is being opened would hold it up.
-func (f *forwards) end() {
+// shut closes every port and what goes through it.
+func (f *forwards) shut() {
 	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.ended = true
 	for _, p := range f.ports {
 		p.end()
 	}
-	f.mu.Unlock()
+}
+
+// end is shut, and waits until nothing is left. The connection must be
+// closed already, or a channel that is being opened would hold it up.
+func (f *forwards) end() {
+	f.shut()
 	f.work.Wait()
 }
 

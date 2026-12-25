@@ -9,6 +9,7 @@ public struct ConnectActivity: Codable, Equatable, Sendable {
         case invited, invitationClosed, pairingAsked, pairingEnded
         case approved, refused, revoked
         case connected, disconnected, loginRefused
+        case portRefused
     }
     public var date: Date
     public var kind: Kind
@@ -18,6 +19,7 @@ public struct ConnectActivity: Codable, Equatable, Sendable {
     public var reason: String?
     public var fingerprint: String?
     public var from: String?
+    public var port: Int?
     /// How many times, for refused logins that were the same.
     public var count = 1
 }
@@ -25,6 +27,9 @@ public struct ConnectActivity: Codable, Equatable, Sendable {
 /// The newest events, on disk. Refused logins, which a stranger can cause,
 /// have a share of their own so they can't push the rest out.
 struct ConnectActivityLog {
+    /// What another computer can cause as often as it likes.
+    private static func isRefusal(_ k: ConnectActivity.Kind) -> Bool { k == .loginRefused || k == .portRefused }
+
     static let mostRefused = 50, mostOthers = 150
     let url: URL
     private(set) var items: [ConnectActivity]
@@ -37,9 +42,9 @@ struct ConnectActivityLog {
     }
 
     mutating func add(_ a: ConnectActivity) {
-        let refused = a.kind == .loginRefused
+        let refused = Self.isRefusal(a.kind)
         if refused, let i = items.lastIndex(where: {
-            $0.kind == .loginRefused && $0.reason == a.reason && $0.fingerprint == a.fingerprint && $0.from == a.from
+            $0.kind == a.kind && $0.computer == a.computer && $0.port == a.port && $0.reason == a.reason && $0.fingerprint == a.fingerprint && $0.from == a.from
         }), i >= items.count - 10 {
             var same = items.remove(at: i)
             same.count += a.count
@@ -49,8 +54,8 @@ struct ConnectActivityLog {
         }
         items.append(a)
         let most = refused ? Self.mostRefused : Self.mostOthers
-        if items.filter({ ($0.kind == .loginRefused) == refused }).count > most,
-           let oldest = items.firstIndex(where: { ($0.kind == .loginRefused) == refused }) {
+        if items.filter({ Self.isRefusal($0.kind) == refused }).count > most,
+           let oldest = items.firstIndex(where: { Self.isRefusal($0.kind) == refused }) {
             items.remove(at: oldest)
         }
     }

@@ -82,14 +82,17 @@ func (a *app) state(port int, state string) event {
 
 // echo answers every connection for the computer that connects.
 func echo(c *ssh.Client) {
-	for n := range c.HandleChannelOpen("forwarded-tcpip") {
-		ch, reqs, err := n.Accept()
-		if err != nil {
-			return
+	opens := c.HandleChannelOpen("forwarded-tcpip")
+	go func() {
+		for n := range opens {
+			ch, reqs, err := n.Accept()
+			if err != nil {
+				return
+			}
+			go ssh.DiscardRequests(reqs)
+			go func() { io.Copy(ch, ch); ch.CloseWrite(); ch.Close() }()
 		}
-		go ssh.DiscardRequests(reqs)
-		go func() { io.Copy(ch, ch); ch.CloseWrite(); ch.Close() }()
-	}
+	}()
 }
 
 func local(t *testing.T, port int) *net.TCPConn {
@@ -122,8 +125,10 @@ func soon(t *testing.T, what string, ok func() bool) {
 
 func TestAnApprovedPortCarriesConnections(t *testing.T) {
 	p := freePorts(t, 1)[0]
-	a, c, _ := shared(t, quick(), p)
-	go echo(c)
+	lim := quick()
+	lim.aliveEvery = standardLimits.aliveEvery // a busy computer may be slow to answer
+	a, c, _ := shared(t, lim, p)
+	echo(c)
 	if !ask(c, "tcpip-forward", "127.0.0.1", p) {
 		t.Fatal("refused")
 	}
@@ -208,8 +213,8 @@ func TestComputersCannotReachEachOthersPorts(t *testing.T) {
 	a := ready(t, quick())
 	a.list(entry("one", pub1, p[0]), entry("two", pub2, p[1]))
 	c1, c2 := a.connect(k1), a.connect(k2)
-	go echo(c1)
-	go echo(c2)
+	echo(c1)
+	echo(c2)
 	if ask(c2, "tcpip-forward", "127.0.0.1", p[0]) || !ask(c1, "tcpip-forward", "127.0.0.1", p[0]) {
 		t.Fatal("wrong owner")
 	}
@@ -229,7 +234,7 @@ func TestComputersCannotReachEachOthersPorts(t *testing.T) {
 func TestRevokingClosesPortsAndConnections(t *testing.T) {
 	p := freePorts(t, 2)
 	a, c, pub := shared(t, quick(), p...)
-	go echo(c)
+	echo(c)
 	for _, x := range p {
 		if !ask(c, "tcpip-forward", "127.0.0.1", x) {
 			t.Fatal("refused")
@@ -365,7 +370,7 @@ func TestConnectionsAreLimitedAndGivenBack(t *testing.T) {
 	lim := quick()
 	lim.streams = 3
 	a, c, _ := shared(t, lim, p)
-	go echo(c)
+	echo(c)
 	ask(c, "tcpip-forward", "127.0.0.1", p)
 	a.state(p, "open")
 	a.state(p, "available")
@@ -461,7 +466,7 @@ func TestForwardingWithRealSSH(t *testing.T) {
 	c, out := start(fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", p[0], target), fmt.Sprintf("127.0.0.1:%d:127.0.0.1:%d", p[1], p[2]))
 	states := map[int]string{}
 	for len(states) < 2 {
-		if e := a.next("service"); e.State != "open" {
+		if e := a.until("service"); e.State != "open" {
 			states[int(e.Port)] = e.State + e.Speaks
 		}
 	}

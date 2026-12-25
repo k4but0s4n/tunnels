@@ -1,5 +1,10 @@
 import XCTest
 import Foundation
+#if canImport(Glibc)
+import Glibc
+#elseif canImport(Darwin)
+import Darwin
+#endif
 @testable import TunnelsCore
 
 /// Keeps the identity in memory, in place of the Keychain.
@@ -96,12 +101,7 @@ final class PairingEndToEndTests: XCTestCase {
             .compactMap { try? String(contentsOf: $0, encoding: .utf8) }.joined()
     }
 
-    func connector(_ m: ConnectFile.PairedMac) throws -> Tunnel {
-        var t = Tunnel(name: m.name, host: m.host, port: m.port, user: "connect",
-                       keyPath: Pairing(directory: linux).keyPath(m.id), forwards: [])
-        t.receiver = try ReceiverPin.write(id: m.id, hostKey: m.hostKey, in: linux.appendingPathComponent("connect"))
-        return t
-    }
+    func connector(_ m: ConnectFile.PairedMac) throws -> Tunnel { try Pairing(directory: linux).tunnel(to: m) }
 
     func supervisor() -> Supervisor {
         var p = Policy()
@@ -165,6 +165,56 @@ final class PairingEndToEndTests: XCTestCase {
             XCTAssertFalse(all.contains(bytes.base64EncodedString()) || all.contains(bytes.map { String(format: "%02x", $0) }.joined()), what)
         }
         XCTAssertFalse(all.contains("tunnels1-") || all.contains("PRIVATE KEY"))
+    }
+
+    /// From start to end: a program on the Mac reaches a service on the
+    /// other computer, and only the one that was approved.
+    func testAnApprovedServiceIsReachedUntilItIsRevoked() throws {
+        let service = try EchoService(greeting: "SSH-2.0-test\r\n"), other = try EchoService(greeting: "other")
+        defer { service.close(); other.close() }
+        let ports = try (0..<2).map { _ in let l = try ControlLikeListener(); defer { l.close() }; return l.port }
+        try on()
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [
+            ConnectService(name: "SSH", host: "127.0.0.1", port: service.port), ConnectService(name: "Other", host: "127.0.0.1", port: other.port),
+            ConnectService(name: "Nothing", host: "127.0.0.1", port: 1)])
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        try incoming.approve(incoming.snapshot.asking!.id, ports: [ports[0], 0, ports[1]])
+        waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
+        let c = incoming.snapshot.computers[0], t = try connector(try XCTUnwrap(a.paired))
+        XCTAssertEqual(t.forwards.map(\.listenPort), ports)
+        let sup = supervisor()
+        defer { sup.shutdown() }
+        sup.apply([t])
+        waitUntil(10, "the services") { incoming.snapshot.services[c.id] == [ports[0]: .available(ssh: true), ports[1]: .unreachable] }
+        XCTAssertEqual(EchoService.ask(ports[0], "hello"), "SSH-2.0-test\r\nhello")
+        XCTAssertEqual(EchoService.ask(ports[1], "hello"), "")
+
+        // The connector asks for more than was approved.
+        var greedy = t
+        greedy.forwards[1].targetPort = other.port
+        greedy.forwards[1].listenPort = try { let l = try ControlLikeListener(); defer { l.close() }; return l.port }()
+        sup.apply([greedy])
+        waitUntil(10, "refused") { incoming.activity.contains { $0.kind == .portRefused && $0.reason == "port-not-approved" && $0.computer == "omarchy" } }
+        XCTAssertNil(EchoService.ask(greedy.forwards[1].listenPort, "hello"))
+        sup.apply([t])
+        waitUntil(10, "back") { EchoService.ask(ports[0], "hello") == "SSH-2.0-test\r\nhello" }
+
+        let at = Date()
+        try incoming.revoke(c.id)
+        waitUntil(1, "closed") { EchoService.ask(ports[0], "hello") == nil }
+        XCTAssertLessThan(Date().timeIntervalSince(at), 1)
+        XCTAssertNil(incoming.snapshot.services[c.id])
+        XCTAssertEqual(other.visits, 0)
+    }
+
+    func testAPortInUseIsSaid() throws {
+        let taken = try ControlLikeListener()
+        defer { taken.close() }
+        try on()
+        let t = try connector(try pair(port: taken.port)), sup = supervisor()
+        defer { sup.shutdown() }
+        sup.apply([t])
+        waitUntil(10, "said") { incoming.activity.contains { $0.kind == .portRefused && $0.reason == "port-in-use" && $0.port == taken.port } }
     }
 
     // MARK: It fails safely
@@ -402,3 +452,64 @@ final class PairingEndToEndTests: XCTestCase {
     }
 }
 
+
+/// A service on 127.0.0.1: greets, then sends back what it gets.
+final class EchoService {
+    let port: Int
+    private let fd: Int32
+    private let lock = NSLock()
+    private var count = 0
+    var visits: Int { lock.withLock { count } }
+
+    init(greeting: String) throws {
+        let l = try ControlLikeListener()
+        fd = l.fd
+        port = l.port
+        listen(fd, 16)
+        let fd = fd
+        Thread { [weak self] in
+            while true {
+                let c = accept(fd, nil, nil)
+                guard c >= 0 else { return }
+                self?.lock.withLock { self?.count += 1 }
+                Thread {
+                    DemandRelay.noSigPipe(c)
+                    _ = greeting.withCString { quietly(c, $0, strlen($0)) }
+                    var b = [UInt8](repeating: 0, count: 4096)
+                    while true {
+                        let n = read(c, &b, b.count)
+                        guard n > 0, quietly(c, b, n) == n else { break }
+                    }
+                    _ = Glibc_or_Darwin_close(c)
+                }.start()
+            }
+        }.start()
+    }
+    func close() { shutdown(fd, 2); _ = Glibc_or_Darwin_close(fd) }
+
+    /// What the service answers to `text`. Nil when nothing listens.
+    static func ask(_ port: Int, _ text: String) -> String? {
+        guard let fd = DemandRelay.connectLocal(port: port) else { return nil }
+        defer { _ = Glibc_or_Darwin_close(fd) }
+        DemandRelay.noSigPipe(fd)
+        var t = timeval(tv_sec: 5, tv_usec: 0)
+        setsockopt(fd, SOL_SOCKET, SO_RCVTIMEO, &t, socklen_t(MemoryLayout<timeval>.size))
+        _ = text.withCString { quietly(fd, $0, strlen($0)) }
+        shutdown(fd, 1)
+        var out = Data(), b = [UInt8](repeating: 0, count: 4096)
+        while true {
+            let n = read(fd, &b, b.count)
+            guard n > 0 else { return String(decoding: out, as: UTF8.self) }
+            out += b[0..<n]
+        }
+    }
+}
+
+/// Writes without the signal that would end the tests when nobody reads.
+private func quietly(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int {
+    #if os(Linux)
+    return send(fd, p, n, Int32(MSG_NOSIGNAL))
+    #else
+    return write(fd, p, n)
+    #endif
+}

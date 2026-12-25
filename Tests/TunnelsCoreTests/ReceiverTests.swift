@@ -120,7 +120,12 @@ final class ReceiverTests: XCTestCase {
         XCTAssertEqual(parse(#"{"event":"listening","version":1,"address":"127.0.0.1:8443","hostKey":"\#(Self.key)"}"#), .listening(address: "127.0.0.1:8443", hostKey: Self.key))
         XCTAssertEqual(parse(#"{"event":"connected","device":"a","session":1,"from":"fe80::1%en0"}"#), .connected(device: "a", session: 1, from: "fe80::1%en0"))
         XCTAssertEqual(parse(#"{"event":"disconnected","device":"a","session":1,"reason":"no-answer"}"#), .disconnected(device: "a", session: 1, reason: "no-answer"))
-        XCTAssertEqual(parse(#"{"event":"refused","from":"127.0.0.1","fingerprint":"\#(f)","reason":"unknown-key","skipped":3}"#), .refused(reason: "unknown-key", from: "127.0.0.1", fingerprint: f, skipped: 3))
+        XCTAssertEqual(parse(#"{"event":"refused","from":"127.0.0.1","fingerprint":"\#(f)","reason":"unknown-key","skipped":3}"#), .refused(reason: "unknown-key", from: "127.0.0.1", fingerprint: f, device: nil, port: nil, skipped: 3))
+        XCTAssertEqual(parse(#"{"event":"service","device":"a","session":1,"port":2223,"state":"available","speaks":"ssh"}"#), .service(device: "a", session: 1, port: 2223, state: .available(ssh: true)))
+        XCTAssertEqual(parse(#"{"event":"service","device":"a","session":1,"port":2223,"state":"refused","reason":"port-in-use"}"#), .service(device: "a", session: 1, port: 2223, state: .refused(reason: "port-in-use")))
+        for bad in [#""port":22,"state":"open""#, #""port":2223,"state":"owned""#, #""state":"open""#, #""port":2223,"state":"refused","reason":"A b""#] {
+            XCTAssertNil(parse(#"{"event":"service","device":"a","session":1,\#(bad)}"#), bad)
+        }
         for bad in ["", "hello", "[]", "{}", #"{"event":"shell"}"#,
                     #"{"event":"listening","version":2,"address":"127.0.0.1:8443","hostKey":"\#(Self.key)"}"#,
                     #"{"event":"listening","version":1,"address":"127.0.0.1:8443","hostKey":"ssh-rsa AAAA"}"#,

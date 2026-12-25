@@ -24,6 +24,7 @@ public struct Pairing {
         case notSaved
     }
 
+    static let connectUser = "connect"
     static let user = "pair", command = "tunnels-connect-pair"
 
     let store: ConnectStore
@@ -129,6 +130,19 @@ public struct Pairing {
         file.macs.removeAll { $0.id == id }
         do { try store.save(file) } catch { throw Problem.notSaved }
         removeFiles(id)
+    }
+
+    /// The connection to a paired Mac. It asks for exactly the ports its
+    /// owner allowed, and names where each one ends: ssh carries nothing
+    /// anywhere else, whatever the Mac asks for.
+    public func tunnel(to m: ConnectFile.PairedMac) throws -> Tunnel {
+        var t = Tunnel(id: m.id, name: m.name, host: m.host, port: m.port, user: Self.connectUser, keyPath: keyPath(m.id),
+                       forwards: m.services.filter { $0.localPort != 0 }.map {
+                           Forward(kind: .remote, listenPort: $0.localPort, bindAddress: "127.0.0.1",
+                                   targetHost: $0.service.host, targetPort: $0.service.port)
+                       })
+        t.receiver = try ReceiverPin.write(id: m.id, hostKey: m.hostKey, in: directory)
+        return t
     }
 
     // MARK: Files

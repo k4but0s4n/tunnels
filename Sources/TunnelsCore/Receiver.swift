@@ -217,7 +217,7 @@ public final class Receiver {
         case .devices:
             guard unconfirmed > 0 else { return fail("bad-message") }
             unconfirmed -= 1
-        case .refused, .invited, .invitationClosed, .pairing, .paired, .pairingEnded:
+        case .refused, .service, .invited, .invitationClosed, .pairing, .paired, .pairingEnded:
             break
         }
         onEvent?(e)

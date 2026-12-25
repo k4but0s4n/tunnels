@@ -8,7 +8,9 @@
   [Not tested](#not-tested). Reported to the owner.
 - **Gate 3, pairing and authorization:** passed on 25 December 2026, with the
   gaps under [Open after stage B](#open-after-stage-b).
-- **Production code:** stages A and B, on the local branch `claude/tunnels-connect`.
+- **Gate 4, forwarding:** stage C is built and passes on Linux. The Mac checks
+  are still to be done.
+- **Production code:** stages A to C, on the local branch `claude/tunnels-connect`.
   Nothing in the app starts it yet.
 
 ## Baseline (2026-12-25)
@@ -168,12 +170,39 @@ doesn't start, and no new identity is made.
 
 ### Open after stage B
 
-- **Ports are not enforced yet.** The app stores which services and ports the
-  owner approved, but the receiver still refuses every port. Checking each
-  port against the list is stage C.
 - A pairing made with `tunnels connect pair` does not count toward
   `tunnelsd`'s login limit yet (stage D). It makes one login each time it is run.
 - The app has no page for any of this yet (stage E).
+
+## Stage C results (2026-12-25)
+
+On Linux, with the real receiver, `ssh` and `sshd`:
+
+| Check | Result |
+| --- | --- |
+| All tests | 489 run, 0 failures, 0 skipped |
+| The receiver's own tests | Pass with the race detector; against OpenSSH 10.2, 9 runs in a row under load |
+| Altered app messages, 20 s | 648,690 tries, no crash |
+| Pair, approve one of three services, reach it from the Mac's side | Pass. The refused service was never contacted. |
+| SSH login through the tunnel, the target's own host key checked | Pass |
+| 200 MB each way, same checksum | Pass. 212 and 187 MB/s, and 321 and 288 without the tunnel (one run, shared machine) |
+| 20 SSH logins at once | 20 worked |
+| Another port, address, or another computer's port | Refused |
+| Port used by another program, on `127.0.0.1` or on all addresses | Refused, not taken over |
+| One port taken away | Closes with its connections; the other port goes on |
+| Revoking | Port closed after 2.4 ms, connections through it ended |
+| Suspended connector logs in again | Its port is free for the new session, 20 times in a row |
+| Connector that never answers, more than 32 connections | The visitor is let go in time, and what is over the limit is refused |
+| Memory | 6 MB when idle, 12 MB at most in the runs above |
+
+### Open after stage C
+
+- Not run on the Mac yet. The check for a port used on all addresses matters
+  most there.
+- A connection that is cut off looks to the visitor like one that ended, as
+  with `ssh` itself. SSH and TLS notice; plain protocols may not.
+- Programs that connect to `localhost` try the IPv6 address `::1` first, where
+  another local program could listen. Tunnels shows `127.0.0.1` for this reason.
 
 ## Not tested
 

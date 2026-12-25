@@ -8,7 +8,10 @@ public struct ReceiverSettings: Sendable {
     public struct Device: Codable, Hashable, Sendable {
         public let id: String
         public let key: String
-        public init(id: String, key: String) { self.id = id; self.key = key }
+        /// The ports on 127.0.0.1 here that it may have opened. No port
+        /// belongs to two computers.
+        public let ports: [Int]
+        public init(id: String, key: String, ports: [Int] = []) { self.id = id; self.key = key; self.ports = ports }
     }
 
     /// The receiver's private identity, a 32-byte Ed25519 seed.
@@ -111,8 +114,10 @@ public enum ReceiverEvent: Equatable, Sendable {
     case devices
     case connected(device: String, session: UInt64, from: String)
     case disconnected(device: String, session: UInt64, reason: String)
+    /// A login, or something a connected computer (`device`) asked for.
     /// `skipped`: refusals left out since the last one reported.
-    case refused(reason: String, from: String, fingerprint: String?, skipped: Int)
+    case refused(reason: String, from: String, fingerprint: String?, device: String?, port: Int?, skipped: Int)
+    case service(device: String, session: UInt64, port: Int, state: ServiceState)
     case failed(reason: String)
     case invited
     case invitationClosed(reason: String)
@@ -121,6 +126,20 @@ public enum ReceiverEvent: Equatable, Sendable {
     case paired(request: UInt64)
     case pairingEnded(request: UInt64, reason: String)
 
+    /// A computer's approved port here.
+    public enum ServiceState: Equatable, Sendable {
+        /// The port is open. Whether anything answers isn't known yet.
+        case open
+        /// The other computer reached its service. `ssh`: an SSH server
+        /// answered.
+        case available(ssh: Bool)
+        /// It is connected, but nothing answers there.
+        case unreachable
+        /// The port could not be opened here, such as port-in-use.
+        case refused(reason: String)
+        case closed
+    }
+
     static let version = 1
 
     private struct Raw: Decodable {
@@ -128,6 +147,7 @@ public enum ReceiverEvent: Equatable, Sendable {
         var version: Int?, address: String?, hostKey: String?, device: String?
         var session: UInt64?, from: String?, fingerprint: String?, reason: String?, skipped: Int?
         var request: UInt64?, key: String?, name: String?, system: String?, services: [ConnectService]?
+        var port: Int?, state: String?, speaks: String?
     }
 
     /// Nil when the line is not one of the receiver's messages.
@@ -149,7 +169,22 @@ public enum ReceiverEvent: Equatable, Sendable {
         case "refused":
             guard let f = r.from, isAddress(f), isWord(reason), (r.skipped ?? 0) >= 0 else { return nil }
             if let p = r.fingerprint, !isFingerprint(p) { return nil }
-            return .refused(reason: reason, from: f, fingerprint: r.fingerprint, skipped: r.skipped ?? 0)
+            if let p = r.port, !(0...65535).contains(p) { return nil }
+            return .refused(reason: reason, from: f, fingerprint: r.fingerprint, device: r.device, port: r.port, skipped: r.skipped ?? 0)
+        case "service":
+            guard let d = r.device, let s = r.session, let p = r.port, (1024...65535).contains(p) else { return nil }
+            let state: ServiceState
+            switch r.state {
+            case "open": state = .open
+            case "available": state = .available(ssh: r.speaks == "ssh")
+            case "unreachable": state = .unreachable
+            case "closed": state = .closed
+            case "refused":
+                guard isWord(reason) else { return nil }
+                state = .refused(reason: reason)
+            default: return nil
+            }
+            return .service(device: d, session: s, port: p, state: state)
         case "failed":
             guard isWord(reason) else { return nil }
             return .failed(reason: reason)

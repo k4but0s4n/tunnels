@@ -10,6 +10,9 @@ public final class Incoming {
         public var computers: [ConnectFile.PairedComputer] = []
         /// The computers with a live session.
         public var connected: Set<UUID> = []
+        /// Each connected computer's ports here, as the receiver last said.
+        /// One that is approved and missing wasn't asked for.
+        public var services: [UUID: [Int: ReceiverEvent.ServiceState]] = [:]
         /// An invitation is open until then.
         public var invitedUntil: Date?
         /// A computer waits for the owner's answer.
@@ -171,6 +174,7 @@ public final class Incoming {
         receiver.stop()
         now.receiver = .off
         now.connected = []
+        now.services = [:]
     }
 
     // MARK: Pairing
@@ -243,6 +247,7 @@ public final class Incoming {
             file.incoming.computers.removeAll { $0.id == id }
             receiver.setDevices(devices)
             now.connected.remove(id)
+            now.services[id] = nil
             now.computers = file.incoming.computers
             note(.revoked, c.name, fingerprint: c.fingerprint)
             defer { tell() }
@@ -268,7 +273,9 @@ public final class Incoming {
     // MARK: On the queue
 
     private var devices: [ReceiverSettings.Device] {
-        (file.incoming.computers + (approving.map { [$0.computer] } ?? [])).map { .init(id: $0.id.uuidString, key: $0.key) }
+        (file.incoming.computers + (approving.map { [$0.computer] } ?? [])).map {
+            .init(id: $0.id.uuidString, key: $0.key, ports: $0.services.map(\.localPort))
+        }
     }
 
     private func changed(_ s: Receiver.State) {
@@ -277,6 +284,7 @@ public final class Incoming {
         if case .listening = s {} else {
             // The invitation was in the receiver's memory only.
             now.connected = []
+            now.services = [:]
             unconfirmed = 0
             dropPairing()
         }
@@ -323,16 +331,30 @@ public final class Incoming {
         case .connected(let device, _, let from):
             guard let i = index(device) else { break }
             now.connected.insert(file.incoming.computers[i].id)
+            now.services[file.incoming.computers[i].id] = [:]
             seen(i)
             note(.connected, file.incoming.computers[i].name, from: from)
         case .disconnected(let device, _, let reason):
             guard let i = index(device) else { break }
             // A new session may have replaced this one already.
-            if !receiver.sessions.values.contains(where: { $0.device == device }) { now.connected.remove(file.incoming.computers[i].id) }
+            if !receiver.sessions.values.contains(where: { $0.device == device }) {
+                now.connected.remove(file.incoming.computers[i].id)
+                now.services[file.incoming.computers[i].id] = nil
+            }
             seen(i)
             note(.disconnected, file.incoming.computers[i].name, reason: reason)
-        case .refused(let reason, let from, let fingerprint, let skipped):
-            var a = ConnectActivity(date: Date(), kind: .loginRefused, reason: reason, fingerprint: fingerprint, from: from)
+        case .service(let device, let session, let port, let state):
+            guard let i = index(device), file.incoming.computers[i].services.contains(where: { $0.localPort == port }) else { break }
+            // Said even when the session has ended: ssh ends it because of
+            // the refusal.
+            if case .refused(let reason) = state { note(.portRefused, file.incoming.computers[i].name, reason: reason, port: port) }
+            guard receiver.sessions[session] != nil else { break }
+            let id = file.incoming.computers[i].id
+            now.services[id, default: [:]][port] = state == .closed ? nil : state
+        case .refused(let reason, let from, let fingerprint, let device, let port, let skipped):
+            let computer = device.flatMap(index).map { file.incoming.computers[$0].name }
+            var a = ConnectActivity(date: Date(), kind: device == nil ? .loginRefused : .portRefused, computer: computer,
+                                    reason: reason, fingerprint: fingerprint, from: from, port: port)
             a.count += skipped
             log.add(a)
             saveLogSoon()
@@ -374,8 +396,8 @@ public final class Incoming {
         do { try store.save(f) } catch { throw Problem.notSaved }
     }
 
-    private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil) {
-        log.add(ConnectActivity(date: Date(), kind: k, computer: computer, reason: reason, fingerprint: fingerprint, from: from))
+    private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil, port: Int? = nil) {
+        log.add(ConnectActivity(date: Date(), kind: k, computer: computer, reason: reason, fingerprint: fingerprint, from: from, port: port))
         saveLogSoon()
     }
 

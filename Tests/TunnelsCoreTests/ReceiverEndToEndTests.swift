@@ -87,7 +87,7 @@ final class ReceiverEndToEndTests: XCTestCase {
         waitUntil(5, "cut off") { receiver.sessions.isEmpty }
         XCTAssertLessThan(Date().timeIntervalSince(at), 1)
         waitUntil(10, "stopped trying") { if case .failed = sup.info(t.id)?.state { return true }; return false }
-        XCTAssertTrue(seen { if case .refused("unknown-key", _, _?, _) = $0 { return true }; return false })
+        XCTAssertTrue(seen { if case .refused("unknown-key", _, _?, _, _, _) = $0 { return true }; return false })
     }
 
     func testAnUnknownKeyStopsAfterTwoTries() throws {
@@ -109,7 +109,7 @@ final class ReceiverEndToEndTests: XCTestCase {
         waitUntil(10, "refused") { sup.info(t.id)?.state == .failed(message: Wording.notThePairedReceiver) }
         // It never offered its key, let alone logged in.
         XCTAssertFalse(seen { if case .connected = $0 { return true }; return false })
-        XCTAssertFalse(seen { if case .refused(_, _, _?, _) = $0 { return true }; return false })
+        XCTAssertFalse(seen { if case .refused(_, _, _?, _, _, _) = $0 { return true }; return false })
     }
 
     func testAReceiverThatShowsAnotherIdentityThanTheSavedOneIsStopped() throws {

@@ -78,7 +78,7 @@ private func connectPair(_ args: [String]) -> Never {
         }
         print("✓ Paired with \(SafeText.line(mac.name)).")
         for s in mac.services {
-            print("  \(SafeText.line(s.service.name)): " + (s.localPort == 0 ? "not allowed by the Mac" : "localhost:\(s.localPort) on the Mac"))
+            print("  \(SafeText.line(s.service.name)): " + (s.localPort == 0 ? "not allowed by the Mac" : "127.0.0.1:\(s.localPort) on the Mac"))
         }
         exit(0)
     } catch let p as Pairing.Problem {

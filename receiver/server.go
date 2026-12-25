@@ -374,6 +374,7 @@ func (s *server) setDevices(devices map[string]device) {
 	s.mu.Unlock()
 	for _, se := range gone {
 		se.end("revoked")
+		se.ports.shut() // before the app hears that the list is in force
 	}
 	for _, se := range stay {
 		se.ports.keep(devices[se.key].ports)

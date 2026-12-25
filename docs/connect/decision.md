@@ -239,9 +239,13 @@ sequenceDiagram
    owner approved for that key. Anything else is refused, and `ssh` stops
    (`ExitOnForwardFailure=yes`).
 3. Over the same connection, a small versioned message reports the service
-   names and gets back any changed ports. It costs no login.
+   names and gets back any changed ports. It costs no login. It is built with
+   the connector (stage D). Until then, changing a port means pairing again.
 4. The receiver opens one test connection per service. For SSH it waits for the
    server's greeting. Only then does the app say **Available**.
+5. A port that any program already listens on is refused, also when that
+   program listens on all addresses. macOS would allow the second case and
+   send that program's visitors to Tunnels.
 
 **The receiver cannot see the destination.** SSH sends it only the listening
 address. The destination shown on the Mac is what the connector says it is; the
