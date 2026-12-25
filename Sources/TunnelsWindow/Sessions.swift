@@ -551,6 +551,8 @@ final class Sessions {
             MainWindow.shared.show(next.map { .session($0) } ?? .terminal)
         }
         changed()
+        // The keyboard goes back to the session that is open, not to nothing.
+        if case .session = MainWindow.shared.page { MainWindow.shared.pane.focus() }
     }
 
     func endAll() { for s in all { close(s) } }

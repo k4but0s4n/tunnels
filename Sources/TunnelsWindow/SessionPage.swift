@@ -52,7 +52,6 @@ final class SessionPage: Pane {
         visible(findBar, false)
         tg_overlay_add(area, findBar)
         fill(root, [bar, strip, pad(area, 0, 14, 8, 14), pad(foot, 0, 18, 12, 18)])
-        onKey(root, first: true) { [unowned self] k, m in keys(k, m) }
     }
 
     private var sessions: Sessions { Sessions.shared }
@@ -255,7 +254,9 @@ final class SessionPage: Pane {
 
     // MARK: Keys
 
-    private func keys(_ k: UInt32, _ m: Mods) -> Bool {
+    /// From the window, so they work wherever the keyboard is, also in the
+    /// sidebar.
+    func keys(_ k: UInt32, _ m: Mods) -> Bool {
         guard let s = sessions.current, let t = s.term, !m.alt, m.ctrl else { return false }
         if !m.shift {
             if Key.letter(k) == "0" { sessions.usualText(s); return true }

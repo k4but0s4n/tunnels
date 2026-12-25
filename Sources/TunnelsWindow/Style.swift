@@ -149,6 +149,7 @@ final class Style {
         switch { background: \(p.off); border: none; border-radius: 13px; min-width: 44px; min-height: 26px; padding: 0; } switch:checked { background: \(p.acc); }
         switch > slider { background: #ffffff; border-radius: 10px; min-width: 20px; min-height: 20px; margin: 3px; box-shadow: none; }
         switch image { color: transparent; min-width: 0; min-height: 0; }
+        .sesrow { min-height: 50px; } button.tb.shut { color: \(p.bad); } button.tb.shut:hover { background: \(p.badbg); }
         entry.field, textview.field { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 9px; min-height: 34px; padding: 0 11px; box-shadow: none; outline: none; }
         entry.field.big { min-height: 38px; border: 2px solid \(p.acc); border-radius: 11px; }
         entry.wrong { border-color: \(p.bad); }

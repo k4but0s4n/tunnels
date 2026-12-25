@@ -214,11 +214,17 @@ final class MainWindow {
             let mark: W? = r.mark.map { css("tag " + ($0 == Wording.markDone ? "done" : "needs"), middle(tg_label($0))) }
             let b = pressable(hbox(9, top(pad(dot(r.tone), 6, 0, 0, 0)), wide(vbox(1, text(r.title, "sb s"), text(r.sub, "dim xs"))), mark), "ses",
                               name: r.title + ", " + r.sub + (r.mark.map { ", " + $0 } ?? "")) { [self] in show(.session(r.id)) }
-            css(b, "sel", page == .session(r.id))
             gtk_widget_set_name(b, "ses:" + r.id.uuidString)
             tg_drag_text(b, "session:" + r.id.uuidString)
             onPress(b, button: 3) { _, x, y in openMenu(b, Sessions.shared.menu(r.id), at: (x, y)) }
-            tg_append(list, b)
+            let x = iconButton(.close, "Close \(r.title) (Ctrl Shift W in it)", small: true) {
+                onMain { if let s = Sessions.shared.get(r.id) { Sessions.shared.close(s) } }
+            }
+            css(x, "shut")
+            gtk_widget_set_name(x, "shut:" + r.id.uuidString)
+            let row = css("sesrow", hbox(0, wide(b), pad(x, 0, 6, 0, 0)))
+            css(row, "sel", page == .session(r.id))
+            tg_append(list, row)
         }
         let c = css("card", hbox(0, wide(tg_scroll(list, 0))))
         gtk_widget_set_overflow(c, GTK_OVERFLOW_HIDDEN)
@@ -280,7 +286,9 @@ final class MainWindow {
             default: break
             }
         }
-        if case .session = page { return false }
+        if case .session = page { return (pane as? SessionPage)?.keys(k, m) ?? false }
+        // Split, which only a session has. GTK would open its developer tool.
+        if m.ctrl, m.shift, !m.alt, Key.letter(k) == "d" { return true }
         guard m.ctrl, !m.alt else { return pane.key(k, m) }
         switch Key.letter(k) {
         case "n": editTunnel(); return true
