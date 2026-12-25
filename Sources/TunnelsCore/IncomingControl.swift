@@ -76,7 +76,7 @@ extension Incoming {
                 try revoke(id)
             case "incoming-allow":
                 guard let id = c.id, let s = c.service else { throw Problem.notFound }
-                let port = c.ports?.first ?? IncomingPorts.suggest(for: s, taken: snapshot.takenPorts.union(otherPorts()))
+                let port = c.ports?.first ?? IncomingPorts.suggest(for: s, taken: snapshot.takenPorts.union(otherPorts()).union(offeredPorts))
                 if c.ports == nil && port == 0 { throw Problem.badPorts }
                 try allow(s, of: id, at: port)
             case "incoming-rename":
@@ -90,7 +90,7 @@ extension Incoming {
             out.message = (error as? Problem).map(Wording.incoming) ?? "The change could not be made. Try again."
         }
         var report = Report(now: snapshot)
-        if let a = report.now.asking { report.suggested = IncomingPorts.suggest(for: a.services, taken: report.now.takenPorts.union(otherPorts())) }
+        if let a = report.now.asking { report.suggested = IncomingPorts.suggest(for: a.services, taken: report.now.takenPorts.union(otherPorts()).union(offeredPorts)) }
         if r.command == "incoming-activity" { report.activity = activity }
         out.incoming = report
         return out

@@ -220,3 +220,19 @@ public protocol ReceiverIdentityStore: AnyObject {
     func create() throws -> ReceiverIdentity
     func remove() throws
 }
+
+// A computer can use others and be used itself. Its services must not run on
+// into each other: what one computer lets this one use is not this one's to
+// pass on, and two that offer each other's port would go in a circle.
+extension ConnectFile {
+    /// The computer that a port here leads to, when Connect opened it.
+    static func leads(_ s: ConnectService, _ computers: [PairedComputer]) -> String? {
+        guard s.isLocal else { return nil }
+        return computers.first { $0.services.contains { $0.localPort == s.port } }?.name
+    }
+
+    /// Ports here that others may use, on or off: Connect opens none of them.
+    var offeredPorts: Set<Int> {
+        Set(macs.flatMap { $0.services.map(\.service) + ($0.off ?? []) }.filter(\.isLocal).map(\.port))
+    }
+}

@@ -80,6 +80,35 @@ final class ReceiveOnLinuxTests: XCTestCase {
         XCTAssertEqual(f.macs, [], "one that was forgotten does not come back")
     }
 
+    /// What another computer lets this one use is not this one's to pass on.
+    func testServicesDoNotRunOnIntoEachOther() throws {
+        let store = ConnectStore(url: dir.appendingPathComponent("connect.json"))
+        let web = ConnectService(name: "Web", host: "127.0.0.1", port: 3000), there = ConnectService(name: "SSH", host: "127.0.0.1", port: 22)
+        let id = UUID(), used = UUID()
+        try store.change { f in
+            f.macs = [.init(id: id, name: "studio", host: "192.0.2.1", port: 8443, hostKey: key, pairedAt: Date(timeIntervalSince1970: 1), services: [.init(service: web, localPort: 0)])]
+            f.incoming.computers = [.init(id: used, name: "attic", key: key, fingerprint: "SHA256:x", system: "linux", pairedAt: Date(timeIntervalSince1970: 1), services: [.init(service: there, localPort: 2223)])]
+        }
+        let p = Pairing(directory: dir)
+        for host in ["127.0.0.1", "localhost"] {
+            let loop = ConnectService(name: "Loop", host: host, port: 2223)
+            XCTAssertThrowsError(try p.setOffered(loop, true, to: id)) { XCTAssertEqual($0 as? Pairing.Problem, .leads(port: 2223, to: "attic")) }
+            XCTAssertThrowsError(try p.offer([web, loop], to: id))
+        }
+        XCTAssertEqual(try store.load().macs[0].services.map(\.service), [web])
+        // Port 2223 of another machine is another one.
+        try p.setOffered(ConnectService(name: "Far", host: "192.0.2.9", port: 2223), true, to: id)
+
+        // And the other way round: no port opens where others go.
+        let i = Incoming(program: "/nonexistent", identities: MemoryIdentities(), macName: "here", directory: dir)
+        XCTAssertThrowsError(try i.allow(there, of: used, at: 3000)) { XCTAssertEqual($0 as? Incoming.Problem, .badPorts) }
+        try p.setOffered(web, false, to: id)
+        XCTAssertThrowsError(try i.allow(there, of: used, at: 3000), "off is not gone")
+        try p.dropOff(web, to: id)
+        try i.allow(there, of: used, at: 3000)
+        XCTAssertEqual(i.snapshot.leads(web), "attic")
+    }
+
     // MARK: The commands
 
     func testCommands() throws {

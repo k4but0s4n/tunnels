@@ -202,7 +202,7 @@ struct FindOverlay: View {
                 c(.copy, "Copy diagnostics", "", "bug report") { app.copyDiagnostics() },
                 c(.host, "Add servers from ~/.ssh/config", "", "import") { app.show(.onboarding) },
                 c(.share, "Shared links") { nav.go(.shares) },
-                c(.ports, "Incoming", "", "connect pair computer receiver reverse virtual machine vm") { nav.go(.incoming) },
+                c(.laptop, "Connect", "", "incoming pair computer mac linux invitation receiver reverse virtual machine vm") { nav.go(.connect) },
                 c(.key, "Keys", "", "identities generate") { nav.go(.keys) },
                 c(.snippets, "Snippets", "", "commands") { nav.go(.snippets) },
                 c(.shield, "Known servers", "", "known_hosts identity fingerprint") { nav.go(.servers) },

@@ -114,6 +114,8 @@ final class AppModel: ObservableObject {
 
         let incoming = IncomingModel.shared.incoming
         manager.extraCommands["connect-devices"] = { incoming.handle($0) }
+        // Before the tunnels start: the connections out run next to them.
+        OutgoingModel.shared.start(supervisor, manager)
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
         do {
             try server.start()
@@ -138,6 +140,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.now = Date()
+                OutgoingModel.shared.tick()
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
                 if Int(self.now.timeIntervalSince1970) % 60 == 0 { WidgetBridge.shared.update(self) }

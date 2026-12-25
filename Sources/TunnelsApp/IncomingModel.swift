@@ -3,14 +3,17 @@ import SwiftUI
 import SystemConfiguration
 import TunnelsCore
 
-/// Tunnels Connect on this Mac, for the Incoming page. With it off, no port
+/// Tunnels Connect on this Mac, for the Connect page. With it off, no port
 /// is open and the receiver isn't running: this only reads the settings.
 @MainActor
 final class IncomingModel: ObservableObject {
     static let shared = IncomingModel()
 
     enum Sheet: Equatable {
-        case pair, reach, activity, newIdentity
+        /// Which way first, then to invite or to paste an invitation.
+        case way, pair, paste
+        case reach, activity, newIdentity
+        case addService(ConnectStatus), forget(ConnectStatus), outgoingLog(ConnectStatus)
         case approve(PairingRequest)
         case revoke(ConnectFile.PairedComputer)
         case rename(ConnectFile.PairedComputer)
@@ -64,7 +67,7 @@ final class IncomingModel: ObservableObject {
             problem = nil
             sheet = .approve(r)
             NSSound.beep()
-            AppModel.shared.show(.main(.incoming))
+            AppModel.shared.show(.main(.connect))
         }
         if before.asking != nil, s.asking == nil, case .approve? = sheet {
             sheet = nil
@@ -108,6 +111,13 @@ final class IncomingModel: ObservableObject {
     }
 
     func newIdentity() { change({ try $0.newIdentity() }) { self.sheet = nil } }
+
+    /// To the invitation, turning it on if it isn't yet.
+    func startInviting() {
+        problem = nil
+        sheet = .pair
+        if !now.on { turnOn() }
+    }
 
     var isListening: Bool { if case .listening = now.receiver { return true }; return false }
 
@@ -178,8 +188,9 @@ final class IncomingModel: ObservableObject {
         }
     }
 
-    /// The ports of the person's own tunnels, also of those that are paused.
-    private var tunnelPorts: Set<Int> { Set(AppModel.shared.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }) }
+    /// The ports of the person's own tunnels, also of those that are paused,
+    /// and those that others may use.
+    private var tunnelPorts: Set<Int> { Set(AppModel.shared.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }).union(OutgoingModel.shared.offeredPorts) }
 
     func proposedPorts(_ all: [ConnectService]) -> [Int] { IncomingPorts.suggest(for: all, taken: now.takenPorts.union(tunnelPorts)) }
 

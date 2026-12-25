@@ -89,6 +89,7 @@ public enum Wording {
     }
 
     public static func connectSettings(_ e: Error) -> String {
+        if let p = e as? Pairing.Problem { return pairing(p) }
         switch e as? ConnectStore.Problem {
         case .newer?: return "A newer version of Tunnels saved these Tunnels Connect settings. Update Tunnels to use them. Until then nothing can connect."
         case .broken(let name)?: return "The Tunnels Connect settings were damaged, so nothing can connect. They were kept as \(name). Turn Tunnels Connect on and pair again."
@@ -114,11 +115,15 @@ public enum Wording {
         case .interrupted: return "The connection to the other computer ended before the pairing was finished. Nothing was kept. Make a new invitation there and try again."
         case .notUnderstood: return "The two computers did not understand each other. Update Tunnels on both, then try again."
         case .noKey(let path): return "A key for this pairing could not be made at \(path). Check that ssh-keygen is installed and the disk isn't full."
+        case .leads(let port, let name): return "Port \(port) here leads to \(SafeText.line(name)). Only its owner can let others use it."
         case .notSaved: return "The pairing could not be saved. Check the disk space, then make a new invitation."
         }
     }
 
     // MARK: The Incoming page
+
+    /// On a Mac nothing answers on port 22 until its owner turns it on.
+    public static let remoteLoginOff = "Nothing answers on this Mac's SSH port. For SSH, turn on Remote Login in System Settings, under General, then Sharing. Tunnels never turns it on."
 
     public static func incoming(_ p: Incoming.Problem) -> String {
         switch p {

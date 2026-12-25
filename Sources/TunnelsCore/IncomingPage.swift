@@ -67,13 +67,8 @@ extension Incoming.Snapshot {
     /// the other services.
     public var takenPorts: Set<Int> { Set(computers.flatMap { $0.services.map(\.localPort) } + [port]) }
 
-    /// The computer that a port here leads to, when Connect opened it. Such a
-    /// port must not be offered to others: it would go on to a computer whose
-    /// owner never approved them, or back to where it came from.
-    public func leads(_ s: ConnectService) -> String? {
-        guard s.isLocal else { return nil }
-        return computers.first { $0.services.contains { $0.localPort == s.port } }?.name
-    }
+    /// The computer that a port here leads to, when Connect opened it.
+    public func leads(_ s: ConnectService) -> String? { ConnectFile.leads(s, computers) }
 
     /// "2 of 3", or "" with nobody paired.
     public var countLine: String { computers.isEmpty ? "" : "\(connected.count) of \(computers.count)" }

@@ -22,6 +22,8 @@ public struct Pairing {
         case notUnderstood
         case noKey(String)
         case notSaved
+        /// The port here is one that Connect opened, to another computer.
+        case leads(port: Int, to: String)
     }
 
     static let connectUser = "connect"
@@ -80,7 +82,9 @@ public struct Pairing {
               Set(services).count == services.count else {
             throw Problem.notUnderstood
         }
-        clean(try store.load())
+        let file = try store.load()
+        try Self.check(services, file)
+        clean(file)
         let id = UUID()
         var kept = false
         defer { if !kept { removeFiles(id) } }
@@ -152,12 +156,19 @@ public struct Pairing {
     public func offer(_ services: [ConnectService], to id: UUID) throws {
         guard services.count <= ConnectService.most, services.allSatisfy(\.isValid), Set(services).count == services.count,
               Set(services.map { $0.name.lowercased() }).count == services.count else { throw Problem.notUnderstood }
+        // One that was offered before may be left as it is, to turn others off.
+        let file = try store.load(), had = file.macs.first { $0.id == id }?.services.map(\.service) ?? []
+        try Self.check(services.filter { !had.contains($0) }, file)
         try store.change { f in
             guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
             f.macs[i].services = services.map { s in f.macs[i].services.first { $0.service == s } ?? .init(service: s, localPort: 0) }
             let left = (f.macs[i].off ?? []).filter { o in !services.contains { $0.name.lowercased() == o.name.lowercased() } }
             f.macs[i].off = left.isEmpty ? nil : left
         }
+    }
+
+    private static func check(_ services: [ConnectService], _ f: ConnectFile) throws {
+        for s in services { if let name = ConnectFile.leads(s, f.incoming.computers) { throw Problem.leads(port: s.port, to: name) } }
     }
 
     /// Offers one service or takes it back, and keeps it in the list. The Mac

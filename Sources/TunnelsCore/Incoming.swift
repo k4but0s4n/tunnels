@@ -258,12 +258,15 @@ public final class Incoming: @unchecked Sendable {
                 refused: ports.contains(0) ? zip(r.services, ports).filter { $0.1 == 0 }.map(\.0) : nil)
             var after = file
             after.incoming.computers.append(c)
-            guard after.isValid else { throw Problem.badPorts }
+            guard after.isValid, offeredPorts.isDisjoint(with: ports) else { throw Problem.badPorts }
             approving = (request, c)
             receiver.setDevices(devices)
             receiver.answer(request, approve: true, name: macName, ports: ports)
         }
     }
+
+    /// Read again each time: another program may have changed them.
+    var offeredPorts: Set<Int> { (try? store.load())?.offeredPorts ?? [] }
 
     public func refuse(_ request: UInt64) throws {
         try sync {
@@ -319,7 +322,7 @@ public final class Incoming: @unchecked Sendable {
             }
             after.incoming.computers[i].services = list
             after.incoming.computers[i].refused = no.isEmpty ? nil : no
-            guard after.isValid else { throw Problem.badPorts }
+            guard after.isValid, !offeredPorts.contains(port) else { throw Problem.badPorts }
             if port == 0 {
                 // Taking away comes first, as with revoking.
                 file = after

@@ -135,7 +135,7 @@ public final class Connector: @unchecked Sendable {
     /// Answers `tunnels connect …`.
     public func handle(_ r: ControlRequest) -> ControlResponse {
         let id = r.name.flatMap(UUID.init(uuidString:))
-        if r.name != nil && id == nil { return ControlResponse(ok: false, message: "Not a paired Mac.") }
+        if r.name != nil && id == nil { return ControlResponse(ok: false, message: "Not a paired computer.") }
         switch r.command {
         case "connect-reload": reload()
         case "connect-start", "connect-stop":

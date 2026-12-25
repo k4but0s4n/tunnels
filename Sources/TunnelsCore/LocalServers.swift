@@ -4,6 +4,13 @@ import Foundation
 /// port, a short name such as "next dev" or "vite", the program, the
 /// project folder and when it started.
 public struct LocalServer: Equatable, Sendable, Identifiable {
+    /// Something answers on this port of this computer.
+    public static func answers(_ port: Int) -> Bool {
+        guard let fd = DemandRelay.connectLocal(port: port) else { return false }
+        close(fd)
+        return true
+    }
+
     public var port: Int
     public var pid: Int32
     /// "node", "python3"

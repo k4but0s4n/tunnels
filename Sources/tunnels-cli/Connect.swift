@@ -9,6 +9,19 @@ import Darwin
 // `tunnels connect`: one computer uses chosen services of another. The one
 // that is used connects out, so no port opens on it. The other one invites it.
 
+#if os(Linux)
+private let letInHelp = """
+  tunnels connect invite        Make an invitation, then approve who uses it
+  tunnels connect allow | deny NAME SERVICE
+                                Use one of its services, or stop
+  tunnels connect revoke NAME   End its connection and never let its key in again
+  tunnels connect receive on | off
+                                Let approved computers connect, or nobody
+"""
+#else
+private let letInHelp = "  Invite and approve them in Tunnels, under Connect."
+#endif
+
 private let connectHelp = """
 Let another computer use this one:
   tunnels connect pair [--name NAME] [--service NAME=[HOST:]PORT]...
@@ -23,18 +36,12 @@ Let another computer use this one:
   With more than one computer, add --computer NAME.
 
 Use another computer from here:
-  tunnels connect invite        Make an invitation, then approve who uses it
   tunnels connect devices [--json]
                                 The computers that connect here, and their services
-  tunnels connect allow | deny NAME SERVICE
-                                Use one of its services, or stop
-  tunnels connect revoke NAME   End its connection and never let its key in again
-  tunnels connect receive on | off
-                                Let approved computers connect, or nobody
+\(letInHelp)
 """
 
 func connectCommand(_ args: [String]) -> Never {
-    #if os(Linux)
     if args.contains(where: { $0.hasPrefix("tunnels1-") }) {
         fail("Don't put the invitation in the command: it is in your shell's history now. Make a new one, run tunnels connect pair, and paste it when asked.", code: 2)
     }
@@ -52,30 +59,23 @@ func connectCommand(_ args: [String]) -> Never {
     case "start"? where rest.isEmpty, "stop"? where rest.isEmpty: connectSwitch(args[0], mac)
     case "logs"? where rest.isEmpty: connectLogs(mac)
     case "forget"? where rest.isEmpty: connectForget(mac)
-    case "invite"? where rest.isEmpty: connectInvite()
     case "devices"? where rest.isEmpty || rest == ["--json"]: connectDevices(json: !rest.isEmpty)
+    #if os(Linux)
+    case "invite"? where rest.isEmpty: connectInvite()
     case "receive"? where rest == ["on"] || rest == ["off"]: connectReceive(rest[0])
     case "revoke"? where rest.count == 1: connectRevoke(rest[0])
     case "allow"? where rest.count == 2, "deny"? where rest.count == 2: connectAllow(rest[0], rest[1], args[0] == "allow")
+    #else
+    // Letting one in takes the window: the key is compared there.
+    case "invite"?, "receive"?, "revoke"?, "allow"?, "deny"?:
+        fail("On a Mac this is done in Tunnels, under Connect.", code: 2)
+    #endif
     case "help"?, "--help"?, "-h"?:
         print(connectHelp)
         exit(0)
     default:
         fail(connectHelp, code: 2)
     }
-    #else
-    guard args.first == "devices", args.count == 1 || Array(args.dropFirst()) == ["--json"] else {
-        fail("""
-        Usage:
-          tunnels connect devices [--json]
-                                        The computers that may connect to this Mac
-
-        Approve and revoke them in Tunnels, under Incoming. Pairing with a Mac is for
-        Linux computers: run tunnels connect pair there.
-        """, code: 2)
-    }
-    connectDevices(json: args.count == 2)
-    #endif
 }
 
 private func connectDevices(json: Bool) -> Never {
@@ -93,9 +93,17 @@ private func connectDevices(json: Bool) -> Never {
     exit(0)
 }
 
-#if os(Linux)
+private func thisComputersName() -> String {
+    #if os(macOS)
+    let n = Host.current().localizedName ?? "Mac"
+    #else
+    let n = ProcessInfo.processInfo.hostName
+    #endif
+    return ConnectService.isLabel(n, max: 64) ? n : "Computer"
+}
+
 private func connectPair(_ args: [String]) -> Never {
-    var services: [ConnectService] = [], name = ProcessInfo.processInfo.hostName
+    var services: [ConnectService] = [], name = thisComputersName()
     var i = 0
     while i < args.count {
         guard i + 1 < args.count else { fail(connectHelp, code: 2) }
@@ -181,7 +189,7 @@ private func pairedMac(_ name: String?) -> ConnectFile.PairedMac {
 private func askConnect(_ command: String, _ mac: String?) -> [ConnectStatus] {
     let id = mac.map { pairedMac($0).id.uuidString }
     guard let r = ask(ControlRequest(command: command, name: id)) else { requireRunning("this") }
-    guard r.ok, let l = r.connect else { fail(r.message ?? "\(serviceName) is another version. Start it again: systemctl --user restart tunnels") }
+    guard r.ok, let l = r.connect else { fail(r.message ?? "\(serviceName) is another version. Start it again.") }
     return l.filter { id == nil || $0.id.uuidString == id }
 }
 
@@ -292,4 +300,3 @@ private func readHidden(_ prompt: String) -> String {
     print("")
     return line
 }
-#endif

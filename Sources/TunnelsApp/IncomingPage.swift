@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-// Incoming: the computers that connect out to this Mac, and their services
-// on this Mac's own ports. The questions it asks are in IncomingSheets.
+// Connect: the computers used from here, which connect to this Mac, with
+// their services on this Mac's own ports. Those that use this Mac are in
+// Outgoing. The questions both ask are in IncomingSheets.
 
 private extension IncomingService.Look {
     var status: Status {
@@ -19,24 +20,23 @@ private extension IncomingService.Look {
     }
 }
 
-struct IncomingPage: View {
+struct ConnectPage: View {
     @ObservedObject private var model = IncomingModel.shared
-
-    private var subtitle: String {
-        let n = model.now
-        if !n.on { return "Computers that connect to this Mac · Off" }
-        return "Computers that connect to this Mac" + (n.computers.isEmpty ? "" : " · \(n.countLine) connected")
-    }
+    @ObservedObject private var outgoing = OutgoingModel.shared
 
     var body: some View {
         let n = model.now
+        let total = n.computers.count + outgoing.macs.count
+        let used = n.on || !n.computers.isEmpty
         VStack(spacing: 0) {
-            PageBar("Incoming", subtitle) {
-                if n.on || !n.computers.isEmpty {
+            PageBar("Connect", total == 0 ? "" : total == 1 ? "1 computer" : "\(total) computers") {
+                if used {
                     Button { model.sheet = .activity } label: { Tag("Activity", .log) }.buttonStyle(.pill(.soft, 32))
                 }
-                if n.on {
-                    if !n.computers.isEmpty { PairButton() }
+                if used || total > 0 {
+                    Button { model.problem = nil; model.sheet = .way } label: { Tag("Pair a computer…", .plus) }.buttonStyle(.pill(.primary, 32))
+                }
+                if used {
                     IconMenu(glyph: .more, label: "More", size: 32) {
                         Button("Who can reach this Mac…") { model.problem = nil; model.sheet = .reach }
                         Button("New key for this Mac…") { model.problem = nil; model.sheet = .newIdentity }
@@ -44,13 +44,14 @@ struct IncomingPage: View {
                 }
             }
             notes
-            if n.on { list } else { IncomingOff() }
+            if used || total > 0 { list } else { ConnectStart() }
         }
+        .onAppear { outgoing.look() }
         .sheet(isPresented: Binding(get: { model.sheet != nil }, set: { if !$0 { model.sheet = nil } })) { IncomingSheet() }
     }
 
     @ViewBuilder private var notes: some View {
-        let texts = [model.now.problem, model.sheet == nil ? model.problem : nil].compactMap { $0 }
+        let texts = [model.now.problem, outgoing.problem, model.sheet == nil ? model.problem : nil].compactMap { $0 }
         if !texts.isEmpty {
             VStack(spacing: 8) {
                 ForEach(texts, id: \.self) { t in
@@ -64,83 +65,91 @@ struct IncomingPage: View {
     @ViewBuilder private var list: some View {
         let n = model.now
         let all = n.computers.flatMap { c in n.list(c) }
-        let shown = all.first { $0.id == model.picked } ?? all.first
+        let out = outgoing.macs.first { $0.id == outgoing.picked } ?? (all.isEmpty ? outgoing.macs.first : nil)
+        let shown = out == nil ? all.first { $0.id == model.picked } ?? all.first : nil
         HStack(alignment: .top, spacing: 0) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 8) {
-                    ListenStrip()
-                    ForEach(n.computers) { c in ComputerGroup(computer: c, picked: shown?.id) }
+                    if n.on || !n.computers.isEmpty {
+                        head("Computers you use from here")
+                        ListenStrip()
+                        ForEach(n.computers) { c in ComputerGroup(computer: c, picked: shown?.id) }
+                        if n.computers.isEmpty {
+                            Text("No computer is paired yet, so nobody can log in.").font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.horizontal, 4)
+                        }
+                    }
+                    if !outgoing.macs.isEmpty {
+                        head("Computers that use this one").padding(.top, n.on || !n.computers.isEmpty ? 16 : 0)
+                        ForEach(outgoing.macs, id: \.id) { m in OutgoingGroup(computer: m, picked: m.id == out?.id) }
+                        Text("Turning a service off stops it at once. Nothing else here can be opened from there.")
+                            .font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.horizontal, 4)
+                    }
                 }
                 .padding(EdgeInsets(top: 8, leading: 24, bottom: 20, trailing: 20))
-                if n.computers.isEmpty {
-                    EmptyNote(glyph: .host, title: "No computers yet",
-                              text: "Pair a Linux computer that can reach this Mac. For now nobody can log in, because no computer is approved.") { PairButton() }
-                        .padding(.top, 60)
-                }
             }
             if let s = shown, let c = n.computers.first(where: { $0.id == s.id.computer }) {
                 ServiceDetails(service: s, computer: c).id(s.id)
+            } else if let m = out {
+                OutgoingDetails(computer: m).id(m.id)
             }
         }
     }
-}
 
-private struct PairButton: View {
-    @ObservedObject private var model = IncomingModel.shared
-    var body: some View {
-        Button { model.problem = nil; model.sheet = .pair } label: { Tag("Pair a computer…", .plus) }
-            .buttonStyle(.pill(.primary, 32))
-            .disabled(!model.isListening)
+    private func head(_ s: String) -> some View {
+        Text(s).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text).padding(.horizontal, 4).accessibilityAddTraits(.isHeader)
     }
 }
 
-// MARK: - Off
+// MARK: - The first time
 
-private struct IncomingOff: View {
+private struct ConnectStart: View {
     @ObservedObject private var model = IncomingModel.shared
 
     var body: some View {
-        let paired = model.now.computers.count
-        VStack(spacing: 12) {
-            Icon(.ports, 32).foregroundStyle(Tint.blueText).frame(width: 68, height: 68)
-                .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-            Text("Reach a computer that you can't connect to").font(.system(size: 20, weight: .bold)).accessibilityAddTraits(.isHeader)
-            Text("A virtual machine, a home server or a cloud server connects out to this Mac. You then use its SSH, databases and web apps as if they were here. It opens no port on the other computer, and its firewall stays as it is.")
-                .font(.system(size: 13.5)).lineSpacing(3).foregroundStyle(Tint.dim).multilineTextAlignment(.center)
-                .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560)
-            HStack(alignment: .top, spacing: 22) {
-                step(.key, "Pair it once", "Copy an invitation from this Mac to the other computer. It works once, for 10 minutes.")
-                step(.shield, "Approve it here", "Compare the key on both screens, then choose what it may offer.")
-                step(.terminal, "Use it", "Open a terminal, a web app or a database on 127.0.0.1.")
+        VStack(spacing: 22) {
+            VStack(spacing: 8) {
+                Text("Use one computer from another").font(.system(size: 22, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Between two Macs, two Linux computers, or one of each. The computer you want to use connects out to the other one, so nothing has to open on it.")
+                    .font(.system(size: 13.5)).lineSpacing(3).foregroundStyle(Tint.dim).multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560)
             }
-            .padding(.horizontal, 20).padding(.vertical, 18)
-            .whiteCard()
-            .frame(maxWidth: 720)
-            .padding(.top, 10)
-            Button("Turn on incoming connections") { model.turnOn() }.buttonStyle(.pill(.primary, 34, padding: 18))
-                .disabled(model.busy).padding(.top, 10)
-            Text(paired == 0 ? "This is off until you turn it on. macOS Remote Login stays off too."
-                 : "Off. \(paired == 1 ? "1 paired computer" : "\(paired) paired computers") can connect again when you turn it on.")
+            HStack(alignment: .top, spacing: 18) {
+                way(.ports, "Use another computer from here", "Its SSH, databases and web apps appear on 127.0.0.1 here, as if they ran on this Mac.",
+                    "You make an invitation here and paste it there.") {
+                    Button("Make an invitation…") { model.startInviting() }.buttonStyle(.pill(.primary, 34, wide: true))
+                }
+                way(.laptop, "Let another computer use this one", "Choose what it may reach: SSH, a database, a web app. It gets nothing else, and no port opens here.",
+                    "You paste an invitation made there.") {
+                    Button("Paste an invitation…") { model.problem = nil; model.sheet = .paste }.buttonStyle(.pill(.primary, 34, wide: true))
+                }
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: 780)
+            Text("Off until you use it. You approve every computer by its key. macOS Remote Login stays as it is.")
                 .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
-    private func step(_ g: Glyph, _ title: String, _ text: String) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
-            Icon(g, 20).foregroundStyle(Tint.blueText).frame(width: 38, height: 38).background(Tint.blueBack, in: Circle())
-            Text(title).font(.system(size: 13.5, weight: .semibold))
-            Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+    private func way<B: View>(_ g: Glyph, _ title: String, _ text: String, _ who: String, @ViewBuilder _ button: () -> B) -> some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Icon(g, 20).foregroundStyle(Tint.blueText).frame(width: 40, height: 40).background(Tint.blueBack, in: Circle()).accessibilityHidden(true)
+            Text(title).font(.system(size: 15.5, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text(text).font(.system(size: 13)).lineSpacing(2).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 14)
+            Text(who).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+            button()
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+        .whiteCard()
     }
 }
 
 // MARK: - The list
 
-/// "Listening on 127.0.0.1:8443", who can reach it, and the switch.
+/// Where this Mac listens, who can reach it, and the switch.
 private struct ListenStrip: View {
     @ObservedObject private var model = IncomingModel.shared
     @EnvironmentObject private var app: AppModel
@@ -156,7 +165,7 @@ private struct ListenStrip: View {
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             Button("Change…") { model.problem = nil; model.sheet = .reach }.buttonStyle(.pill())
-            Toggle("Accept incoming connections", isOn: Binding(get: { model.now.on }, set: { $0 ? model.turnOn() : model.turnOff() }))
+            Toggle("Let approved computers connect", isOn: Binding(get: { model.now.on }, set: { $0 ? model.turnOn() : model.turnOff() }))
                 .toggleStyle(Switch()).disabled(model.busy)
                 .help("Turning it off ends every connection from the computers below")
         }
@@ -168,10 +177,14 @@ private struct ListenStrip: View {
         func bad(_ title: String, _ p: String) -> (Status, String) {
             (Status(glyph: .warning, color: Tint.red, back: Tint.redBack, words: title), p)
         }
+        if !s.on {
+            return (Status(glyph: .pause, color: Tint.dim, back: Tint.well, words: "Other computers can't connect"),
+                    s.computers.isEmpty ? "It is off." : "It is off. Paired computers connect again when you turn it on.")
+        }
         switch s.receiver {
         case .listening(let address, _):
-            return (Status(glyph: .ports, color: Tint.blueText, back: Tint.blueBack, words: "Listening on \(address)"),
-                    Wording.reachLine(s.address, everyNetwork: s.everyNetwork))
+            return (Status(glyph: .ports, color: Tint.blueText, back: Tint.blueBack, words: "Other computers can reach \(address)"),
+                    Wording.reachLine(s.address, everyNetwork: s.everyNetwork) + ". Only a key you approved gets in.")
         case .starting, .off:
             return (Status(glyph: .retry, color: Tint.amber, back: Tint.amberBack, words: "Starting…"), "")
         case .waiting(let until, let p):
@@ -206,7 +219,7 @@ private struct ComputerGroup: View {
             }
             VStack(spacing: 0) {
                 if list.isEmpty {
-                    Text("It offers nothing yet. On \(computer.name): tunnels connect services --add NAME=PORT")
+                    Text("It offers nothing yet. Add a service on \(computer.name), under Connect.")
                         .font(.system(size: 12.5)).foregroundStyle(Tint.dim).textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                 }
@@ -247,7 +260,7 @@ private struct ServiceRow: View {
     var body: some View {
         let look = service.look.status
         HStack(spacing: 12) {
-            Button { model.picked = service.id } label: {
+            Button { model.picked = service.id; OutgoingModel.shared.picked = nil } label: {
                 HStack(spacing: 12) {
                     Badge(status: look)
                     VStack(alignment: .leading, spacing: 1) {
