@@ -24,7 +24,7 @@
 | --- | --- |
 | `receiver/` | The Go module: listener, login, pairing, ports, limits, events. `receiver/vendor/` holds its two dependencies. |
 | `Sources/TunnelsCore/Connect*.swift` | Model and `connect.json`, invitation, helper messages, connection states, connector |
-| `Sources/TunnelsApp/Connect*.swift` | The Tunnels Connect page, pairing and approval |
+| `Sources/TunnelsApp/Connect*.swift` | The Incoming page (Tunnels Connect), pairing and approval |
 | `Sources/tunnels-cli/Connect.swift` | `tunnels connect …` |
 | `Sources/tunnelsd/` | Starts and stops the connector with the service |
 | `Sources/TunnelsCore/SSHCommand.swift`, `Supervisor.swift`, `Limits.swift` | The three small changes listed in the decision record |
@@ -72,7 +72,7 @@ owner's go-ahead.
 
 ### E. Mac app (Gate 5)
 
-- The Tunnels Connect page: receiver, pairing, devices, services, events. An
+- The Incoming page: receiver, pairing, devices, services, events. An
   SSH service offers **Open in Terminal**, which adds a saved host and checks
   the VM's identity as for any new server.
 - **Done when:** the page matches the approved mockup, and with Connect off the
