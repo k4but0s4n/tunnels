@@ -382,6 +382,11 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         self.project = project
     }
 
+    /// Set when this tunnel is a connector to a Tunnels Connect receiver.
+    /// Not in tunnels.json: Connect keeps its own file. Without the pin, ssh
+    /// would find no identity for the receiver and refuse to connect.
+    public var receiver: ReceiverPin?
+
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
         case networkRule, onDemand, stopsAt, shareRelay, sharePassword, project, ignoredPorts, viaJumps

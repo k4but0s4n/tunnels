@@ -33,9 +33,10 @@ public struct SSHCommandBuilder: Sendable {
     }
 
     /// The shared-connection socket of a tunnel, or nil when it has none.
-    /// A relay share has none: the relay runs no commands.
+    /// A relay share has none: the relay runs no commands. Nor does a
+    /// Connect receiver.
     public func controlPath(for t: Tunnel) -> String? {
-        guard let dir = controlDirectory, t.shareRelay == nil else { return nil }
+        guard let dir = controlDirectory, t.shareRelay == nil, t.receiver == nil else { return nil }
         let name = String(t.id.uuidString.lowercased().filter { $0 != "-" }.prefix(12))
         return dir + "/" + name
     }
@@ -90,6 +91,7 @@ public struct SSHCommandBuilder: Sendable {
         // the app when the tunnel is created instead.
         a += ["-F", "none"]
         for o in Self.requiredOptions { a += ["-o", o] }
+        for o in t.receiver?.options ?? [] { a += ["-o", o] }
         let control = controlPath(for: t)
         if mode == .tunnel, let cp = control {
             // This tunnel's connection can carry other sessions to the same
@@ -184,6 +186,7 @@ public struct SSHCommandBuilder: Sendable {
             a += ["-o", changes?.replacing[key] ?? o]
         }
         a += ["-o", "LogLevel=ERROR"]
+        for o in t.receiver?.options ?? [] { a += ["-o", o] }
         if let cp = reuse {
             a += ["-o", "ControlMaster=no", "-o", Self.controlPathOption(cp), "-o", "ProxyCommand=false"]
         }
@@ -273,6 +276,7 @@ extension Tunnel {
         }
         for j in jumpChain { parts += ["jump", j.user, j.host.lowercased(), String(j.port), AgentKey.expand(j.keyPath)] }
         if jumpChain.isEmpty, let p = saved?.proxy { parts += ["proxy", p.proxyCommand] }
+        if let r = receiver { parts += ["receiver", r.alias, r.knownHostsPath] }
         // Each part with its length, so no two lists read the same.
         return parts.map { "\($0.utf8.count):\($0)" }.joined()
     }

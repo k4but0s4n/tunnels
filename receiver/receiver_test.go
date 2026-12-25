@@ -580,7 +580,7 @@ func build(t *testing.T) string {
 		return bin
 	}
 	bin := filepath.Join(t.TempDir(), "tunnels-receiver")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
+	if out, err := exec.Command("go", "build", "-buildvcs=false", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("%v\n%s", err, out)
 	}
 	return bin
@@ -728,4 +728,38 @@ func FuzzHandshake(f *testing.F) {
 		}
 		here.Close()
 	})
+}
+
+// The app can be killed while another program it started still holds the
+// receiver's input open. The receiver must end all the same.
+func TestAKilledAppLeavesNothingBehind(t *testing.T) {
+	bin := build(t)
+	_, pub, _ := newKey(t)
+	addr := freePort(t)
+	inR, inW, _ := os.Pipe()
+	outR, outW, _ := os.Pipe()
+	defer inW.Close() // stays open throughout
+	app := exec.Command("/bin/sh", "-c", `exec 3<&0; "$0" <&3 & wait`, bin)
+	app.Stdin, app.Stdout = inR, outW
+	if err := app.Start(); err != nil {
+		t.Fatal(err)
+	}
+	inR.Close()
+	outW.Close()
+	fmt.Fprintln(inW, startLine(newSeed(), addr, pub))
+	r := bufio.NewReader(outR)
+	if line, err := r.ReadString('\n'); !strings.Contains(line, "listening") {
+		t.Fatal(line, err)
+	}
+	app.Process.Kill()
+	app.Wait()
+	outR.SetReadDeadline(time.Now().Add(5 * time.Second))
+	if _, err := io.ReadAll(r); err != nil {
+		t.Fatal("still running:", err)
+	}
+	if l, err := net.Listen("tcp4", addr); err != nil {
+		t.Fatal(err)
+	} else {
+		l.Close()
+	}
 }

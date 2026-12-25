@@ -62,6 +62,24 @@ public enum Wording {
         return "\(thisComputer) does not know the server's identity (host key) yet. Connect once in \(terminal) with “ssh -J \(t.jump!.host) -p \(t.port) \(t.user.isEmpty ? "" : t.user + "@")\(t.host)”, check and accept the key, then press Reconnect."
     }
 
+    /// A connector reached something with another identity than the receiver's.
+    public static let notThePairedReceiver = "This is not the receiver you paired with, so Tunnels did not log in. If you gave the receiver a new identity, pair again. If you did not, something else is answering at its address."
+
+    /// Why the receiver isn't listening. `reason` is one of the receiver's
+    /// own words; an unknown one is never shown as it came.
+    public static func receiverProblem(_ reason: String, address: String) -> String {
+        switch reason {
+        case "port-in-use": return "Another program already uses \(address). Close that program or choose another port for the receiver. Tunnels keeps trying."
+        case "address-missing": return "\(thisComputer) does not have the address in \(address) right now. Tunnels keeps trying, and never listens on another address instead."
+        case "not-allowed": return "The system did not let the receiver listen on \(address)."
+        case "missing": return "The receiver is missing from the app. Install Tunnels again."
+        case "wrong-identity": return "The receiver started with another identity than the one saved, so Tunnels stopped it."
+        case "bad-message": return "The receiver sent something Tunnels does not understand, so Tunnels stopped it."
+        case "ended": return "The receiver stopped without being asked. Tunnels starts it again."
+        default: return "The receiver could not start with these settings."
+        }
+    }
+
     static func knownHostsName(_ t: Tunnel) -> String {
         t.port == 22 ? t.host : "'[\(t.host)]:\(t.port)'"
     }
@@ -139,6 +157,7 @@ public enum Wording {
 
     public static func problem(_ r: ExitReason, tunnel t: Tunnel) -> String {
         switch r {
+        case .hostKeyChanged where t.receiver != nil, .hostKeyUnknown where t.receiver != nil: return notThePairedReceiver
         case .loginRefused: return refusedStop
         case .hostKeyChanged: return hostKeyChanged(t)
         case .hostKeyUnknown: return hostKeyUnknown(t)

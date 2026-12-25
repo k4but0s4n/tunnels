@@ -156,7 +156,7 @@ func listenProblem(err error) string {
 	case errors.Is(err, syscall.EACCES), errors.Is(err, syscall.EPERM):
 		return "not-allowed"
 	}
-	return "can't-listen"
+	return "listen-failed"
 }
 
 // serve accepts connections until close.

@@ -47,6 +47,8 @@ public enum AppPaths {
         return directory.appendingPathComponent("control.sock")
     }
     public static var pidFile: URL { directory.appendingPathComponent("children.pids") }
+    /// Tunnels Connect's own files.
+    public static var connectDirectory: URL { directory.appendingPathComponent("connect", isDirectory: true) }
     /// Tunnels removed in the last 30 days, for Undo and `tunnels restore`.
     public static var removedFile: URL { directory.appendingPathComponent("removed.json") }
 
