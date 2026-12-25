@@ -32,13 +32,24 @@ Tunnels and how a release is made.
   (Ctrl Shift S) lists the dev servers running here, one click each.
 - **Linux: the requests that reached a share**, with what your program answered.
   Send one again, change it first, or copy it as a `curl` command.
+- **Connect any two computers**: two Linux computers, two Macs, or one of each.
+  **Connect** shows both directions on one page: the computers you use from here,
+  and those that use this one. Until now only a Linux computer could be used,
+  and only from a Mac.
+  - **On Linux** another computer can now connect to this one: make an
+    invitation, compare the key, and use its SSH, databases and web apps on
+    `127.0.0.1`. It goes on with the window closed. On a server without a
+    desktop: `tunnels connect invite`. It is off until you turn it on.
+  - **On a Mac** you can now let another computer use services on this one. It
+    connects out, so no port opens here. `tunnels connect pair` works there too.
+  - A port that leads to one computer can't be offered to another.
 - **Linux: Keep this computer awake** while a port is shared. It is off until you
   turn it on, in **Settings → General** or when you share.
 
 ### Changed
 
-- **Linux: Connect to a Mac is now called Connect**, and its texts say the other
-  computer. For now that still has to be a Mac. `tunnels connect` takes
+- **Incoming on the Mac, and Connect to a Mac on Linux, are now both called
+  Connect.** What you paired before stays paired. `tunnels connect` takes
   `--computer NAME`; `--mac` keeps working.
 
 ### Fixed

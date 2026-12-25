@@ -41,8 +41,9 @@ tunnels project          Review this project's .tunnels.toml and add its tunnels
 tunnels hook SHELL       Lines for bash, zsh or fish that start a project's tunnels in its folder
 tunnels mcp              The server for AI agents
 tunnels agents           Questions from AI agents (allow, always or deny ID; forget). On a Mac, yes comes from the window
-tunnels connect devices  The computers that may connect to this Mac (Incoming)
-tunnels connect pair     On Linux: let another computer use services on this one; tunnels connect help lists the rest
+tunnels connect devices  The computers you use from here, which connect to this one
+tunnels connect pair     Let another computer use services on this one; tunnels connect help lists the rest
+tunnels connect invite   On Linux: use another computer from here (on a Mac, in the window under Connect)
 tunnels log NAME [-f]    History and ssh output
 tunnels diagnostics      A report for a bug report, names hidden
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days

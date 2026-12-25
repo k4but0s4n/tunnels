@@ -49,7 +49,8 @@ where the tests can reach it.
 | `ProjectFile.swift`, `AgentGate.swift` | `.tunnels.toml`, and what an AI agent may do before you answer, and who may answer. |
 | `DemandRelay.swift`, `WiFiName.swift` | On-demand tunnels, and the Wi-Fi rules. |
 | `WidgetSnapshot.swift` | What the widgets show. |
-| `Incoming.swift`, `IncomingPage.swift`, `Receiver.swift`, `ReceiverMessages.swift` | The Mac's side of Tunnels Connect: the paired computers, what the Incoming page shows, and the receiver program. |
+| `Incoming.swift`, `IncomingPage.swift`, `Receiver.swift`, `ReceiverMessages.swift` | The side of Tunnels Connect that others connect to: the paired computers, what the Connect page shows, and the receiver program. |
+| `IncomingControl.swift`, `IdentityFile.swift`, `Firewall.swift` | The same on Linux: its commands over the control socket, the receiver's key in a file, and the firewall that is on. |
 | `Connector.swift`, `Pairing.swift`, `Invitation.swift`, `ConnectFile.swift`, `ConnectActivity.swift` | The other side, which connects out, how the two pair, and their settings. The design is in [connect/decision.md](connect/decision.md). |
 | `WidgetHelper.swift` | Which widget helper process an update left behind, and when to end it. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
@@ -108,7 +109,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `SplitView.swift` | Up to four sessions in one view: the panes, the edges between them, and dragging a session (`PaneDrag`). |
 | `TunnelsPage.swift` | The tunnel list, a tunnel's details, and its right-click menu. |
 | `TerminalModel.swift`, `TerminalPages.swift`, `HostLabels.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
-| `IncomingPage.swift`, `IncomingSheets.swift`, `IncomingModel.swift`, `ConnectIdentity.swift` | Incoming, its questions, and the receiver's key in the Keychain. |
+| `IncomingPage.swift`, `IncomingSheets.swift`, `IncomingModel.swift`, `ConnectIdentity.swift`, `Outgoing.swift` | Connect in both directions, its questions, and the receiver's key in the Keychain. |
 | `FilesView.swift` | Files beside a session's terminal, and its questions. |
 | `LibraryPages.swift`, `KeychainView.swift` | Shared links, Snippets, Keys and Known servers. |
 | `FindOverlay.swift` | ⌘K. |

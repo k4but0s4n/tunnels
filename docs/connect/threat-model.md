@@ -1,6 +1,9 @@
 # Tunnels Connect: threat model
 
-- **Status:** proposed, for Gate 1. The controls are designed, not built.
+- **Status:** built. What was tried is in [status and evidence](status.md).
+- Version 4 lets Linux receive and a Mac connect out. "The Mac" below is then the
+  computer that receives, whichever system it runs; what differs on Linux is in
+  [Connect between any two computers](any-two-computers.md).
 - **Design:** [decision record](decision.md)
 
 ## What is protected
@@ -32,7 +35,7 @@ either machine. They can already read what Tunnels can read.
 | Threat | Controls | What remains | Test |
 | --- | --- | --- | --- |
 | **Interception (MITM)** | The invitation carries the receiver's whole public key. `ssh` checks it with `StrictHostKeyChecking=yes` against a file used only for Connect. No trust on first use. | An invitation replaced on its way to the owner. Both screens show the fingerprint. | A, B |
-| **Stolen connector key** | Opens only the approved ports. Revoking closes live sessions. Two live sessions with one key show a warning at that computer on the Incoming page. | Until it is revoked, a thief can pose as that computer on its approved ports. The VM's own SSH host key exposes this for SSH; services without their own identity have no such check. | B, C |
+| **Stolen connector key** | Opens only the approved ports. Revoking closes live sessions. Two live sessions with one key show a warning at that computer on the Connect page. | Until it is revoked, a thief can pose as that computer on its approved ports. The VM's own SSH host key exposes this for SSH; services without their own identity have no such check. | B, C |
 | **Stolen receiver key** | Mac login Keychain, not synced. Never in a file of ours, in arguments or in the environment. | A program that can read the user's Keychain items. The login Keychain is a file that backups and Migration Assistant copy, locked with the login password. | B |
 | **Unauthorised pairing** | Off unless an invitation is open. 128-bit token, 10 minutes, one use, five wrong tries. The owner approves the exact key. | An owner who approves without comparing fingerprints. Someone who can reach the receiver can close an open invitation with five wrong tokens; a new one is needed then. | B |
 | **Replay** | SSH signatures are bound to the session. The token is burned at first correct use, before approval. | None known. | B |
@@ -41,12 +44,12 @@ either machine. They can already read what Tunnels can read.
 | **Posing as a service** | The VM's SSH host key is checked end to end. If the port is taken, the service stays off and nothing connects through Tunnels. | While Connect is off, another local program can take port 2223. SSH notices; Redis or HTTP clients would not. | C |
 | **Pivot into a network** | Destinations are single host and port pairs written in the connector's own settings. No ranges, wildcards or SOCKS. Anything beyond the connector's own `127.0.0.1` asks for confirmation. | The owner can deliberately share a service on another machine. | C |
 | **Exposed ports** | Loopback by default. One exact address, no fallback. Warnings for wider ones. Updates open nothing. | Every user on a shared Mac can reach a loopback port. The app says so when you approve a computer. | A, C |
-| **Gaining rights on the Mac** | No root anywhere. Helper in its own process, with the App Sandbox limited to accepting connections, and no right to start programs. Commands come over a pipe that only the app holds. | A sandbox escape. | A |
+| **Gaining rights on the Mac** | No root anywhere. Helper in its own process, with the App Sandbox limited to accepting connections, and no right to start programs. Commands come over a pipe that only the app holds. On Linux: seccomp, required, and Landlock. | A sandbox escape, or a flaw in the kernel. | A |
 | **Denial of service** | Limits below. A crash stops only the helper, which restarts with growing waits. | A local program can still keep the receiver busy: on loopback every client looks alike, so blocking by address does not work. | C, F |
 | **Harmful dependency** | Two Go modules, fixed versions, vendored with checksums. `govulncheck` on each push and weekly. Pinned Go toolchain. Notarized build. | A flaw nobody has found yet. The library had 15 fixed this year. | F |
 | **Changed settings** | `connect.json` is mode 600 and checked in full on load. A bad file turns Connect off; it is set aside, never guessed at. | A program running as the user can edit it. | B |
 | **Secrets in logs** | Tokens and keys have a type that prints as "hidden". Events hold fingerprints only. No traffic is logged. The invitation is pasted at a prompt that shows nothing. | The clipboard holds the invitation until it is replaced; the token has expired by then or been used. | B |
-| **One device reaching another** | Ports, sessions and limits are kept per key. No operation names another device. | None known. | C |
+| **One device reaching another** | Ports, sessions and limits are kept per key. No operation names another device. A port that Connect opened can't be offered on, and Connect opens none that is offered. | A program on this computer that passes a port on by itself. | C |
 
 ## Limits
 

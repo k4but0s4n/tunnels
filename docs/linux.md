@@ -220,16 +220,32 @@ terminal sessions need it, so it asks first when there are any.
 - When an [AI agent](agents.md) wants to start a tunnel or share a port, the
   window asks you. Enter alone never says yes, so what you type in a terminal
   can't answer it. **Settings → AI agents** has what you always allowed.
-- **Connect** lets another computer use services on this one, such as SSH or a
-  database, when it can't connect here itself. This computer connects out, so
-  no port opens here. Pair once with an invitation from **Incoming** on the
-  other computer, which has to be a Mac for now, and compare the key on both
-  screens. Each service has a switch: off, and the other computer can't reach
-  it. The same in a terminal: `tunnels connect help`.
+- **Connect** uses one computer from another when it can't be reached, in both
+  directions. See [Connect](#connect) below.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
 
 It follows your desktop's light or dark look and, on Omarchy, its theme.
+
+### Connect
+
+The [user guide](user-guide.md#connect) explains how to pair two computers. On
+Linux:
+
+- The background service holds the connections, so they go on with the window
+  closed, and on a server without a desktop.
+- **On a server**, `tunnels connect invite` makes the invitation in a terminal,
+  then asks for the last 4 characters of the other computer's key.
+  `tunnels connect help` lists the rest. AI agents get none of these commands.
+- **A firewall** may keep the other computer out. If ufw or firewalld is on,
+  Tunnels says so and shows the command that lets your network in. It never
+  changes a firewall.
+- The part that others reach, `tunnels-receiver`, locks itself in before it
+  listens: it can't open files, start programs or connect anywhere. If the
+  kernel can't do that, it doesn't start.
+- Its key is `~/.config/tunnels/connect/receiver.key`, for you alone. A backup
+  of your home folder contains it. If someone else may have it, choose **New key
+  for this computer…** and pair again.
 
 ### In the Omarchy bar
 

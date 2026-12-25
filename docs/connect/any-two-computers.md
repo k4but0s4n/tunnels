@@ -1,6 +1,7 @@
 # Connect between any two computers: design
 
-- **Status:** proposed, for the owner. Nothing here is built.
+- **Status:** approved by the owner on 25 December 2026, for 4.0. Built; the
+  independent review and the runs on real computers are open.
 - **Builds on:** the [decision record](decision.md), the
   [threat model](threat-model.md) and what 3.6.0 released: a Linux computer
   connects out to a Mac.
@@ -9,10 +10,10 @@
 
 Each computer can do both parts, on both systems.
 
-| Part | Linux today | Mac today | To build |
-| --- | --- | --- | --- |
-| Receive: make an invitation, use the other's services | No | Yes, **Incoming** | On Linux |
-| Connect out: paste an invitation, offer services | Yes, **Connect** | No | On the Mac |
+| Part | In 3.6 | New |
+| --- | --- | --- |
+| Receive: make an invitation, use the other's services | The Mac | Linux |
+| Connect out: paste an invitation, offer services | Linux | The Mac |
 
 The protocol, the invitation and the checks stay as they are. On both systems
 one page, **Connect**, shows both directions, in place of **Incoming** on the
@@ -52,23 +53,23 @@ Not chosen: systemd's sandbox options (`tunnelsd` itself must start `ssh`, and
 a user service can't use all of them), and containers or user namespaces
 (Ubuntu restricts them for ordinary programs).
 
-**Tried** with a throwaway version, x86_64, kernel 6.18, Landlock version 7:
+**Tried** with `receiver/harden_linux_test.go`. It makes each attempt twice,
+free and locked in, so that a test that would fail anyway shows nothing:
 
 | Attempt from inside the receiver | Without | Confined |
 | --- | --- | --- |
 | Read a file, list `~/.ssh`, write a file | Works | Refused |
 | Start a program | Works | Refused |
 | Open a UDP socket | Works | Refused |
-| Trace the service that started it, or signal it | Works | Refused |
-| Connect to a port on this computer | Allowed to try | Refused |
+| Signal the service that started it | Works | Refused |
+| Make a process, a namespace, or memory it can run | Works | Refused |
+| Connect to a port on this computer | Works | Refused |
 | Listen for computers | Works | Works |
 
-The 43 pairing and receiver tests, with the real `ssh` and `sshd`, pass against
-the confined version. Each refusal above came from seccomp, which answers
-first. Landlock on its own is not shown yet.
-
-Not tried: ARM, which Omarchy in a virtual machine on a Mac uses and which has
-its own list of system calls; older kernels; long use.
+Landlock is tried on its own too, for files and for outgoing TCP. The pairing
+and receiver tests, with the real `ssh` and `sshd`, pass against the confined
+program on x86_64. The table was run on x86_64 with kernel 6.18, and on ARM on
+Ubuntu 24.04 in the workflow. Not tried: older kernels, long use.
 
 ### Where its identity is kept
 
@@ -112,7 +113,7 @@ connector, as `tunnelsd` does, and get the page.
 | --- | --- | --- |
 | A flaw in the receiver, now also on Linux | Confinement above | Each forbidden act, tried from inside, on x86_64 and ARM |
 | A kernel without seccomp | The receiver doesn't start | A test that makes it fail |
-| Two computers paired both ways, in a loop | Each direction has its own key and list. A port that Connect itself opened is not offered | Offer such a port, both ways |
+| Two computers paired both ways, in a loop | Each direction has its own key and list. A port that Connect itself opened is refused as a service, and Connect opens none that is offered | Offer such a port, and open an offered one |
 | An AI agent approves a computer | No such command in `tunnels mcp` | The list of its commands |
 
 ## Before release

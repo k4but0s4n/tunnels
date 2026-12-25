@@ -49,12 +49,13 @@ passwords, also to a file only you can read.
 - `/usr/bin/ssh-keygen` to make a key (**Keys › Generate key**), and with
   `-R` to forget a server under **Known servers**.
 - `/usr/bin/sftp` over a session's own connection, for **Files**.
-- Its own receiver, only while **Incoming** is turned on. It is off until you
+- Its own receiver, only while **Connect** lets others connect here. It is off until you
   turn it on, and then listens on `127.0.0.1` unless you choose a network. It
-  runs in macOS's sandbox: it can use the network, and can't read your files or
-  start programs. Only computers you paired and approved can log in, and each
+  runs in macOS's sandbox, and on Linux it locks itself in with the kernel's
+  seccomp and Landlock: it can't read your files or start programs. Only computers you paired and approved can log in, and each
   can open only the ports you allowed, for this Mac alone. It gives them no
-  shell, files or commands. Its key is in your login Keychain.
+  shell, files or commands. Its key is in your login
+  Keychain, and on Linux in a file that only you can read.
 - One fixed script on a server, over a session's own connection, only when you
   click the arrows for jumping between commands. It first asks which shell you
   have there and changes nothing. After you click **Add it**, it copies your

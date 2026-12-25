@@ -27,7 +27,7 @@
   - [Files](#files)
   - [The library](#the-library)
   - [Themes](#themes)
-- [Incoming](#incoming)
+- [Connect](#connect)
 - [Sharing a port](#sharing-a-port)
 - [Shortcuts and widgets](#shortcuts-and-widgets)
 - [What each status means](#what-each-status-means)
@@ -60,12 +60,13 @@ Tunnels is one window with a sidebar:
 - **Tunnels**: your tunnels, by group.
 - **Terminal**: pick a host and work on it. Open sessions are listed under
   it, each with its folder and what is running.
+- **Connect**: use one computer from another when it can't be reached.
 - **Shared links**: the ports on this Mac that have a public address.
 - **Library**: **Keys**, **Snippets** and **Known servers**.
 - **Settings**, at the bottom, opens in the same window (⌘,). **Back to
   Tunnels**, or esc, returns to where you were.
 
-⌘1 to ⌘3 switch between the first three, and ⌃⌘S hides the sidebar. Drag the
+⌘1 to ⌘3 open Tunnels, Terminal and Shared links, and ⌃⌘S hides the sidebar. Drag the
 sidebar's edge to make it wider or narrower; double-click it for the usual
 width. Closing the window stops nothing: tunnels and sessions keep running,
 and the menu bar icon or the Dock icon opens it again.
@@ -718,37 +719,48 @@ Tunnels; your `~/.ssh/config` stays as it is. The colours come from
 (MIT). The terminal is
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) (MIT).
 
-## Incoming
+## Connect
 
-Some computers can't be reached from your Mac: a virtual machine, a home
-server behind a router, a cloud server that lets nobody in. With **Incoming**
-they connect out to your Mac instead, and you use their SSH, databases and web
-apps on `127.0.0.1`. The other computer runs Tunnels for Linux, 3.6 or newer.
+Some computers can't be reached from yours: a virtual machine, a home server
+behind a router, a cloud server that lets nobody in. With **Connect** they
+connect out to yours instead, and you use their SSH, databases and web apps on
+`127.0.0.1`. It works between two Macs, two Linux computers, or one of each,
+with Tunnels 4 on both. With 3.6, only a Mac can use a Linux computer.
 
-It is off until you turn it on, and it does not need or use macOS's Remote
-Login.
+The page has both directions:
 
-1. On the Mac, open **Incoming**, turn it on, and choose **Pair a computer…**.
-   Copy the invitation. It works once, for 10 minutes. Treat it like a
-   password.
-2. On the Linux computer, open **Connect** in the window, or run
-   `tunnels connect pair`, and paste it. Choose what your Mac may use.
-3. The Mac shows the computer's key. Compare it with the one on the Linux
-   screen, choose a port for each service, and approve.
+- **Computers you use from here.** They connect to this one. It is off until
+  you turn it on.
+- **Computers that use this one.** This one connects out to them, so no port
+  opens here.
+
+To pair two computers:
+
+1. On the computer that you **work on**, choose **Pair a computer…**, then **Use
+   another computer from here**. Say where the other one is, and copy the
+   invitation. It works once, for 10 minutes. Treat it like a password.
+2. On the computer that you **want to use**, choose **Pair a computer…**, then
+   **Let another computer use this one**, and paste it. Choose what may be used:
+   SSH, a database, a web app. In a terminal it is `tunnels connect pair`.
+3. The first one shows the other's key. Compare it on both screens, choose a
+   port for each service, and approve.
 
 From then on Tunnels keeps the connection by itself. SSH on port 2223, say, is
 then `ssh -p 2223 you@127.0.0.1`.
 
-- **Only you decide.** Each computer has a key of its own and can open only the
-  ports you allowed, for programs on this Mac alone. It gets no shell, files or
-  commands here. The Linux computer decides too: your Mac reaches only what is
-  switched on there.
+- **Both sides decide.** Each computer has a key of its own and can open only
+  the ports you allowed, for programs on your computer alone. It gets no shell,
+  files or commands there. And you reach only what is switched on at the other
+  end.
 - A service offered later waits for your approval.
 - **Revoke…** ends a computer's connection at once, and its key never works
-  again.
+  again. **Forget…**, on the computer that is used, deletes its key.
 - **Who can reach this Mac…** starts at this Mac and its virtual machines only
-  (`127.0.0.1`). Choose a network there if the other computer isn't on this
-  Mac.
+  (`127.0.0.1`). For a computer on your network, choose the network there.
+- **To use a Mac by SSH**, turn on Remote Login on it: System Settings, General,
+  Sharing. Tunnels says so when it is off, and never turns it on.
+- A port that leads to one computer can't be offered to another: only its owner
+  can let others use it.
 
 ## Sharing a port
 
