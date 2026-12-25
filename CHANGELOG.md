@@ -22,13 +22,22 @@ Tunnels and how a release is made.
 - **Linux**: **Open Tunnels** in the tray and the Omarchy panel opens the
   window, a click on a notification opens it at that tunnel, and so does
   `tunnels app NAME`.
+- **Files beside the terminal**, on the Mac and in the Linux window: open it
+  from the session with **Files** (⌘4, or Ctrl Shift O on Linux). Upload and
+  download files and whole folders, also by dropping them, with progress, Stop
+  and Try again, and rename, delete or make folders.
 
 ### Changed
 
 - **Linux**: `tunnels update` updates the window together with the service.
+- **Mac**: Files is no longer a page of its own. It belongs to the session you
+  open it from, starts in that terminal's folder, and closes with it.
 
 ### Fixed
 
+- Uploading a file whose name is taken asks what to do: Replace, Keep both or
+  Skip. It replaced the server's file without a word before. An upload that
+  stops halfway no longer leaves half a file in its place.
 - **Mac**: opening a terminal on a host that this Mac hasn't met yet offers to
   check its identity. It only showed ssh's "No ED25519 host key is known"
   before, every time.

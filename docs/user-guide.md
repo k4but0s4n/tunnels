@@ -60,12 +60,11 @@ Tunnels is one window with a sidebar:
 - **Terminal**: pick a host and work on it. Open sessions are listed under
   it, each with its folder and what is running.
 - **Shared links**: the ports on this Mac that have a public address.
-- **Files**: a server's folders.
 - **Library**: **Keys**, **Snippets** and **Known servers**.
 - **Settings**, at the bottom, opens in the same window (⌘,). **Back to
   Tunnels**, or esc, returns to where you were.
 
-⌘1 to ⌘4 switch between the first four, and ⌃⌘S hides the sidebar. Drag the
+⌘1 to ⌘3 switch between the first three, and ⌃⌘S hides the sidebar. Drag the
 sidebar's edge to make it wider or narrower; double-click it for the usual
 width. Closing the window stops nothing: tunnels and sessions keep running,
 and the menu bar icon or the Dock icon opens it again.
@@ -534,7 +533,8 @@ filled in.
 
 Above a session:
 
-- **Files** shows the server's folders on the Files page.
+- **Files** (⌘4) shows the server's folders beside the terminal. See
+  [Files](#files).
 - **Ports** lists what's listening on a tunnel's server.
 - **Snippets** are saved commands. One that looks risky (`sudo`, `rm`,
   `reboot`…) asks before it runs. Edit them under **Library › Snippets**. A
@@ -598,7 +598,9 @@ to show it beside.
 - Drag the space between two sessions to resize them (each keeps at least a
   few columns), or double-click it to make them the same size.
 - What you type goes to the session with the blue outline; click another to
-  switch. **Files**, **Ports**, **Snippets** and **Find** follow it.
+  switch. **Ports**, **Snippets** and **Find** follow it. **Files** stays with
+  the session you opened it for; the folder button above another session
+  switches it to that one.
 - The window button in a session's bar takes it out of the split, still
   running. The cross ends it.
 - In the sidebar, sessions shown together are in one box, with a small
@@ -660,10 +662,27 @@ away, and the original is listed again.
 
 ### Files
 
-**Files** browses the server's folders over the session's own connection, so
-it costs no login. Upload with **Upload…** or by dropping files from Finder;
-**Download** saves one here. **Open in editor** opens a copy in VS Code (or
-Cursor, Zed, Sublime Text, else TextEdit); every save goes back to the
+**Files** opens beside the terminal of an open session: click **Files** above
+it, or press ⌘4 (Ctrl Shift O on Linux). It starts in the folder the terminal is
+in, and browses over the session's own connection, so it costs no login. In a
+narrow window it covers the terminal until you close it.
+
+- **Upload** picks files, and you can drop files and folders on the list. Drop
+  them on a folder to put them in there.
+- **Nothing is replaced without asking.** When a name is taken, you see both
+  files, with their size and date, and choose **Replace**, **Keep both** or
+  **Skip**, for each file or for all of them. A folder that exists can be
+  merged or uploaded under a second name. The same goes for downloads.
+- **Download** saves a file or a folder in Downloads; right-click for
+  **Download to…**, **Rename…**, **New folder…** and **Delete…**. A server has
+  no trash, so deleting asks first and can't be undone.
+- **Transfers** shows how far each one is, and can stop it or try it again. An
+  upload gets its name only when all of it is there, so one that stops never
+  leaves half a file in the place of a whole one. Only a file that belongs to
+  someone else, or a link, is written over directly.
+
+**Open in editor** opens a copy in VS Code (or Cursor, Zed, Sublime Text, else
+TextEdit), and on Linux in your text editor; every save goes back to the
 server, and if the server's copy changed since you opened it, Tunnels asks
 before replacing it. The copy always opens as text: a script or an app from
 the server never runs, whatever its name says. A file whose name can't be used

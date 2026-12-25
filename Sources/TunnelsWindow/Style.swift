@@ -181,13 +181,25 @@ final class Style {
         .finder { background: \(p.card); border: 1px solid \(p.line); border-radius: 14px; padding: 10px; box-shadow: 0 18px 60px rgba(0,0,0,0.35); }
         entry.finding { background: transparent; border: none; box-shadow: none; outline: none; font-size: 17px; min-height: 38px; color: \(p.ink); }
         button.hit { padding: 7px 12px; border-radius: 9px; }
-        .pane { border: 2px solid \(p.line); border-radius: 12px; } .pane.focus { border-color: \(p.acc); } .pane.also { border-color: \(p.warn); }
+        .pane { border: 2px solid \(p.line); border-radius: 12px; } .pane.alone { border-width: 1px; } .pane.focus { border-color: \(p.acc); } .pane.also { border-color: \(p.warn); }
         .panehead { background: \(p.side); padding: 0 6px 0 12px; min-height: 34px; } .pane.focus .panehead { background: \(p.sel); }
         .drophere { background: \(p.acc); opacity: 0.28; border-radius: 10px; }
         .cmd { border: 1.5px solid \(p.acc); border-radius: 8px; }
         .findbar { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 11px; padding: 4px 6px 4px 10px; }
         .findbar entry { background: transparent; border: none; box-shadow: none; outline: none; min-height: 28px; color: \(p.ink); }
         .foot { border-top: 1px solid \(p.line); padding: 12px 20px; }
+        .files { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
+        .files.over { outline: 2px dashed \(p.acc); outline-offset: -6px; }
+        entry.path { background: \(p.btn); color: \(p.ink); border: none; box-shadow: none; outline-offset: 0; border-radius: 8px; min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+        .frow { min-height: 32px; border-bottom: 1px solid \(p.line); } .frow:hover { background: \(Palette.mix(p.card, p.ink, 0.04)); }
+        .frow.sel, .frow.sel:hover { background: \(p.sel); } .flist:focus-visible:not(.picked) { outline: 2px solid \(p.acc); outline-offset: -2px; }
+        .medium { font-weight: 500; } .xxs { font-size: 11.5px; }
+        .band { background: \(p.warnbg); padding: 10px 14px; }
+        .ffoot { border-top: 1px solid \(p.line); padding: 0 12px 0 14px; min-height: 50px; } .moves { border-top: 1px solid \(p.line); background: \(p.bg); padding: 11px 14px 13px 14px; }
+        button.tb.on { background: \(p.sel); box-shadow: inset 0 0 0 1px \(p.acc); }
+        .seg.pick button.segb { padding: 0 11px; font-size: 12.5px; } .seg.pick button.segb.on { background: \(p.acc); color: \(p.onacc); }
+        .compare { background: \(p.card); border: 1px solid \(p.line); border-radius: 10px; padding: 11px 14px; }
+        .well { background: \(p.btn); border-radius: 10px; padding: 10px 13px; }
         .theme { border: 2px solid \(p.line); border-radius: 9px; padding: 10px; } .theme.on { border-color: \(p.acc); }
         button.tb.small.plain { padding: 0 10px; border-radius: 9px; background: \(p.btn); }
         .headcell { font-size: 12.5px; font-weight: 600; color: \(p.dim); }

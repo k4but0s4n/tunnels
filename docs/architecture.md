@@ -41,7 +41,8 @@ where the tests can reach it.
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
 | `SSHKeys.swift`, `Agent.swift` | Keys in `~/.ssh`, new keys, installing one on a server, and keys that live in an ssh agent. |
-| `RemoteFiles.swift` | A server's folders over a session's own connection, and the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
+| `RemoteFiles.swift` | A server's folders over a session's own connection: listing, uploading under a temporary name, renaming, deleting. Also the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
+| `FilePlan.swift`, `FileSession.swift` | What an upload or a download would do before it starts (what is new, what is taken, what to ask), and one session's Files: the folder, the questions, and the transfers. Both windows draw it. |
 | `SafeText.swift` | Writes out control characters in text that came from someone else. |
 | `ServerPorts.swift`, `OpenWith.swift`, `LocalNames.swift` | What listens on the server, which app opens it, and `.localhost` names. |
 | `Share.swift`, `ShareRelay.swift`, `ShareGate.swift`, `ShareInspector.swift` | Sharing a port: through your server or a free relay, its password, and the requests that came in. |
@@ -105,7 +106,8 @@ to run quickly, while the app always uses `Policy.standard`.
 | `SplitView.swift` | Up to four sessions in one view: the panes, the edges between them, and dragging a session (`PaneDrag`). |
 | `TunnelsPage.swift` | The tunnel list, a tunnel's details, and its right-click menu. |
 | `TerminalModel.swift`, `TerminalPages.swift`, `HostLabels.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
-| `LibraryPages.swift`, `FilesView.swift`, `KeychainView.swift` | Shared links, Files, Snippets, Keys and Known servers. |
+| `FilesView.swift` | Files beside a session's terminal, and its questions. |
+| `LibraryPages.swift`, `KeychainView.swift` | Shared links, Snippets, Keys and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |

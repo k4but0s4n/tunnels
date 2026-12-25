@@ -53,6 +53,8 @@ private final class Hook {
     var at: (Double, Double) -> Void = { _, _ in }
     var bytes: ([UInt8]) -> Void = { _ in }
     var drop: (String, Double, Double) -> Bool = { _, _, _ in false }
+    var files: ([URL], Double, Double) -> Bool = { _, _, _ in false }
+    var over: (Int, Double, Double) -> Bool = { _, _, _ in false }
 }
 
 private func hook(_ p: gpointer?) -> Hook { Unmanaged<Hook>.fromOpaque(p!).takeUnretainedValue() }
@@ -129,6 +131,27 @@ func onDrop(_ w: W, _ f: @escaping (String, Double, Double) -> Bool, over: @esca
     on(t, "leave", left)
 }
 
+private func paths(_ s: UnsafeMutablePointer<CChar>?) -> [URL] {
+    guard let s else { return [] }
+    defer { g_free(s) }
+    return urls(String(cString: s))
+}
+private func urls(_ s: String) -> [URL] { s.split(separator: "\u{1f}").map { URL(fileURLWithPath: String($0)) } }
+
+/// Files dragged over `w` from another program, and dropped there.
+func onDropFiles(_ w: W, _ f: @escaping ([URL], Double, Double) -> Bool, over: @escaping (_ count: Int, Double, Double) -> Bool, left: @escaping () -> Void) {
+    let t = tg_drop_files(w)!
+    let drop: @convention(c) (gpointer?, UnsafePointer<GValue>?, Double, Double, gpointer?) -> gboolean = { _, v, x, y, d in
+        hook(d).files(paths(tg_value_paths(v)), x, y) ? 1 : 0
+    }
+    connect(t, "drop", unsafeBitCast(drop, to: GCallback.self)) { $0.files = f }
+    let motion: @convention(c) (gpointer?, Double, Double, gpointer?) -> GdkDragAction = { t, x, y, d in
+        hook(d).over(paths(tg_value_paths(tg_drop_value(t))).count, x, y) ? GDK_ACTION_COPY : GdkDragAction(rawValue: 0)
+    }
+    connect(t, "motion", unsafeBitCast(motion, to: GCallback.self)) { $0.over = over }
+    on(t, "leave", left)
+}
+
 /// VTE's "commit": what was typed, as the bytes a program would get.
 func onCommit(_ w: W, _ f: @escaping ([UInt8]) -> Void) {
     let cb: @convention(c) (gpointer?, UnsafePointer<CChar>?, guint, gpointer?) -> Void = { _, s, n, d in
@@ -148,6 +171,7 @@ struct Mods {
 
 enum Key {
     static let escape: UInt32 = 0xff1b, enter: UInt32 = 0xff0d, keypadEnter: UInt32 = 0xff8d
+    static let home: UInt32 = 0xff50, end: UInt32 = 0xff57, backspace: UInt32 = 0xff08, f2: UInt32 = 0xffbf, f5: UInt32 = 0xffc2
     static let up: UInt32 = 0xff52, down: UInt32 = 0xff54, delete: UInt32 = 0xffff, left: UInt32 = 0xff51, right: UInt32 = 0xff53
     static func isEnter(_ k: UInt32) -> Bool { k == enter || k == keypadEnter }
     /// The letter, whether or not Shift is held.
@@ -194,6 +218,7 @@ func fill(_ box: W, _ kids: [W?]) {
 @discardableResult func help(_ w: W, _ s: String) -> W { gtk_widget_set_tooltip_text(w, s); return w }
 @discardableResult func named(_ w: W, _ s: String) -> W { tg_name(w, s); return w }
 func enabled(_ w: W, _ yes: Bool) { gtk_widget_set_sensitive(w, yes ? 1 : 0) }
+func gtkVisible(_ w: W) -> Bool { gtk_widget_get_visible(w) != 0 }
 func visible(_ w: W, _ yes: Bool) { gtk_widget_set_visible(w, yes ? 1 : 0) }
 @discardableResult func pad(_ w: W, _ t: Int, _ r: Int, _ b: Int, _ l: Int) -> W {
     gtk_widget_set_margin_top(w, gint(t)); gtk_widget_set_margin_end(w, gint(r))
@@ -426,6 +451,11 @@ func pasted(primary: Bool = false, _ f: @escaping (String?) -> Void) {
 }
 func pickFile(_ win: W, _ title: String, name: String? = nil, folder: String? = nil, save: Bool = false, _ f: @escaping (String) -> Void) {
     tg_file(win, title, name, folder, save ? 1 : 0, textCall, Unmanaged.passRetained(TextCall { if let p = $0 { f(p) } }).toOpaque())
+}
+
+/// Several files, or folders.
+func pickFiles(_ win: W, _ title: String, _ yes: String, folders: Bool = false, _ f: @escaping ([URL]) -> Void) {
+    tg_files(win, title, yes, folders ? 1 : 0, textCall, Unmanaged.passRetained(TextCall { if let s = $0 { f(urls(s)) } }).toOpaque())
 }
 
 // MARK: Files and programs

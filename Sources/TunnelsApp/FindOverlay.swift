@@ -202,11 +202,13 @@ struct FindOverlay: View {
                 c(.copy, "Copy diagnostics", "", "bug report") { app.copyDiagnostics() },
                 c(.host, "Add servers from ~/.ssh/config", "", "import") { app.show(.onboarding) },
                 c(.share, "Shared links") { nav.go(.shares) },
-                c(.files, "Files", "", "sftp upload download") { nav.go(.files) },
                 c(.key, "Keys", "", "identities generate") { nav.go(.keys) },
                 c(.snippets, "Snippets", "", "commands") { nav.go(.snippets) },
                 c(.shield, "Known servers", "", "known_hosts identity fingerprint") { nav.go(.servers) },
             ]
+            if let tab = terminal.current, tab.phase == .connected {
+                all.append(c(.files, "Files on \(tab.title)", "⌘4", "sftp upload download") { terminal.openFiles(tab) })
+            }
         }
         return FindText.ranked(all, q, name: { $0.0.title }, also: { [$0.1] }).prefix(4).map(\.0)
     }

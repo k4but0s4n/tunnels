@@ -79,6 +79,16 @@ final class Session {
     var wasRaw = false
     /// The keyring's item to take out once the login is over.
     var forgets: String?
+    /// Its files, once they were opened. They stay when the panel closes: an
+    /// upload goes on, and a file in an editor still saves back.
+    var files: FilesPanel?
+    /// The panel is beside it.
+    var showsFiles = false
+    /// sftp over its connection; nil when it has none to share.
+    var remoteFiles: RemoteFiles? {
+        guard phase == .connected, let cp = controlPath else { return nil }
+        return RemoteFiles(tunnel: host.server, controlPath: cp, builder: SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory))
+    }
     /// Asked the service, and it hasn't answered yet.
     var asking = false
 
@@ -161,6 +171,7 @@ final class Sessions {
                              .item("Split", hint: "Ctrl Shift D", enabled: s.phase == .connected && !v.isFull) { [self] in split(s) }]
         if let c = current, c.id != id, !v.contains(c.id) { m.append(.item("Show beside \(c.host.name)") { [self] in _ = show(s, beside: c) }) }
         if v.isSplit { m.append(.item("Take out of the split") { [self] in takeOut(s) }) }
+        m.append(.item("Files", hint: "Ctrl Shift O", enabled: s.remoteFiles != nil) { [self] in openFiles(s) })
         m += [.item("Connect again") { [self] in reconnect(s, byHand: true) }, .line, .item("Edit host…") { editHost(s.host) }, .item("Theme…") { pickTheme(for: s.host) }]
         if WindowSettings.shared.noMarks.contains(s.host.id) { m.append(.item("Mark commands on \(s.host.name)…") { askMarks(s) }) }
         if s.term?.heard == true { m.append(.item("Remove the command marks") { removeMarks(s) }) }
@@ -381,7 +392,11 @@ final class Sessions {
         t.onSignal = { [weak self, weak s] g in if let self, let s { signal(g, s) } }
         t.onTitle = { [weak self, weak s] x in s?.says.title(x); self?.changed() }
         t.onFolder = { [weak self, weak s] d in s?.says.directory(d, home: s?.host.server.user ?? ""); self?.changed() }
-        t.onFocusIn = { [weak self, weak s] in if let s { self?.focus(s.id) } }
+        t.onFocusIn = { [weak self, weak s] in
+            guard let self, let s else { return }
+            if let v = view(s.id) { filesSession(in: v)?.files?.lostKeyboard() }
+            focus(s.id)
+        }
         t.onTyped = { [weak self, weak s] b in if let s { self?.typed(b, s) } }
         t.onPaste = { [weak self, weak s] x in s.flatMap { self?.paste(x, $0) } ?? false }
         t.onMenu = { [weak self, weak s, weak t] x, y in
@@ -398,6 +413,7 @@ final class Sessions {
     private func isUp(_ s: Session) {
         guard s.phase == .connecting, let t = s.term, t.isRaw == true else { return }
         s.phase = .connected
+        s.files?.connect()
         s.connectedAt = Date()
         forget(s)
         if !s.everConnected, !s.fromSplit { after(0.6) { [weak self] in self?.startup(s) } }
@@ -478,6 +494,32 @@ final class Sessions {
         }
     }
 
+    // MARK: Files
+
+    /// The session of this view whose files are open.
+    func filesSession(in v: PaneLayout) -> Session? { v.sessions.lazy.compactMap { self.get($0) }.first { $0.showsFiles } }
+
+    func toggleFiles(_ s: Session) { if s.showsFiles { closeFiles(s) } else { openFiles(s) } }
+
+    func closeFiles(_ s: Session) {
+        s.showsFiles = false
+        changed()
+        onMain { s.term?.focus() }
+    }
+
+    /// Opens the panel beside a session. A view has one at a time.
+    func openFiles(_ s: Session) {
+        guard let v = view(s.id) else { return }
+        for id in v.sessions { get(id)?.showsFiles = false }
+        s.showsFiles = true
+        let p = s.files ?? FilesPanel(s)
+        s.files = p
+        p.connect()
+        if case .session(let id) = MainWindow.shared.page, v.contains(id) {} else { MainWindow.shared.show(.session(s.id)) }
+        changed()
+        onMain { p.focus() }
+    }
+
     // MARK: Ending, and opening again
 
     private func finished(_ s: Session, code: Int32?) {
@@ -495,6 +537,7 @@ final class Sessions {
             }
         }
         s.phase = .ended(code)
+        s.files?.session.ended()
         forget(s)
         s.wasRaw = false
         s.watch.ended()
@@ -525,6 +568,10 @@ final class Sessions {
         letGo(s)
         // The same place and name, a new terminal.
         let n = Session(s.host)
+        // Its files stay, with what didn't finish and what is being edited.
+        (n.files, n.showsFiles) = (s.files, s.showsFiles)
+        (s.files, s.showsFiles) = (nil, false)
+        n.files?.move(to: n)
         (n.fromSplit, n.everConnected, n.tries) = (s.fromSplit, s.everConnected, byHand ? 0 : s.tries + 1)
         waiting.removeAll { $0 == s.id }
         for (k, v) in leading where v == s.id { leading[k] = nil }
@@ -541,6 +588,8 @@ final class Sessions {
         letGo(s)
         forget(s)
         waiting.removeAll { $0 == s.id }
+        s.files?.session.close()
+        s.files = nil
         let v = view(s.id)?.id
         leave(s.id)
         all.removeAll { $0 === s }

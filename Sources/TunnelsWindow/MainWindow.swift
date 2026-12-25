@@ -478,6 +478,8 @@ final class Dialog {
         MainWindow.shared.opened(widget)
         tg_dialog_open(widget, MainWindow.shared.window)
     }
+    /// Closes without telling: it was answered, or another one takes over.
+    func quiet() { onClose = []; close() }
     func close() { if isOpen { tg_dialog_close(widget) } }
     var showing: Bool { isOpen }
 }

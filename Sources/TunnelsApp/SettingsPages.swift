@@ -444,7 +444,7 @@ private struct ShortcutsPage: View {
             let keys = [("Connect or find anything", "⌘K"), ("New tunnel", "⌘N"), ("New session", "⌘T"), ("Find in the terminal", "⌘F"),
                         ("Type in several sessions, or stop", "⌥⌘I"),
                         ("Larger or smaller terminal text", "⌘+ and ⌘−"),
-                        ("Tunnels, Terminal, Shared links, Files", "⌘1 to ⌘4"), ("Hide or show the sidebar", "⌃⌘S"), ("Settings", "⌘,")]
+                        ("Tunnels, Terminal, Shared links", "⌘1 to ⌘3"), ("Show or hide a session's files", "⌘4"), ("Hide or show the sidebar", "⌃⌘S"), ("Settings", "⌘,")]
             ForEach(keys, id: \.0) { k in SetRow(k.0, last: k.0 == keys.last?.0) { Key(k.1) } }
         }
         SetGroup("Other apps") {
