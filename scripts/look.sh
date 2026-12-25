@@ -28,7 +28,8 @@ defaults write $B didOnboard -bool true
 defaults write NSGlobalDomain AppleShowScrollBars -string WhenScrolling
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'
 open $OLDPWD/../build/Tunnels.app 2>/dev/null || open $S/../build/Tunnels.app
-sleep 6
+sleep 5; open $S/../build/Tunnels.app
+for i in 1 2 3 4 5 6 7 8 9 10; do osascript -e 'tell application "System Events" to tell process "Tunnels" to count windows' | grep -q '^[1-9]' && break; sleep 1; done; sleep 1
 p() { screencapture -x $S/$1.png; }
 k() { osascript -e "tell application \"System Events\" to $1" 2>&1; }
 w() { osascript -e "tell application \"System Events\" to tell process \"Tunnels\"
@@ -55,4 +56,7 @@ w 1280 800
 c c:1195,122; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/backup.tar.gz\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 1.5; p 15-running
 sudo pkill -9 -f 'sshd' ; sleep 2.5; p 16-lost
 osascript -e 'tell application "System Events" to tell process "Tunnels" to get entire contents of window 1' > ax.txt 2>&1
-ls -la $H/app; ls ~/Library/Logs/DiagnosticReports | grep -i tunnels; cp ~/Library/Logs/DiagnosticReports/Tunnels* . 2>/dev/null; true
+ls -la $H/app; ls ~/Library/Logs/DiagnosticReports | grep -i tunnels; cp ~/Library/Logs/DiagnosticReports/Tunnels* . 2>/dev/null
+
+for f in [01]*.png; do sips -s format jpeg -s formatOptions 70 -c 860 1320 --cropOffset 0 0 $f --out ${f%.png}.jpg >/dev/null 2>&1; echo "@@BEGIN $f $(sips -g pixelWidth -g pixelHeight $f | tail -2 | tr -d '\n')"; base64 -b 4000 -i ${f%.png}.jpg | sed 's/^/@@/'; echo "@@END"; done
+head -c 3000 ax.txt; true
