@@ -44,17 +44,18 @@ k 'keystroke "k" using command down'; sleep 1; k 'keystroke "web-1"'; sleep 1; p
 k 'keystroke "4" using command down'; sleep 3; p 04-files
 c c:640,382; sleep 1; p 05-picked
 # upload
-c c:910,112; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/\""; sleep 1; k 'key code 36'; sleep 1.5; k 'keystroke "a" using command down'; sleep .7; p 06-panel; k 'key code 36'; sleep 2.5; p 07-asks
+c c:957,124; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/\""; sleep 1; k 'key code 36'; sleep 1.5; k 'keystroke "a" using command down'; sleep .7; p 06-panel; k 'key code 36'; sleep 2.5; p 07-asks
 k 'key code 36'; sleep 2.5; p 08-transfers
-c c:910,112; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/nginx.conf\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 2.5; p 09-one; k 'key code 53'; sleep 1
+c c:957,124; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/up/nginx.conf\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 2.5; p 09-one; k 'key code 53'; sleep 1
 c c:640,350; sleep .5; k 'key code 51'; sleep 1; p 10-delete; k 'key code 53'; sleep 1
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to true'; sleep 1.5
 c rc:640,350; sleep 1; p 11-menu-dark; k 'key code 53'; sleep .5
+c c:640,382; sleep .3; k 'key code 36'; sleep 3; k 'keystroke "x"'; k 'keystroke "s" using command down'; sleep 4; osascript -e 'tell application "TextEdit" to quit'; sleep 1; p 11b-edited
 osascript -e 'tell application "System Events" to tell appearance preferences to set dark mode to false'; sleep 1
 w 740 700; p 12-narrow; w 1010 730
 k 'keystroke "d" using command down'; sleep 4; p 13-split; c c:640,200; sleep .5; p 14-after
 w 1010 730
-c c:910,112; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/backup.tar.gz\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 1.5; p 15-running
+c c:957,124; sleep 2; k 'keystroke "g" using {command down, shift down}'; sleep 1; k "keystroke \"$H/backup.tar.gz\""; sleep 1; k 'key code 36'; sleep 1.5;  k 'key code 36'; sleep 1.5; p 15-running
 sudo pkill -9 -f 'sshd' ; sleep 2.5; p 16-lost
 osascript -e 'tell application "System Events" to tell process "Tunnels" to get entire contents of window 1' > ax.txt 2>&1
 ls -la $H/app; ls ~/Library/Logs/DiagnosticReports | grep -i tunnels; cp ~/Library/Logs/DiagnosticReports/Tunnels* . 2>/dev/null
