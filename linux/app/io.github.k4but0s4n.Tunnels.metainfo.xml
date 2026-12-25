@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.k4but0s4n.Tunnels</id>
+  <name>Tunnels</name>
+  <summary>SSH tunnels that stay up, and a terminal</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer id="io.github.k4but0s4n">
+    <name>kabutosan</name>
+  </developer>
+  <description>
+    <p>Tunnels keeps your SSH tunnels up without getting you banned, and opens terminal sessions on your servers in the same window.</p>
+    <ul>
+      <li>See every tunnel, its traffic and its last 24 hours. Closing the window keeps them running.</li>
+      <li>At most 3 logins per server in 10 minutes, shared by tunnels and sessions, and a stop after 2 refused logins.</li>
+      <li>Sessions go over a tunnel that is already up, so they cost no login.</li>
+      <li>Split view, find, themes, and marks that show which commands worked and how long they took.</li>
+    </ul>
+    <p>No account, no tracking, no telemetry.</p>
+  </description>
+  <launchable type="desktop-id">io.github.k4but0s4n.Tunnels.desktop</launchable>
+  <url type="homepage">https://github.com/k4but0s4n/tunnels</url>
+  <url type="bugtracker">https://github.com/k4but0s4n/tunnels/issues</url>
+  <content_rating type="oars-1.1"/>
+  <provides>
+    <binary>tunnels-app</binary>
+  </provides>
+</component>

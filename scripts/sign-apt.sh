@@ -27,13 +27,15 @@ printf 'release@tunnels %s\n' "$trusted" >"$tmp/signers"
 
 # The full release before this one that has signed packages, if any.
 signed=$(gh api "repos/$repo/releases?per_page=30" --jq '.[] | select(.draft or .prerelease | not)
-  | select([.assets[].name | select(endswith(".deb.sig"))] | length == 2) | .tag_name[1:]')
+  | select([.assets[].name | select(test("^tunnels_.*\\.deb\\.sig$"))] | length == 2) | .tag_name[1:]')
 before=$(printf '%s\n' "$signed" "$v" | grep -E '^[0-9]+\.[0-9]+\.[0-9]+$' | sort -t. -k1,1n -k2,2n -k3,3n -u |
   awk -v v="$v" '$0 == v { print last; exit } { last = $0 }')
 
 for version in $v $before; do
-  for arch in amd64 arm64; do
-    f="tunnels_$version-1_$arch.deb"
+  # The window has a package of its own since 3.6.
+  packages=$(gh release view "v$version" --repo "$repo" --json assets --jq '[.assets[].name | select(endswith("_amd64.deb")) | sub("_.*"; "")] | unique | .[]')
+  [[ $packages == tunnels || $packages == $'tunnels\ntunnels-app' ]] || { echo "Unexpected packages in v$version: $packages" >&2; exit 1; }
+  for f in $(for p in $packages; do echo "${p}_$version-1_amd64.deb ${p}_$version-1_arm64.deb"; done); do
     gh release download "v$version" --repo "$repo" --dir "$tmp/debs" --pattern "$f" --pattern "$f.sig"
     [ -f "$tmp/debs/$f.sig" ] || { echo "$f isn't signed yet: run scripts/sign-linux.sh $version first." >&2; exit 1; }
     ssh-keygen -Y verify -f "$tmp/signers" -I release@tunnels -n tunnels-release -s "$tmp/debs/$f.sig" <"$tmp/debs/$f" >/dev/null ||

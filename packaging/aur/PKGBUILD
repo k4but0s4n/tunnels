@@ -16,7 +16,7 @@ license=('MIT')
 depends=('openssh' 'gcc-libs' 'glibc')
 optdepends=('libnotify: desktop notifications outside Omarchy'
             'curl: checks that a forwarded web service answers')
-provides=('tunnels')
+provides=("tunnels=$pkgver")
 conflicts=('tunnels')
 source_x86_64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-x86_64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-aarch64.tar.gz")

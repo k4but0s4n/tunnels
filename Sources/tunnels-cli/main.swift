@@ -66,7 +66,8 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels log NAME [-f]         History and ssh output
       tunnels diagnostics [--names] A report for a bug report (names hidden)
       tunnels watch                 One JSON line per change, for scripts
-      tunnels ui [--new|--import]   The full-screen interface
+      tunnels app [NAME]            Open the window (Linux, with the tunnels-app package)
+      tunnels ui [--new|--import]   The full-screen interface in a terminal
       tunnels update [--check]      Install the latest version (--check: only look)
       tunnels completion SHELL      Shell completion for bash, zsh or fish
       tunnels --version             Show the version
@@ -961,6 +962,18 @@ case "form":
 
 case "tray":
     runTray(args)
+
+case "app":
+    #if os(Linux)
+    let what = args.first { !$0.hasPrefix("--") }
+    if LinuxWindow.open(what) { exit(0) }
+    if args.contains("--or-ui") { runUI(select: what, start: nil) }
+    fail(LinuxWindow.program == nil
+        ? "The window isn't installed. Install the tunnels-app package, or use tunnels ui."
+        : "There is no desktop to open the window on. Use tunnels ui.")
+    #else
+    fail("On a Mac, open Tunnels from the Applications folder.")
+    #endif
 
 case "ui":
     var select: String?

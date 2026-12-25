@@ -175,7 +175,7 @@ final class Notifier: @unchecked Sendable {
         return access(sibling, X_OK) == 0 ? sibling : (Spawn.which("tunnels") ?? "tunnels")
     }()
 
-    func send(_ n: Notice, tunnelName: String? = nil) {
+    func send(_ n: Notice, tunnel: Tunnel? = nil) {
         let title = n.title, body = n.body
         let failed = title.hasSuffix(" stopped")
         // Settings → Notifications in the panel.
@@ -184,18 +184,35 @@ final class Notifier: @unchecked Sendable {
         DispatchQueue.global().async { [cli] in
             if let omarchy = Spawn.which("omarchy-notification-send") {
                 var args = ["--app-name", "Tunnels", "-u", failed ? "critical" : "normal", "-i", "network-transmit-receive", title, body]
-                if let name = tunnelName {
+                if let name = tunnel?.name {
+                    let show = LinuxWindow.program == nil ? ["ui", "--select", "--with", name] : ["app", name]
                     args += failed
-                        ? ["--action", "Reconnect", cli, "reconnect", "--action", "Show log", cli, "ui", "--select", "--with", name]
-                        : ["--action", "Show", cli, "ui", "--select", "--with", name]
+                        ? ["--action", "Reconnect", cli, "reconnect", "--action", "Show log", cli] + show
+                        : ["--action", "Show", cli] + show
                 }
                 if Spawn.run(omarchy, args)?.status == 0 { return }
             }
             if let ns = Spawn.which("notify-send") {
-                _ = Spawn.run(ns, ["-a", "Tunnels", "-i", "network-transmit-receive", "-u", failed ? "critical" : "normal", title, body])
+                let words = ["-a", "Tunnels", "-u", failed ? "critical" : "normal"]
+                // With the window installed a click opens that tunnel. The
+                // shell waits for it, so this service doesn't have to.
+                if let t = tunnel, LinuxWindow.program != nil,
+                   Spawn.run("/bin/sh", ["-c", Self.waits, "sh", cli, t.id.uuidString, ns] + words
+                       + ["-i", LinuxWindow.id, "-A", "default=Show", "-A", failed ? "again=Reconnect" : "show=Show", title, body])?.status == 0 { return }
+                _ = Spawn.run(ns, words + ["-i", "network-transmit-receive", title, body])
             }
         }
     }
+
+    /// $1 is `tunnels`, $2 the tunnel, the rest the notification.
+    static let waits = """
+    "$3" --help 2>/dev/null | grep -q -- --action || exit 1
+    (cli=$1; id=$2; shift 2
+     case $("$@") in
+     again) "$cli" reconnect "$id" ;;
+     default | show) "$cli" app "$id" ;;
+     esac) >/dev/null 2>&1 </dev/null &
+    """
 
     /// "Tunnels 1.2.0 is available", once per version (UpdateState decides).
     func sendUpdate(_ version: String) {

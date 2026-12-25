@@ -134,6 +134,11 @@ Panel {
     root.close()
   }
 
+  function openApp() {
+    if (svc) svc.openApp(null)
+    root.close()
+  }
+
   onOpenedChanged: if (opened) {
     if (view !== "form") view = "list"
     cursorActive = false
@@ -178,7 +183,7 @@ Panel {
       }
     }
     onPressed: function(buttonCode) {
-      if (buttonCode === Qt.RightButton) root.openUi([])
+      if (buttonCode === Qt.RightButton) root.openApp()
       else if (buttonCode === Qt.MiddleButton) { if (root.svc) root.svc.setAllPaused(Model.anyActive(root.tunnels)) }
       else root.toggle()
     }
@@ -356,6 +361,15 @@ Panel {
                     fontFamily: hero.fontFamily
                     anchors.verticalCenter: parent.verticalCenter
                     onClicked: root.showSettings()
+                  }
+
+                  PanelActionButton {
+                    iconText: "󰖲"
+                    tooltipText: "Open Tunnels"
+                    foreground: hero.foreground
+                    fontFamily: hero.fontFamily
+                    anchors.verticalCenter: parent.verticalCenter
+                    onClicked: root.openApp()
                   }
 
                   PanelActionButton {

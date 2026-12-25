@@ -165,6 +165,7 @@ glibc 2.35:
 | --- | --- |
 | `tunnels-X.Y.Z-linux-ARCH.tar.gz` | Omarchy, Arch and `linux/get.sh`: static Swift binaries, the systemd unit, the Omarchy plugin and `install.sh`. `linux/get.sh` downloads this one. |
 | `tunnels_X.Y.Z-1_amd64.deb`, `_arm64.deb` | Debian, Ubuntu and their relatives |
+| `tunnels-app-X.Y.Z-linux-ARCH.tar.gz`, `tunnels-app_X.Y.Z-1_….deb` | The window, built on Ubuntu 24.04 by `scripts/build-app-linux.sh`, for that, Debian 13, Arch and newer |
 
 each with a `.sha256`, and attaches them to the release. The `.deb` is
 made from the `.tar.gz` by `scripts/package-linux.sh` with
@@ -178,7 +179,9 @@ PATH="$(scripts/get-nfpm.sh):$PATH" scripts/package-linux.sh   # the .deb
 ```
 
 The **Linux tests** workflow builds the `.deb` the same way on every push,
-and installs and runs it on each Ubuntu and Debian we support.
+and installs and runs it on each Ubuntu and Debian we support. It also builds
+the window (`scripts/build-app-linux.sh --docker`), opens it on a virtual
+screen (`scripts/test-app-linux.sh`) and keeps the pictures with the run.
 
 `linux/get.sh` always installs the newest full release (it follows
 `releases/latest`), so it needs no change per release.
@@ -261,9 +264,9 @@ older index than the one it has.
 If the key is lost or stolen, make a new one, replace `tunnels.asc`, and say
 so in the release notes: people have to fetch the new key by hand.
 
-### The AUR package
+### The AUR packages
 
-Then update the AUR package:
+Then update the AUR packages:
 
 ```sh
 scripts/update-aur.sh X.Y.Z    # pkgver and sha256sums from the release
@@ -271,7 +274,8 @@ scripts/update-aur.sh X.Y.Z    # pkgver and sha256sums from the release
 
 and, on Arch, copy `packaging/aur/*` into a clone of
 `ssh://aur@aur.archlinux.org/tunnels-bin.git`, run
-`makepkg --printsrcinfo > .SRCINFO`, commit and push.
+`makepkg --printsrcinfo > .SRCINFO`, commit and push. Do the same with
+`packaging/aur-app/*` for `tunnels-app-bin`.
 
 The Omarchy plugin's version in `linux/omarchy-plugin/manifest.json` follows
 `VERSION` (`scripts/bump-version.sh` sets it).

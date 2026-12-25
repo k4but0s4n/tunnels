@@ -16,10 +16,14 @@ key "Test repository" 2>/dev/null
 key "Somebody else" 2>/dev/null
 gpg --homedir "$tmp/gpg" --armor --export "Test repository" >"$tmp/tunnels.asc"
 
-cp "build/tunnels_$v-1_amd64.deb" "$tmp/debs/"
-# The index needs both processors; the test systems use only amd64.
-printf 'Package: tunnels\nVersion: %s-1\nArchitecture: arm64\nMaintainer: Test <test@example.com>\nDescription: A stand-in\n' "$v" >"$tmp/new/DEBIAN/control"
-dpkg-deb -Zgzip --build "$tmp/new" "$tmp/debs/tunnels_$v-1_arm64.deb" >/dev/null
+# The index needs both processors; the test systems use only amd64. The
+# window's package is in it too when build/ has one.
+for p in tunnels tunnels-app; do
+  [ "$p" = tunnels ] || [ -f "build/${p}_$v-1_amd64.deb" ] || continue
+  cp "build/${p}_$v-1_amd64.deb" "$tmp/debs/"
+  printf 'Package: %s\nVersion: %s-1\nArchitecture: arm64\nMaintainer: Test <test@example.com>\nDescription: A stand-in\n' "$p" "$v" >"$tmp/new/DEBIAN/control"
+  dpkg-deb -Zgzip --build "$tmp/new" "$tmp/debs/${p}_$v-1_arm64.deb" >/dev/null
+done
 
 sign() { # sign INDEX_FOLDER KEY_NAME
   local d="$1/dists/stable"

@@ -1,0 +1,18 @@
+[Desktop Entry]
+Type=Application
+Name=Tunnels
+GenericName=SSH tunnels and terminal
+Comment=SSH tunnels that stay up, and terminal sessions on your servers
+Exec=tunnels-app
+Icon=io.github.k4but0s4n.Tunnels
+Terminal=false
+DBusActivatable=true
+StartupNotify=true
+StartupWMClass=io.github.k4but0s4n.Tunnels
+Categories=Network;RemoteAccess;TerminalEmulator;GTK;
+Keywords=ssh;tunnel;port;forward;server;terminal;session;
+Actions=settings;
+
+[Desktop Action settings]
+Name=Settings
+Exec=tunnels-app --settings

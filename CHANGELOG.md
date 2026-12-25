@@ -9,6 +9,24 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Linux: a window**, like the Mac's, in a package of its own
+  (`tunnels-app`, for Ubuntu 24.04, Debian 13, Arch and newer). It has your
+  tunnels, their editor, Test connection, log and server's ports. Closing it
+  keeps every tunnel running.
+- **Linux: the terminal**, in the same window: hosts with groups and tags,
+  sessions over a tunnel's own login, split view, find, 30 themes, snippets,
+  command marks, and hosts with a password, kept in your desktop's keyring.
+  Sessions and tunnels share one login limit.
+- **Linux**: **Open Tunnels** in the tray and the Omarchy panel opens the
+  window, a click on a notification opens it at that tunnel, and so does
+  `tunnels app NAME`.
+
+### Changed
+
+- **Linux**: `tunnels update` updates the window together with the service.
+
 ## [3.5.0] - 2026-12-24
 
 For Linux: Ubuntu and Debian get updates from an APT repository, every

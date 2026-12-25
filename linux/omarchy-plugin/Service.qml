@@ -94,6 +94,8 @@ Item {
   function openUi(extra) {
     Quickshell.execDetached(root.argv(["ui"].concat(extra || [])))
   }
+  // The window, when the tunnels-app package is installed; else `tunnels ui`.
+  function openApp(t) { Quickshell.execDetached(root.argv(["app", "--or-ui"].concat(t ? [t.id] : []))) }
   // `tunnels update` opens in a terminal (it may ask for a password).
   function installUpdate() { Quickshell.execDetached(root.argv(["update"])) }
   function checkForUpdate() { run(["update", "--check"]) }

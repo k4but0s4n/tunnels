@@ -26,6 +26,15 @@ var dependencies: [Package.Dependency] = []
 // tunnels for `tunnels`, `tunnels ui` and the Omarchy bar plugin.
 products.append(.executable(name: "tunnelsd", targets: ["tunnelsd"]))
 targets.append(.executableTarget(name: "tunnelsd", dependencies: ["TunnelsCore"]))
+
+// tunnels-app: the window for Linux desktops. It needs GTK 4, libadwaita,
+// VTE and libsecret, which a server has no use for, so it is built only when
+// asked: TUNNELS_APP=1 swift build --product tunnels-app
+if Context.environment["TUNNELS_APP"] == "1" {
+    products.append(.executable(name: "tunnels-app", targets: ["tunnels-app"]))
+    targets.append(.systemLibrary(name: "CTunnelsGTK", pkgConfig: "libadwaita-1 vte-2.91-gtk4 libsecret-1"))
+    targets.append(.executableTarget(name: "tunnels-app", dependencies: ["TunnelsCore", "CTunnelsGTK"], path: "Sources/TunnelsWindow"))
+}
 #endif
 
 #if os(macOS)

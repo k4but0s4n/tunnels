@@ -91,7 +91,7 @@ manager.extraCommands["update-reload"] = { _ in
 }
 
 supervisor.onChange = { _ in updates.poke() }
-supervisor.onNotice = { notifier.send($0, tunnelName: manager.tunnel($0.tunnelID)?.name) }
+supervisor.onNotice = { notifier.send($0, tunnel: manager.tunnel($0.tunnelID)) }
 manager.onListChange = { updates.poke() }
 
 do {
@@ -164,7 +164,7 @@ ticker.setEventHandler {
     if ticks % 15 == 0 { updates.poke() }
     if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
     if ticks % 5 == 0 && manager.tunnels.contains(where: { $0.stopsAt != nil }) {
-        for t in manager.expireShares() { notifier.send(.shareEnded(t), tunnelName: t.name) }
+        for t in manager.expireShares() { notifier.send(.shareEnded(t), tunnel: t) }
     }
     if ticks == 20 || ticks % 3600 == 0 { checkForUpdate() }
 }

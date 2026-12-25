@@ -165,7 +165,7 @@ final class AppWindowTests: XCTestCase {
         t.forwards.removeFirst()
         XCTAssertEqual(Wording.plainRoute(t), "localhost:8080 → db-staging:80")
         t.forwards = [Forward(kind: .remote, listenPort: 9000, targetPort: 3000)]
-        XCTAssertEqual(Wording.plainRoute(t), "db-staging:9000 → this Mac:3000")
+        XCTAssertEqual(Wording.plainRoute(t), "db-staging:9000 → \(Wording.here):3000")
         t.forwards = [Forward(kind: .dynamic, listenPort: 1080, targetPort: 0)]
         XCTAssertEqual(Wording.plainRoute(t), "SOCKS proxy at localhost:1080 → db-staging")
     }
