@@ -1,6 +1,6 @@
 # Tunnels Connect: implementation plan
 
-- **Status:** proposed. Work starts only after the owner approves Gate 1.
+- **Status:** approved by the owner on 25 December 2026. Stage A is being built.
 - **Design:** [decision record](decision.md), [threat model](threat-model.md)
 
 ## Before any code
@@ -15,8 +15,8 @@
    after those branches are merged.
 3. **Show a picture first.** The project's rule is that a change to the look
    starts with one, in light and dark. The
-   [mockups](https://claude.ai/artifact/9iMygtC3KAzZcENb8AYr6i) are waiting for
-   the owner's approval, and stage E builds what they approve.
+   [mockups](https://claude.ai/artifact/9iMygtC3KAzZcENb8AYr6i) are
+   approved, and stage E builds them.
 
 ## Where the code goes
 

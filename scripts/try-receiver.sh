@@ -5,7 +5,8 @@
 #   scripts/try-receiver.sh "ssh-ed25519 AAAA…"     the key it lets in
 #
 # Press Return to stop. The receiver gets a new identity each time, kept only
-# in memory. Settings (environment): LISTEN (127.0.0.1:8443), SIGN_IDENTITY.
+# in memory. Settings (environment): LISTEN (127.0.0.1:8443), SIGN_IDENTITY, and
+# GATEWAY, this Mac's address as the other computer sees it (10.0.2.2).
 set -euo pipefail
 key="${1:?Give the public key to let in, in quotes: ssh-ed25519 AAAA…}"
 key="$(awk '{print $1" "$2; exit}' <<<"$key")"
@@ -28,4 +29,19 @@ codesign --verify --strict "$app"
   printf '{"command":"start","version":1,"identity":"%s","listen":"%s","devices":[{"id":"hand-entered","key":"%s"}]}\n' \
     "$(head -c 32 /dev/urandom | base64)" "$listen" "$key"
   read -r _ </dev/tty || true
-} | env -i "$app/Contents/MacOS/tunnels-receiver"
+} | env -i "$app/Contents/MacOS/tunnels-receiver" | while IFS= read -r line; do
+  printf '%s  %s\n' "$(date +%T)" "$line"
+  hostkey="$(sed -nE 's/.*"event":"listening".*"hostKey":"(ssh-ed25519 [A-Za-z0-9+\/=]+)".*/\1/p' <<<"$line")"
+  [ -n "$hostkey" ] || continue
+  cat <<EOF
+
+On the other computer, trust this identity and connect (Ctrl-C there to stop):
+
+  echo 'tunnels-connect-try $hostkey' > /tmp/tunnels-try-host
+
+  ssh -N -F none -o LogLevel=VERBOSE -i ~/.ssh/tunnels_try -o IdentitiesOnly=yes -o BatchMode=yes -o StrictHostKeyChecking=yes -o HostKeyAlias=tunnels-connect-try -o UserKnownHostsFile=/tmp/tunnels-try-host -o GlobalKnownHostsFile=/dev/null -p ${listen##*:} connect@${GATEWAY:-10.0.2.2}
+
+Press Return here to stop the receiver.
+
+EOF
+done

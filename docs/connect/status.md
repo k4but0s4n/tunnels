@@ -2,8 +2,12 @@
 
 - **Gate 0, feasibility:** passed for the design. Mac build results are not
   included, see [Not tested](#not-tested).
-- **Gate 1, architecture:** waiting for the owner.
-- **Production code written:** none.
+- **Gate 1, architecture:** approved by the owner on 25 December 2026, with the
+  Go receiver and the four changed project rules.
+- **Gate 2, transport:** built and tested on Linux. Still open: the receiver
+  built by these scripts on the Mac, and a connection from Omarchy.
+- **Production code:** stage A, on the local branch `claude/tunnels-connect`.
+  Nothing in the app starts it yet.
 
 ## Baseline (2026-12-25)
 
@@ -73,10 +77,42 @@ and started again, it was back in 4 seconds. This run also showed the two
 things the design now handles: the port watch being refused, and a suspended
 connector keeping its port.
 
+## Stage A results (2026-12-25)
+
+**On the Mac**, with a throwaway probe and not the receiver itself (macOS 27.2,
+Apple silicon, Remote Login off, ad-hoc signed with the hardened runtime):
+
+| Check | Result |
+| --- | --- |
+| Sandboxed program in a bundle of its own, started by an unsandboxed one over a pipe | Listens on `127.0.0.1:8443` and `:2223`, and clients got answers |
+| It reads `.ssh` or Tunnels' folder, writes to the home folder, opens a connection | All denied |
+| It starts a shell | Starts, but inside the same sandbox: it could not list `.ssh`. The receiver now also sets its process limit to 0. |
+| The starting program killed with `kill -9` | Nothing left behind |
+| The same program as a bare file, without a bundle | Crashes at launch, so the receiver ships as `TunnelsReceiver.app` |
+
+**On Linux**, with the code on the branch:
+
+| Check | Result |
+| --- | --- |
+| All tests, with real `sshd`, real `ssh` and the real receiver | 464 run, 0 failures, 0 skipped (444 before this work, 20 new) |
+| The receiver's own tests with the race detector | Pass, also against OpenSSH 10.2 (without the race detector) |
+| Altered input: handshakes 30 s, app messages 20 s | 294,732 and 866,907 tries, no crash |
+| Unknown key, other account, password, other key types, certificate, signature by another key | Refused |
+| Receiver with another identity | Refused by `ssh` before it offers its key |
+| Shell, command, SFTP, `-L`, `-R`, sockets, X11, agent | Refused |
+| Removing a key | Ends its session in under 1 second |
+| Receiver killed | Started again, and the connector came back by itself |
+| App killed while another program holds the pipe | The receiver ends within seconds |
+| Identity in arguments, environment or output | Not found |
+
 ## Not tested
 
+- The receiver itself on the Mac, its process limit, and Developer ID signing.
+- `govulncheck`: its database can't be reached from the build machine used here.
+  It is set up in the workflow, which has not run.
+
 - Anything on macOS: the existing Mac build and tests were not run for this
-  report, nor was a helper in the App Sandbox, the Mac firewall with our own
+  report, nor was the Mac firewall with our own
   program, or `sshd` without root.
 - Omarchy itself. The trial used Ubuntu 26.04's OpenSSH.
 - Arm Linux.
