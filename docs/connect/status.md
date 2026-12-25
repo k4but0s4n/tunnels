@@ -90,6 +90,17 @@ Apple silicon, Remote Login off, ad-hoc signed with the hardened runtime):
 | The starting program killed with `kill -9` | Nothing left behind |
 | The same program as a bare file, without a bundle | Crashes at launch, so the receiver ships as `TunnelsReceiver.app` |
 
+**From Omarchy to the real receiver on the Mac**, run by the owner with
+`scripts/try-receiver.sh` (sandboxed, ad-hoc signed, `127.0.0.1:8443`):
+
+| Check | Result |
+| --- | --- |
+| Omarchy's `ssh` to `10.0.2.2:8443` with the approved key | `Authenticated to 10.0.2.2 ([10.0.2.2]:8443) using "publickey"`, and `connected` on the Mac |
+| Connector stopped, then started again | `disconnected`, then `connected` as a new session |
+| Receiver restarted with another identity | `REMOTE HOST IDENTIFICATION HAS CHANGED`, `Host key verification failed`; no login on the Mac |
+
+The Mac shows every connection from the VM as coming from `127.0.0.1`.
+
 **On Linux**, with the code on the branch:
 
 | Check | Result |
