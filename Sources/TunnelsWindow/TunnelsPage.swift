@@ -332,9 +332,14 @@ private func address(_ f: Forward, _ t: Tunnel) -> String { (f.kind == .remote ?
 
 /// ssh-add in a terminal here, then the tunnel again.
 func unlockThenReconnect(_ path: String, _ id: UUID) {
+    askToUnlock(path) { Service.shared.run("reconnect", id.uuidString, quiet: true) }
+}
+
+/// ssh-add in a terminal here; `then` when it took the key.
+func askToUnlock(_ path: String, then: @escaping () -> Void) {
     let name = (path as NSString).lastPathComponent
     askInTerminal("Unlock \(name)", "ssh-add asks for its passphrase and gives the key to your ssh agent, until you log out. Tunnels doesn't keep the passphrase.", SSHKeys.unlockCommand(path: path)) { ok in
-        if ok { Service.shared.run("reconnect", id.uuidString, quiet: true) }
+        if ok { then() }
     }
 }
 

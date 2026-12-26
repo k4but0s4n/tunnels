@@ -19,7 +19,8 @@ Tunnels and how a release is made.
 - A tunnel stopped for a locked key shows the command to unlock it with a
   Copy command button. The app and the notification, on the Mac and in
   Linux, also have Unlock key, which asks for the passphrase in a terminal
-  and starts the tunnel again. A locked key on a jump host has them too.
+  and starts the tunnel again. Test connection has it too, and a locked key
+  on a jump host.
 
 ### Fixed (Linux, pasting into New tunnel)
 

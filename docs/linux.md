@@ -451,6 +451,8 @@ ssh-add ~/.ssh/id_ed25519
 
 A tunnel whose key is locked stops with "…has a passphrase and is not unlocked
 in your ssh agent" without contacting the server.
+In the window, **Unlock key…** asks for the passphrase in a terminal there and
+starts the tunnel again.
 
 ### What's on the server
 

@@ -144,7 +144,18 @@ func showTest(_ t: Tunnel) {
                 case ("preflight", _), ("loginLimit", _):
                     rows[1].2 = .skipped; rows[2].2 = .skipped
                     stop(3, r.message ?? "")
-                    if let path = Wording.lockedKey(of: t, said: r.message ?? "") { fill(more, [codeLine(Wording.keyUnlockCommand(path))]) }
+                    if let path = Wording.lockedKey(of: t, said: r.message ?? "") {
+                        let unlock = button("Unlock key…", nil, .primary) {
+                            askToUnlock(path) {
+                                // The saved tunnel that stopped for this key starts again.
+                                if Service.shared.list.contains(where: { $0.id == t.id && !$0.paused && $0.state == "failed" }) {
+                                    Service.shared.run("reconnect", t.id.uuidString, quiet: true)
+                                }
+                                if d.showing { run() }
+                            }
+                        }
+                        fill(more, [codeLine(Wording.keyUnlockCommand(path)), hbox(8, unlock)])
+                    }
                 case ("timeout", _): stop(1, r.message ?? "", [server], show)
                 default: stop(1, r.message ?? "It didn't work.", [server, "Could your address be blocked by the server?"], show)
                 }

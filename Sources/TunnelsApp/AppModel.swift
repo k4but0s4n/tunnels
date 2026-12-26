@@ -396,17 +396,23 @@ final class AppModel: ObservableObject {
     }
 
     /// Opens Terminal to unlock the key, then starts the tunnel once the
-    /// agent holds it. Gives up after 3 minutes.
+    /// agent holds it.
     func unlockKey(for id: UUID) {
         guard let path = lockedKey(id) else { return }
+        // Started, paused or removed in the meantime: nothing to do.
+        unlockKey(path, while: { self.lockedKey(id) == path }) { self.reconnect(id) }
+    }
+
+    /// Opens Terminal to unlock the key at `path`, then calls `then` once the
+    /// agent holds it, if it is still wanted. Gives up after 3 minutes.
+    func unlockKey(_ path: String, while wanted: @escaping @MainActor () -> Bool, then: @escaping @MainActor () -> Void) {
         PassphraseTerminal.unlock(path)
         Task {
             for _ in 0..<90 {
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
-                // Started, paused or removed in the meantime: nothing to do.
-                guard lockedKey(id) == path else { return }
+                guard wanted() else { return }
                 if await Task.detached(operation: { SSHKeys.isUnlocked(path) }).value {
-                    reconnect(id)
+                    if wanted() { then() }
                     return
                 }
             }

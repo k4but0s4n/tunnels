@@ -30,6 +30,10 @@ struct TestConnectionView: View {
 
             if let failed = run.steps.first(where: { $0.state == .failed }), let path = Wording.lockedKey(of: tunnel, said: failed.detail) {
                 CodeLine(Wording.keyUnlockCommand(path))
+                Button("Unlock key…") { unlock(path) }
+                    .prominentButton()
+                    .controlSize(.small)
+                    .help("Opens Terminal: you type the passphrase there, never in Tunnels. The test runs again once the key is unlocked.")
             }
 
             if run.help != nil || run.trustTarget != nil {
@@ -112,13 +116,24 @@ struct TestConnectionView: View {
         }
         .padding(22)
         .frame(width: 540)
-        .onAppear { run.start(tunnel, model: model) }
+        .onAppear { run.closed = false; run.start(tunnel, model: model) }
+        .onDisappear { run.closed = true }
     }
 
     private var subtitle: String {
         let who = tunnel.user.isEmpty ? tunnel.host : "\(tunnel.user)@\(tunnel.host)"
         if let j = tunnel.jump { return "One login to \(who) through \(Route.short(j.host))" }
         return "One login to \(who)"
+    }
+
+    /// Unlock in Terminal, then the test again, and the saved tunnel that
+    /// stopped for this key. Nothing once the window is closed.
+    private func unlock(_ path: String) {
+        let run = run, model = model, tunnel = tunnel
+        model.unlockKey(path, while: { !run.closed }) {
+            if model.lockedKey(tunnel.id) == path { model.reconnect(tunnel.id) }
+            if run.finished && !run.ok { run.start(tunnel, model: model) }
+        }
     }
 
     private func addKey() {
@@ -219,6 +234,8 @@ final class TestRun: ObservableObject {
     @Published var output: [String] = []
     @Published var finished = false
     @Published var ok = false
+    /// The window was closed: no more logins.
+    var closed = false
 
     private enum I { static let find = 0, connect = 1, identity = 2, login = 3 }
 

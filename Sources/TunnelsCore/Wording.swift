@@ -286,9 +286,9 @@ public enum Wording {
     public static func keyNeedsAgent(_ path: String) -> String {
         #if os(Linux)
         let remember = LinuxWindow.isOmarchy() ? " (on Omarchy, Setup › Security › SSH Agent can remember it in the keyring)" : ""
-        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked in your ssh agent. Run `\(keyUnlockCommand(path))` once\(remember), then press Reconnect. Tunnels never asks for the passphrase itself."
+        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked in your ssh agent. Unlock key in the Tunnels window unlocks it and starts the tunnel again. Without the window, run `\(keyUnlockCommand(path))` once\(remember), then press Reconnect. Tunnels never asks for the passphrase itself."
         #else
-        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked. Add it once to the Keychain in Terminal with `\(keyUnlockCommand(path))`, then press Reconnect. The app never asks for the passphrase itself."
+        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked. Unlock key in Tunnels opens Terminal for the passphrase, then starts the tunnel again. To do it yourself, run `\(keyUnlockCommand(path))`, then press Reconnect. The app never asks for the passphrase itself."
         #endif
     }
 
