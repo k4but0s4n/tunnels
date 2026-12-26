@@ -42,6 +42,7 @@ final class IncomingModel: ObservableObject {
     private(set) var invitingOnNetwork = false
     /// Where the open invitation was for, to show it again as it was left.
     var kept: (place: Int, host: String, port: String)?
+    private var offers = OfferNews()
     /// The pasteboard's count after the invitation was copied.
     private var copied: Int?
 
@@ -65,6 +66,10 @@ final class IncomingModel: ObservableObject {
         let before = now
         guard s != before else { return }
         now = s
+        for news in offers.new(s) {
+            Notifier.shared.post(news)
+            AppModel.shared.showToast(Wording.offered(news).title)
+        }
         if s.invitedUntil == nil, invitation != nil, !busy {
             // Its window was closed, so this is the only word about it.
             if s.asking == nil, before.invitedUntil != nil, sheet != .pair { AppModel.shared.showToast("The invitation ran out. Nobody was let in.") }

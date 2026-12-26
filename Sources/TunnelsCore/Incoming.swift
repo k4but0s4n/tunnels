@@ -530,3 +530,30 @@ public final class Incoming: @unchecked Sendable {
     /// The file keeps whole seconds.
     private static func seconds(_ d: Date) -> Date { Date(timeIntervalSince1970: d.timeIntervalSince1970.rounded(.down)) }
 }
+
+/// The services that another computer asks to have used here and that nobody
+/// was told about yet. A computer that reconnects offers them again, and that
+/// is not news.
+public struct OfferNews: Sendable {
+    public struct Item: Equatable, Sendable {
+        public var computer: String
+        public var services: [ConnectService]
+    }
+    private var told: [UUID: Set<ConnectService>] = [:]
+    public init() {}
+
+    public mutating func new(_ s: Incoming.Snapshot) -> [Item] {
+        var items: [Item] = []
+        for c in s.computers {
+            let waiting = s.waiting(c)
+            var known = told[c.id] ?? []
+            // Answered since: asking for it again is news.
+            known = known.filter { k in !c.services.contains { $0.service == k } && !(c.refused ?? []).contains(k) }
+            let news = waiting.filter { !known.contains($0) }
+            told[c.id] = known.union(waiting)
+            if !news.isEmpty { items.append(Item(computer: c.name, services: news)) }
+        }
+        told = told.filter { id, _ in s.computers.contains { $0.id == id } }
+        return items
+    }
+}

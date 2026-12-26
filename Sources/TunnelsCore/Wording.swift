@@ -135,6 +135,14 @@ public enum Wording {
     /// On a Mac nothing answers on port 22 until its owner turns it on.
     public static let remoteLoginOff = "Nothing answers on this Mac's SSH port. For SSH, turn on Remote Login in System Settings, under General, then Sharing. Tunnels never turns it on."
 
+    /// Another computer asks to have these used here.
+    public static func offered(_ news: OfferNews.Item) -> (title: String, body: String) {
+        let names = news.services.map { SafeText.line($0.name) }
+        let what = names.count == 1 ? names[0] : "\(names.count) services"
+        let body = names.count == 1 ? "Turn it on under Connect to use it here." : names.joined(separator: ", ") + ". Turn on the ones you want under Connect."
+        return ("\(SafeText.line(news.computer)) wants to share \(what)", body)
+    }
+
     public static func incoming(_ p: Incoming.Problem) -> String {
         switch p {
         case .notListening: return "The receiver isn't listening yet. Wait a moment, then try again."

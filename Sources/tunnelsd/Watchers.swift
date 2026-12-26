@@ -176,6 +176,12 @@ final class LastAsked: @unchecked Sendable {
     }
 }
 
+final class Offered: @unchecked Sendable {
+    private let lock = NSLock()
+    private var news = OfferNews()
+    func new(_ s: Incoming.Snapshot) -> [OfferNews.Item] { lock.withLock { news.new(s) } }
+}
+
 /// Desktop notifications. On Omarchy they go through
 /// omarchy-notification-send, with Reconnect and Show log buttons; anywhere
 /// else through notify-send.
@@ -221,6 +227,12 @@ final class Notifier: @unchecked Sendable {
         question("\(SafeText.line(r.name)) wants to connect", "Compare the key on both screens, then approve it.", "connect:asks")
     }
 
+    /// A paired computer asks to have a service used here.
+    func offered(_ news: OfferNews.Item) {
+        let w = Wording.offered(news)
+        question(w.title, w.body, "connect:show", answer: "Show")
+    }
+
     /// An AI agent waits for an answer. Pressing it opens the window on the
     /// question; the notification itself can't say yes.
     func ask(_ r: AgentGate.Request, tunnel: Tunnel?) {
@@ -229,17 +241,17 @@ final class Notifier: @unchecked Sendable {
     }
 
     /// `what` tells the window which question to open.
-    private func question(_ title: String, _ body: String, _ what: String) {
+    private func question(_ title: String, _ body: String, _ what: String, answer: String = "Answer") {
         let window = LinuxWindow.program != nil, title = Self.text(title), body = Self.text(body)
         DispatchQueue.global().async { [cli] in
             if let omarchy = Spawn.which("omarchy-notification-send"),
                Spawn.run(omarchy, ["--app-name", "Tunnels", "-u", "critical", "-i", "network-transmit-receive", title, body]
-                   + (window ? ["--action", "Answer", cli, "app", what] : []))?.status == 0 { return }
+                   + (window ? ["--action", answer, cli, "app", what] : []))?.status == 0 { return }
             guard let ns = Spawn.which("notify-send") else { return }
             // As long as the question waits.
             let words = ["-a", "Tunnels", "-u", "critical", "-t", "120000"]
             if window, Spawn.run("/bin/sh", ["-c", Self.waits, "sh", cli, what, ns] + words
-                + ["-i", LinuxWindow.id, "-A", "default=Answer", "-A", "show=Answer", title, body])?.status == 0 { return }
+                + ["-i", LinuxWindow.id, "-A", "default=\(answer)", "-A", "show=\(answer)", title, body])?.status == 0 { return }
             _ = Spawn.run(ns, words + ["-i", "network-transmit-receive", title, body])
         }
     }

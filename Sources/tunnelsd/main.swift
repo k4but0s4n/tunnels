@@ -114,8 +114,10 @@ manager.agents.onAsk = { r in
 manager.agents.onChange = { updates.poke() }
 manager.onListChange = { updates.poke() }
 let asked = LastAsked()
+let offered = Offered()
 incoming.onChange = { s in
     if let r = asked.new(s.asking) { notifier.ask(r) }
+    offered.new(s).forEach(notifier.offered)
     updates.poke()
 }
 connector.onChange = { manager.applyAll(); updates.poke() }

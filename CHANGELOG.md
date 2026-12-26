@@ -11,6 +11,8 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **Connect: a notification when a paired computer asks to share something
+  new**, on Mac and Linux. Pressing it opens Connect.
 - **Connect: the invitation window can be closed while it waits.** The
   invitation keeps working for its ten minutes, the Connect page says so, and
   you are asked to approve when the other computer uses it.
