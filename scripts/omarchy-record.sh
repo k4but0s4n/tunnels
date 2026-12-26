@@ -88,7 +88,7 @@ done) &
 film_pid=$!
 
 HOME=$demo CFFIXED_USER_HOME=$demo XDG_RUNTIME_DIR=$demo/run WAYLAND_DISPLAY=$wayland \
-  XDG_CONFIG_HOME="" XDG_DATA_HOME="" dbus-run-session -- bash -c '
+  XDG_CONFIG_HOME="" XDG_DATA_HOME="" ADW_DISABLE_PORTAL=1 GDK_DEBUG=no-portals dbus-run-session -- bash -c '
   sleep 1.5
   "$demo_app" >"$HOME/app.log" 2>&1 &
   pid=$!
