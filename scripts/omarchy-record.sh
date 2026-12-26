@@ -88,7 +88,7 @@ done) &
 film_pid=$!
 
 HOME=$demo CFFIXED_USER_HOME=$demo XDG_RUNTIME_DIR=$demo/run WAYLAND_DISPLAY=$wayland \
-  XDG_CONFIG_HOME="" XDG_DATA_HOME="" ADW_DISABLE_PORTAL=1 GDK_DEBUG=no-portals dbus-run-session -- bash -c '
+  XDG_CONFIG_HOME="" XDG_DATA_HOME="" ADW_DISABLE_PORTAL=1 GDK_DEBUG=no-portals USER=dev LOGNAME=dev dbus-run-session -- bash -c '
   sleep 1.5
   "$demo_app" >"$HOME/app.log" 2>&1 &
   pid=$!
@@ -114,8 +114,9 @@ HOME=$demo CFFIXED_USER_HOME=$demo XDG_RUNTIME_DIR=$demo/run WAYLAND_DISPLAY=$wa
   key CTRL 2                          # Terminal
   key CTRL 4                          # Shared links
   key CTRL K 1.5; word connect        # Connect or find, to the Connect page
-  key "" RETURN 3
-  key "CTRL SHIFT" S 3                # Quick share
+  key "" DOWN 0.8
+  key "" RETURN 4
+  "$demo_app" tunnels://quick-share; sleep 3.5
   key "" ESCAPE 1
   key CTRL 1 3                        # Tunnels
   kill $pid
