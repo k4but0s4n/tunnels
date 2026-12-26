@@ -33,6 +33,11 @@ struct TestConnectionView: View {
                     ForEach(help.indices, id: \.self) { i in
                         Text("\(i + 1). \(help[i])").font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
+                    if let command = run.serverCommand {
+                        Text("On the server, signed in as “\(run.serverUser)”, run this to accept your key:")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        CodeLine(command)
+                    }
                     HStack {
                         if run.offerPublicKey {
                             Button("Copy the public key") { copyPublicKey() }.softButton()
@@ -167,6 +172,9 @@ final class TestRun: ObservableObject {
     @Published var steps: [TestStep] = []
     @Published var help: [String]?
     @Published var offerPublicKey = false
+    /// What to run on the server so it accepts the key, when it refused it.
+    @Published var serverCommand: String?
+    var serverUser = ""
     /// The server to check, when its identity is the problem.
     @Published var trustTarget: TrustTarget?
     @Published var budgetLine: String?
@@ -184,7 +192,7 @@ final class TestRun: ObservableObject {
             TestStep(title: "Check the server's identity", detail: "", state: .waiting),
             TestStep(title: "Log in with your key", detail: t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription, state: .waiting),
         ]
-        help = nil; offerPublicKey = false; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
+        help = nil; offerPublicKey = false; serverCommand = nil; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
 
         Task {
             // 1. Name lookup, on this Mac only.
@@ -266,9 +274,11 @@ final class TestRun: ObservableObject {
                 case .loginRefused:
                     set(I.connect, .ok, steps[I.connect].detail)
                     set(I.identity, .ok, "Its key matches the one in known_hosts")
+                    serverCommand = t.publicKeyText.flatMap { SSHKeys.manualInstallCommand(publicKey: $0) }
+                    serverUser = t.user
                     fail(I.login, "The server refused \(t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription) for the user “\(t.user)”.",
-                         help: ["Is “\(t.user)” the right user name on this server?",
-                                "Is this key's public half in the server's ~/.ssh/authorized_keys?"])
+                         help: ["Is “\(t.user)” the right user name on this server?"]
+                            + (serverCommand == nil ? ["Is this key's public half in the server's ~/.ssh/authorized_keys?"] : []))
                     offerPublicKey = true
                 case .localPortInUse, .remotePortBusy, .dropped:
                     set(I.connect, .ok, steps[I.connect].detail)

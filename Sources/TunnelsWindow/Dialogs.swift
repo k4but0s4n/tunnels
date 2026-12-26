@@ -77,13 +77,14 @@ func showTest(_ t: Tunnel) {
             return css("row", hbox(12, badge(look.0, look.1), middle(wide(vbox(1, text(title, "sb"), para(s == .running ? "Checking…" : s == .skipped ? "Not reached" : sub, "dim s"))))))
         })])
     }
-    func stop(_ i: Int, _ why: String, _ help: [String] = [], _ buttons: W?...) {
+    func stop(_ i: Int, _ why: String, _ help: [String] = [], command: String? = nil, _ buttons: W?...) {
         rows[i].1 = why; rows[i].2 = .failed
         for j in rows.indices where j > i { rows[j].2 = .skipped }
         draw()
         let b = hbox(8)
         for x in buttons { if let x { tg_append(b, x) } }
-        fill(more, [help.isEmpty ? nil : text("What to check", "b")] + help.map { para($0) } + [b])
+        let run = command.map { [para("On the server, signed in as “\(t.user)”, run this to accept your key:"), codeLine($0)] } ?? []
+        fill(more, [help.isEmpty ? nil : text("What to check", "b")] + help.map { para($0) } + run + [b])
     }
     func run() {
         let via = t.jump.map { " through \(Wording.shortHost($0.host))" } ?? ""
@@ -122,7 +123,9 @@ func showTest(_ t: Tunnel) {
                 case ("ssh", "refused"):
                     rows[2].1 = same; rows[2].2 = .ok
                     let pub = t.publicKeyText
-                    stop(3, "The server refused \(key) for the user “\(t.user)”.", ["Is “\(t.user)” the right user name on this server?", "Is this key's public half in the server's ~/.ssh/authorized_keys?"],
+                    let command = pub.flatMap { SSHKeys.manualInstallCommand(publicKey: $0) }
+                    stop(3, "The server refused \(key) for the user “\(t.user)”.", ["Is “\(t.user)” the right user name on this server?"]
+                         + (command == nil ? ["Is this key's public half in the server's ~/.ssh/authorized_keys?"] : []), command: command,
                          pub.map { p in button("Copy the public key", .copy) { copy(p, toast: "Copied the public key") } }, show)
                 case ("ssh", "changed"), ("ssh", "unknown"):
                     stop(2, r.message ?? "", [], button(r.reason == "changed" ? "What changed" : "Check its identity", nil, .primary) { d.close(); showTrust(t) }, show)

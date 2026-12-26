@@ -265,6 +265,16 @@ public enum SSHKeys {
             + "printf '%s\\n' \(q) >> ~/.ssh/authorized_keys; }; } && "
             + "chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys")
     }
+
+    /// The same, short enough to read before pasting it on the server. The
+    /// empty line it starts with keeps the key off a last line that has no
+    /// newline; sshd skips empty lines.
+    public static func manualInstallCommand(publicKey: String) -> String? {
+        let k = AgentKey(socket: "", publicKey: publicKey)
+        guard k.isWellFormed, !publicKey.contains("\n"), !publicKey.contains("\r") else { return nil }
+        return "mkdir -p ~/.ssh && printf '\\n%s\\n' \(shellQuote(k.publicKey)) >> ~/.ssh/authorized_keys"
+            + " && chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
+    }
 }
 
 /// ~/.ssh/known_hosts, as the Known hosts mockup lists it.

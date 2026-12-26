@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed (a refused key)
+
+- When Test connection finds that the server refuses your key, it shows the
+  command to run on the server to accept it, with your public key already in
+  it, ready to copy.
+
 ### Changed (Linux icon)
 
 - On Omarchy the window's icon, in its title bar and the app list, is the same

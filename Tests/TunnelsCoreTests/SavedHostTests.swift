@@ -173,6 +173,20 @@ final class SSHKeysTests: XCTestCase {
         XCTAssertNil(SSHKeys.installCommand(publicKey: "ssh-ed25519 AAAA'; rm -rf ~; echo '"))
     }
 
+    func testTheCommandToRunByHandAddsTheKeyOnALineOfItsOwn() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("by-hand-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        try FileManager.default.createDirectory(atPath: home + "/.ssh", withIntermediateDirectories: true)
+        let file = home + "/.ssh/authorized_keys"
+        try "ssh-rsa OLD someone".write(toFile: file, atomically: true, encoding: .utf8) // no newline at its end
+        let key = pub.replacingOccurrences(of: "work@macbook", with: "it's $(mine)")
+        let c = try XCTUnwrap(SSHKeys.manualInstallCommand(publicKey: key))
+        XCTAssertEqual(Spawn.run("/bin/sh", ["-c", c], environment: ["HOME": home])?.status, 0)
+        XCTAssertEqual(try String(contentsOfFile: file, encoding: .utf8), "ssh-rsa OLD someone\n" + key + "\n")
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int, 0o600)
+        XCTAssertNil(SSHKeys.manualInstallCommand(publicKey: pub + "\nrm -rf ~"))
+    }
+
     func testCopyingAKeyInNeedsBothHalvesAndReplacesNothing() throws {
         let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("copy-\(UUID().uuidString)").path
         defer { try? fm.removeItem(atPath: root) }
