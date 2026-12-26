@@ -9,42 +9,7 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
-### Fixed (Linux, ssh agent)
-
-- When `$SSH_AUTH_SOCK` names a socket that isn't there, Tunnels uses the
-  agent that is running, in place of "Error connecting to agent".
-
-### Changed (a locked key)
-
-- A tunnel stopped for a locked key shows the command to unlock it with a
-  Copy command button. The app and the notification, on the Mac and in
-  Linux, also have Unlock key, which asks for the passphrase in a terminal
-  and starts the tunnel again. Test connection has it too, and a locked key
-  on a jump host.
-
-### Fixed (Linux, pasting into New tunnel)
-
-- Filling New tunnel from a pasted ssh command or an entry of
-  `~/.ssh/config` no longer breaks the window or closes the app.
-
-### Changed (a refused key)
-
-- When Test connection finds that the server refuses your key, type the
-  server's password once and choose Add my key: Tunnels adds the public key,
-  tests it, and doesn't keep the password. To do it by hand instead, the
-  command to run on the server is there too, with your key already in it.
-
-### Changed (Linux icon)
-
-- On Omarchy the window's icon, in its title bar and the app list, is the same
-  mark as in the bar, in the theme's colour.
-
-### Changed (Linux downloads)
-
-- Two downloads to choose from, named for what they are:
-  `Tunnels-X.Y.Z-linux-desktop-…` (the window, the service and the command, in
-  one install) and `Tunnels-X.Y.Z-linux-server-…` (without the window). The
-  old names are still attached in 4.0, so that 3.x copies can update.
+## [4.0.0] - 2026-12-26
 
 ### Added
 
@@ -60,28 +25,6 @@ Tunnels and how a release is made.
   and a folder in Files, with the same questions and checks as on the Mac. The
   menu lists the editors installed, found by their `code` or `cursor` command
   or their entry in the desktop's menu.
-
-### Changed
-
-- **Mac: Open Terminal on a paired computer asks for the login in a small
-  window** and opens the session, where it left you on the Terminal page.
-- **Connect warns when an address is a virtual machine's private one**, which
-  no other computer can reach.
-- **Connect: a notification when a paired computer asks to share something
-  new**, on Mac and Linux. Pressing it opens Connect.
-- **Connect: the invitation window can be closed while it waits.** The
-  invitation keeps working for its ten minutes, the Connect page says so, and
-  you are asked to approve when the other computer uses it.
-
-### Fixed
-
-- **Linux: the window's text grows with the desktop's large text setting**,
-  which it ignored.
-- **Mac: the invitation says why it can't start**, for example a port that is
-  in use, where it showed "Starting…" for good.
-
-### Added
-
 - **Linux: Known servers**, a page with every server in `~/.ssh/known_hosts`,
   its fingerprints, and what uses it. One whose identity changed says so, with
   both fingerprints to compare. **Forget this server** takes one out.
@@ -121,11 +64,50 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- A tunnel stopped for a locked key shows the command to unlock it with a
+  Copy command button. The app and the notification, on the Mac and in
+  Linux, also have Unlock key, which asks for the passphrase in a terminal
+  and starts the tunnel again. Test connection has it too, and a locked key
+  on a jump host.
+- When Test connection finds that the server refuses your key, type the
+  server's password once and choose Add my key: Tunnels adds the public key,
+  tests it, and doesn't keep the password. To do it by hand instead, the
+  command to run on the server is there too, with your key already in it.
+- On Omarchy the window's icon, in its title bar and the app list, is the same
+  mark as in the bar, in the theme's colour.
+- Two downloads to choose from, named for what they are:
+  `Tunnels-X.Y.Z-linux-desktop-…` (the window, the service and the command, in
+  one install) and `Tunnels-X.Y.Z-linux-server-…` (without the window). The
+  old names are still attached in 4.0, so that 3.x copies can update.
+- **Mac: Open Terminal on a paired computer asks for the login in a small
+  window** and opens the session, where it left you on the Terminal page.
+- **Connect warns when an address is a virtual machine's private one**, which
+  no other computer can reach.
+- **Connect: a notification when a paired computer asks to share something
+  new**, on Mac and Linux. Pressing it opens Connect.
+- **Connect: the invitation window can be closed while it waits.** The
+  invitation keeps working for its ten minutes, the Connect page says so, and
+  you are asked to approve when the other computer uses it.
 - **Files: the Transfers list closes by itself** about 15 seconds after
   everything has finished. A transfer that failed stays.
 - **Incoming on the Mac, and Connect to a Mac on Linux, are now both called
   Connect.** What you paired before stays paired. `tunnels connect` takes
   `--computer NAME`; `--mac` keeps working.
+
+### Fixed
+
+- When `$SSH_AUTH_SOCK` names a socket that isn't there, Tunnels uses the
+  agent that is running, in place of "Error connecting to agent".
+- Filling New tunnel from a pasted ssh command or an entry of
+  `~/.ssh/config` no longer breaks the window or closes the app.
+- **Linux: the window's text grows with the desktop's large text setting**,
+  which it ignored.
+- **Mac: the invitation says why it can't start**, for example a port that is
+  in use, where it showed "Starting…" for good.
+- **Known servers** shows a server's name, not the comment on its line in
+  `known_hosts`, and finds the names of your servers when ssh scrambled them.
+- Installing a key on a server works when its `authorized_keys` doesn't end in
+  a new line, and when the account's shell is fish.
 
 ### Security
 
@@ -134,13 +116,6 @@ Tunnels and how a release is made.
   receiver restarted could have let in whoever used the next invitation.
 - **Connect: Tunnels works out the fingerprint you compare by itself**, and the
   login that a pairing makes counts toward the login limit like any other.
-
-### Fixed
-
-- **Known servers** shows a server's name, not the comment on its line in
-  `known_hosts`, and finds the names of your servers when ssh scrambled them.
-- Installing a key on a server works when its `authorized_keys` doesn't end in
-  a new line, and when the account's shell is fish.
 
 ## [3.6.0] - 2026-12-25
 
@@ -1050,7 +1025,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...HEAD
+[4.0.0]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...v4.0.0
 [3.6.0]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...v3.5.0
 [3.4.1]: https://github.com/k4but0s4n/tunnels/compare/v3.4.0...v3.4.1
