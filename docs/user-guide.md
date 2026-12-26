@@ -727,6 +727,11 @@ connect out to yours instead, and you use their SSH, databases and web apps on
 `127.0.0.1`. It works between two Macs, two Linux computers, or one of each,
 with Tunnels 4 on both. With 3.6, only a Mac can use a Linux computer.
 
+![A server you can already reach needs only a terminal host or a tunnel. One
+you can't reach connects out to your computer with Connect, and you use what it
+offers back through that connection. It has to be able to reach your computer,
+on the same network, over a VPN or at a public address.](images/connect-when.png)
+
 The page has both directions:
 
 - **Computers you use from here.** They connect to this one. It is off until
