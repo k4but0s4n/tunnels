@@ -301,6 +301,7 @@ enum AgentCheck {
     static func agentFingerprints() -> Set<String> {
         #if os(Linux)
         // No agent at all: nothing is unlocked.
+        LocalAgent.useRunningAgent()
         guard let sock = ProcessInfo.processInfo.environment["SSH_AUTH_SOCK"], !sock.isEmpty,
               AgentList.isSocket(sock) else { return [] }
         #endif

@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed (Linux, ssh agent)
+
+- When `$SSH_AUTH_SOCK` names a socket that isn't there, Tunnels uses the
+  agent that is running, in place of "Error connecting to agent".
+
 ### Changed (a locked key)
 
 - A tunnel stopped for a locked key shows the command to unlock it with a

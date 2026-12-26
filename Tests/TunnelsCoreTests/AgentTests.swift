@@ -154,3 +154,21 @@ final class AgentTests: XCTestCase {
         XCTAssertFalse(shown.contains("/Users/me"))
     }
 }
+
+#if os(Linux)
+final class RunningAgentTests: XCTestCase {
+    func testASocketThatIsNotThereGivesWayToTheAgentThatRuns() {
+        var set: [String] = []
+        let env = ["XDG_RUNTIME_DIR": "/run/u", "SSH_AUTH_SOCK": "/gone"]
+        XCTAssertTrue(LocalAgent.useRunningAgent(environment: env, home: "/h", isSocket: { $0 == "/run/u/openssh_agent" }, set: { set.append($0) }))
+        XCTAssertEqual(set, ["/run/u/openssh_agent"])
+    }
+
+    func testASocketThatIsThereIsLeftAlone() {
+        var set: [String] = []
+        XCTAssertTrue(LocalAgent.useRunningAgent(environment: ["SSH_AUTH_SOCK": "/mine"], home: "/h", isSocket: { _ in true }, set: { set.append($0) }))
+        XCTAssertFalse(LocalAgent.useRunningAgent(environment: [:], home: "/h", isSocket: { _ in false }, set: { set.append($0) }))
+        XCTAssertEqual(set, [])
+    }
+}
+#endif

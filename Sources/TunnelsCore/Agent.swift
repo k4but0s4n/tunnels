@@ -162,6 +162,25 @@ public struct LocalAgent: Equatable, Sendable {
         }
         return out
     }
+
+    /// `$SSH_AUTH_SOCK` can name a socket that isn't there, left over from
+    /// another session or set for an agent that never started. ssh and
+    /// ssh-add then find no agent, though the desktop's is running: point this
+    /// process at that one. A socket that is there is left alone.
+    @discardableResult
+    public static func useRunningAgent(environment env: [String: String] = ProcessInfo.processInfo.environment, home: String = NSHomeDirectory(),
+                                       isSocket: (String) -> Bool = AgentList.isSocket,
+                                       set: (String) -> Void = { setenv("SSH_AUTH_SOCK", $0, 1) }) -> Bool {
+        #if os(Linux)
+        let own = env["SSH_AUTH_SOCK"] ?? ""
+        if !own.isEmpty, isSocket(own) { return true }
+        guard let other = found(environment: env, home: home, isSocket: isSocket).first else { return false }
+        set(other.socket)
+        return true
+        #else
+        return true
+        #endif
+    }
 }
 
 /// Reads which keys an agent offers. Only talks to the agent on this Mac;

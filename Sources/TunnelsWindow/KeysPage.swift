@@ -172,6 +172,7 @@ func askInTerminal(_ title: String, _ words: String, _ command: String, _ done: 
     d.open(focus: t.vte)
     after(0.3) {
         guard d.showing else { return }
+        LocalAgent.useRunningAgent()
         var env = ProcessInfo.processInfo.environment
         env["TERM"] = "xterm-256color"
         // Here, not in a window of the desktop's that looks like someone else's.
