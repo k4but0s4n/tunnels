@@ -38,6 +38,8 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **Linux: the window's text grows with the desktop's large text setting**,
+  which it ignored.
 - **Mac: the invitation says why it can't start**, for example a port that is
   in use, where it showed "Starting…" for good.
 

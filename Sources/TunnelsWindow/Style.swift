@@ -109,10 +109,10 @@ final class Style {
     private func sheet(_ p: Palette) -> String {
         """
         window, floating-sheet > sheet, bottom-sheet > sheet, .bg { background-color: \(p.bg); color: \(p.ink); }
-        window { font-size: 14px; }
+        window { font-size: 10.5pt; }
         label { color: inherit; }
         .dim { color: \(p.dim); } .acc { color: \(p.acc); } .ok { color: \(p.ok); } .warn { color: \(p.warn); } .bad { color: \(p.bad); }
-        .s { font-size: 13px; } .xs { font-size: 12px; } .m { font-size: 16px; } .l { font-size: 17px; } .xl { font-size: 21px; }
+        .s { font-size: 9.75pt; } .xs { font-size: 9pt; } .m { font-size: 12pt; } .l { font-size: 12.75pt; } .xl { font-size: 15.75pt; }
         .sb { font-weight: 600; } .b { font-weight: 700; }
         .mono { font-family: 'JetBrains Mono', 'Adwaita Mono', 'Ubuntu Mono', monospace; }
         .cable { background-color: \(p.acc); border-radius: 2px; min-height: 3px; }
@@ -127,8 +127,8 @@ final class Style {
         .row.tight { padding: 7px 12px; }
         .sel { background-color: \(p.sel); }
         button.tb { background: \(p.btn); background-image: none; color: \(p.ink); border: none; box-shadow: none; border-radius: 9px; min-height: 34px;
-            padding: 0 13px; font-size: 13.5px; font-weight: 600; outline-offset: 1px; }
-        button.tb.small { min-height: 28px; padding: 0 10px; font-size: 13px; }
+            padding: 0 13px; font-size: 10.125pt; font-weight: 600; outline-offset: 1px; }
+        button.tb.small { min-height: 28px; padding: 0 10px; font-size: 9.75pt; }
         button.tb.icon { padding: 0; min-width: 34px; } button.tb.icon.small { min-width: 26px; min-height: 26px; }
         button.tb:hover { background: \(Palette.mix(p.btn, p.ink, 0.08)); } button.tb:active { background: \(Palette.mix(p.btn, p.ink, 0.16)); }
         button.tb.primary { background: \(p.acc); color: \(p.onacc); }
@@ -144,8 +144,8 @@ final class Style {
         button.nav { min-height: 36px; padding: 0 11px; border-radius: 9px; font-weight: 500; } button.nav:hover { background: \(Palette.mix(p.side, p.ink, 0.06)); }
         button.nav.sel { background: \(p.sel); font-weight: 600; }
         button.ses { padding: 6px 10px; } button.ses:hover { background: \(Palette.mix(p.card, p.ink, 0.05)); }
-        .group { padding: 12px 11px 4px 11px; font-size: 12.5px; font-weight: 600; color: \(p.dim); }
-        .find { background: \(p.btn); color: \(p.dim); border-radius: 9px; min-height: 34px; padding: 0 10px; font-size: 13.5px; }
+        .group { padding: 12px 11px 4px 11px; font-size: 9.375pt; font-weight: 600; color: \(p.dim); }
+        .find { background: \(p.btn); color: \(p.dim); border-radius: 9px; min-height: 34px; padding: 0 10px; font-size: 10.125pt; }
         switch { background: \(p.off); border: none; border-radius: 13px; min-width: 44px; min-height: 26px; padding: 0; } switch:checked { background: \(p.acc); }
         switch > slider { background: #ffffff; border-radius: 10px; min-width: 20px; min-height: 20px; margin: 3px; box-shadow: none; }
         switch image { color: transparent; min-width: 0; min-height: 0; }
@@ -155,31 +155,31 @@ final class Style {
         entry.wrong { border-color: \(p.bad); }
         entry placeholder { color: \(p.dim); }
         textview.field { padding: 9px 11px; } textview.field text, textview.log text { background: transparent; color: inherit; }
-        textview.log { background: #1d1d20; color: #f1f1f3; border-radius: 10px; padding: 11px; font-size: 12.5px; }
-        dropdown > button { background: \(p.btn); background-image: none; color: \(p.ink); border: none; border-radius: 9px; min-height: 34px; padding: 0 12px; font-size: 13.5px; font-weight: 600; box-shadow: none; }
+        textview.log { background: #1d1d20; color: #f1f1f3; border-radius: 10px; padding: 11px; font-size: 9.375pt; }
+        dropdown > button { background: \(p.btn); background-image: none; color: \(p.ink); border: none; border-radius: 9px; min-height: 34px; padding: 0 12px; font-size: 10.125pt; font-weight: 600; box-shadow: none; }
         check { background: \(p.card); border: 1px solid \(p.off); color: \(p.onacc); min-width: 16px; min-height: 16px; border-radius: 5px; } check:checked { background: \(p.acc); border-color: \(p.acc); }
         .seg { background: \(p.btn); border-radius: 9px; padding: 3px; }
-        button.segb { background: transparent; background-image: none; border: none; box-shadow: none; color: \(p.ink); border-radius: 7px; min-height: 28px; padding: 0 14px; font-size: 13px; font-weight: 600; }
+        button.segb { background: transparent; background-image: none; border: none; box-shadow: none; color: \(p.ink); border-radius: 7px; min-height: 28px; padding: 0 14px; font-size: 9.75pt; font-weight: 600; }
         button.segb.on { background: \(isDark ? Palette.mix(p.btn, p.ink, 0.24) : p.card); }
-        .tag { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 10px; padding: 1px 8px; font-size: 12px; } .tag.on { background: \(p.sel); border-color: \(p.acc); }
+        .tag { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 10px; padding: 1px 8px; font-size: 9pt; } .tag.on { background: \(p.sel); border-color: \(p.acc); }
         .tag.done { background: \(p.okbg); color: \(p.ok); border-color: transparent; font-weight: 600; } .tag.needs { background: \(p.warnbg); color: \(p.warn); border-color: transparent; font-weight: 600; }
-        .cap { background: \(p.btn); color: \(p.ink); border-radius: 6px; padding: 2px 7px; font-size: 12px; }
+        .cap { background: \(p.btn); color: \(p.ink); border-radius: 6px; padding: 2px 7px; font-size: 9pt; }
         .badge { border-radius: 99px; } .badge.ok { background: \(p.okbg); color: \(p.ok); } .badge.warn { background: \(p.warnbg); color: \(p.warn); }
         .badge.bad { background: \(p.badbg); color: \(p.bad); } .badge.off { background: \(p.btn); color: \(p.dim); } .badge.acc { background: \(p.sel); color: \(p.acc); }
         .dot { border-radius: 4px; border: 1.5px solid transparent; min-width: 5px; min-height: 5px; } .dot.ok { background: \(p.ok); } .dot.warn { background: \(p.warn); } .dot.off { border-color: \(p.dim); }
-        .note { border-radius: 10px; padding: 9px 13px; } .note label { font-size: 13px; color: \(p.ink); }
+        .note { border-radius: 10px; padding: 9px 13px; } .note label { font-size: 9.75pt; color: \(p.ink); }
         .note.info { background: \(p.sel); } .note.info .mark { color: \(p.acc); } .note.warn { background: \(p.warnbg); } .note.warn .mark { color: \(p.warn); }
         .note.bad { background: \(p.badbg); } .note.bad .mark { color: \(p.bad); } .note.ok { background: \(p.okbg); } .note.ok .mark { color: \(p.ok); }
         .note button.tb.primary label { color: \(p.onacc); } .note button.tb.danger label { color: \(p.bad); }
         popover.menupop > contents { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; padding: 5px 0; box-shadow: 0 10px 34px rgba(0,0,0,0.26); }
         popover.menupop > arrow { background: transparent; border: none; }
         dropdown popover > contents, popover.sheet > contents { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
-        button.mi { padding: 7px 14px; font-size: 13.5px; font-weight: 500; min-width: 200px; } button.mi:hover, button.mi:focus { background: \(p.sel); } button.mi.red { color: \(p.bad); }
+        button.mi { padding: 7px 14px; font-size: 10.125pt; font-weight: 500; min-width: 200px; } button.mi:hover, button.mi:focus { background: \(p.sel); } button.mi.red { color: \(p.bad); }
         .menu .rule { margin: 4px 0; }
-        .toast { background: \(p.ink); color: \(p.bg); border-radius: 99px; padding: 9px 16px; font-size: 13px; font-weight: 500; }
+        .toast { background: \(p.ink); color: \(p.bg); border-radius: 99px; padding: 9px 16px; font-size: 9.75pt; font-weight: 500; }
         .shade { background: rgba(0,0,0,0.35); }
         .finder { background: \(p.card); border: 1px solid \(p.line); border-radius: 14px; padding: 10px; box-shadow: 0 18px 60px rgba(0,0,0,0.35); }
-        entry.finding { background: transparent; border: none; box-shadow: none; outline: none; font-size: 17px; min-height: 38px; color: \(p.ink); }
+        entry.finding { background: transparent; border: none; box-shadow: none; outline: none; font-size: 12.75pt; min-height: 38px; color: \(p.ink); }
         button.hit { padding: 7px 12px; border-radius: 9px; }
         .pane { border: 2px solid \(p.line); border-radius: 12px; } .pane.alone { border-width: 1px; } .pane.focus { border-color: \(p.acc); } .pane.also { border-color: \(p.warn); }
         .panehead { background: \(p.side); padding: 0 6px 0 12px; min-height: 34px; } .pane.focus .panehead { background: \(p.sel); }
@@ -190,19 +190,19 @@ final class Style {
         .foot { border-top: 1px solid \(p.line); padding: 12px 20px; }
         .files { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
         .files.over { outline: 2px dashed \(p.acc); outline-offset: -6px; }
-        entry.path { background: \(p.btn); color: \(p.ink); border: none; box-shadow: none; outline-offset: 0; border-radius: 8px; min-height: 28px; padding: 0 10px; font-size: 12.5px; }
+        entry.path { background: \(p.btn); color: \(p.ink); border: none; box-shadow: none; outline-offset: 0; border-radius: 8px; min-height: 28px; padding: 0 10px; font-size: 9.375pt; }
         .frow { min-height: 32px; border-bottom: 1px solid \(p.line); } .frow:hover { background: \(Palette.mix(p.card, p.ink, 0.04)); }
         .frow.sel, .frow.sel:hover { background: \(p.sel); } .flist:focus-visible:not(.picked) { outline: 2px solid \(p.acc); outline-offset: -2px; }
-        .medium { font-weight: 500; } .xxs { font-size: 11.5px; }
+        .medium { font-weight: 500; } .xxs { font-size: 8.625pt; }
         .band { background: \(p.warnbg); padding: 10px 14px; }
         .ffoot { border-top: 1px solid \(p.line); padding: 0 12px 0 14px; min-height: 50px; } .moves { border-top: 1px solid \(p.line); background: \(p.bg); padding: 11px 14px 13px 14px; }
         button.tb.on { background: \(p.sel); box-shadow: inset 0 0 0 1px \(p.acc); }
-        .seg.pick button.segb { padding: 0 11px; font-size: 12.5px; } .seg.pick button.segb.on { background: \(p.acc); color: \(p.onacc); }
+        .seg.pick button.segb { padding: 0 11px; font-size: 9.375pt; } .seg.pick button.segb.on { background: \(p.acc); color: \(p.onacc); }
         .compare { background: \(p.card); border: 1px solid \(p.line); border-radius: 10px; padding: 11px 14px; }
         .well { background: \(p.btn); border-radius: 10px; padding: 10px 13px; }
         .theme { border: 2px solid \(p.line); border-radius: 9px; padding: 10px; } .theme.on { border-color: \(p.acc); }
         button.tb.small.plain { padding: 0 10px; border-radius: 9px; background: \(p.btn); }
-        .headcell { font-size: 12.5px; font-weight: 600; color: \(p.dim); }
+        .headcell { font-size: 9.375pt; font-weight: 600; color: \(p.dim); }
         scrollbar { background: transparent; border: none; } scrollbar trough { background: transparent; border: none; outline: none; box-shadow: none; } scrollbar slider { background: \(p.off); background-clip: padding-box; border: 3px solid transparent; outline: none; box-shadow: none; border-radius: 99px; min-width: 5px; min-height: 24px; margin: 0; }
         """
     }
