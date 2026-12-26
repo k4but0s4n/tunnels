@@ -1,10 +1,10 @@
 import Foundation
 
-/// The Mac's side of Tunnels Connect: the receiver, the invitation, and the
+/// The side of Tunnels Connect that others connect to: the receiver, the invitation, and the
 /// computers the owner approved. All state lives on one serial queue; the
 /// callbacks come on it.
 public final class Incoming: @unchecked Sendable {
-    public struct Snapshot: Equatable, Sendable {
+    public struct Snapshot: Codable, Equatable, Sendable {
         public var on = false
         /// Where it listens, or would.
         public var address = "127.0.0.1", port = 8443, everyNetwork = false
@@ -30,6 +30,8 @@ public final class Incoming: @unchecked Sendable {
         /// Something the person has to know, such as settings that could not
         /// be read or saved.
         public var problem: String?
+
+        public init() {}
     }
 
     public enum Problem: Error, Equatable {
@@ -47,6 +49,14 @@ public final class Incoming: @unchecked Sendable {
     }
 
     public var onChange: ((Snapshot) -> Void)?
+    /// Ports that the person's own tunnels use, for choosing free ones.
+    public var otherPorts: () -> Set<Int> = { [] }
+
+    #if os(macOS)
+    static let kind = "Mac"
+    #else
+    static let kind = "Linux computer"
+    #endif
 
     private let queue = DispatchQueue(label: "tunnels.incoming")
     private let queueKey = DispatchSpecificKey<Bool>()
@@ -69,13 +79,13 @@ public final class Incoming: @unchecked Sendable {
     private var inviteEnds: Date?
     private var unconfirmed = 0
 
-    /// `macName` is what this Mac is called on the other computer.
+    /// `macName` is what this computer is called on the other one.
     public init(program: String, identities: ReceiverIdentityStore, macName: String,
                 directory: URL = AppPaths.directory, timing: Receiver.Timing = .init()) {
         store = ConnectStore(url: directory.appendingPathComponent("connect.json"))
         log = ConnectActivityLog(url: directory.appendingPathComponent("connect/activity.json"))
         self.identities = identities
-        self.macName = ConnectService.isLabel(macName, max: 64) ? macName : "Mac"
+        self.macName = ConnectService.isLabel(macName, max: 64) ? macName : Self.kind
         receiver = Receiver(path: program, timing: timing)
         queue.setSpecific(key: queueKey, value: true)
         do {
@@ -187,6 +197,8 @@ public final class Incoming: @unchecked Sendable {
         now.on = true
         var s = ReceiverSettings(identity: identity, listen: file.incoming.listen, devices: devices)
         s.everyNetwork = file.incoming.everyNetwork
+        // Said at once: what was listening before is gone.
+        now.receiver = .starting
         receiver.start(s)
         tell()
     }
@@ -204,7 +216,7 @@ public final class Incoming: @unchecked Sendable {
     // MARK: Pairing
 
     /// Opens an invitation, and closes the one before it. `host` and `port`
-    /// are this Mac as the other computer sees it, which only the person can
+    /// are this computer as the other one sees it, which only the person can
     /// know: a virtual machine may reach 127.0.0.1 here as 10.0.2.2.
     public func invite(host: String, port: Int? = nil, lasts: TimeInterval = Invitation.lasts) throws -> Invitation {
         try sync {
@@ -235,10 +247,12 @@ public final class Incoming: @unchecked Sendable {
 
     /// Lets the computer that waits in. `ports` has the local port of each
     /// service it offers, in the same order, 0 for one that isn't allowed.
-    /// It is saved once the other computer has confirmed.
-    public func approve(_ request: UInt64, name: String? = nil, ports: [Int]) throws {
+    /// It is saved once the other computer has confirmed. It takes the whole
+    /// request, as it was shown: a number alone could by now belong to
+    /// another computer, whose key nobody has compared.
+    public func approve(_ r: PairingRequest, name: String? = nil, ports: [Int]) throws {
         try sync {
-            guard let r = now.asking, r.id == request, approving == nil else { throw Problem.noSuchRequest }
+            guard now.asking == r, approving == nil else { throw Problem.noSuchRequest }
             guard ports.count == r.services.count else { throw Problem.badPorts }
             let name = name ?? r.name
             guard ConnectService.isLabel(name, max: 64) else { throw Problem.badName }
@@ -248,17 +262,20 @@ public final class Incoming: @unchecked Sendable {
                 refused: ports.contains(0) ? zip(r.services, ports).filter { $0.1 == 0 }.map(\.0) : nil)
             var after = file
             after.incoming.computers.append(c)
-            guard after.isValid else { throw Problem.badPorts }
-            approving = (request, c)
+            guard after.isValid, offeredPorts.isDisjoint(with: ports) else { throw Problem.badPorts }
+            approving = (r.id, c)
             receiver.setDevices(devices)
-            receiver.answer(request, approve: true, name: macName, ports: ports)
+            receiver.answer(r.id, approve: true, name: macName, ports: ports)
         }
     }
 
-    public func refuse(_ request: UInt64) throws {
+    /// Read again each time: another program may have changed them.
+    var offeredPorts: Set<Int> { (try? store.load())?.offeredPorts ?? [] }
+
+    public func refuse(_ r: PairingRequest) throws {
         try sync {
-            guard now.asking?.id == request, approving == nil else { throw Problem.noSuchRequest }
-            receiver.answer(request, approve: false)
+            guard now.asking == r, approving == nil else { throw Problem.noSuchRequest }
+            receiver.answer(r.id, approve: false)
         }
     }
 
@@ -309,7 +326,7 @@ public final class Incoming: @unchecked Sendable {
             }
             after.incoming.computers[i].services = list
             after.incoming.computers[i].refused = no.isEmpty ? nil : no
-            guard after.isValid else { throw Problem.badPorts }
+            guard after.isValid, !offeredPorts.contains(port) else { throw Problem.badPorts }
             if port == 0 {
                 // Taking away comes first, as with revoking.
                 file = after
@@ -379,6 +396,13 @@ public final class Incoming: @unchecked Sendable {
             // refuses it by itself.
             guard unconfirmed == 0, now.invitedUntil != nil else { break }
             now.invitedUntil = nil
+            // The person compares the fingerprint, and the key is what gets
+            // in. A receiver that was taken over could name another one.
+            guard Pairing.fingerprint(of: r.key) == r.fingerprint else {
+                receiver.answer(r.id, approve: false)
+                now.problem = Wording.wrongFingerprint
+                break
+            }
             now.asking = r
             note(.pairingAsked, r.name, fingerprint: r.fingerprint)
         case .paired(let id):
@@ -471,7 +495,15 @@ public final class Incoming: @unchecked Sendable {
 
     private func save(_ f: ConnectFile) throws {
         if locked { throw Problem.settings(now.problem ?? "") }
-        do { try store.save(f) } catch { throw Problem.notSaved }
+        // Only this side's part: the connections out may have changed since.
+        do {
+            try store.change { saved in
+                // A port may have been offered since this was asked for.
+                let new = f.incoming.localPorts.subtracting(saved.incoming.localPorts)
+                guard new.isDisjoint(with: saved.offeredPorts) else { throw Problem.badPorts }
+                saved.incoming = f.incoming
+            }
+        } catch let p as Problem { throw p } catch { throw Problem.notSaved }
     }
 
     private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil,
@@ -497,4 +529,31 @@ public final class Incoming: @unchecked Sendable {
 
     /// The file keeps whole seconds.
     private static func seconds(_ d: Date) -> Date { Date(timeIntervalSince1970: d.timeIntervalSince1970.rounded(.down)) }
+}
+
+/// The services that another computer asks to have used here and that nobody
+/// was told about yet. A computer that reconnects offers them again, and that
+/// is not news.
+public struct OfferNews: Sendable {
+    public struct Item: Equatable, Sendable {
+        public var computer: String
+        public var services: [ConnectService]
+    }
+    private var told: [UUID: Set<ConnectService>] = [:]
+    public init() {}
+
+    public mutating func new(_ s: Incoming.Snapshot) -> [Item] {
+        var items: [Item] = []
+        for c in s.computers {
+            let waiting = s.waiting(c)
+            var known = told[c.id] ?? []
+            // Answered since: asking for it again is news.
+            known = known.filter { k in !c.services.contains { $0.service == k } && !(c.refused ?? []).contains(k) }
+            let news = waiting.filter { !known.contains($0) }
+            told[c.id] = known.union(waiting)
+            if !news.isEmpty { items.append(Item(computer: c.name, services: news)) }
+        }
+        told = told.filter { id, _ in s.computers.contains { $0.id == id } }
+        return items
+    }
 }

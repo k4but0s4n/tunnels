@@ -47,6 +47,30 @@ To set up a new share through your own server:
    button and a QR code. Pause it to stop sharing; it pauses by itself at the
    end time you chose.
 
+## In the Linux window
+
+**Shared links → Share a port** has the same choices as on the Mac:
+
+- **Port**: a dev server found running is filled in.
+- **Through your server**: pick an address you shared before, or set up a new
+  one. For a new one, the window shows the lines for Caddy or nginx to copy, and
+  **Check the server** says what the server allows and picks a port that is free
+  there. **Through the free relay** needs no server.
+- **Ask for a password**, **Inspect requests**, **Keep this computer awake**
+  (off until you turn it on), and **Stop sharing after**.
+
+Then it shows the QR code and copies the link. **Shared links** lists your
+shares, each with a switch. Turned on again after its time ran out, a share
+lasts 1 hour, unless you change **Stops** beside it. Below them are the
+requests that reached the picked one, with **Replay**, **Edit and resend** and
+**Copy as curl**.
+
+**Quick share** (Ctrl Shift S in the window) lists the dev servers running on
+this computer. One click shares one for 1 hour.
+
+**Keep this computer awake** asks systemd not to treat the computer as idle,
+which hypridle and KDE go by. Closing the lid and **Suspend** still work.
+
 ## From the command line
 
 ```

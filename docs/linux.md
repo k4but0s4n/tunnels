@@ -27,9 +27,20 @@ and `tunnelsd`; only where the files go differs.
 | System | Install with |
 | --- | --- |
 | Ubuntu, Debian, Mint, Pop!_OS | the APT repository, or the `.deb` |
-| Omarchy | the one-line installer (it adds the bar panel too) |
-| Arch | the one-line installer |
-| Another system with systemd and glibc 2.35 | the one-line installer or the `.tar.gz` may work, but we don't test it |
+| Omarchy, Arch | the desktop download (with the window), or the one-line installer (without it) |
+| A server with no desktop | the one-line installer or the server download |
+| Another system with systemd and glibc 2.35 | the one-line installer or the server download may work, but we don't test it |
+
+The downloads on
+[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), from 4.0,
+where `CPU`
+is `x86_64` (Intel and AMD) or `arm64`:
+
+| File | What it installs |
+| --- | --- |
+| `Tunnels-X.Y.Z-linux-desktop-CPU.tar.gz` | The window, the service and the command |
+| `Tunnels-X.Y.Z-linux-server-CPU.tar.gz` | The service and the command |
+| `tunnels_…deb` and `tunnels-app_…deb` | The same two parts as Debian packages |
 
 ### Ubuntu and Debian
 
@@ -78,14 +89,20 @@ give both to `apt install`.
 It needs GTK 4.14, libadwaita 1.5 and VTE 0.76, so Ubuntu 22.04 and Debian 12
 keep `tunnels ui`.
 
-On Arch and Omarchy, install `tunnels` first (below), then the window from
-`tunnels-app-X.Y.Z-linux-x86_64.tar.gz` (or `aarch64`), in your home folder:
+On Arch and Omarchy, the desktop download installs it with everything else,
+in your home folder:
 
 ```bash
 sudo pacman -S --needed gtk4 libadwaita vte4 libsecret
-tar -xzf tunnels-app-*-linux-*.tar.gz
-tunnels-app-*-linux-*/install.sh        # --uninstall removes it
+tar -xzf Tunnels-*-linux-desktop-*.tar.gz
+Tunnels-*-linux-desktop-*/install.sh        # --uninstall removes it all
 ```
+
+On Omarchy the window's `install.sh` also binds **Super + Ctrl + Alt + K**
+(Connect or find) and **Super + Ctrl + Alt + S** (Quick share), in a marked
+block in `~/.config/hypr/bindings.lua`; `--no-keys` leaves that file alone. On
+other desktops, give `tunnels-app --find` and `tunnels-app --quick-share` a key
+in the keyboard settings.
 
 ### From the .rpm
 
@@ -114,14 +131,14 @@ Run the same line again, or `tunnels update`, to update. Options go after `sh -s
 
 ### From the release download (.tar.gz)
 
-What `get.sh` does, by hand. Download `tunnels-X.Y.Z-linux-x86_64.tar.gz`
-(or `-aarch64`) from
+What `get.sh` does, by hand. Download `Tunnels-X.Y.Z-linux-server-x86_64.tar.gz`
+(or `-arm64`; `desktop` instead of `server` for the window too) from
 [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), check it
 against the `.sha256` next to it, then:
 
 ```bash
-tar xzf tunnels-X.Y.Z-linux-x86_64.tar.gz
-cd tunnels-X.Y.Z-linux-x86_64
+tar xzf Tunnels-X.Y.Z-linux-server-x86_64.tar.gz
+cd Tunnels-X.Y.Z-linux-server-x86_64
 ./install.sh
 ```
 
@@ -183,6 +200,8 @@ linux/install.sh
 
 ### The window
 
+<img src="images/linux-window.png" width="820" alt="The Tunnels window on Omarchy: the Terminal page, with hosts in groups and the selected host's details">
+
 Close it whenever you like: the service keeps your tunnels up. Only your open
 terminal sessions need it, so it asks first when there are any.
 
@@ -193,6 +212,13 @@ terminal sessions need it, so it asks first when there are any.
   the ones you add, in groups and with tags. A session goes over a tunnel that
   is already up when there is one, so it costs no login. Otherwise its login
   counts toward the same limit as your tunnels: 3 for a server in 10 minutes.
+- **Files** shows the server's folders beside a session: upload, download,
+  rename, delete, and edit a file in your own editor. See [Files](user-guide.md#files).
+- **Open in VS Code…** or **Open in Cursor…**, in a host's or session's menu
+  and on a folder in Files, opens it in the editor over SSH. It needs the
+  editor (not just `cursor-agent`) with its Remote SSH extension. Tunnels asks
+  first, and shows the lines to add to `~/.ssh/config` when the host needs an
+  entry there.
 - A session can be split in up to four, searched, and set to reopen in tmux or
   zellij. **Type in several** sends what you type to more than one.
 - With **command marks** (bash and zsh, offered once for each server; fish 4
@@ -200,15 +226,57 @@ terminal sessions need it, so it asks first when there are any.
   you can copy its output.
 - A host can log in with a password. It is kept in your desktop's keyring and
   counts as one try. Tunnels themselves still never use passwords.
-- **Connect to a Mac** lets a Mac use services on this computer, such as SSH
-  or a database, when it can't connect here itself. This computer connects out,
-  so no port opens here. Pair once with an invitation from **Incoming** on the
-  Mac, and compare the key on both screens. Each service has a switch: off, and
-  the Mac can't reach it. The same in a terminal: `tunnels connect help`.
+- **Shared links** gives a port of this computer a public address, through your
+  own server or a free relay, and shows the requests that reached it. **Quick
+  share** (Ctrl Shift S) lists the dev servers running here. See
+  [Sharing](sharing.md#in-the-linux-window).
+- **Keys** has the keys in `~/.ssh`, whether each can be used now, and the ssh
+  agents on this computer. **Generate key** makes one; `ssh-keygen` itself asks
+  for the passphrase, in a small terminal, and Tunnels doesn't keep it.
+  **Install on a server** takes two logins: one the way you log in now, to add
+  the key, and one with only the key, to see that it works. An **identity** is
+  a user name and its login, shared by several hosts.
+- **Known servers** has what is in `~/.ssh/known_hosts`. When a server's
+  identity changed, compare both fingerprints there. Tunnels never accepts the
+  new one for you: once you know why it changed, **Forget this server**, and the
+  next connection asks you to check it again.
+- **Tunnels from a project**, in the menu, shows what a project's
+  [`.tunnels.toml`](projects.md) asks for and adds its tunnels once you approve
+  it. If the file changes, its group says so and shows what is different.
+- When an [AI agent](agents.md) wants to start a tunnel or share a port, the
+  window asks you. Enter alone never says yes, so what you type in a terminal
+  can't answer it. **Settings → AI agents** has what you always allowed.
+- **Connect** uses one computer from another when it can't be reached, in both
+  directions. See [Connect](#connect) below.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
 
-It follows your desktop's light or dark look and, on Omarchy, its theme.
+It follows your desktop's light or dark look and, on Omarchy, its theme. Its
+text grows with the desktop's large text setting. It also opens `tunnels://`
+[links](command-line.md#links-for-shortcuts), from a bookmark or a launcher.
+
+### Connect
+
+<img src="images/linux-connect.png" width="820" alt="The Connect page on Omarchy, before anything is paired: use another computer from here, or let another computer use this one">
+
+The [user guide](user-guide.md#connect) explains how to pair two computers. On
+Linux:
+
+- The background service holds the connections, so they go on with the window
+  closed, and on a server without a desktop.
+- **On a server**, `tunnels connect invite` makes the invitation in a terminal,
+  then shows the other computer's key without its last 4 characters, and asks
+  for those: read them from the other screen.
+  `tunnels connect help` lists the rest. AI agents get none of these commands.
+- **A firewall** may keep the other computer out. If ufw or firewalld is on,
+  Tunnels says so and shows the command that lets your network in. It never
+  changes a firewall.
+- The part that others reach, `tunnels-receiver`, locks itself in before it
+  listens: it can't open files, start programs or connect anywhere. If the
+  kernel can't do that, it doesn't start.
+- Its key is `~/.config/tunnels/connect/receiver.key`, for you alone. A backup
+  of your home folder contains it. If someone else may have it, choose **New key
+  for this computer…** and pair again.
 
 ### In the Omarchy bar
 
@@ -393,8 +461,8 @@ login, and `tunnels forward NAME PORT` adds a forward to one of them. In
 ### Sharing a port
 
 `tunnels share NAME 3000 --url share.example.net --for 8h` shares port 3000
-on this computer at that address, through NAME's server. See
-[Sharing](sharing.md).
+on this computer at that address, through NAME's server. In the window, use
+**Shared links → Share a port**. See [Sharing](sharing.md).
 
 ### On demand and Wi-Fi rules
 

@@ -50,7 +50,7 @@ public final class FileSession: @unchecked Sendable {
     /// Looking what is there already, before an upload or a download.
     public var isChecking: Bool { checking > 0 }
     public private(set) var problem: String?
-    public private(set) var transfers: [Transfer] = []
+    public private(set) var transfers: [Transfer] = [] { didSet { tidySoon() } }
     public private(set) var ask: Ask?
     /// The files open in an editor, by their path: the editor's name.
     public var editing: [String: String] { edits.mapValues(\.app) }
@@ -60,6 +60,11 @@ public final class FileSession: @unchecked Sendable {
     /// Something about a file in an editor, which is said even when the panel
     /// isn't open.
     public var tell: (String) -> Void = { _ in }
+    /// Whether the person is at the list of transfers now, with the pointer or
+    /// the keyboard. Nothing leaves it then.
+    public var isAtTransfers: () -> Bool = { false }
+    /// How long finished transfers stay in the list.
+    var tidyAfter: TimeInterval = 15
     /// The folder the terminal is in, as its shell says it: "~/app".
     public var terminalFolder: () -> String? = { nil }
 
@@ -74,6 +79,7 @@ public final class FileSession: @unchecked Sendable {
     private let moving = DispatchQueue(label: "files.transfer")
     private var home = ""
     private var reads = 0
+    private var tidies = 0
     private var checking = 0 { didSet { if oldValue == 0 || checking == 0 { onChange() } } }
     private var next = 0
     private var jobs: [Int: Job] = [:]
@@ -483,6 +489,23 @@ public final class FileSession: @unchecked Sendable {
         for t in transfers where t.isOver { jobs[t.id] = nil }
         transfers.removeAll(where: \.isOver)
         onChange()
+    }
+
+    /// Once everything is over, the list empties by itself. What failed stays:
+    /// it may be the only place that says so.
+    private func tidySoon() {
+        tidies += 1
+        let n = tidies
+        guard transfers.contains(where: { !$0.hasFailed }), transfers.allSatisfy(\.isOver) else { return }
+        DispatchQueue.global().asyncAfter(deadline: .now() + tidyAfter) { [weak self] in
+            self?.main { [weak self] in
+                guard let self, n == tidies else { return }
+                if isAtTransfers() { return tidySoon() }
+                for t in transfers where !t.hasFailed { jobs[t.id] = nil }
+                transfers.removeAll { !$0.hasFailed }
+                onChange()
+            }
+        }
     }
 
     private func set(_ id: Int, _ s: Transfer.State) {

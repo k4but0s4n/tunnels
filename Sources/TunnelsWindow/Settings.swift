@@ -22,6 +22,8 @@ struct WindowSettings: Codable, Equatable {
     var notifyNeedsYou = true
     /// Hosts that were asked about command marks and said no.
     var noMarks: [String] = []
+    /// Hosts and editors that are not asked about again, each at its address.
+    var editorTrusted: [String] = []
 
     init() {}
 
@@ -45,6 +47,7 @@ struct WindowSettings: Codable, Equatable {
         notifyCommandsAfter = get(.notifyCommandsAfter, d.notifyCommandsAfter)
         notifyNeedsYou = get(.notifyNeedsYou, d.notifyNeedsYou)
         noMarks = get(.noMarks, d.noMarks)
+        editorTrusted = get(.editorTrusted, d.editorTrusted)
     }
 
     static var file: URL { AppPaths.directory.appendingPathComponent("window.json") }

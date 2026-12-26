@@ -23,6 +23,46 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
         return URL(string: "\(rawValue)://vscode-remote/ssh-remote+\(alias)\(path)")
     }
 
+    /// The editor's command on Linux.
+    public var command: String { self == .vscode ? "code" : "cursor" }
+
+    /// What that command takes to open `folder` on the host `alias`, each word
+    /// on its own, never through a shell; nil when `url` would be.
+    public func arguments(alias: String, folder: String) -> [String]? {
+        guard let u = url(alias: alias, folder: folder)?.absoluteString else { return nil }
+        return ["--folder-uri", "vscode-remote://" + u.dropFirst("\(rawValue)://vscode-remote/".count)]
+    }
+
+    /// Where the command is. A window started from the desktop may have a
+    /// short `PATH`, so the usual places are looked in too.
+    public func installed(path: String, home: String, isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }) -> String? {
+        let usual = ["/usr/local/bin", "/usr/bin", "/snap/bin", home + "/.local/bin", "/var/lib/flatpak/exports/bin"]
+        // Only whole paths: "." in PATH would run whatever lies there.
+        return (path.split(separator: ":").map(String.init) + usual).filter { $0.hasPrefix("/") }
+            .map { $0 + "/" + command }.first(where: isExecutable)
+    }
+
+    /// The desktop entry that opens this editor's `vscode:` or `cursor:`
+    /// addresses, for one installed with no command on `PATH`, as an AppImage
+    /// is. `data` is `XDG_DATA_HOME` and `XDG_DATA_DIRS`; the first wins.
+    public func desktopEntry(data: [String],
+                             list: (String) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] },
+                             read: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }) -> String? {
+        var seen: Set<String> = []
+        for folder in data where folder.hasPrefix("/") {
+            let apps = folder + "/applications"
+            // A file hides one of the same name further down, as on any desktop.
+            for name in list(apps).sorted() where name.hasSuffix(".desktop") && seen.insert(name).inserted {
+                guard let text = read(apps + "/" + name) else { continue }
+                let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                if !lines.contains("Hidden=true"), lines.contains(where: { l in
+                    l.hasPrefix("MimeType=") && l.dropFirst(9).split(separator: ";").contains("x-scheme-handler/\(rawValue)")
+                }) { return apps + "/" + name }
+            }
+        }
+        return nil
+    }
+
     static func isPlain(alias: String) -> Bool {
         guard let first = alias.utf8.first, first != UInt8(ascii: "-"), first != UInt8(ascii: "."), alias.utf8.count <= 255 else { return false }
         return alias.utf8.allSatisfy { b in
@@ -209,7 +249,7 @@ extension Wording {
         "Open \(SafeText.line(folder, limit: 80)) on \(SafeText.line(host, limit: 60)) in \(e.title)?"
     }
     public static func editorTrust(_ e: RemoteEditor, host: String) -> (title: String, body: String) {
-        ("\(SafeText.line(host, limit: 60)) could run commands on this Mac",
+        ("\(SafeText.line(host, limit: 60)) could run commands on \(here)",
          "\(e.title) gives a server that much trust while a window on it is open. Do this only on servers you trust like your own computer.")
     }
     public static func editorLogins(_ e: RemoteEditor, alias: String, address: String?) -> (title: String, body: String) {

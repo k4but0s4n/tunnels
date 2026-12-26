@@ -4,6 +4,13 @@ import Foundation
 /// port, a short name such as "next dev" or "vite", the program, the
 /// project folder and when it started.
 public struct LocalServer: Equatable, Sendable, Identifiable {
+    /// Something answers on this port of this computer.
+    public static func answers(_ port: Int) -> Bool {
+        guard let fd = DemandRelay.connectLocal(port: port) else { return false }
+        close(fd)
+        return true
+    }
+
     public var port: Int
     public var pid: Int32
     /// "node", "python3"
@@ -237,6 +244,24 @@ extension Share {
         t.stopsAt = lasts.map { now.addingTimeInterval($0) }
         t.paused = false
         return t
+    }
+
+    /// "Share :3000", or with a number when that is taken.
+    public static func freeName(port: Int, among tunnels: [Tunnel]) -> String {
+        var name = "Share :\(port)"
+        var n = 2
+        while tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(port) (\(n))"; n += 1 }
+        return name
+    }
+
+    /// A share of `port` through the free relay: the one there is for this
+    /// port already, else a new one.
+    public static func relayed(port: Int, among tunnels: [Tunnel], keyPath: String = ShareRelay.keyPath) -> (tunnel: Tunnel, isNew: Bool) {
+        if var t = tunnels.first(where: { $0.shareRelay != nil && $0.forwards.first?.targetPort == port }) {
+            t.paused = false
+            return (t, false)
+        }
+        return (make(relay: .defaultRelay, localPort: port, keyPath: keyPath, name: freeName(port: port, among: tunnels)), true)
     }
 
     /// Shares through one's own server that Quick share can point elsewhere:

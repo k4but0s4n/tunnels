@@ -50,10 +50,20 @@ if let w = manager.loadWarning { log(w) }
 let connector = Connector(supervisor: supervisor)
 connector.onLog = { log($0) }
 manager.others = { connector.tunnels }
-for c in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
+for c in ["reload", "start", "stop", "status", "list", "log", "login"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
+
+// And the computers that connect to this one. Nothing listens until the
+// person turns it on.
+let incoming = Incoming(program: Receiver.installedPath(), identities: FileIdentityStore(), macName: ProcessInfo.processInfo.hostName)
+incoming.otherPorts = { Set(manager.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }) }
+for c in Incoming.commands + ["connect-devices"] { manager.extraCommands[c] = { incoming.handle($0) } }
 
 let server = ControlServer(handler: { manager.handle($0) })
-server.snapshot = { manager.statusResponse() }
+server.snapshot = {
+    var r = manager.statusResponse()
+    r.agents = manager.agents.state
+    return r
+}
 
 // Many small changes (each ssh log line is one) become one update for the
 // watchers, at most every 150 ms.
@@ -98,7 +108,18 @@ manager.extraCommands["update-reload"] = { _ in
 
 supervisor.onChange = { _ in updates.poke() }
 supervisor.onNotice = { notifier.send($0, tunnel: manager.tunnel($0.tunnelID)) }
+manager.agents.onAsk = { r in
+    if case .start(let name) = r.action { notifier.ask(r, tunnel: manager.tunnels.first { $0.name == name }) } else { notifier.ask(r, tunnel: nil) }
+}
+manager.agents.onChange = { updates.poke() }
 manager.onListChange = { updates.poke() }
+let asked = LastAsked()
+let offered = Offered()
+incoming.onChange = { s in
+    if let r = asked.new(s.asking) { notifier.ask(r) }
+    offered.new(s).forEach(notifier.offered)
+    updates.poke()
+}
 connector.onChange = { manager.applyAll(); updates.poke() }
 
 do {
@@ -148,13 +169,16 @@ let wake = WakeWatcher {
 wake.start()
 
 manager.start()
+do { try incoming.startIfOn() } catch { log("Tunnels Connect: \((error as? Incoming.Problem).map(Wording.incoming) ?? "\(error)")") }
 log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), socket \(AppPaths.socket.path)")
 
 // Every second: service checks. Every 15 s: refresh watchers, so "Up for…"
 // texts stay current for clients that show them as sent.
 let tickQueue = DispatchQueue(label: "tunnelsd.tick")
+let awake = Awake()
 let ticker = DispatchSource.makeTimerSource(queue: tickQueue)
 var ticks = 0
+var asking = 0
 // The "Last 24 hours" bar: a mark each time a tunnel goes up, down or
 // paused, saved every 30 s (and on stop) to history.json.
 var history = UptimeLog.load()
@@ -168,8 +192,15 @@ ticker.setEventHandler {
     history.forget(except: Set(list.map(\.id)))
     ticks += 1
     if ticks % 30 == 0 && history.dirty { history.save() }
+    // A question that nobody answered goes away by itself.
+    let waiting = manager.agents.waiting.count
+    if waiting != asking { asking = waiting; updates.poke() }
     if ticks % 15 == 0 { updates.poke() }
     if ticks % 20 == 0 && manager.tunnels.contains(where: { $0.networkRule != nil }) { readWiFiName() }
+    if ticks % 3 == 0 {
+        let up = list.contains { $0.isShare && info[$0.id]?.state.isUp == true }
+        awake.keep(up && Preferences.load().keepAwakeWhileSharing)
+    }
     if ticks % 5 == 0 && manager.tunnels.contains(where: { $0.stopsAt != nil }) {
         for t in manager.expireShares() { notifier.send(.shareEnded(t), tunnel: t) }
     }
@@ -185,6 +216,7 @@ func handleStop(_ sig: Int32) -> DispatchSourceSignal {
         log("Stopping: closing every tunnel.")
         server.stop()
         tickQueue.sync { history.save() }
+        incoming.shutdown()
         supervisor.shutdown()
         exit(0)
     }

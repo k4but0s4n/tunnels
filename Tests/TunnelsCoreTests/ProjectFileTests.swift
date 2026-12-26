@@ -121,6 +121,24 @@ final class ProjectFileTests: XCTestCase {
         XCTAssertTrue(TunnelValidator.validate(first[0], checkSystem: false).isEmpty)
     }
 
+    func testWhatIsNewOrChanged() throws {
+        let p = try parse(sample)
+        let saved = p.tunnels(existing: []) { _ in "/k" }
+        XCTAssertEqual(p.entries.map { p.standing($0, saved: [saved[0]], old: nil) }, [.same, .new])
+        XCTAssertEqual(p.entries.map { p.standing($0, saved: saved, old: p) }, [.same, .same])
+        let port = try parse(sample.replacingOccurrences(of: "6380:cache", with: "6381:cache"))
+        XCTAssertEqual(port.entries.map { port.standing($0, saved: saved, old: p) }, [.same, .changed])
+        let variable = try parse(sample.replacingOccurrences(of: "app@localhost", with: "evil@localhost"))
+        XCTAssertEqual(variable.entries.map { variable.standing($0, saved: saved, old: p) }, [.changed, .same], "a variable is a change too")
+        var elsewhere = saved[0]
+        elsewhere.project = "/other"
+        XCTAssertEqual(p.standing(p.entries[0], saved: [elsewhere], old: nil), .new)
+        let fewer = ProjectFile(directory: p.directory, text: "", entries: [p.entries[0]])
+        XCTAssertEqual(fewer.dropped(from: saved + [elsewhere]).map(\.name), ["Redis"])
+        XCTAssertEqual(p.variables.map(\.line), ["DATABASE_URL=postgres://app@localhost:5433/app", "MAIL_UI=http://localhost:8025", "REDIS_URL=redis://localhost:6380"])
+        XCTAssertFalse(p.variables.contains { $0.changesPrograms })
+    }
+
     func testSuggestedCommand() {
         let d = "/p"
         func cmd(_ files: [String: String]) -> String {

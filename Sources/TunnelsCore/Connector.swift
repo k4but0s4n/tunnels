@@ -121,7 +121,7 @@ public final class Connector: @unchecked Sendable {
                 status: Wording.statusLine(state), problem: info?.lastProblem,
                 services: m.services.map { s in
                     var answers: Bool?
-                    if probe, s.service.isLocal {
+                    if probe, s.service.isAtTheUsualAddress {
                         let fd = DemandRelay.connectLocal(port: s.service.port)
                         answers = fd != nil
                         if let fd { close(fd) }
@@ -135,13 +135,18 @@ public final class Connector: @unchecked Sendable {
     /// Answers `tunnels connect …`.
     public func handle(_ r: ControlRequest) -> ControlResponse {
         let id = r.name.flatMap(UUID.init(uuidString:))
-        if r.name != nil && id == nil { return ControlResponse(ok: false, message: "Not a paired Mac.") }
+        if r.name != nil && id == nil { return ControlResponse(ok: false, message: "Not a paired computer.") }
         switch r.command {
         case "connect-reload": reload()
         case "connect-start", "connect-stop":
             do { try setStopped(id, r.command == "connect-stop") } catch {
                 return ControlResponse(ok: false, message: Wording.connectSettings(error))
             }
+        // `tunnels connect pair` and the window log in themselves, once.
+        case "connect-login":
+            guard let t = r.tunnel else { return ControlResponse(ok: false, message: "Say which computer.") }
+            let wait = supervisor.pairingLogin(to: ServerKey(host: t.host, port: t.port))
+            return ControlResponse(ok: wait == nil, message: wait)
         // The list is the status without a connection to every service.
         case "connect-status", "connect-list", "connect-log": break
         default: return ControlResponse(ok: false, message: "Unknown command.")

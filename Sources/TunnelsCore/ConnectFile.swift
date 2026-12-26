@@ -25,7 +25,21 @@ public struct ConnectService: Codable, Hashable, Sendable {
     public var isValid: Bool { Self.isLabel(name, max: 32) && Self.isHost(host) && (1...65535).contains(port) }
     /// Only this computer itself. Anything else is another machine that the
     /// Mac would reach through this one.
-    public var isLocal: Bool { ["127.0.0.1", "::1", "localhost"].contains(host.lowercased()) }
+    public var isLocal: Bool {
+        let h = host.lowercased(), name = h.hasSuffix(".") ? String(h.dropLast()) : h
+        if name == "localhost" || name.hasSuffix(".localhost") { return true }
+        // "127.1" and "0x7f.1" are addresses too, and 0.0.0.0 leads here.
+        func here(_ a: UInt32) -> Bool { a >> 24 == 127 || a == 0 }
+        var a = in_addr(), b = in6_addr()
+        if inet_aton(h, &a) != 0 { return here(UInt32(bigEndian: a.s_addr)) }
+        guard inet_pton(AF_INET6, h, &b) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: &b) { Array($0) }
+        if bytes.dropLast().allSatisfy({ $0 == 0 }) { return bytes[15] <= 1 }
+        return bytes.prefix(10).allSatisfy { $0 == 0 } && bytes[10] == 255 && bytes[11] == 255
+            && here(bytes.suffix(4).reduce(0) { $0 << 8 | UInt32($1) })
+    }
+    /// Where looking at 127.0.0.1 tells whether the service answers.
+    var isAtTheUsualAddress: Bool { ["127.0.0.1", "::1", "localhost"].contains(host.lowercased()) }
 
     /// A short name of visible characters, with no space at either end.
     public static func isLabel(_ s: String, max: Int) -> Bool {
@@ -48,7 +62,7 @@ public struct ConnectService: Codable, Hashable, Sendable {
 
 /// Tunnels Connect's own settings, in `connect.json`. It holds public keys,
 /// names, addresses and ports, and no secret: the receiver's identity is in
-/// the Keychain, a connector's key in a file of its own.
+/// the Keychain, or on Linux in a file of its own, as is a connector's key.
 public struct ConnectFile: Codable, Equatable, Sendable {
     public static let currentVersion = 1
     public var version = ConnectFile.currentVersion
@@ -58,7 +72,7 @@ public struct ConnectFile: Codable, Equatable, Sendable {
 
     public init() {}
 
-    /// The receiver on this Mac.
+    /// The receiver on this computer.
     public struct Incoming: Codable, Equatable, Sendable {
         /// Off until the person turns it on.
         public var on = false
@@ -70,10 +84,13 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         public var computers: [PairedComputer] = []
         public init() {}
 
+        /// The ports that Connect opens here for paired computers.
+        var localPorts: Set<Int> { Set(computers.flatMap { $0.services.map(\.localPort) }) }
+
         var listen: String { SSHCommandBuilder.bracket(address) + ":\(port)" }
     }
 
-    /// A computer that may connect to this Mac.
+    /// A computer that may connect to this one.
     public struct PairedComputer: Codable, Equatable, Identifiable, Sendable {
         public var id: UUID
         public var name: String
@@ -210,8 +227,8 @@ public struct ConnectStore: Sendable {
     }
 }
 
-/// Where the receiver's identity is kept: the Keychain in the app, memory in
-/// tests. It is never in a file.
+/// Where the receiver's identity is kept: the Keychain on the Mac, a file that
+/// only its user can read on Linux, memory in tests.
 public protocol ReceiverIdentityStore: AnyObject {
     /// Nil when there is none yet. An identity that can't be read right now
     /// is an error: making a new one would lock out every paired computer.
@@ -219,4 +236,20 @@ public protocol ReceiverIdentityStore: AnyObject {
     /// Makes a new one, and replaces the old one if there is one.
     func create() throws -> ReceiverIdentity
     func remove() throws
+}
+
+// A computer can use others and be used itself. Its services must not run on
+// into each other: what one computer lets this one use is not this one's to
+// pass on, and two that offer each other's port would go in a circle.
+extension ConnectFile {
+    /// The computer that a port here leads to, when Connect opened it.
+    static func leads(_ s: ConnectService, _ computers: [PairedComputer]) -> String? {
+        guard s.isLocal else { return nil }
+        return computers.first { $0.services.contains { $0.localPort == s.port } }?.name
+    }
+
+    /// Ports here that others may use, on or off: Connect opens none of them.
+    var offeredPorts: Set<Int> {
+        Set(macs.flatMap { $0.services.map(\.service) + ($0.off ?? []) }.filter(\.isLocal).map(\.port))
+    }
 }

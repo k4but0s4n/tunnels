@@ -11,7 +11,7 @@ claude mcp add tunnels -- tunnels mcp
 For Cursor or VS Code, add a server with the command `tunnels` and the argument
 `mcp` in their MCP settings.
 
-On the Mac, **Settings › AI agents** has the command with a **Copy** button,
+On the Mac and in the Linux window, **Settings › AI agents** has the command with a **Copy** button,
 and **Show an example** shows what you'll see when an agent asks, such as
 Claude Code asking to start "Staging DB".
 
@@ -26,12 +26,15 @@ Claude Code asking to start "Staging DB".
 | `list_requests`: the webhook inspector's list for a share | No |
 
 On the Mac, a window asks: **Allow once**, **Always allow in this project**
-(start only), or **Deny**. On Linux, `tunnels agents` lists the questions and
-`tunnels agents allow|always|deny ID` answers, and asks you to type yes. On
-the Mac the command can only say no: yes comes from the window. A question nobody answers in 2
+(start only), or **Deny**. The Linux window asks the same, and a notification
+brings you to it when it is closed. In a terminal on Linux, `tunnels agents`
+lists the questions and `tunnels agents allow|always|deny ID` answers, and asks
+you to type yes. On the Mac the command can only say no: yes comes from the
+window. A question nobody answers in 2
 minutes is dropped, and nothing starts.
 
-`tunnels agents forget` takes back every *always allow*.
+`tunnels agents forget` takes back every *always allow*. In the Linux window,
+**Settings → AI agents** takes them back one folder at a time.
 
 ## What an agent can't do with these tools
 

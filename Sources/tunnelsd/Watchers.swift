@@ -164,6 +164,24 @@ final class WakeWatcher: @unchecked Sendable {
     }
 }
 
+/// Finds the pairing request that nobody was told about yet.
+final class LastAsked: @unchecked Sendable {
+    private let lock = NSLock()
+    private var last: PairingRequest?
+    func new(_ r: PairingRequest?) -> PairingRequest? {
+        lock.withLock {
+            defer { last = r }
+            return r == last ? nil : r
+        }
+    }
+}
+
+final class Offered: @unchecked Sendable {
+    private let lock = NSLock()
+    private var news = OfferNews()
+    func new(_ s: Incoming.Snapshot) -> [OfferNews.Item] { lock.withLock { news.new(s) } }
+}
+
 /// Desktop notifications. On Omarchy they go through
 /// omarchy-notification-send, with Reconnect and Show log buttons; anywhere
 /// else through notify-send.
@@ -176,7 +194,7 @@ final class Notifier: @unchecked Sendable {
     }()
 
     func send(_ n: Notice, tunnel: Tunnel? = nil) {
-        let title = n.title, body = n.body
+        let title = Self.text(n.title), body = Self.text(n.body)
         let failed = title.hasSuffix(" stopped")
         // Settings → Notifications in the panel.
         let prefs = Preferences.load()
@@ -203,6 +221,43 @@ final class Notifier: @unchecked Sendable {
             }
         }
     }
+
+    /// A computer used the invitation and waits for approval.
+    func ask(_ r: PairingRequest) {
+        question("\(SafeText.line(r.name)) wants to connect", "Compare the key on both screens, then approve it.", "connect:asks")
+    }
+
+    /// A paired computer asks to have a service used here.
+    func offered(_ news: OfferNews.Item) {
+        let w = Wording.offered(news)
+        question(w.title, w.body, "connect:show", answer: "Show")
+    }
+
+    /// An AI agent waits for an answer. Pressing it opens the window on the
+    /// question; the notification itself can't say yes.
+    func ask(_ r: AgentGate.Request, tunnel: Tunnel?) {
+        let title = Wording.agentTitle(r), window = LinuxWindow.program != nil
+        question(title, Wording.agentQuestion(r) + " " + Wording.agentDetail(r, tunnel: tunnel) + (window ? "" : " To answer: tunnels agents"), "agent:" + r.id)
+    }
+
+    /// `what` tells the window which question to open.
+    private func question(_ title: String, _ body: String, _ what: String, answer: String = "Answer") {
+        let window = LinuxWindow.program != nil, title = Self.text(title), body = Self.text(body)
+        DispatchQueue.global().async { [cli] in
+            if let omarchy = Spawn.which("omarchy-notification-send"),
+               Spawn.run(omarchy, ["--app-name", "Tunnels", "-u", "critical", "-i", "network-transmit-receive", title, body]
+                   + (window ? ["--action", answer, cli, "app", what] : []))?.status == 0 { return }
+            guard let ns = Spawn.which("notify-send") else { return }
+            // As long as the question waits.
+            let words = ["-a", "Tunnels", "-u", "critical", "-t", "120000"]
+            if window, Spawn.run("/bin/sh", ["-c", Self.waits, "sh", cli, what, ns] + words
+                + ["-i", LinuxWindow.id, "-A", "default=\(answer)", "-A", "show=\(answer)", title, body])?.status == 0 { return }
+            _ = Spawn.run(ns, words + ["-i", "network-transmit-receive", title, body])
+        }
+    }
+
+    /// A name from another computer must not be read as an option.
+    static func text(_ s: String) -> String { s.hasPrefix("-") ? " " + s : s }
 
     /// $1 is `tunnels`, $2 the tunnel, the rest the notification.
     static let waits = """
@@ -232,3 +287,38 @@ final class Notifier: @unchecked Sendable {
     }
 }
 
+
+/// Keeps the computer from going to sleep by itself while a port is shared,
+/// if the person asked for it: systemd's inhibitor for being idle, which
+/// hypridle, KDE and logind go by. Closing the lid or choosing Suspend still
+/// works.
+final class Awake {
+    private var child: Process?
+    private var hold: Pipe?
+    private var next = Date.distantPast
+
+    func keep(_ on: Bool) {
+        if let c = child, !c.isRunning {
+            // No logind here, or it said no: not every three seconds again.
+            (child, hold, next) = (nil, nil, Date().addingTimeInterval(300))
+        }
+        guard on != (child != nil), !on || Date() >= next else { return }
+        guard on else {
+            // `cat` ends with its input, and the inhibitor with it; also when
+            // tunnelsd itself is killed.
+            try? hold?.fileHandleForWriting.close()
+            child?.terminate()
+            (child, hold, next) = (nil, nil, .distantPast)
+            return
+        }
+        guard let path = Spawn.which("systemd-inhibit") else { return }
+        let p = Process(), input = Pipe()
+        p.executableURL = URL(fileURLWithPath: path)
+        p.arguments = ["--what=idle", "--mode=block", "--who=Tunnels", "--why=Sharing a port", "cat"]
+        p.standardInput = input
+        p.standardOutput = FileHandle.nullDevice
+        p.standardError = FileHandle.nullDevice
+        guard (try? p.run()) != nil else { return }
+        (child, hold) = (p, input)
+    }
+}

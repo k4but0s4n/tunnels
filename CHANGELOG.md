@@ -9,6 +9,114 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed (Linux icon)
+
+- On Omarchy the window's icon, in its title bar and the app list, is the same
+  mark as in the bar, in the theme's colour.
+
+### Changed (Linux downloads)
+
+- Two downloads to choose from, named for what they are:
+  `Tunnels-X.Y.Z-linux-desktop-…` (the window, the service and the command, in
+  one install) and `Tunnels-X.Y.Z-linux-server-…` (without the window). The
+  old names are still attached in 4.0, so that 3.x copies can update.
+
+### Added
+
+- **Linux: `tunnels://` links**, the same as on the Mac: pause, resume,
+  reconnect or toggle a tunnel or a group, open a session, Quick share and the
+  rest, from a bookmark, a launcher or a script.
+- **Linux: shortcuts from any app.** `tunnels-app --find` opens Connect or
+  find and `tunnels-app --quick-share` opens Quick share. On Omarchy the
+  window's installer puts them on Super+Ctrl+Alt+K and Super+Ctrl+Alt+S
+  (`--no-keys` to leave the key bindings alone); elsewhere, bind the commands
+  in the desktop's keyboard settings. Settings › Shortcuts shows both.
+- **Linux: Open in VS Code or Cursor**, from a host's menu, a session's menu
+  and a folder in Files, with the same questions and checks as on the Mac. The
+  menu lists the editors installed, found by their `code` or `cursor` command
+  or their entry in the desktop's menu.
+
+### Changed
+
+- **Mac: Open Terminal on a paired computer asks for the login in a small
+  window** and opens the session, where it left you on the Terminal page.
+- **Connect warns when an address is a virtual machine's private one**, which
+  no other computer can reach.
+- **Connect: a notification when a paired computer asks to share something
+  new**, on Mac and Linux. Pressing it opens Connect.
+- **Connect: the invitation window can be closed while it waits.** The
+  invitation keeps working for its ten minutes, the Connect page says so, and
+  you are asked to approve when the other computer uses it.
+
+### Fixed
+
+- **Linux: the window's text grows with the desktop's large text setting**,
+  which it ignored.
+- **Mac: the invitation says why it can't start**, for example a port that is
+  in use, where it showed "Starting…" for good.
+
+### Added
+
+- **Linux: Known servers**, a page with every server in `~/.ssh/known_hosts`,
+  its fingerprints, and what uses it. One whose identity changed says so, with
+  both fingerprints to compare. **Forget this server** takes one out.
+- **Linux: Keys**, a page with the keys in `~/.ssh` and whether each can be
+  used now, the ssh agents on this computer, and logins shared by several
+  hosts. Generate a key, add a passphrase, or put a key on a server: Tunnels
+  adds it, and checks that it works.
+- **Linux: AI agents ask in the window.** When Claude Code or Cursor wants to
+  start a tunnel or share a port, the window asks: allow once, always allow in
+  this project, or deny. A notification brings you there when it is closed.
+  **Settings → AI agents** connects one, and takes back what you always allowed.
+- **Linux: a project's tunnels in the window.** Choose **Tunnels from a
+  project** in the menu, see all that its `.tunnels.toml` asks for, and approve
+  it. When the file changes, the window shows what is different and asks again.
+  A project's snippets show in the terminal, and always ask before they run.
+- **Linux: share a port from the window.** **Shared links** gives a port of
+  this computer a public address, through your own server or the free relay,
+  with a password, a time to stop, and a QR code for your phone. **Quick share**
+  (Ctrl Shift S) lists the dev servers running here, one click each.
+- **Linux: the requests that reached a share**, with what your program answered.
+  Send one again, change it first, or copy it as a `curl` command.
+- **Connect (Mac): the invitation waits until the other computer can reach
+  you.** It offers to choose who can, then brings you back to it.
+- **Connect any two computers**: two Linux computers, two Macs, or one of each.
+  **Connect** shows both directions on one page: the computers you use from here,
+  and those that use this one. Until now only a Linux computer could be used,
+  and only from a Mac.
+  - **On Linux** another computer can now connect to this one: make an
+    invitation, compare the key, and use its SSH, databases and web apps on
+    `127.0.0.1`. It goes on with the window closed. On a server without a
+    desktop: `tunnels connect invite`. It is off until you turn it on.
+  - **On a Mac** you can now let another computer use services on this one. It
+    connects out, so no port opens here. `tunnels connect pair` works there too.
+  - A port that leads to one computer can't be offered to another.
+- **Linux: Keep this computer awake** while a port is shared. It is off until you
+  turn it on, in **Settings → General** or when you share.
+
+### Changed
+
+- **Files: the Transfers list closes by itself** about 15 seconds after
+  everything has finished. A transfer that failed stays.
+- **Incoming on the Mac, and Connect to a Mac on Linux, are now both called
+  Connect.** What you paired before stays paired. `tunnels connect` takes
+  `--computer NAME`; `--mac` keeps working.
+
+### Security
+
+- **Connect: an approval names the key you compared.** Before, it named a number
+  that starts over with the receiver, so an approval left open while the
+  receiver restarted could have let in whoever used the next invitation.
+- **Connect: Tunnels works out the fingerprint you compare by itself**, and the
+  login that a pairing makes counts toward the login limit like any other.
+
+### Fixed
+
+- **Known servers** shows a server's name, not the comment on its line in
+  `known_hosts`, and finds the names of your servers when ssh scrambled them.
+- Installing a key on a server works when its `authorized_keys` doesn't end in
+  a new line, and when the account's shell is fish.
+
 ## [3.6.0] - 2026-12-25
 
 For the Mac and Linux. Linux gets a window of its own, and a computer that you

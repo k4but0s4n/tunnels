@@ -35,7 +35,7 @@ enum InstallMethod: Equatable {
 
 enum Arch {
     #if arch(arm64)
-    static let release = "aarch64", deb = "arm64"
+    static let release = "arm64", deb = "arm64"
     #else
     static let release = "x86_64", deb = "amd64"
     #endif
@@ -62,17 +62,19 @@ enum AptRepository {
 /// The release files for a version and install method.
 func updateAssetName(_ version: String, _ method: InstallMethod) -> String? {
     switch method {
-    case .release: return "tunnels-\(version)-linux-\(Arch.release).tar.gz"
+    // The desktop download has the window too.
+    case .release(let dir):
+        let part = access(dir + "/tunnels-app", X_OK) == 0 ? "desktop" : "server"
+        return "Tunnels-\(version)-linux-\(part)-\(Arch.release).tar.gz"
     case .deb: return "tunnels_\(version)-1_\(Arch.deb).deb"
     case .aur, .unknown: return nil
     }
 }
 
-/// The window's file for a version, when this copy came with the window: a
-/// package of its own, or `tunnels-app` in the same folder.
+/// The window's package for a version, when it was installed from one. A
+/// release download has the window inside (see `updateAssetName`).
 func windowAssetName(_ version: String, _ method: InstallMethod) -> String? {
     switch method {
-    case .release(let dir) where access(dir + "/tunnels-app", X_OK) == 0: return "tunnels-app-\(version)-linux-\(Arch.release).tar.gz"
     case .deb where AptRepository.installed("tunnels-app") != nil: return "tunnels-app_\(version)-1_\(Arch.deb).deb"
     default: return nil
     }
@@ -270,13 +272,7 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
         let extra = onOmarchy && !hasPlugin ? ["--no-omarchy"] : []
         bold("Installing…")
         guard runAttached("/bin/bash", ["\(folder)/install.sh"] + extra) == 0 else {
-            return problem("install.sh failed (see above). Your earlier version may still be in place.")
-        }
-        if let window {
-            guard runAttached(tar, ["-xzf", "\(tmp)/\(window)", "-C", tmp]) == 0,
-                  runAttached("/bin/bash", ["\(tmp)/" + window.replacingOccurrences(of: ".tar.gz", with: "") + "/install.sh"]) == 0 else {
-                return problem("Tunnels is updated, but its window isn't (see above). The earlier window still works.")
-            }
+            return problem("install.sh failed (see above). Your earlier version, or its window, may still be in place.")
         }
     case .deb:
         let install = Spawn.which("apt-get").map { [$0, "install", "-y"] } ?? ["dpkg", "-i"]

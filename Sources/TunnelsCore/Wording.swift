@@ -65,11 +65,11 @@ public enum Wording {
     /// A connector reached something with another identity than the receiver's.
     public static let notThePairedReceiver = "This is not the receiver you paired with, so Tunnels did not log in. If you gave the receiver a new identity, pair again. If you did not, something else is answering at its address."
 
-    /// A connector's login was refused by the Mac it is paired with.
-    public static let macRefusedKey = "The Mac no longer accepts this computer. If it was revoked there, pair again with a new invitation."
+    /// A connector's login was refused by the computer it is paired with.
+    public static let macRefusedKey = "The other computer no longer accepts this one. If it was revoked there, pair again with a new invitation."
 
     static func macPortRefused(_ p: Int?) -> String {
-        "The Mac could not open port \(p.map(String.init) ?? "for a service"). Another program may use it there, or it is no longer approved. Tunnels keeps trying."
+        "The other computer could not open port \(p.map(String.init) ?? "for a service"). Another program may use it there, or it is no longer approved. Tunnels keeps trying."
     }
 
     /// Why the receiver isn't listening. `reason` is one of the receiver's
@@ -79,7 +79,8 @@ public enum Wording {
         case "port-in-use": return "Another program already uses \(address). Close that program or choose another port for the receiver. Tunnels keeps trying."
         case "address-missing": return "\(thisComputer) does not have the address in \(address) right now. Tunnels keeps trying, and never listens on another address instead."
         case "not-allowed": return "The system did not let the receiver listen on \(address)."
-        case "missing": return "The receiver is missing from the app. Install Tunnels again."
+        case "missing": return "The receiver, the part of Tunnels that others connect to, is missing. Install Tunnels again."
+        case "bad-sandbox": return "This system could not lock the receiver in, so Tunnels does not let anyone connect. It needs a Linux kernel with seccomp."
         case "wrong-identity": return "The receiver started with another identity than the one saved, so Tunnels stopped it."
         case "bad-message": return "The receiver sent something Tunnels does not understand, so Tunnels stopped it."
         case "ended": return "The receiver stopped without being asked. Tunnels starts it again."
@@ -88,6 +89,7 @@ public enum Wording {
     }
 
     public static func connectSettings(_ e: Error) -> String {
+        if let p = e as? Pairing.Problem { return pairing(p) }
         switch e as? ConnectStore.Problem {
         case .newer?: return "A newer version of Tunnels saved these Tunnels Connect settings. Update Tunnels to use them. Until then nothing can connect."
         case .broken(let name)?: return "The Tunnels Connect settings were damaged, so nothing can connect. They were kept as \(name). Turn Tunnels Connect on and pair again."
@@ -104,20 +106,42 @@ public enum Wording {
         "\(SafeText.line(name)) could not be saved, so it was not let in. Free some disk space, then pair again."
     }
 
+    static let wrongFingerprint = "The part of Tunnels that lets computers in gave a key and a fingerprint that don't belong together. Nobody was let in. Turn it off, and install Tunnels again."
+    #if os(macOS)
+    static let pairingNeedsService = "Tunnels counts every login, so that no server bans this address, and it isn't running. Open it, then try again."
+    #else
+    static let pairingNeedsService = "The Tunnels service counts every login, so that no server bans this address, and it doesn't answer. Start it again: systemctl --user restart tunnels"
+    #endif
+
     public static func pairing(_ p: Pairing.Problem) -> String {
         switch p {
-        case .notTheReceiver: return "Something else answered at that address, with another key than the one in the invitation. Nothing was sent to it. Check the address on the Mac, then make a new invitation."
-        case .invitationClosed: return "The Mac did not accept this invitation. It works once, for 10 minutes. Make a new one on the Mac."
-        case .refusedByOwner: return "This computer was not approved on the Mac."
-        case .unreachable(let m): return "The Mac could not be reached. \(m)"
-        case .interrupted: return "The connection to the Mac ended before the pairing was finished. Nothing was kept. Make a new invitation on the Mac and try again."
+        case .notTheReceiver: return "Something else answered at that address, with another key than the one in the invitation. Nothing was sent to it. Check the address on the other computer, then make a new invitation."
+        case .invitationClosed: return "The other computer did not accept this invitation. It works once, for 10 minutes. Make a new one there."
+        case .refusedByOwner: return "This computer was not approved on the other one."
+        case .unreachable(let m): return "The other computer could not be reached. \(m)"
+        case .interrupted: return "The connection to the other computer ended before the pairing was finished. Nothing was kept. Make a new invitation there and try again."
         case .notUnderstood: return "The two computers did not understand each other. Update Tunnels on both, then try again."
         case .noKey(let path): return "A key for this pairing could not be made at \(path). Check that ssh-keygen is installed and the disk isn't full."
+        case .leads(let port, let name): return "Port \(port) here leads to \(SafeText.line(name)). Only its owner can let others use it."
+        case .notNow(let why): return why
+        case .nameTaken(let name): return "There is a service called \(SafeText.line(name)) already."
+        case .tooMany: return "\(ConnectService.most) services at most."
         case .notSaved: return "The pairing could not be saved. Check the disk space, then make a new invitation."
         }
     }
 
     // MARK: The Incoming page
+
+    /// On a Mac nothing answers on port 22 until its owner turns it on.
+    public static let remoteLoginOff = "Nothing answers on this Mac's SSH port. For SSH, turn on Remote Login in System Settings, under General, then Sharing. Tunnels never turns it on."
+
+    /// Another computer asks to have these used here.
+    public static func offered(_ news: OfferNews.Item) -> (title: String, body: String) {
+        let names = news.services.map { SafeText.line($0.name) }
+        let what = names.count == 1 ? names[0] : "\(names.count) services"
+        let body = names.count == 1 ? "Turn it on under Connect to use it here." : names.joined(separator: ", ") + ". Turn on the ones you want under Connect."
+        return ("\(SafeText.line(news.computer)) wants to share \(what)", body)
+    }
 
     public static func incoming(_ p: Incoming.Problem) -> String {
         switch p {
@@ -129,14 +153,25 @@ public enum Wording {
         case .badName: return "Use a short name of up to 64 visible characters."
         case .notSaved: return "The change could not be saved. Check the disk space, then try again."
         case .settings(let m): return m.isEmpty ? "The Tunnels Connect settings could not be read, so nothing can connect." : m
-        case .identity: return "This Mac's receiver key could not be read from the Keychain, so nothing can connect. Unlock the login keychain, then try again."
+        case .identity: 
+            #if os(macOS)
+            return "This Mac's receiver key could not be read from the Keychain, so nothing can connect. Unlock the login keychain, then try again."
+            #else
+            return "This computer's receiver key could not be read, so nothing can connect. Only you may own and read ~/.config/tunnels/connect/receiver.key."
+            #endif
         }
     }
 
-    /// "Only this Mac and its virtual machines can reach it"
+    /// QEMU's own network gives every virtual machine this address, and
+    /// nothing outside can reach it. nil for any other address.
+    public static func virtualMachineOnly(_ address: String) -> String? {
+        address == "10.0.2.15" ? "\(address) is a virtual machine's private address. Computers outside it can't reach it unless the machine uses bridged networking." : nil
+    }
+
+    /// "Only this computer and its virtual machines can reach it"
     public static func reachLine(_ address: String, everyNetwork: Bool) -> String {
-        if everyNetwork { return "Every network this Mac is on can reach it" }
-        return address.hasPrefix("127.") || address == "::1" ? "Only this Mac and its virtual machines can reach it" : "Everyone on that network can reach it"
+        if everyNetwork { return "Every network \(here) is on can reach it" }
+        return address.hasPrefix("127.") || address == "::1" ? "Only \(here) and its virtual machines can reach it" : "Everyone on that network can reach it"
     }
 
     public static func incomingLook(_ l: IncomingService.Look) -> String {
@@ -158,9 +193,9 @@ public enum Wording {
         switch s.look {
         case .available, .checking, .off: return nil
         case .noAnswer: return "\(name) is connected, but nothing answers on its port \(s.service.port). Is \(s.isSSH ? "the SSH server" : s.service.name) running there?"
-        case .refused("port-in-use"): return "Another program on this Mac uses port \(s.localPort ?? 0). Close it, or choose another port. \(name) keeps trying."
-        case .refused: return "This Mac could not open port \(s.localPort ?? 0). Choose another port."
-        case .notConnected: return "\(name) isn't connected now. It connects by itself when it is on and can reach this Mac."
+        case .refused("port-in-use"): return "Another program on \(here) uses port \(s.localPort ?? 0). Close it, or choose another port. \(name) keeps trying."
+        case .refused: return "\(thisComputer) could not open port \(s.localPort ?? 0). Choose another port."
+        case .notConnected: return "\(name) isn't connected now. It connects by itself when it is on and can reach \(here)."
         case .asks: return "\(name) offers this since you approved it. Nothing opens until you turn it on."
         }
     }
@@ -174,7 +209,7 @@ public enum Wording {
         case .turnedOn: return ("Turned on", "Approved computers can connect")
         case .turnedOff: return ("Turned off", "Nothing can connect")
         case .receiverProblem: return ("Not listening", a.reason.map { SafeText.line($0, limit: 300) } ?? "")
-        case .newIdentity: return ("New key for this Mac", "Computers that were paired before have to pair again")
+        case .newIdentity: return ("New key for \(here)", "Computers that were paired before have to pair again")
         case .invited: return ("Invitation made", "It works once, for 10 minutes")
         case .invitationClosed: return ("Invitation closed", invitationEnd(a.reason))
         case .pairingAsked: return ("\(who) used the invitation", key)
@@ -187,12 +222,12 @@ public enum Wording {
         case .loginRefused where a.reason == "already-connected":
             return ("\(who) logged in twice" + times, "The second login was refused" + (a.from.map { ", from " + SafeText.line($0) } ?? "") + ". Another computer may have a copy of its key")
         case .loginRefused:
-            let why = a.reason == "unknown-key" ? "A key this Mac doesn't know" : "It did not log in correctly"
+            let why = a.reason == "unknown-key" ? "A key \(here) doesn't know" : "It did not log in correctly"
             return ("Login refused" + times, why + (a.from.map { ", from " + SafeText.line($0) } ?? ""))
         case .portRefused:
             let port = a.port.map { "port \($0)" } ?? "a port"
             switch a.reason {
-            case "port-in-use": return ("\(who) could not open \(port)" + times, "Another program on this Mac uses it")
+            case "port-in-use": return ("\(who) could not open \(port)" + times, "Another program on \(here) uses it")
             case "too-many-connections": return ("\(who): too many connections" + times, "New ones on \(port) were turned away")
             default: return ("\(who) asked for \(port)" + times, "Refused, because you didn't approve it")
             }
@@ -228,7 +263,7 @@ public enum Wording {
         }
     }
 
-    public static let notAnInvitation = "That is not an invitation from Tunnels. Copy it again on the Mac, all of it."
+    public static let notAnInvitation = "That is not an invitation from Tunnels. Copy it again on the other computer, all of it."
 
     static func knownHostsName(_ t: Tunnel) -> String {
         t.port == 22 ? t.host : "'[\(t.host)]:\(t.port)'"
@@ -388,6 +423,7 @@ extension Wording {
     static let thisComputer = "This Mac"
     /// Mid-sentence: "this Mac" / "this computer".
     public static let here = "this Mac"
+    static let passwordKept = "password in Keychain"
     /// Where a person types commands.
     public static let terminal = "Terminal"
     /// What to press to check a new server.
@@ -395,6 +431,7 @@ extension Wording {
     #else
     static let thisComputer = "This computer"
     public static let here = "this computer"
+    static let passwordKept = "password in the desktop keyring"
     public static let terminal = "a terminal"
     static func checkIdentity(_ t: Tunnel) -> String { "Run `tunnels trust \(shellQuote(t.name))` (or press i in tunnels ui)" }
     #endif
@@ -402,7 +439,9 @@ extension Wording {
     /// "cloud-01" from "cloud-01.example.net"; addresses stay whole.
     public static func shortHost(_ host: String) -> String {
         if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return host }
-        return String(host.split(separator: ".").first ?? Substring(host))
+        let first = String(host.split(separator: ".").first ?? Substring(host))
+        // localhost.run is a server far away, not this computer.
+        return first.lowercased() == "localhost" ? host : first
     }
 
     static func isLoopbackHost(_ h: String) -> Bool {

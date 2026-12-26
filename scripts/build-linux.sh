@@ -8,6 +8,8 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ ${1:-} == --docker ]]; then
+  # The container has no Go, and the receiver needs nothing from it.
+  scripts/build-receiver.sh
   exec docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 scripts/build-linux.sh
 fi
 
@@ -22,8 +24,19 @@ saved=$(mktemp)
 cp -p Package.resolved "$saved"
 trap 'cp -p "$saved" Package.resolved; rm -f "$saved"' EXIT
 swift build -c release --static-swift-stdlib -Xswiftc -suppress-warnings
+# The part of Tunnels Connect that others reach, a Go program of its own. Where
+# there is no Go, one built before (scripts/build-receiver.sh) is used.
+if command -v go >/dev/null; then
+  scripts/build-receiver.sh
+elif [[ ! -x build/tunnels-receiver ]]; then
+  echo "build-linux.sh: needs Go, or build/tunnels-receiver from scripts/build-receiver.sh" >&2
+  exit 1
+fi
 rm -rf "$out"
 mkdir -p "$out/bin"
+install -m 755 build/tunnels-receiver "$out/bin/tunnels-receiver"
+# Go and its ssh library have the same licence, which has to come along.
+install -m 644 receiver/vendor/golang.org/x/crypto/LICENSE "$out/LICENSE-Go"
 install -m 755 .build/release/tunnels-cli "$out/bin/tunnels"
 install -m 755 .build/release/tunnelsd "$out/bin/tunnelsd"
 strip "$out/bin/tunnels" "$out/bin/tunnelsd"

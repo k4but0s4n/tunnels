@@ -30,6 +30,12 @@ contents:
   - src: ${SRC}/bin/tunnelsd
     dst: /usr/bin/tunnelsd
     file_info: { mode: 0755 }
+  - src: ${SRC}/bin/tunnels-receiver
+    dst: /usr/lib/tunnels/tunnels-receiver
+    file_info: { mode: 0755 }
+  - src: ${SRC}/LICENSE-Go
+    dst: /usr/share/doc/tunnels/LICENSE-Go
+    file_info: { mode: 0644 }
   - src: ${STAGE}/tunnels.service
     dst: /usr/lib/systemd/user/tunnels.service
     file_info: { mode: 0644 }

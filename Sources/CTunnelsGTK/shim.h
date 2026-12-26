@@ -379,6 +379,29 @@ static inline void tg_announce(TW *w, const char *s) {
 // MARK: Clipboard, links, notifications, files
 
 static inline void tg_copy(const char *s) { GdkDisplay *d = gdk_display_get_default(); if (d) gdk_clipboard_set_text(gdk_display_get_clipboard(d), s); }
+/// Like a password: managers that keep a history are asked not to keep it.
+/// Returns what is on the clipboard now, to take it off again later.
+static inline GdkContentProvider *tg_copy_secret(const char *s) {
+    GdkDisplay *d = gdk_display_get_default();
+    if (!d) return NULL;
+    GBytes *hint = g_bytes_new_static("secret", 6);
+    GValue v = G_VALUE_INIT;
+    g_value_init(&v, G_TYPE_STRING);
+    g_value_set_string(&v, s);
+    GdkContentProvider *all[2] = { gdk_content_provider_new_for_value(&v), gdk_content_provider_new_for_bytes("x-kde-passwordManagerHint", hint) };
+    g_value_unset(&v);
+    g_bytes_unref(hint);
+    GdkContentProvider *p = gdk_content_provider_new_union(all, 2);
+    gdk_clipboard_set_content(gdk_display_get_clipboard(d), p);
+    return p;
+}
+/// Takes it off, unless something else was copied since.
+static inline void tg_copy_forget(GdkContentProvider *p) {
+    GdkDisplay *d = gdk_display_get_default();
+    if (d && gdk_clipboard_get_content(gdk_display_get_clipboard(d)) == p) gdk_clipboard_set_content(gdk_display_get_clipboard(d), NULL);
+    g_object_unref(p);
+}
+static inline void tg_check_group(TW *c, TW *with) { gtk_check_button_set_group(GTK_CHECK_BUTTON(c), GTK_CHECK_BUTTON(with)); }
 static inline void tg_launch(TW *win, const char *uri) {
     GtkUriLauncher *l = gtk_uri_launcher_new(uri);
     gtk_uri_launcher_launch(l, win ? GTK_WINDOW(win) : NULL, NULL, NULL, NULL);

@@ -4,7 +4,7 @@ import TunnelsCore
 
 /// Where the window is.
 enum Page: Equatable {
-    case tunnels, terminal, session(UUID), connect, snippets, settings(SettingsTab)
+    case tunnels, terminal, session(UUID), shared, connect, keys, snippets, known, settings(SettingsTab)
 
     var isTerminal: Bool { switch self { case .terminal, .session: return true; default: return false } }
 }
@@ -50,11 +50,13 @@ final class MainWindow {
         onKey(window, first: true) { [self] k, m in shortcut(k, m) }
         onAsk(window, "close-request") { [self] in !mayClose() }
 
-        Service.shared.onChange.append { [self] in refresh() }
+        Service.shared.onChange.append { [self] in refresh(); Agents.shared.look() }
         Sessions.shared.onChange.append { [self] in refresh() }
         Style.shared.onChange.append { [self] in gtk_widget_queue_draw(window) }
         MacLinks.shared.start()
+        Receive.shared.start()
         every(1) { [self] in if isShown { pane.tick() }; return true }
+        every(3) { [self] in if isShown { Projects.shared.look() }; return true }
         rebuildSide()
         show(page)
         tg_present(window)
@@ -74,8 +76,11 @@ final class MainWindow {
         case .tunnels: key = "tunnels"
         case .terminal: key = "terminal"
         case .session: key = "session"
+        case .shared: key = "shared"
+        case .keys: key = "keys"
         case .connect: key = "connect"
         case .snippets: key = "snippets"
+        case .known: key = "known"
         case .settings: key = "settings"
         }
         if let p = pages[key] { return p }
@@ -84,8 +89,11 @@ final class MainWindow {
         case .tunnels: p = TunnelsPage()
         case .terminal: p = HostsPage()
         case .session: p = SessionPage()
+        case .shared: p = SharedPage()
+        case .keys: p = KeysPage()
         case .connect: p = ConnectPage()
         case .snippets: p = SnippetsPage()
+        case .known: p = KnownPage()
         case .settings: p = SettingsPane()
         }
         pages[key] = p
@@ -165,7 +173,7 @@ final class MainWindow {
         }
         let sessions = Sessions.shared
         let rows = sessions.rows
-        let sig = "\(page) \(Service.shared.upLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(MacLinks.shared.hint)"
+        let sig = "\(page) \(Service.shared.upLine) \(Service.shared.liveLine) \(rows) \(SnippetStore().load().count) \(over) \(Service.shared.update ?? "") \(connectHint) \(Agents.shared.state.waiting.map(\.id))"
         guard sig != sideSignature else { return }
         sideSignature = sig
 
@@ -178,11 +186,17 @@ final class MainWindow {
             kids.append(nav(.tunnel, "Tunnels", Service.shared.upLine, .tunnels, on: page == .tunnels))
             kids.append(nav(.terminal, "Terminal", rows.isEmpty ? "" : "\(sessions.count) open", .terminal, on: page == .terminal))
             if !rows.isEmpty { kids.append(sessionCard(rows)) }
-            kids.append(nav(.laptop, "Connect to a Mac", MacLinks.shared.hint, .connect, on: page == .connect))
+            kids.append(nav(.laptop, "Connect", connectHint, .connect, on: page == .connect))
+            kids.append(nav(.globe, "Shared links", Service.shared.liveLine, .shared, on: page == .shared))
             kids.append(css("group", text("Library")))
+            kids.append(nav(.key, "Keys", "", .keys, on: page == .keys))
             let n = SnippetStore().load().count
             kids.append(nav(.code, "Snippets", n == 0 ? "" : "\(n)", .snippets, on: page == .snippets))
+            kids.append(nav(.shield, "Known servers", "", .known, on: page == .known))
             kids.append(vspacer())
+            if let r = Agents.shared.state.waiting.first {
+                kids.append(pad(note("\(SafeText.line(r.client, limit: 40)) waits for your answer.", .warn, button("Answer", nil, .link) { Agents.shared.open() }), 0, 0, 8, 0))
+            }
             if let v = Service.shared.update {
                 kids.append(pad(note(Wording.updateReady(v), .info, button("See it", nil, .link) { openLink(UpdateCheck.releasePage(v)) }), 0, 0, 8, 0))
             }
@@ -239,6 +253,9 @@ final class MainWindow {
     private func appMenu() -> [MenuItem] {
         [.item("New tunnel", hint: "Ctrl N") { editTunnel() },
          .item("Paste an ssh command…") { pasteCommand() },
+         .item("Tunnels from a project…") { addProject() },
+         .item("Share a port…") { sharePort() },
+         .item("Quick share…", hint: "Ctrl Shift S") { quickShare() },
          .item("New session", hint: "Ctrl Shift T") { [self] in show(.terminal) },
          .line,
          .item("Import tunnels…") { importTunnels() },
@@ -291,6 +308,7 @@ final class MainWindow {
             }
         }
         if case .session = page { return (pane as? SessionPage)?.keys(k, m) ?? false }
+        if m.ctrl, m.shift, !m.alt, Key.letter(k) == "s" { quickShare(); return true }
         // Split, which only a session has. GTK would open its developer tool.
         if m.ctrl, m.shift, !m.alt, Key.letter(k) == "d" { return true }
         guard m.ctrl, !m.alt else { return pane.key(k, m) }
@@ -300,6 +318,7 @@ final class MainWindow {
         case "1": show(.tunnels); return true
         case "2": show(.terminal); return true
         case "3": show(.snippets); return true
+        case "4": show(.shared); return true
         case "?": showShortcuts(); return true
         case "f": if pane.find() { return true }; Finder.open(); return true
         case "k": Finder.open(); return true
@@ -361,7 +380,7 @@ final class MainWindow {
     func opened(_ d: W) { dialogs.append(d) }
     func closed(_ d: W) {
         dialogs.removeAll { $0 == d }
-        if dialogs.isEmpty { pane.focus() }
+        if dialogs.isEmpty { pane.focus(); onMain { Agents.shared.look(); Receive.shared.askIfNew() } }
     }
 }
 
@@ -481,6 +500,15 @@ final class Dialog {
         }
         MainWindow.shared.opened(widget)
         tg_dialog_open(widget, MainWindow.shared.window)
+    }
+    /// Scrolls to a row, once it has its place: words below the fold are
+    /// words nobody reads.
+    func reveal(_ row: W) {
+        every(0.15) { [self] in
+            guard isOpen, let s = gtk_widget_get_parent(body).flatMap({ gtk_widget_get_parent($0) }) else { return false }
+            tg_scroll_into(s, row)
+            return false
+        }
     }
     /// Closes without telling: it was answered, or another one takes over.
     func quiet() { onClose = []; close() }

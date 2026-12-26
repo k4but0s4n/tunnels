@@ -62,6 +62,9 @@ public final class AgentGate: @unchecked Sendable {
     public var timeout: TimeInterval = 120
     /// Called (on any thread) when a new question needs the person.
     public var onAsk: ((Request) -> Void)?
+    /// Called (on any thread) when a question came or was answered, or an
+    /// "always allow" was taken back. One that nobody answers just goes.
+    public var onChange: (() -> Void)?
     /// Runs an allowed action; returns a message for the agent.
     public var perform: ((Request) -> (ok: Bool, message: String))?
 
@@ -92,6 +95,19 @@ public final class AgentGate: @unchecked Sendable {
 
     public var currentAllowances: Allowances { lock.lock(); defer { lock.unlock() }; return allowances }
 
+    /// What a window shows: the questions, and what no longer asks.
+    public struct State: Codable, Equatable, Sendable {
+        public var waiting: [Request]
+        /// Tunnel names per folder.
+        public var allowed: [String: [String]]
+        public init(waiting: [Request] = [], allowed: [String: [String]] = [:]) {
+            self.waiting = waiting
+            self.allowed = allowed
+        }
+    }
+
+    public var state: State { State(waiting: waiting, allowed: currentAllowances.projects) }
+
     /// Questions waiting for the person, oldest first.
     public var waiting: [Request] {
         lock.lock(); defer { lock.unlock() }
@@ -112,6 +128,7 @@ public final class AgentGate: @unchecked Sendable {
             finish(r, allowed: true)
         } else {
             onAsk?(r)
+            onChange?()
         }
         return r.id
     }
@@ -139,15 +156,17 @@ public final class AgentGate: @unchecked Sendable {
         }
         lock.unlock()
         finish(r, allowed: a != .deny)
+        onChange?()
         return true
     }
 
-    /// Takes back every "always allow".
-    public func forgetAllowances() {
+    /// Takes back every "always allow", or those of one folder.
+    public func forgetAllowances(in directory: String? = nil) {
         lock.lock()
-        allowances = Allowances()
+        if let directory { allowances.projects[directory] = nil } else { allowances = Allowances() }
         save()
         lock.unlock()
+        onChange?()
     }
 
     private func finish(_ r: Request, allowed: Bool) {

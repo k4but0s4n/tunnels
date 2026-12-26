@@ -20,6 +20,7 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var port: Int?
     public var localPort: Int?
     /// For "agent-ask": the agent ("Claude Code") and the folder it works in.
+    /// For "agent-forget": the folder to forget (nil: every one).
     public var client: String?
     public var directory: String?
     /// For "agent-answer": once, always or deny.
@@ -29,9 +30,16 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     /// For "session": the saved host, when the session is on one. Its server
     /// travels in `tunnel`.
     public var saved: SavedHost?
+    /// For "key-login": the public key to add to the server. Nil: only log in.
+    public var publicKey: String?
+    /// For "replay": the request to send to the share's port again.
+    public var request: ShareInspector.Request?
+    /// For "incoming-…": what to change.
+    public var incoming: Incoming.Change?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
                 port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
-                reattach: String? = nil, saved: SavedHost? = nil) {
+                reattach: String? = nil, saved: SavedHost? = nil, publicKey: String? = nil) {
+        self.publicKey = publicKey
         self.reattach = reattach
         self.saved = saved
         self.client = client
@@ -111,10 +119,18 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     /// (waiting, allowed, denied or expired).
     public var agentRequest: String?
     public var agentStatus: String?
+    /// For "watch": what AI agents ask (Linux service only).
+    public var agents: AgentGate.State?
+    /// For "inspect" and "replay": the requests that reached a share.
+    public var inspector: ShareInspector.View?
     /// For "terminal": the arguments for /usr/bin/ssh.
     public var arguments: [String]?
     /// For "connect-status": the Macs this computer is paired with.
     public var connect: [ConnectStatus]?
+    /// For "incoming-…" (Linux service only): who may connect here, and for
+    /// "incoming-invite" the invitation, which is as good as a password.
+    public var incoming: Incoming.Report?
+    public var invitation: String?
     /// For "session": the shared connection it goes over or opens, and
     /// whether it is the one that logs in.
     public var controlPath: String?
@@ -301,6 +317,8 @@ public final class ControlServer {
                 if errno == EINTR { continue }
                 break
             }
+            // No program started from here may keep it.
+            _ = fcntl(c, F_SETFD, FD_CLOEXEC)
             // One thread per client, so a slow request (a test login) or a
             // long-lived "watch" never holds up the others.
             let t = Thread { [weak self] in
@@ -449,7 +467,8 @@ public struct ControlClient {
         var data = try JSONEncoder().encode(req)
         data.append(0x0A)
         Sock.writeAll(fd, data)
-        guard let line = Sock.readLine(fd), let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else {
+        // One request with both its bodies is close to 1 MB.
+        guard let line = Sock.readLine(fd, limit: 1 << 22), let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else {
             throw ClientError.badReply
         }
         return resp

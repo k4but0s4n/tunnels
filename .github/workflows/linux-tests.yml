@@ -33,6 +33,8 @@ jobs:
           go-version-file: receiver/go.mod
           cache: false
       - name: The Tunnels Connect receiver
+        env:
+          CGO_ENABLED: "0" # as it is built, and as it locks itself in
         run: |
           (cd receiver && go vet ./... && go test ./...)
           scripts/build-receiver.sh
@@ -45,6 +47,20 @@ jobs:
           TUNNELS_REAL_SSHD: "1"
           TUNNELS_RECEIVER: ${{ github.workspace }}/build/tunnels-receiver
         run: .build/debug/TunnelsPackageTests.xctest
+
+  # On ARM the receiver has another list of system calls.
+  receiver-arm:
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 10
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
+      - run: cd receiver && go vet ./... && go test -v ./...
 
   # The Omarchy bar plugin: its manifest against Omarchy's own rules, and the
   # plain-JavaScript model behind the panel.
@@ -83,6 +99,11 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
+      - run: scripts/build-receiver.sh
       - name: Build the download and the package
         run: |
           docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 bash -c '
@@ -108,6 +129,11 @@ jobs:
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
+      - run: scripts/build-receiver.sh
       - name: Build the packages
         run: |
           docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 bash -c '

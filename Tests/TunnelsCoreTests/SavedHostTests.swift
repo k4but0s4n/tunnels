@@ -157,14 +157,67 @@ final class SavedHostTests: XCTestCase {
 final class SSHKeysTests: XCTestCase {
     let pub = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK3mZr8b0bW2y1n5u6PZb6t1yJ8m0kR4j3cN2s7x9QwA work@macbook"
 
-    func testInstallCommandQuotesTheKeyAndKeepsOthers() {
-        let c = SSHKeys.installCommand(publicKey: pub)!
-        XCTAssertTrue(c.contains("grep -qxF '\(pub)' ~/.ssh/authorized_keys"))
-        XCTAssertTrue(c.contains(">> ~/.ssh/authorized_keys"))
-        XCTAssertFalse(c.contains("> ~/.ssh/authorized_keys &&"), "never overwrites")
+    func testInstallCommandKeepsTheOtherKeysAndAddsThisOneOnce() throws {
+        let home = FileManager.default.temporaryDirectory.appendingPathComponent("install-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: home) }
+        try FileManager.default.createDirectory(atPath: home + "/.ssh", withIntermediateDirectories: true)
+        let file = home + "/.ssh/authorized_keys"
+        try "ssh-rsa OLD someone".write(toFile: file, atomically: true, encoding: .utf8) // no newline at its end
+        let c = try XCTUnwrap(SSHKeys.installCommand(publicKey: pub.replacingOccurrences(of: "work@macbook", with: "it's $(mine)")))
+        for _ in 1...2 { XCTAssertEqual(Spawn.run("/bin/sh", ["-c", c], environment: ["HOME": home])?.status, 0) }
+        XCTAssertEqual(try String(contentsOfFile: file, encoding: .utf8),
+                       "ssh-rsa OLD someone\n" + pub.replacingOccurrences(of: "work@macbook", with: "it's $(mine)") + "\n")
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int, 0o600)
         XCTAssertNil(SSHKeys.installCommand(publicKey: "not a key"))
         XCTAssertNil(SSHKeys.installCommand(publicKey: pub + "\nrm -rf ~"))
         XCTAssertNil(SSHKeys.installCommand(publicKey: "ssh-ed25519 AAAA'; rm -rf ~; echo '"))
+    }
+
+    func testCopyingAKeyInNeedsBothHalvesAndReplacesNothing() throws {
+        let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("copy-\(UUID().uuidString)").path
+        defer { try? fm.removeItem(atPath: root) }
+        let from = root + "/usb", to = root + "/home/.ssh"
+        try fm.createDirectory(atPath: from, withIntermediateDirectories: true)
+        fm.createFile(atPath: from + "/work", contents: Data("PRIVATE".utf8), attributes: [.posixPermissions: 0o644])
+        XCTAssertThrowsError(try SSHKeys.copyIn(from + "/work", to: to)) { XCTAssertTrue("\($0)".contains("Both halves"), "\($0)") }
+        try "hello".write(toFile: from + "/work.pub", atomically: true, encoding: .utf8)
+        XCTAssertThrowsError(try SSHKeys.copyIn(from + "/work", to: to))
+        XCTAssertFalse(fm.fileExists(atPath: to + "/work"))
+        try pub.write(toFile: from + "/work.pub", atomically: true, encoding: .utf8)
+        XCTAssertEqual(try SSHKeys.copyIn(from + "/work.pub", to: to), to + "/work", "either half can be picked")
+        XCTAssertEqual(try fm.attributesOfItem(atPath: to + "/work")[.posixPermissions] as? Int, 0o600)
+        XCTAssertEqual(SSHKeys.list(in: to).map(\.name), ["work"])
+        XCTAssertThrowsError(try SSHKeys.copyIn(from + "/work", to: to), "one of that name is there")
+        XCTAssertEqual(try SSHKeys.copyIn(to + "/work", to: to), to + "/work", "already in its place")
+    }
+
+    func testTheTerminalAsksForThePassphraseNotTunnels() {
+        func c(_ sk: Bool, _ pass: Bool, _ unlock: Bool) -> String {
+            SSHKeys.generateCommand(name: "k", comment: "it's me", securityKey: sk, passphrase: pass, unlock: unlock, in: "/h/a b")
+        }
+        XCTAssertEqual(c(false, true, true), "ssh-keygen -t ed25519 -f \(shellQuote("/h/a b/k")) -C \(shellQuote("it's me")) && ssh-add \(shellQuote("/h/a b/k"))")
+        XCTAssertFalse(c(false, true, false).contains("-N"), "without -N ssh-keygen asks")
+        XCTAssertTrue(c(true, false, true).hasSuffix("-N ''"), "nothing to unlock without a passphrase")
+        XCTAssertTrue(c(true, false, true).contains("ed25519-sk"))
+    }
+
+    func testUsedByIsShort() {
+        func u(_ l: (String, String)...) -> String { SSHKeys.usedBy(l.map { SSHKeys.Use(name: $0.0, kind: $0.1) }) }
+        XCTAssertEqual(u(), "Nothing yet")
+        XCTAssertEqual(u(("Metrics", "tunnel")), "Metrics")
+        XCTAssertEqual(u(("a", "tunnel"), ("b", "tunnel and terminal"), ("c", "terminal, via x"), ("ops", "identity")), "2 tunnels, 2 hosts, 1 identity")
+    }
+
+    func testAgentsOfThisComputerAreListedOnce() {
+        let there: Set<String> = ["/run/me/gcr/ssh", "/run/me/keyring/ssh", "/h/.1password/agent.sock", "/tmp/mine"]
+        func names(_ sock: String?) -> [String] {
+            LocalAgent.found(environment: ["XDG_RUNTIME_DIR": "/run/me"].merging(sock.map { ["SSH_AUTH_SOCK": $0] } ?? [:]) { $1 }, home: "/h") { there.contains($0) }
+                .map { $0.name + ($0.isDefault ? "*" : "") }
+        }
+        XCTAssertEqual(names(nil), ["GNOME Keyring", "1Password"])
+        XCTAssertEqual(names("/run/me/keyring/ssh"), ["GNOME Keyring*", "1Password"])
+        XCTAssertEqual(names("/tmp/mine"), ["OpenSSH agent*", "GNOME Keyring", "1Password"])
+        XCTAssertEqual(names("/tmp/gone"), ["GNOME Keyring", "1Password"], "nothing answers there")
     }
 
     func testListAndUses() throws {
@@ -204,24 +257,65 @@ final class SSHKeysTests: XCTestCase {
         XCTAssertEqual(r.auth, .password)
         XCTAssertEqual(r.keychainAccount, id.id.uuidString)
         XCTAssertEqual(h.resolved([]).identityID, nil, "a deleted identity leaves the host's own login")
-        XCTAssertEqual(id.summary, "root · password in Keychain")
+        XCTAssertEqual(id.summary, "root · " + Wording.passwordKept)
     }
 
     func testKnownHostsParsing() {
+        let file = """
+        # my servers
+        db.staging.example.net ssh-ed25519 AAAA1 a comment
+        [pi.local]:2222,10.0.0.5 ecdsa-sha2-nistp256 AAAA2
+
+        |1|abc=|def= ssh-rsa AAAA3
+        @revoked old.example ssh-rsa AAAA4
+        broken
+        """
         let out = """
-        256 SHA256:7mQ2abcdefghijklmnopqrstuvwxyzkP0c db.staging.example.net (ED25519)
-        256 SHA256:Lx9aabcdefghijklmnopqrstuvwxyz3vQe [pi.local]:2222,10.0.0.5 (ECDSA)
-        3072 SHA256:hashhashhashhashhashhashhashhash |1|abc=|def= (RSA)
+        256 SHA256:7mQ2abcdefghijklmnopqrstuvwxyzkP0c 2 (ED25519)
+        256 SHA256:Lx9aabcdefghijklmnopqrstuvwxyz3vQe 3 (ECDSA)
+        3072 SHA256:hashhashhashhashhashhashhashhash 5 (RSA)
+        3072 SHA256:gonegonegonegonegonegonegonegone 6 (RSA)
         garbage
         """
-        let e = KnownHostEntry.parse(fingerprints: out)
-        XCTAssertEqual(e.count, 3)
-        XCTAssertEqual(e[0].host, "db.staging.example.net")
+        let e = KnownHostEntry.parse(file, fingerprints: out)
+        XCTAssertEqual(e.map(\.line), [2, 3, 5, 6])
+        XCTAssertEqual(e[0].host, "db.staging.example.net", "not the line's comment")
         XCTAssertEqual(e[0].type, "ed25519")
         XCTAssertEqual(e[0].shortFingerprint, "SHA256:7mQ2…kP0c")
         XCTAssertTrue(e[1].matches(host: "pi.local", port: 2222))
         XCTAssertFalse(e[1].matches(host: "pi.local", port: 22))
         XCTAssertEqual(e[2].host, "hashed")
-        XCTAssertEqual(e[2].line, 3)
+        XCTAssertEqual(e.map(\.canForget), [true, true, false, false])
+        XCTAssertEqual(e[3].mark, .revoked)
+
+        func k(_ host: String, _ type: String, _ line: Int) -> KnownHostEntry { KnownHostEntry(host: host, type: type, fingerprint: "SHA256:\(line)", line: line) }
+        let g = KnownServer.group([k("web", "rsa", 1), k("hashed", "rsa", 2), k("web", "ed25519", 3), k("hashed", "rsa", 4)])
+        XCTAssertEqual(g.map { $0.keys.map(\.line) }, [[3, 1], [2], [4]], "one server, its best key first")
+    }
+
+    /// With the real ssh-keygen: hashed names of servers Tunnels knows come
+    /// back, and forgetting one leaves the others.
+    func testKnownServersFromTheRealFile() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("known-\(UUID().uuidString)").path
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        func keygen(_ a: String...) throws { XCTAssertEqual(Spawn.run("/usr/bin/ssh-keygen", a)?.status, 0) }
+        var keys: [String] = []
+        for i in 0..<3 {
+            try keygen("-q", "-t", "ed25519", "-N", "", "-f", dir + "/k\(i)")
+            keys.append(try String(contentsOfFile: dir + "/k\(i).pub", encoding: .utf8).split(separator: " ").prefix(2).joined(separator: " "))
+        }
+        let file = dir + "/known_hosts"
+        try "[db.example]:2222 \(keys[0])\nsecret.example \(keys[1])\n".write(toFile: file, atomically: true, encoding: .utf8)
+        try keygen("-H", "-f", file)
+        let plain = try String(contentsOfFile: file, encoding: .utf8) + "@cert-authority *.corp \(keys[2])\nweb.example \(keys[2]) web's note\n"
+        try plain.write(toFile: file, atomically: true, encoding: .utf8)
+        let e = HostKeys.entries(file: file, servers: [ServerKey(host: "db.example", port: 2222), ServerKey(host: "db.example", port: 22)])
+        XCTAssertEqual(e.map(\.host), ["[db.example]:2222", "hashed", "*.corp", "web.example"])
+        XCTAssertTrue(e.allSatisfy { $0.fingerprint.hasPrefix("SHA256:") })
+        XCTAssertFalse(HostKeys.forget(e[1], file: file))
+        XCTAssertFalse(HostKeys.forget(e[2], file: file))
+        XCTAssertTrue(HostKeys.forget(e[0], file: file))
+        XCTAssertEqual(HostKeys.entries(file: file).map(\.host), ["hashed", "*.corp", "web.example"])
     }
 }

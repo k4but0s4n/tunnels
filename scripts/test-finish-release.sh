@@ -46,7 +46,7 @@ release() { # VERSION mac|linux|both BUILD
       "$3" "$1" "$1" "$1" >"$d/appcast.xml"
   fi
   if [ "$2" != mac ]; then
-    for f in "tunnels-$1-linux-x86_64.tar.gz" "tunnels-$1-linux-aarch64.tar.gz" "tunnels_$1-1_amd64.deb" "tunnels_$1-1_arm64.deb"; do
+    for f in "Tunnels-$1-linux-server-x86_64.tar.gz" "Tunnels-$1-linux-server-arm64.tar.gz" "Tunnels-$1-linux-desktop-x86_64.tar.gz" "Tunnels-$1-linux-desktop-arm64.tar.gz" "tunnels-$1-linux-x86_64.tar.gz" "tunnels-$1-linux-aarch64.tar.gz" "tunnels_$1-1_amd64.deb" "tunnels_$1-1_arm64.deb"; do
       touch "$d/$f" "$d/$f.sig"
     done
     touch "$d/apt-dists-$1.tar"

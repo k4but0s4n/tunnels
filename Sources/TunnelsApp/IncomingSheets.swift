@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-// Incoming's questions: pair, approve, who can reach this Mac, a port, a
-// name, revoke, a new key, and the activity.
+// Connect's questions: which way, invite, approve, paste an invitation, who
+// can reach this Mac, a port, a name, a service, revoke, forget, a new key,
+// the log and the activity.
 
 /// The one sheet, whatever it asks now: an invitation turns into the
 /// question whether to approve the computer that used it.
@@ -15,8 +16,16 @@ struct IncomingSheet: View {
     var body: some View {
         Group {
             switch model.sheet ?? last {
+            case .way?: WaySheet()
             case .pair?: PairSheet()
-            case .approve(let r)?: ApproveSheet(request: r).id(r.id)
+            case .paste?: PasteSheet()
+            case .addService(let m)?: AddServiceSheet(computer: m)
+            case .outgoingLog(let m)?: LogSheet(computer: m)
+            case .forget(let m)?:
+                Question(title: "Forget \(m.name)?",
+                         text: "The connection ends and this Mac's key for it is deleted. To connect again, pair with a new invitation. Also revoke this Mac on \(m.name), under Connect.",
+                         action: "Forget \(m.name)") { OutgoingModel.shared.forget(m.id); IncomingModel.shared.sheet = nil }
+            case .approve(let r)?: ApproveSheet(request: r).id(r.key)
             case .reach?: ReachSheet()
             case .activity?: ActivitySheet()
             case .newIdentity?:
@@ -29,6 +38,7 @@ struct IncomingSheet: View {
                          action: "Revoke \(c.name)") { model.revoke(c) }
             case .rename(let c)?: RenameSheet(computer: c)
             case .port(let c, let s)?: PortSheet(computer: c, service: s)
+            case .logIn(let c, let s)?: LogInSheet(computer: c, service: s)
             case nil: EmptyView()
             }
         }
@@ -144,20 +154,37 @@ private struct Question: View {
 // MARK: - Pair
 
 private struct PairSheet: View {
-    private enum Place { case vm, network, elsewhere }
+    private enum Place: Int { case vm, network, elsewhere }
     @ObservedObject private var model = IncomingModel.shared
     @EnvironmentObject private var app: AppModel
     @State private var place = Place.vm
     @State private var host = "10.0.2.2"
     @State private var port = ""
     @State private var shown = false
+    @State private var asked = false
 
     private var address: String { model.now.address }
     private var onlyHere: Bool { address.hasPrefix("127.") }
+    private var unreachable: Bool { place == .network && onlyHere }
+    /// Why it isn't listening, when it tried and couldn't.
+    private var notListening: String? {
+        if let p = model.problem { return p }
+        switch model.now.receiver {
+        case .waiting(_, let p), .failed(let p): return p
+        default: return nil
+        }
+    }
     /// The invitation with the address as typed; nil while that isn't one.
     private var ready: Invitation? {
         guard let i = model.invitation, let p = Int(port) else { return nil }
         return try? i.at(host: host.trimmingCharacters(in: .whitespaces), port: p)
+    }
+
+    private func begin() {
+        guard !asked, model.isListening else { return }
+        asked = true
+        // One that still waits is shown again, not replaced.
+        if model.invitation == nil || model.now.invitedUntil == nil { model.invite() }
     }
 
     private func pick(_ p: Place) {
@@ -166,7 +193,7 @@ private struct PairSheet: View {
     }
 
     var body: some View {
-        SheetFrame(title: "Pair a computer") {
+        SheetFrame(title: "Use another computer from here") {
             Text("Where is the other computer?").font(.system(size: 13.5, weight: .semibold))
             VStack(spacing: 0) {
                 Choice(on: place == .vm, title: "A virtual machine on this Mac", text: "It reaches this Mac at the address its network gives, often 10.0.2.2.") { pick(.vm) }
@@ -176,32 +203,50 @@ private struct PairSheet: View {
                 Choice(on: place == .elsewhere, title: "Somewhere else", text: "A cloud server, over a VPN or an address you type.") { pick(.elsewhere) }
             }
             .whiteCard(10)
-            if place != .vm && onlyHere {
+            if unreachable {
                 HStack(spacing: 8) {
                     Warning(text: "This Mac listens for itself and its virtual machines only, so that computer can't reach it.")
-                    Button("Change…") { let m = model; m.cancelInvitation(); m.sheet = .reach }.buttonStyle(.pill(.soft, 32))
+                    Button("Choose who can reach it…") { let m = model; m.cancelInvitation(); m.reachingToInvite = true; m.sheet = .reach }.buttonStyle(.pill(.primary, 32))
                 }
             }
-            HStack(spacing: 8) {
-                Small("This Mac's address, as seen from there").frame(maxWidth: .infinity, alignment: .leading)
-                TextField("", text: $host, prompt: Text(verbatim: "192.168.1.20")).frame(width: 190).accessibilityLabel("Address")
-                Small("port")
-                TextField("", text: $port).frame(width: 66).accessibilityLabel("Port")
+            // Nothing to type or copy while that computer couldn't get here.
+            if !unreachable {
+                HStack(spacing: 8) {
+                    Small("This Mac's address, as seen from there").frame(maxWidth: .infinity, alignment: .leading)
+                    TextField("", text: $host, prompt: Text(verbatim: "192.168.1.20")).frame(width: 190).accessibilityLabel("Address")
+                    Small("port")
+                    TextField("", text: $port).frame(width: 66).accessibilityLabel("Port")
+                }
+                .textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced))
+                Rule()
+                invitation
             }
-            .textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced))
-            Rule()
-            invitation
         } foot: {
-            Button { model.invite() } label: { Tag("New invitation", .retry) }.buttonStyle(.pill(.soft, 32)).disabled(model.busy)
+            if !unreachable {
+                Button { model.invite() } label: { Tag("New invitation", .retry) }.buttonStyle(.pill(.soft, 32)).disabled(model.busy || !model.isListening)
+            }
             Spacer(minLength: 0)
-            Button("Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            if unreachable || model.invitation == nil {
+                Button("Cancel") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            } else {
+                Button("Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32))
+                Button("Close, keep waiting") { model.sheet = nil }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.cancelAction)
+                    .help("The invitation keeps working, and you are asked when the other computer uses it")
+            }
         }
         .onAppear {
             port = String(model.now.port)
-            model.invite()
+            if model.invitation != nil, model.now.invitedUntil != nil, let k = model.kept {
+                (place, host, port) = (Place(rawValue: k.place) ?? .vm, k.host, k.port)
+            } else if model.invitingOnNetwork {
+                pick(.network)
+            }
+            begin()
         }
-        // Closed in another way: the invitation must not stay open unseen.
-        .onDisappear { if model.sheet == nil, model.now.invitedUntil != nil { model.cancelInvitation() } }
+        // It was off: it needs a moment to start listening.
+        .onChange(of: model.isListening) { _, _ in begin() }
+        // It stays open when this closes, and the page says so.
+        .onDisappear { model.kept = (place.rawValue, host, port) }
     }
 
     @ViewBuilder private var invitation: some View {
@@ -217,8 +262,11 @@ private struct PairSheet: View {
                 .foregroundStyle(Tint.amber)
             }
         }
-        if model.invitation == nil {
-            Small(model.busy ? "Making an invitation…" : "This invitation has ended. Make a new one.")
+        if let p = notListening {
+            // It can't start, so "Starting…" would stay for good.
+            Warning(text: p, bad: true)
+        } else if model.invitation == nil {
+            Small(!asked ? "Starting…" : model.busy ? "Making an invitation…" : "This invitation has ended. Make a new one.")
         } else {
             HStack(spacing: 8) {
                 Text(verbatim: shown ? ready?.text ?? "" : "tunnels1-" + String(repeating: "•", count: 26))
@@ -230,7 +278,7 @@ private struct PairSheet: View {
                 Button { if let i = ready { model.copy(i) } } label: { Tag("Copy invitation", .copy) }.buttonStyle(.pill(.primary, 32)).disabled(ready == nil)
             }
             if ready == nil { Small("Type an address and a port first.") }
-            Small("Treat it like a password. On the other computer, run this and paste the invitation when it asks:")
+            Small("Treat it like a password. On the other computer, open Tunnels, then Connect, and paste it. If it has no window there, run this and paste it when asked:")
             CodeLine("tunnels connect pair")
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -356,6 +404,7 @@ private struct ReachSheet: View {
                 }
                 Warning(text: "Everyone on this network can reach port \(port) and try to log in. Without an approved key they are refused. If this Mac moves to another network, Tunnels stops listening. It never switches to a wider address by itself.")
             }
+            if reach == .network, let w = Wording.virtualMachineOnly(address) { Warning(text: w, bad: true) }
             if reach == .every {
                 Warning(text: "Everyone on every network this Mac joins, public Wi-Fi too, can reach port \(port) and try to log in. Without an approved key they are refused.")
                 Toggle("I want this Mac to listen on every network", isOn: $sure).toggleStyle(.checkbox).font(.system(size: 13))
@@ -370,7 +419,7 @@ private struct ReachSheet: View {
             }
         } foot: {
             Spacer(minLength: 0)
-            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Cancel") { model.reachingToInvite = false; model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
             Button("Listen on \(target)") { if let p = Int(port) { model.listen(on: target, port: p, everyNetwork: reach == .every) } }
                 .buttonStyle(.pill(.primary, 32)).disabled(!valid || model.busy)
         }
@@ -424,6 +473,53 @@ private struct PortSheet: View {
                 .disabled(Int(port).map { !(1024...65535).contains($0) } ?? true || model.busy)
         }
         .onAppear { port = String(service.localPort ?? 0) }
+    }
+}
+
+/// The first terminal on a paired computer: who to be there, and how.
+private struct LogInSheet: View {
+    let computer: ConnectFile.PairedComputer
+    let service: IncomingService
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var user = NSUserName()
+    @State private var withPassword = true
+    @State private var password = ""
+
+    private var name: String { user.trimmingCharacters(in: .whitespaces) }
+    private var ready: Bool { !name.isEmpty && (!withPassword || !password.isEmpty) }
+
+    var body: some View {
+        SheetFrame(title: "Log in to \(computer.name)", width: 440) {
+            HStack(spacing: 8) {
+                Small("User").frame(width: 70, alignment: .leading)
+                TextField("", text: $user).accessibilityLabel("User on \(computer.name)")
+            }
+            .textFieldStyle(.roundedBorder)
+            if !HostsModel.shared.firstKey.isEmpty {
+                Picker("Log in with", selection: $withPassword) {
+                    Text("Password").tag(true)
+                    Text("Key").tag(false)
+                }
+                .pickerStyle(.segmented)
+            }
+            if withPassword {
+                HStack(spacing: 8) {
+                    Small("Password").frame(width: 70, alignment: .leading)
+                    SecureField("", text: $password).accessibilityLabel("Password on \(computer.name)")
+                }
+                .textFieldStyle(.roundedBorder)
+                Small("Kept in your Mac's Keychain, never in a file.")
+            } else {
+                Small("\(computer.name) has to know your key already.")
+            }
+        } foot: {
+            Button("More settings…") { model.hostSettings(service, on: computer, user: name) }.buttonStyle(.pill(.soft, 32))
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Connect") { model.logIn(service, on: computer, user: name, password: withPassword ? password : nil) }
+                .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction).disabled(!ready)
+        }
+        .onAppear { if HostsModel.shared.firstKey.isEmpty { withPassword = true } }
     }
 }
 
@@ -491,5 +587,217 @@ private struct ActivitySheet: View {
         }
         .onAppear { items = model.incoming.activity.reversed() }
         .onChange(of: model.now) { _, _ in items = model.incoming.activity.reversed() }
+    }
+}
+
+// MARK: - Which way
+
+private struct WaySheet: View {
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var here = true
+    var body: some View {
+        SheetFrame(title: "Pair a computer", width: 540) {
+            Text("What do you want to do?").font(.system(size: 13.5, weight: .semibold))
+            VStack(spacing: 0) {
+                Choice(on: here, title: "Use another computer from here", text: "You make an invitation here and paste it there.") { here = true }
+                Rule()
+                Choice(on: !here, title: "Let another computer use this one", text: "You paste an invitation that was made there.") { here = false }
+            }
+            .whiteCard(10)
+            Text("Who has to reach whom").font(.system(size: 13.5, weight: .semibold))
+            Small("The computer that is used connects to the one that uses it. So it has to reach that one, over your network, a VPN or a public address. The other way round doesn't matter: its firewall and router stay as they are.")
+            Small("If this Mac can already reach the one you want to use, you don't need Connect: add a tunnel or a terminal host for it.")
+        } foot: {
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Spacer(minLength: 0)
+            Button("Continue") { if here { model.startInviting() } else { model.problem = nil; model.sheet = .paste } }
+                .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+// MARK: - Paste an invitation
+
+/// Lets another computer use this one: its invitation, what it may use, and
+/// then the key to compare there.
+private struct PasteSheet: View {
+    @ObservedObject private var model = IncomingModel.shared
+    @ObservedObject private var outgoing = OutgoingModel.shared
+    /// As good as a password for ten minutes, so it is never shown.
+    @State private var text = ""
+    @State private var services: [ConnectService] = [.ssh]
+    @State private var on: Set<ConnectService> = [.ssh]
+    @State private var adding = false
+    /// Nothing answers on this Mac's SSH port.
+    @State private var noSSH = false
+    private var invitation: Invitation? { try? Invitation(text: text) }
+
+    var body: some View {
+        SheetFrame(title: "Let another computer use this one", width: 540) {
+            switch outgoing.pairing {
+            case .idle: form
+            case .connecting: Small("Connecting…")
+            case .compare(let key):
+                Text("Approve this Mac on the other computer").font(.system(size: 15, weight: .bold))
+                Text("It shows a key. Approve only if it is this one:").font(.system(size: 13))
+                FingerprintBox(title: "This Mac's key", fingerprint: key)
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    Small("Waiting for the other computer…")
+                }
+            }
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            if case .idle = outgoing.pairing {
+                Button("Pair") {
+                    guard let i = invitation else { return }
+                    text = ""
+                    outgoing.pair(i, services.filter(on.contains))
+                }
+                .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+                .disabled(invitation == nil || on.isEmpty || adding)
+            }
+        }
+        .onAppear {
+            // What runs here is offered, and off: only the person turns it on.
+            Task.detached {
+                let found = LocalServer.filter(LocalServer.scan()).prefix(4).map {
+                    ConnectService(name: $0.program.prefix(1).uppercased() + $0.program.dropFirst() + " \($0.port)", host: "127.0.0.1", port: $0.port)
+                }
+                let ssh = LocalServer.answers(22)
+                await MainActor.run {
+                    noSSH = !ssh
+                    for s in found where s.isValid && model.now.leads(s) == nil && s.port != model.now.port && !services.contains(where: { $0.port == s.port || $0.name == s.name }) {
+                        services.append(s)
+                    }
+                }
+            }
+        }
+        .onDisappear { outgoing.cancelPairing() }
+    }
+
+    @ViewBuilder private var form: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text("Invitation").font(.system(size: 13.5, weight: .semibold))
+            SecureField("", text: $text).textFieldStyle(.roundedBorder).accessibilityLabel("Invitation")
+            Small("Made on the other computer: Tunnels, then Connect, then Pair a computer.")
+        }
+        if let i = invitation {
+            VStack(alignment: .leading, spacing: 5) {
+                FingerprintBox(title: "Computer at \(i.host), port \(i.port)", fingerprint: Pairing.fingerprint(of: i.hostKey) ?? "")
+                Small("Its key, from the invitation. Anything else that answers there is refused.")
+            }
+        } else if !text.isEmpty {
+            Warning(text: Wording.notAnInvitation)
+        }
+        HStack {
+            Text("What it may use").font(.system(size: 13.5, weight: .semibold))
+            Spacer()
+            LinkButton(adding ? "Cancel" : "Another service…") { adding.toggle() }
+        }
+        if adding {
+            ServiceFields(taken: services.map(\.name)) { s in
+                services.append(s)
+                on.insert(s)
+                adding = false
+            }
+        }
+        VStack(spacing: 0) {
+            ForEach(services, id: \.self) { s in
+                HStack(spacing: 11) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(s.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                        Small(s.isLocal ? "Port \(s.port) on this Mac" : "\(s.host), port \(s.port): another machine, reached through this Mac")
+                    }
+                    Spacer(minLength: 8)
+                    Toggle("Offer \(s.name)", isOn: Binding(get: { on.contains(s) }, set: { if $0 { on.insert(s) } else { on.remove(s) } })).toggleStyle(Switch())
+                }
+                .padding(.horizontal, 14).padding(.vertical, 9)
+                if s != services.last { Rule() }
+            }
+        }
+        .whiteCard(10)
+        if noSSH, on.contains(.ssh) { Warning(text: Wording.remoteLoginOff) }
+        Small("Next, approve this Mac on the other computer. Both screens then show the same key.")
+    }
+}
+
+/// A name and a place. Another machine is allowed only on purpose.
+private struct ServiceFields: View {
+    let taken: [String]
+    let add: (ConnectService) -> Void
+    @State private var name = ""
+    @State private var port = ""
+    @State private var host = "127.0.0.1"
+    @State private var sure = false
+
+    private var service: ConnectService {
+        ConnectService(name: name.trimmingCharacters(in: .whitespaces), host: host.trimmingCharacters(in: .whitespaces), port: Int(port) ?? 0)
+    }
+    private var wrong: String? {
+        let s = service
+        if taken.contains(where: { $0.lowercased() == s.name.lowercased() }) { return "There is a service with this name already." }
+        if taken.count >= ConnectService.most { return "\(ConnectService.most) services at most." }
+        if let c = IncomingModel.shared.now.leads(s) { return "That port leads to \(c). Only its owner can let others use it." }
+        return nil
+    }
+
+    var body: some View {
+        let s = service, far = s.isValid && !s.isLocal
+        VStack(alignment: .leading, spacing: 9) {
+            HStack(spacing: 8) {
+                TextField("", text: $name, prompt: Text("Database")).accessibilityLabel("Name")
+                TextField("", text: $host).frame(width: 130).accessibilityLabel("On")
+                TextField("", text: $port, prompt: Text(verbatim: "5432")).frame(width: 66).accessibilityLabel("Port")
+                Button("Add") { add(s) }.buttonStyle(.pill(.soft, 28)).disabled(!s.isValid || wrong != nil || (far && !sure))
+            }
+            .textFieldStyle(.roundedBorder)
+            Small("A name, where it runs, and its port. 127.0.0.1 is this Mac.")
+            if let wrong { Warning(text: wrong) }
+            if far {
+                Warning(text: "\(s.host) is another machine. The other computer will reach it through this Mac.")
+                Toggle("Let it be reached", isOn: $sure).toggleStyle(.checkbox).font(.system(size: 13))
+            }
+        }
+        .onChange(of: host) { _, _ in sure = false }
+    }
+}
+
+private struct AddServiceSheet: View {
+    let computer: ConnectStatus
+    @ObservedObject private var model = IncomingModel.shared
+    var body: some View {
+        SheetFrame(title: "What \(computer.name) may use", width: 480) {
+            ServiceFields(taken: computer.services.map(\.service.name) + (computer.off ?? []).map(\.name)) { s in
+                OutgoingModel.shared.set(s, on: true, for: computer.id)
+                model.sheet = nil
+            }
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+        }
+    }
+}
+
+private struct LogSheet: View {
+    let computer: ConnectStatus
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var lines: [String] = []
+    var body: some View {
+        SheetFrame(title: "Log of \(computer.name)", width: 640) {
+            ScrollView {
+                Text(verbatim: lines.isEmpty ? "Nothing yet." : lines.joined(separator: "\n"))
+                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(12)
+            }
+            .frame(height: 320)
+            .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        } foot: {
+            Button { AppModel.shared.copy(lines.joined(separator: "\n"), toast: "Copied the log") } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.soft, 32)).disabled(lines.isEmpty)
+            Spacer(minLength: 0)
+            Button("Done") { model.sheet = nil }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+        }
+        .onAppear { lines = OutgoingModel.shared.log(computer.id) }
     }
 }

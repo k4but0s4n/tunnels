@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/ed25519"
 	"errors"
 	"fmt"
@@ -167,13 +168,21 @@ type unknownKey struct{ fingerprint string }
 
 func (unknownKey) Error() string { return "unknown key" }
 
+// plainTCP listens without Multipath TCP, which Go would use: nobody here
+// needs that much more of the kernel.
+func plainTCP() *net.ListenConfig {
+	var c net.ListenConfig
+	c.SetMultipathTCP(false)
+	return &c
+}
+
 // listen opens the one address it was given, and never another one.
 func (s *server) listen(a netip.AddrPort) error {
 	network := "tcp4"
 	if a.Addr().Is6() {
 		network = "tcp6"
 	}
-	l, err := net.Listen(network, a.String())
+	l, err := plainTCP().Listen(context.Background(), network, a.String())
 	if err != nil {
 		return err
 	}

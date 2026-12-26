@@ -175,6 +175,7 @@ final class Sessions {
         m += [.item("Connect again") { [self] in reconnect(s, byHand: true) }, .line, .item("Edit host…") { editHost(s.host) }, .item("Theme…") { pickTheme(for: s.host) }]
         if WindowSettings.shared.noMarks.contains(s.host.id) { m.append(.item("Mark commands on \(s.host.name)…") { askMarks(s) }) }
         if s.term?.heard == true { m.append(.item("Remove the command marks") { removeMarks(s) }) }
+        m += editorItems(s.host)
         m += [.line, .item("Close", hint: "Ctrl Shift W", danger: true) { [self] in close(s) }]
         return m
     }
@@ -700,7 +701,7 @@ final class Sessions {
     // MARK: Look
 
     static func theme(_ h: SavedHost?) -> TerminalTheme { TerminalTheme.named(h?.theme ?? WindowSettings.shared.theme, dark: Style.shared.isDark) }
-    private func style(_ t: Term, _ h: SavedHost?) {
+    func style(_ t: Term, _ h: SavedHost?) {
         let s = WindowSettings.shared
         t.style(Self.theme(h), font: h?.font ?? s.font, size: TerminalFont.clamp(h?.fontSize ?? s.fontSize), controlH: h?.backspace == .controlH)
     }

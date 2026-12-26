@@ -156,7 +156,9 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
     let j = t.jump.map { !HostKeys.knownFingerprints(host: $0.host, port: $0.port).isEmpty } ?? true
     let unknown = TunnelManager.unknownServer(of: t)
     guard let server = unknown else { return showChanged(t) }
-    let name = Wording.shortHost(server.host)
+    // Behind a port here is another computer, which has a name.
+    let isPort = ["127.0.0.1", "localhost"].contains(server.host) && t.jump == nil && !t.name.isEmpty && t.name != server.host
+    let name = isPort ? SafeText.line(t.name) : Wording.shortHost(server.host)
     let d = Dialog("Is this really \(name)?", width: 560)
     if j, t.jump != nil {
         d.add(para(Wording.hostKeyUnknown(t), selectable: true))
@@ -174,8 +176,11 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
         }
     }
     enabled(ok, false)
-    d.add(para("This computer has never connected to \(server.host). Compare its fingerprint with the one on the server, or the one its owner or hosting panel shows.", selectable: true),
-          box, text("On the server, run", "dim s"), how, why)
+    // A relay is someone else's server: nobody here can look on it.
+    let relay = t.shareRelay != nil
+    d.add(para("This computer has never connected to \(isPort ? "\(name), at port \(server.port) here" : server.host). " + (relay ? "It is a public service, so you can't look on the server itself. Compare the fingerprint with another computer that already uses it. If it ever changes, Tunnels stops and tells you."
+              : "Compare its fingerprint with the one on the server, or the one its owner or hosting panel shows."), selectable: true),
+          box, relay ? nil : text("On the server, run", "dim s"), how, why)
     d.foot(nil, button("Not now") { d.close() }, ok)
     d.open()
     Service.shared.ask(ControlRequest(command: "scan", tunnel: t), wait: true) { r in
@@ -185,7 +190,7 @@ func showTrust(_ t: Tunnel, then: @escaping () -> Void = {}) {
         }
         print = k.fingerprint
         fill(box, [text("Fingerprint, \(k.type.lowercased())", "dim s"), para(HostKeys.grouped(k.fingerprint), "mono b m", selectable: true)])
-        fill(how, [codeLine("ssh-keygen -lf /etc/ssh/ssh_host_\(k.type.lowercased())_key.pub")])
+        fill(how, relay ? [] : [codeLine("ssh-keygen -lf /etc/ssh/ssh_host_\(k.type.lowercased())_key.pub")])
         fill(why, [note("Asking for the key used one of the \(ServerKey(host: server.host, port: server.port).isPrivate ? 10 : 3) logins allowed every 10 minutes. It will be added to ~/.ssh/known_hosts, as ssh does.")])
         enabled(ok, true)
     }
@@ -408,12 +413,32 @@ func showShortcuts() {
     d.open()
 }
 
+/// Keys that work while another app is in front. The desktop holds them: on
+/// Omarchy the installers bind them, elsewhere the person does.
+private func fromAnyApp() -> [W] {
+    let config = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory() + "/.config"
+    let bound = (try? String(contentsOfFile: config + "/hypr/bindings.lua", encoding: .utf8))?
+        .split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("--") }.joined(separator: "\n") ?? ""
+    var keys: [(String, String)] = []
+    if bound.contains("SUPER + CTRL + U\", \"Tunnels\"") { keys.append(("The Tunnels panel", "Super Ctrl U")) }
+    if bound.contains("tunnels-app' --find") { keys.append(("Connect or find", "Super Ctrl Alt K")) }
+    if bound.contains("tunnels-app' --quick-share") { keys.append(("Quick share", "Super Ctrl Alt S")) }
+    var out: [W] = [text("From any app", "b")]
+    if !keys.isEmpty { out.append(card(keys.map { a, k in css("row tight", hbox(8, wide(text(a)), keycap(k))) })) }
+    let unbound = [("Connect or find", "tunnels-app --find"), ("Quick share", "tunnels-app --quick-share")].filter { name, _ in !keys.contains { $0.0 == name } }
+    if !unbound.isEmpty {
+        out.append(para("To open these from any app, give each command a key in your desktop's keyboard settings.", "dim s"))
+        out += unbound.flatMap { name, command in [text(name, "s"), codeLine(command)] }
+    }
+    return [vbox(6, list: out)]
+}
+
 func shortcutCards() -> [W] {
     func part(_ title: String, _ l: [(String, String)]) -> W {
         vbox(6, text(title, "b"), card(l.map { a, k in css("row tight", hbox(8, wide(text(a)), keycap(k))) }))
     }
-    return [part("Anywhere", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
-          part("Outside a terminal", [("New tunnel", "Ctrl N"), ("Tunnels, Terminal, Snippets", "Ctrl 1 to 3"), ("Settings", "Ctrl ,"), ("Close the window", "Ctrl W"), ("Quit", "Ctrl Q")]),
+    return fromAnyApp() + [part("In this window", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
+          part("Outside a terminal", [("New tunnel", "Ctrl N"), ("Tunnels, Terminal, Snippets, Shared links", "Ctrl 1 to 4"), ("Quick share", "Ctrl Shift S"), ("Settings", "Ctrl ,"), ("Close the window", "Ctrl W"), ("Quit", "Ctrl Q")]),
           part("In a session", [("Copy and paste", "Ctrl Shift C, V"), ("Find in what it printed", "Ctrl Shift F"), ("Split right, split down", "Ctrl Shift D, E"), ("Next pane", "Ctrl Shift arrows"),
                                 ("Previous and next command", "Ctrl Shift ↑ ↓ in one pane"), ("Files", "Ctrl Shift O"), ("Snippets", "Ctrl Shift S"), ("Close the pane", "Ctrl Shift W"), ("Bigger, smaller, usual text", "Ctrl + − 0")])]
 }

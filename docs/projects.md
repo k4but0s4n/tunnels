@@ -97,11 +97,13 @@ tunnels ‖ Staging DB, Redis: pausing in 30 seconds
 - With a file that you haven't approved, or that changed since, it starts
   nothing and says so once. `tunnels project` shows what is different.
 - On the Mac, **Settings › Advanced** has a switch for each project, and copies
-  the line for your shell. On Linux, run `tunnels project` again and answer no.
+  the line for your shell. In the Linux window, press **Project** beside the
+  project's group. Without either, run `tunnels project` again and answer no.
 
 ## Safety
 
-- **Nothing connects until you approve the file**, once, in the terminal. If
+- **Nothing connects until you approve the file**, once, in the terminal or in
+  the Linux window (**Tunnels from a project** in its menu). If
   the file changes in any way, Tunnels asks again.
 - **Entering a folder logs in only after a second yes**, for that file exactly
   as it was then.

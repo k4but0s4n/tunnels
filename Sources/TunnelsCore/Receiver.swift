@@ -4,7 +4,7 @@ import Foundation
 /// starts it again, with growing waits, when it stops. All state lives on
 /// one serial queue.
 public final class Receiver {
-    public enum State: Equatable, Sendable {
+    public enum State: Codable, Equatable, Sendable {
         case off
         case starting
         case listening(address: String, hostKey: String)
@@ -70,6 +70,25 @@ public final class Receiver {
     /// because macOS sandboxes a program only when it has an identifier.
     public static func bundledPath(in app: Bundle = .main) -> String {
         app.bundleURL.appendingPathComponent("Contents/Helpers/TunnelsReceiver.app/Contents/MacOS/tunnels-receiver").path
+    }
+
+    /// Where the Linux downloads and packages put it: next to tunnelsd, or in
+    /// a folder of its own, since nobody starts it by hand.
+    public static func installedPath(program: String = ProcessInfo.processInfo.arguments[0]) -> String {
+        let own = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? program
+        let bin = URL(fileURLWithPath: own).deletingLastPathComponent()
+        let all = [bin.appendingPathComponent("tunnels-receiver").path, bin.appendingPathComponent("../lib/tunnels/tunnels-receiver").standardizedFileURL.path]
+        return all.first(where: isOurs) ?? all[1]
+    }
+
+    /// It gets this computer's identity, so neither the program nor its
+    /// folder may belong to another user, or be open to all.
+    static func isOurs(_ path: String) -> Bool {
+        func safe(_ p: String) -> Bool {
+            var st = stat()
+            return stat(p, &st) == 0 && (st.st_uid == 0 || st.st_uid == geteuid()) && st.st_mode & 0o002 == 0
+        }
+        return FileManager.default.isExecutableFile(atPath: path) && safe(path) && safe((path as NSString).deletingLastPathComponent)
     }
 
     public var state: State { sync { current } }

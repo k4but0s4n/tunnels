@@ -301,6 +301,7 @@ func hostMenu(_ h: HostList.Host) -> [MenuItem] {
     if let s = Sessions.shared.live(on: h.id), s.phase == .connected, s.controlPath != nil {
         m.append(s.term?.heard == true ? .item("Remove the command marks") { removeMarks(s) } : .item("Mark commands on \(h.name)…") { askMarks(s) })
     }
+    m += editorItems(h)
     m += [.line, .item(hidden ? "Show in the list again" : "Hide from this list") { Hosts.shared.setHidden(!hidden, [h]) }]
     if let own { m.append(.item("Delete…", danger: true) { deleteHost(own) }) }
     return m

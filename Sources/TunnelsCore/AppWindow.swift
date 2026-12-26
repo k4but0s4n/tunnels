@@ -232,17 +232,45 @@ extension Wording {
     /// The route in a row: "localhost:5432 → db-staging". The far port shows
     /// when it is another one: "localhost:8080 → web-1:80".
     public static func plainRoute(_ t: Tunnel) -> String {
-        guard let f = t.forwards.first else { return shortHost(t.host) }
-        var s: String
-        switch f.kind {
-        case .dynamic:
-            s = end(f, of: t) + " → " + shortHost(t.host)
-        case .local, .remote:
+        guard let first = routes(t).first else { return shortHost(t.host) }
+        return first + (t.forwards.count > 1 ? ", \(t.forwards.count - 1) more" : "")
+    }
+
+    /// Every forward of a tunnel, one line each.
+    public static func routes(_ t: Tunnel) -> [String] {
+        t.forwards.map { f in
+            if f.kind == .dynamic { return end(f, of: t) + " → " + shortHost(t.host) }
             let far = !isLoopbackHost(f.targetHost) ? shortHost(f.targetHost) : f.kind == .local ? shortHost(t.host) : here
-            s = end(f, of: t) + " → " + far + (f.targetPort == f.listenPort ? "" : ":\(f.targetPort)")
+            return end(f, of: t) + " → " + far + (f.targetPort == f.listenPort ? "" : ":\(f.targetPort)")
         }
-        if t.forwards.count > 1 { s += ", \(t.forwards.count - 1) more" }
-        return s
+    }
+
+    // MARK: An AI agent asks (the Linux window and its notification)
+
+    /// "Claude Code wants to start a tunnel". The agent says its own name.
+    public static func agentTitle(_ r: AgentGate.Request) -> String {
+        SafeText.line(r.client, limit: 40) + (r.canAlwaysAllow ? " wants to start a tunnel" : " wants to share a port")
+    }
+
+    public static func agentQuestion(_ r: AgentGate.Request) -> String {
+        switch r.action {
+        case .start(let n): return "Start “\(SafeText.line(n))”?"
+        case .share(let p): return "Share port \(p) to the internet?"
+        }
+    }
+
+    /// "From ~/code/acme-web. It opens localhost:5432 → db-staging."
+    /// `tunnel`: the one it asks for.
+    public static func agentDetail(_ r: AgentGate.Request, tunnel: Tunnel?, home: String = NSHomeDirectory()) -> String {
+        let d = r.directory
+        let from = d.isEmpty ? "" : "From \(SafeText.line(d == home ? "~" : d.hasPrefix(home + "/") ? "~" + d.dropFirst(home.count) : d)). "
+        switch r.action {
+        case .start:
+            let l = tunnel.map(routes) ?? []
+            return from + (l.isEmpty ? "" : "It opens \(l.joined(separator: ", ")). ") + "It never sees your key."
+        case .share:
+            return from + "Anyone with the address can open it for 1 hour, through \(ShareRelay.defaultRelay.name)."
+        }
     }
 
     private static func end(_ f: Forward, of t: Tunnel) -> String {

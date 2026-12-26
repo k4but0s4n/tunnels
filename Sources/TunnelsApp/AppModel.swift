@@ -114,6 +114,8 @@ final class AppModel: ObservableObject {
 
         let incoming = IncomingModel.shared.incoming
         manager.extraCommands["connect-devices"] = { incoming.handle($0) }
+        // Before the tunnels start: the connections out run next to them.
+        OutgoingModel.shared.start(supervisor, manager)
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
         do {
             try server.start()
@@ -138,6 +140,7 @@ final class AppModel: ObservableObject {
             Task { @MainActor in
                 guard let self else { return }
                 self.now = Date()
+                OutgoingModel.shared.tick()
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
                 if Int(self.now.timeIntervalSince1970) % 60 == 0 { WidgetBridge.shared.update(self) }
@@ -1000,6 +1003,12 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         }
     }
 
+    /// A paired computer asks to have a service used on this Mac.
+    func post(_ news: OfferNews.Item) {
+        let w = Wording.offered(news)
+        deliver(title: w.title, body: w.body, category: "offer", id: nil, extra: ["connect": news.computer])
+    }
+
     /// "Tunnels 1.2.0 is available": once per version (see Updates.notifyIfDue).
     func postUpdate(version: String) {
         deliver(title: Wording.updateReady(version),
@@ -1045,8 +1054,14 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let id = (response.notification.request.content.userInfo["tunnel"] as? String).flatMap(UUID.init(uuidString:))
         let isUpdate = response.notification.request.content.userInfo["update"] != nil
         let session = response.notification.request.content.userInfo["session"] as? String
+        let isOffer = response.notification.request.content.userInfo["connect"] != nil
         Task { @MainActor in
             let model = AppModel.shared
+            if isOffer {
+                model.show(.main(.connect))
+                completionHandler()
+                return
+            }
             if isUpdate {
                 // The notification itself or its Install… button: Sparkle's update window.
                 Updates.shared.checkNow()

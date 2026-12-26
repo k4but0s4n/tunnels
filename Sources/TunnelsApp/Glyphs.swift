@@ -5,7 +5,7 @@ import SwiftUI
 /// ones as in the design. macOS reads SVG itself, so each is made once per
 /// stroke width and tinted like an SF Symbol.
 enum Glyph: String {
-    case tunnel, terminal, share, files, host, key, snippets, shield, gear, sliders, plus, search, funnel, check, retry, pause, warning, open, copy,
+    case tunnel, terminal, share, files, host, laptop, key, snippets, shield, gear, sliders, plus, search, funnel, check, retry, pause, warning, open, copy,
          split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, log, edit, enter, play, more,
          lock, clock, offline, bolt, qr, trash, download, grip,
          file, upload, newFolder, up, here
@@ -17,6 +17,7 @@ enum Glyph: String {
         case .share: return #"<circle cx="12" cy="12" r="9"/><path d="M3 12h18"/><path d="M12 3c3 3 3.6 6 3.6 9s-.6 6-3.6 9c-3-3-3.6-6-3.6-9S9 6 12 3z"/>"#
         case .files: return #"<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>"#
         case .host: return #"<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>"#
+        case .laptop: return #"<rect x="5" y="5" width="14" height="10" rx="1.500"/><path d="M2 19h20"/>"#
         case .key: return #"<circle cx="8" cy="15" r="4"/><path d="m11 12 8-8"/><path d="m16 7 3 3"/>"#
         case .snippets: return #"<path d="m8 7-5 5 5 5"/><path d="m16 7 5 5-5 5"/>"#
         case .shield: return #"<path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.500 7-4.500 7-9V6z"/><path d="m9 12 2 2 4-4"/>"#

@@ -26,7 +26,7 @@ public struct SavedIdentity: Codable, Equatable, Hashable, Sendable, Identifiabl
         let how: String
         switch auth {
         case .key, .securityKey: how = (identity as NSString).lastPathComponent
-        case .password: how = "password in Keychain"
+        case .password: how = Wording.passwordKept
         case .agent: how = agent.map { $0.comment.isEmpty ? "agent key" : $0.comment } ?? "agent key"
         }
         return user + " · " + how
@@ -152,7 +152,67 @@ public enum SSHKeys {
         return out
     }
 
+    /// Where a key is used, short: "Metrics", "4 tunnels, 5 hosts".
+    public static func usedBy(_ uses: [Use]) -> String {
+        guard uses.count > 1 else { return uses.first?.name ?? "Nothing yet" }
+        func n(_ word: String, _ is: (String) -> Bool) -> String? {
+            let c = uses.filter { `is`($0.kind) }.count
+            return c == 0 ? nil : "\(c) \(c == 1 ? word : word == "identity" ? "identities" : word + "s")"
+        }
+        return [n("tunnel") { $0.hasPrefix("tunnel") }, n("host") { $0.hasPrefix("terminal") || $0 == "tunnel and terminal" },
+                n("jump host") { $0 == "jump host" }, n("identity") { $0 == "identity" }].compactMap { $0 }.joined(separator: ", ")
+    }
+
     static func expand(_ p: String) -> String { (p as NSString).expandingTildeInPath }
+
+    /// Whether ssh can use a key now, in words.
+    public enum State: Equatable, Sendable {
+        case ready, unlocked, locked, needsTouch
+        public var words: String {
+            switch self {
+            case .ready: return "Ready"
+            case .unlocked: return "Ready, unlocked"
+            case .locked: return "Locked"
+            case .needsTouch: return "Ready, needs a touch"
+            }
+        }
+    }
+
+    /// Asks only the ssh agent on this computer.
+    public static func state(of k: SSHKeyFile) -> State {
+        if k.isSecurityKey { return .needsTouch }
+        return !k.encrypted ? .ready : AgentCheck.keyIsUnlocked(k.path) ? .unlocked : .locked
+    }
+
+    public static func fingerprint(of k: SSHKeyFile) -> String? { AgentCheck.fingerprint(k.path) }
+
+    public struct CopyProblem: Error, Equatable, CustomStringConvertible { public var description: String }
+
+    /// Copies a key pair into ~/.ssh, readable only by you, and returns the
+    /// new private key's path. One that is there already stays as it is.
+    public static func copyIn(_ path: String, to dir: String = directory) throws -> String {
+        let src = path.hasSuffix(".pub") ? String(path.dropLast(4)) : path
+        let name = (src as NSString).lastPathComponent, dest = dir + "/" + name
+        let fm = FileManager.default
+        guard fm.fileExists(atPath: src), fm.fileExists(atPath: src + ".pub") else {
+            throw CopyProblem(description: "Both halves of the key are needed, side by side: \(name) and \(name).pub.")
+        }
+        if URL(fileURLWithPath: src).resolvingSymlinksInPath() == URL(fileURLWithPath: dest).resolvingSymlinksInPath() { return dest }
+        if let p = nameProblem(name, in: dir) { throw CopyProblem(description: p) }
+        guard let pub = try? String(contentsOfFile: src + ".pub", encoding: .utf8),
+              AgentKey(socket: "", publicKey: pub.split(whereSeparator: \.isNewline).first.map(String.init) ?? "").isWellFormed else {
+            throw CopyProblem(description: "\(name).pub isn't an ssh public key.")
+        }
+        do {
+            try fm.createDirectory(atPath: dir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+            // Never readable by others, not even for a moment.
+            let key = try Data(contentsOf: URL(fileURLWithPath: src))
+            guard fm.createFile(atPath: dest, contents: nil, attributes: [.posixPermissions: 0o600]) else { throw CocoaError(.fileWriteNoPermission) }
+            try key.write(to: URL(fileURLWithPath: dest))
+            try fm.copyItem(atPath: src + ".pub", toPath: dest + ".pub")
+            return dest
+        } catch { throw CopyProblem(description: "Couldn't copy the key: \(error.localizedDescription)") }
+    }
 
     /// A new key's file name: letters, digits, "_", "-" and ".", not taken.
     public static func nameProblem(_ name: String, in dir: String = directory) -> String? {
@@ -175,6 +235,20 @@ public enum SSHKeys {
         ["-q", "-t", securityKey ? "ed25519-sk" : "ed25519", "-f", dir + "/" + name, "-N", "", "-C", comment]
     }
 
+    /// The same as a command for a terminal, where ssh-keygen itself asks for
+    /// what only the person may type: a passphrase, a security key's PIN.
+    /// With `unlock`, ssh-add then asks for the passphrase once more and
+    /// gives the key to the agent.
+    public static func generateCommand(name: String, comment: String, securityKey: Bool, passphrase: Bool, unlock: Bool,
+                                       in dir: String = directory) -> String {
+        let path = shellQuote(dir + "/" + name)
+        return "ssh-keygen -t \(securityKey ? "ed25519-sk" : "ed25519") -f \(path) -C \(shellQuote(comment))"
+            + (passphrase ? "" : " -N ''") + (passphrase && unlock ? " && \(unlockCommand(path: dir + "/" + name))" : "")
+    }
+    public static func unlockCommand(path: String) -> String { "ssh-add \(shellQuote(path))" }
+    /// Adds a passphrase, or changes the one it has.
+    public static func passphraseCommand(path: String) -> String { "ssh-keygen -p -f \(shellQuote(path))" }
+
     /// The command run on a server, over one login, to add `publicKey` to
     /// ~/.ssh/authorized_keys. Keeps the keys already there, adds this one
     /// once, and fixes the permissions sshd insists on. Nil when it isn't
@@ -183,23 +257,33 @@ public enum SSHKeys {
         let k = AgentKey(socket: "", publicKey: publicKey)
         guard k.isWellFormed, !publicKey.contains("\n"), !publicKey.contains("\r") else { return nil }
         let q = shellQuote(k.publicKey)
-        return "umask 077 && mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && "
-            + "(grep -qxF \(q) ~/.ssh/authorized_keys || printf '%s\\n' \(q) >> ~/.ssh/authorized_keys) && "
-            + "chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys"
+        // Run by sh, whatever shell the account has. A last line without its
+        // newline is ended first, or the new key would spoil it.
+        return "sh -c " + shellQuote("umask 077 && mkdir -p ~/.ssh && touch ~/.ssh/authorized_keys && "
+            + "{ grep -qxF \(q) ~/.ssh/authorized_keys || { "
+            + "{ test -z \"$(tail -c 1 ~/.ssh/authorized_keys)\" || echo >> ~/.ssh/authorized_keys; } && "
+            + "printf '%s\\n' \(q) >> ~/.ssh/authorized_keys; }; } && "
+            + "chmod 700 ~/.ssh && chmod 600 ~/.ssh/authorized_keys")
     }
 }
 
 /// ~/.ssh/known_hosts, as the Known hosts mockup lists it.
 public struct KnownHostEntry: Equatable, Sendable, Identifiable {
+    /// What a line is for, besides one server's key.
+    public enum Mark: String, Sendable { case authority = "@cert-authority", revoked = "@revoked" }
+
     /// The names on the line ("db.example.net", "[pi.local]:2222"), or
-    /// "hashed" when ssh hashed them.
+    /// "hashed" when ssh hashed them and none of your servers has that name.
     public var host: String
     public var type: String
     public var fingerprint: String
     /// The line's number in the file, from 1.
     public var line: Int
+    public var mark: Mark?
 
     public var id: String { "\(line)" }
+    public var isHashed: Bool { host == Self.hashed }
+    static let hashed = "hashed"
 
     /// "SHA256:7mQ2…kP0c"
     public var shortFingerprint: String {
@@ -208,19 +292,37 @@ public struct KnownHostEntry: Equatable, Sendable, Identifiable {
         return fingerprint[...colon] + body.prefix(4) + "…" + body.suffix(4)
     }
 
-    /// `ssh-keygen -l -f known_hosts` output: "256 SHA256:… host (ED25519)".
-    public static func parse(fingerprints output: String) -> [KnownHostEntry] {
-        var out: [KnownHostEntry] = []
-        for (i, raw) in output.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-            let parts = raw.split(separator: " ")
-            guard parts.count >= 4, Int(parts[0]) != nil, parts[1].contains(":"),
-                  let last = parts.last, last.hasPrefix("("), last.hasSuffix(")") else { continue }
-            let host = parts[2..<(parts.count - 1)].joined(separator: " ")
-            out.append(KnownHostEntry(host: host.hasPrefix("|1|") ? "hashed" : host,
-                                      type: last.dropFirst().dropLast().lowercased(),
-                                      fingerprint: String(parts[1]), line: i + 1))
+    /// One line of the file: "[@mark] names type key [comment]".
+    struct Line { var number: Int, mark: Mark?, names: String, type: String, key: String }
+    static func lines(of file: String) -> [Line] {
+        file.split(separator: "\n", omittingEmptySubsequences: false).enumerated().compactMap { i, raw in
+            var f = raw.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\r" }).map(String.init)
+            guard let first = f.first, !first.hasPrefix("#") else { return nil }
+            var mark: Mark?
+            if first.hasPrefix("@") {
+                guard let m = Mark(rawValue: first) else { return nil }
+                mark = m
+                f.removeFirst()
+            }
+            guard f.count >= 3 else { return nil }
+            return Line(number: i + 1, mark: mark, names: f[0], type: f[1], key: f[2])
         }
-        return out
+    }
+
+    /// The entries of `file`, with what `ssh-keygen -l` said of their keys:
+    /// "256 SHA256:… 12 (ED25519)", where 12 is the line. (Asked for the file
+    /// itself, it leaves out lines and shows a line's comment as its server.)
+    static func parse(_ file: String, fingerprints output: String) -> [KnownHostEntry] {
+        var prints: [Int: (String, String)] = [:]
+        for raw in output.split(separator: "\n") {
+            let p = raw.split(separator: " ")
+            guard p.count == 4, let n = Int(p[2]), p[3].hasPrefix("("), p[3].hasSuffix(")") else { continue }
+            prints[n] = (String(p[1]), p[3].dropFirst().dropLast().lowercased())
+        }
+        return lines(of: file).compactMap { l in
+            guard let (print, type) = prints[l.number] else { return nil }
+            return KnownHostEntry(host: l.names.hasPrefix("|1|") ? hashed : l.names, type: type, fingerprint: print, line: l.number, mark: l.mark)
+        }
     }
 
     /// Whether this line is for `host` on `port`.
@@ -228,20 +330,66 @@ public struct KnownHostEntry: Equatable, Sendable, Identifiable {
         let name = HostKeys.knownHostsName(host: h, port: port).lowercased()
         return host.lowercased().split(separator: ",").contains { $0 == name }
     }
+
+    /// `ssh-keygen -R` takes out a server's own keys by name. It leaves
+    /// marked lines and patterns alone.
+    public var canForget: Bool { mark == nil && !isHashed && !host.contains(where: { "*?!".contains($0) }) }
+}
+
+/// A server's lines together: ssh keeps one for each type of key it has.
+public struct KnownServer: Equatable, Sendable, Identifiable {
+    /// Its keys, the one ssh prefers first.
+    public var keys: [KnownHostEntry]
+    public var id: String { keys[0].isHashed ? "line \(keys[0].line)" : (keys[0].mark?.rawValue ?? "") + keys[0].host }
+
+    /// In the order of the file. A scrambled name stands alone: it can't be
+    /// told which others are the same server.
+    public static func group(_ all: [KnownHostEntry]) -> [KnownServer] {
+        var out: [KnownServer] = [], at: [String: Int] = [:]
+        for e in all {
+            let s = KnownServer(keys: [e])
+            if let i = at[s.id] { out[i].keys.append(e) } else { at[s.id] = out.count; out.append(s) }
+        }
+        let order = ["ed25519": 0, "ecdsa": 1, "rsa": 2]
+        return out.map { s in KnownServer(keys: s.keys.sorted { (order[$0.type] ?? 9, $0.line) < (order[$1.type] ?? 9, $1.line) }) }
+    }
 }
 
 extension HostKeys {
-    /// Every line of known_hosts with its fingerprint (by `ssh-keygen -l`).
-    public static func entries(file: String = knownHostsPath) -> [KnownHostEntry] {
-        guard FileManager.default.fileExists(atPath: file),
-              let out = Spawn.run("/usr/bin/ssh-keygen", ["-l", "-f", file]) else { return [] }
-        return KnownHostEntry.parse(fingerprints: out.stdout)
+    /// Every line of known_hosts with its fingerprint. ssh may have hashed
+    /// the names; `servers`, those Tunnels knows, get theirs back.
+    public static func entries(file: String = knownHostsPath, servers: [ServerKey] = []) -> [KnownHostEntry] {
+        guard let text = try? String(contentsOfFile: file, encoding: .utf8) else { return [] }
+        let lines = KnownHostEntry.lines(of: text)
+        let keys = lines.map { "\($0.type) \($0.key) \($0.number)" }.joined(separator: "\n")
+        guard !lines.isEmpty, let out = run("/usr/bin/ssh-keygen", ["-l", "-E", "sha256", "-f", "-"], input: keys + "\n") else { return [] }
+        var all = KnownHostEntry.parse(text, fingerprints: out)
+        guard all.contains(where: \.isHashed) else { return all }
+        for s in Set(servers) {
+            let name = knownHostsName(host: s.host, port: s.port)
+            guard let found = run("/usr/bin/ssh-keygen", ["-F", name, "-f", file]) else { continue }
+            // "# Host db found: line 6"
+            let at = Set(found.split(separator: "\n").filter { $0.hasPrefix("# Host ") }
+                .compactMap { $0.components(separatedBy: "found: line ").last?.split(separator: " ").first.flatMap { Int($0) } })
+            for i in all.indices where all[i].isHashed && at.contains(all[i].line) { all[i].host = name }
+        }
+        return all
     }
 
     /// Forgets a server's keys (`ssh-keygen -R`), so the next connection
     /// asks to check its identity again. ssh-keygen keeps a .old copy.
     @discardableResult
     public static func forget(host: String, port: Int, file: String = knownHostsPath) -> Bool {
-        Spawn.run("/usr/bin/ssh-keygen", ["-R", knownHostsName(host: host, port: port), "-f", file])?.status == 0
+        forget(name: knownHostsName(host: host, port: port), file: file)
+    }
+
+    /// Forgets the server of a line, under each name it has there.
+    @discardableResult
+    public static func forget(_ e: KnownHostEntry, file: String = knownHostsPath) -> Bool {
+        e.canForget && e.host.split(separator: ",").map { forget(name: String($0), file: file) }.allSatisfy { $0 }
+    }
+
+    private static func forget(name: String, file: String) -> Bool {
+        Spawn.run("/usr/bin/ssh-keygen", ["-R", name, "-f", file])?.status == 0
     }
 }

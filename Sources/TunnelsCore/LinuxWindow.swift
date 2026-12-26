@@ -50,5 +50,56 @@ public enum LinuxWindow {
         guard let folder = themeFolders(home).first(where: { FileManager.default.fileExists(atPath: $0) }) else { return nil }
         return try? String(contentsOfFile: folder + "/colors.toml", encoding: .utf8)
     }
+
+    // MARK: The app's icon on Omarchy
+
+    public static let appID = "io.github.k4but0s4n.Tunnels"
+
+    /// The bar's mark (TunnelsIcon.qml: a tunnel arch in a hill) in one colour.
+    public static func markSVG(color: String) -> String {
+        """
+        <svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 24 24" fill="none" stroke="\(color)" stroke-width="2">
+        <path d="M3 21V11A9 9 0 0 1 21 11V21M8 21V13A4 4 0 0 1 16 13V21M1 21H23"/>
+        </svg>
+
+        """
+    }
+
+    /// Makes the window's icon, in the title bar and the app list, the bar's
+    /// mark in the theme's foreground. The icon's name has the colour in it,
+    /// so that nothing keeps showing the last theme's from its cache. Only the
+    /// person's own folder is written: a package's desktop entry is copied
+    /// there, marked as ours and hidden once the package is gone.
+    public static func themeIcon(color: String, dataHome: String,
+                                 dataDirs: [String] = ["/usr/local/share", "/usr/share"]) {
+        guard color.count == 7, color.first == "#", color.dropFirst().allSatisfy(\.isHexDigit) else { return }
+        let fm = FileManager.default
+        let entry = "\(dataHome)/applications/\(appID).desktop", mine = "X-Tunnels-Copy=true"
+        var text = try? String(contentsOfFile: entry, encoding: .utf8)
+        let before = text
+        if text == nil || text?.contains(mine) == true {
+            let system = dataDirs.lazy.compactMap { try? String(contentsOfFile: "\($0)/applications/\(appID).desktop", encoding: .utf8) }.first
+            text = system.map { $0.replacingOccurrences(of: "[Desktop Entry]\n", with: "[Desktop Entry]\n\(mine)\nTryExec=tunnels-app\n") }
+        }
+        guard let text else { return }
+
+        let name = "\(appID)-theme-\(color.dropFirst().lowercased())"
+        let icons = "\(dataHome)/icons/hicolor", folder = "\(icons)/scalable/apps"
+        try? fm.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        if !fm.fileExists(atPath: "\(folder)/\(name).svg") {
+            guard (try? markSVG(color: color).write(toFile: "\(folder)/\(name).svg", atomically: true, encoding: .utf8)) != nil else { return }
+            for old in (try? fm.contentsOfDirectory(atPath: folder)) ?? [] where old.hasPrefix("\(appID)-theme-") && old != "\(name).svg" {
+                try? fm.removeItem(atPath: "\(folder)/\(old)")
+            }
+            // An icon cache is read again once the theme's folder is newer.
+            try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: icons)
+        }
+
+        let themed = text.split(separator: "\n", omittingEmptySubsequences: false)
+            .map { $0.hasPrefix("Icon=") ? "Icon=\(name)" : String($0) }.joined(separator: "\n")
+        guard themed != before else { return }
+        try? fm.createDirectory(atPath: "\(dataHome)/applications", withIntermediateDirectories: true)
+        try? themed.write(toFile: entry, atomically: true, encoding: .utf8)
+    }
 }
 #endif

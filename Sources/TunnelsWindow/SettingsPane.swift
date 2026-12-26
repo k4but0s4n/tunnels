@@ -3,17 +3,18 @@ import Foundation
 import TunnelsCore
 
 enum SettingsTab: String, CaseIterable {
-    case general, appearance, shortcuts, about
+    case general, appearance, shortcuts, agents, about
 
-    var title: String { self == .about ? "About and updates" : rawValue.capitalized }
-    var glyph: Glyph { switch self { case .general: return .gear; case .appearance: return .brush; case .shortcuts: return .keyboard; case .about: return .info } }
+    var title: String { self == .about ? "About and updates" : self == .agents ? "AI agents" : rawValue.capitalized }
+    var glyph: Glyph { switch self { case .general: return .gear; case .appearance: return .brush; case .shortcuts: return .keyboard; case .agents: return .agent; case .about: return .info } }
     /// The settings there, for the search.
     var items: [String] {
         switch self {
         case .general: return ["Start your tunnels when you log in", "Open the window too", "Notifications: a tunnel stopped", "Notifications: a tunnel is back", "Notifications: a long command ended", "Notifications: a program needs you",
-                               "Servers from ~/.ssh/config", "Import and export tunnels"]
+                               "Servers from ~/.ssh/config", "Import and export tunnels", "Keep this computer awake while sharing"]
         case .appearance: return ["Look: match the desktop, light or dark"] + (OmarchyTheme.current() == nil ? [] : ["Colours: follow Omarchy's theme"]) + ["Icon in the top bar", "Terminal theme", "Font and size", "Keep sessions with tmux or zellij"]
-        case .shortcuts: return ["Keyboard shortcuts"]
+        case .shortcuts: return ["Keyboard shortcuts", "Shortcuts from any app"]
+        case .agents: return ["Connect Claude Code, Cursor or VS Code", "Always allowed", "What an agent can do"]
         case .about: return ["Version", "Look for new versions", "What's new", "Documentation", "Report a problem", "Diagnostics for a bug report"]
         }
     }
@@ -23,7 +24,7 @@ final class SettingsPane: Pane {
     private var tab: SettingsTab { if case .settings(let t) = MainWindow.shared.page { return t }; return .general }
     private var atLogin: Bool?
 
-    override func content() -> String { "\(tab) \(Preferences.load()) \(WindowSettings.shared) \(Service.shared.update ?? "") \(String(describing: atLogin)) \(Service.shared.running)" }
+    override func content() -> String { "\(tab) \(Preferences.load()) \(WindowSettings.shared) \(Service.shared.update ?? "") \(String(describing: atLogin)) \(Service.shared.running) \(tab == .agents ? "\(Agents.shared.state.allowed.sorted { $0.key < $1.key })" : "")" }
 
     override func build() {
         let narrow = MainWindow.shared.room != .wide
@@ -32,6 +33,7 @@ final class SettingsPane: Pane {
         case .general: rows = general()
         case .appearance: rows = appearance()
         case .shortcuts: rows = shortcutCards()
+        case .agents: rows = agentSettings()
         case .about: rows = about()
         }
         let col = vbox(10, list: rows)
@@ -39,7 +41,7 @@ final class SettingsPane: Pane {
         // In a small window the pages are beside the title, not in a sidebar.
         let tabs = SettingsTab.allCases
         let bar = MainWindow.shared.bar(narrow ? "Settings" : tab.title, back: MainWindow.shared.sideHidden ? { MainWindow.shared.show(.tunnels) } : nil, find: false)
-        fill(root, [bar, MainWindow.shared.sideHidden ? pad(segments(["General", "Look", "Keys", "About"], at: tabs.firstIndex(of: tab)!) { MainWindow.shared.show(.settings(tabs[$0])) }, 0, 16, 10, 16) : nil, keptScroll(page)])
+        fill(root, [bar, MainWindow.shared.sideHidden ? pad(segments(["General", "Look", "Keys", "AI", "About"], at: tabs.firstIndex(of: tab)!) { MainWindow.shared.show(.settings(tabs[$0])) }, 0, 16, 10, 16) : nil, keptScroll(page)])
     }
 
     // MARK: General
@@ -69,6 +71,8 @@ final class SettingsPane: Pane {
                            toggle(s.notifyCommands, "A long command ended") { WindowSettings.shared.notifyCommands = $0 }),
                       line("A program needs you", "Such as a coding agent waiting for an answer", toggle(s.notifyNeedsYou, "A program needs you") { WindowSettings.shared.notifyNeedsYou = $0 })]),
                 para("A notification from a session shows the host's name and the time only. Never the command, its output, or words the server sent.", "dim s"),
+                heading("Sharing"),
+                card([line("Keep this computer awake", "While a port is shared. The lid and Suspend still work.", toggle(p.keepAwakeWhileSharing, "Keep this computer awake while sharing") { on in changePreferences { $0.keepAwakeWhileSharing = on } })]),
                 heading("Your tunnels"),
                 card([line("Servers from ~/.ssh/config", "", button("Add…") { showWelcome() }),
                       line("Tunnel list", "Holds key paths, never keys", button("Import…") { importTunnels() }, button("Export…") { exportTunnels() })])]

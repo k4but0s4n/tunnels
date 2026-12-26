@@ -15,6 +15,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
     tunnels-app            opens the window
     tunnels-app NAME       opens the window on that tunnel
     tunnels-app --settings opens Settings
+    tunnels-app --find     opens Connect or find
+    tunnels-app --quick-share
     """)
     exit(0)
 }
@@ -24,7 +26,7 @@ gtk_window_set_default_icon_name("io.github.k4but0s4n.Tunnels")
 g_set_prgname("io.github.k4but0s4n.Tunnels")
 g_set_application_name("Tunnels")
 
-let gtkApp = UnsafeMutableRawPointer(adw_application_new("io.github.k4but0s4n.Tunnels", G_APPLICATION_HANDLES_COMMAND_LINE)!)
+let gtkApp = UnsafeMutableRawPointer(adw_application_new("io.github.k4but0s4n.Tunnels", GApplicationFlags(rawValue: G_APPLICATION_HANDLES_COMMAND_LINE.rawValue | G_APPLICATION_HANDLES_OPEN.rawValue))!)
 let theApp = gtkApp.assumingMemoryBound(to: GApplication.self)
 
 /// A second start only shows the window that is there, at what was asked.
@@ -38,6 +40,17 @@ let commandLine: @convention(c) (gpointer?, UnsafeMutablePointer<GApplicationCom
     return 0
 }
 g_signal_connect_data(gtkApp, "command-line", unsafeBitCast(commandLine, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+
+/// A `tunnels://` link reaches a running window over D-Bus, as files would.
+let openLinks: @convention(c) (gpointer?, UnsafeMutablePointer<OpaquePointer?>?, gint, UnsafePointer<CChar>?, gpointer?) -> Void = { _, files, n, _, _ in
+    guard let files else { return }
+    for i in 0..<Int(n) {
+        guard let file = files[i], let uri = g_file_get_uri(file) else { continue }
+        openApp(String(cString: uri))
+        g_free(uri)
+    }
+}
+g_signal_connect_data(gtkApp, "open", unsafeBitCast(openLinks, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
 
 /// The desktop opens it over D-Bus, as `gtk-launch` and a notification do.
 let activate: @convention(c) (gpointer?, gpointer?) -> Void = { _, _ in openApp(nil) }
@@ -54,13 +67,34 @@ func openApp(_ what: String?) {
         w.build(gtkApp.assumingMemoryBound(to: GtkApplication.self))
     } else { w.present() }
     guard let what, !what.isEmpty else { return }
+    if what.lowercased().hasPrefix("tunnels:") { return follow(what) }
     if what == "--settings" { return w.show(.settings(.general)) }
     if what.hasPrefix("session:"), let id = UUID(uuidString: String(what.dropFirst(8))) { return Sessions.shared.reveal(id) }
+    // For a shortcut: what the desktop runs when its keys are pressed.
+    if what == "--find" || what == "--quick-share" {
+        func open(_ tries: Int) {
+            // Right after a start, the service's list isn't here yet.
+            if !Service.shared.running, tries > 0 { return after(0.3) { open(tries - 1) } }
+            guard w.dialogs.isEmpty else { return }
+            if what == "--find" { Finder.open() } else { quickShare() }
+        }
+        return open(6)
+    }
+    if what == "connect:show" { return w.show(.connect) }
+    if what == "connect:asks" {
+        w.show(.connect)
+        return Receive.shared.answer()
+    }
+    if what.hasPrefix("agent:") {
+        func ask(_ tries: Int) {
+            if Agents.shared.state.waiting.isEmpty, tries > 0 { after(0.3) { ask(tries - 1) } } else { Agents.shared.open(String(what.dropFirst(6))) }
+        }
+        return ask(6)
+    }
     func find(_ tries: Int) {
         let s = Service.shared
         if let t = s.list.first(where: { $0.id.uuidString == what || $0.name.lowercased() == what.lowercased() }) {
-            w.show(.tunnels)
-            TunnelsPage.current?.pick(t.id)
+            showTunnel(t.id)
         } else if tries > 0 { after(0.3) { find(tries - 1) } } else { w.toast("No tunnel is called “\(what)”.") }
     }
     find(6)

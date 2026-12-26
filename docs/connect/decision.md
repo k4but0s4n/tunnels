@@ -29,7 +29,8 @@ Tunnels supports can be a connector if it can reach the Mac: a virtual machine,
 a home server or a cloud server. It can offer any TCP service. Omarchy is the
 first acceptance test and the example on this page; nothing in the code may
 depend on it or on `10.0.2.2`. In the first version the Mac receives and Linux
-connects. A Mac as connector and Linux as receiver are not included.
+connects. Version 4 adds the other ways round: see
+[Connect between any two computers](any-two-computers.md).
 
 ## How it fits together
 

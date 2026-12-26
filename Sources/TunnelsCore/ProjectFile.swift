@@ -284,6 +284,29 @@ public struct ProjectFile: Equatable, Sendable {
         }
     }
 
+    /// How one of its tunnels compares with the list.
+    public enum Standing: Equatable, Sendable { case new, changed, same }
+
+    /// `old`: the file as the person approved it before. A variable or a key
+    /// path that is different since then is a change too.
+    public func standing(_ e: Entry, saved: [Tunnel], old: ProjectFile?) -> Standing {
+        guard let t = saved.first(where: { $0.project == directory && $0.name == e.name }) else { return .new }
+        guard describes(t) else { return .changed }
+        guard let before = old?.entries.first(where: { $0.name == e.name }) else { return .same }
+        return before.env == e.env && before.key == e.key ? .same : .changed
+    }
+
+    /// Tunnels in the list that came from this file and are no longer in it.
+    public func dropped(from saved: [Tunnel]) -> [Tunnel] {
+        saved.filter { t in t.project == directory && !entries.contains { $0.name == t.name } }
+    }
+
+    /// "DATABASE_URL=…", each on one line, and whether it changes how common
+    /// programs run.
+    public var variables: [(line: String, changesPrograms: Bool)] {
+        environment.sorted { $0.key < $1.key }.map { (SafeText.line("\($0.key)=\($0.value)"), Self.changesPrograms($0.key)) }
+    }
+
     /// The variables `tunnels run` sets.
     public var environment: [String: String] {
         entries.reduce(into: [:]) { $0.merge($1.env) { a, _ in a } }

@@ -17,8 +17,8 @@ final class MainNav: ObservableObject {
         case terminal
         /// The session picked in the sidebar (`TerminalModel.selected`).
         case session
-        /// Computers that connect to this Mac.
-        case incoming
+        /// Computers used from here, and those that use this Mac.
+        case connect
         case shares, keys, snippets, servers
         case settings(SettingsPage)
     }
@@ -101,7 +101,7 @@ struct MainWindow: View {
         case .terminal: TerminalStartPage()
         case .session:
             if let tab = terminal.current, let l = terminal.layout(with: tab) { LayoutPage(layout: l).id(l.id) } else { TerminalStartPage() }
-        case .incoming: IncomingPage()
+        case .connect: ConnectPage()
         case .shares: SharesPage()
         case .keys: KeychainPage()
         case .snippets: SnippetsPage()
@@ -179,6 +179,7 @@ private struct Sidebar: View {
     @ObservedObject private var nav = MainNav.shared
     @ObservedObject private var terminal = TerminalModel.shared
     @ObservedObject private var incoming = IncomingModel.shared
+    @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var updates = Updates.shared
 
     var body: some View {
@@ -199,7 +200,7 @@ private struct Sidebar: View {
                     if !terminal.tabs.isEmpty {
                         SessionList().padding(.leading, 14)
                     }
-                    row(.ports, "Incoming", incomingHint, .incoming)
+                    row(.laptop, "Connect", connectHint, .connect)
                     row(.share, "Shared links", live == 0 ? "" : "\(live) live", .shares)
                     Text("Library").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
                         .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
@@ -222,9 +223,10 @@ private struct Sidebar: View {
     }
 
     /// "2 of 3", "On", or "" when it is off.
-    private var incomingHint: String {
+    private var connectHint: String {
         let n = incoming.now
-        if !n.on { return "" }
+        if outgoing.macs.contains(where: { $0.state == "failed" }) { return "Stopped" }
+        if !n.on { return outgoing.macs.contains { $0.state == "up" } ? "On" : "" }
         if case .failed = n.receiver { return "Stopped" }
         return n.countLine.isEmpty ? "On" : n.countLine
     }

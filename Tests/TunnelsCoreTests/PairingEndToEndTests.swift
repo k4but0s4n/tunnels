@@ -75,7 +75,7 @@ final class PairingEndToEndTests: XCTestCase {
         init(_ i: Invitation, in dir: URL, name: String = "omarchy", services: [ConnectService] = [.ssh]) {
             Thread {
                 let r = Result { try Pairing(directory: dir, builder: SSHCommandBuilder(appleKeychain: false))
-                    .pair(with: i, name: name, services: services) { f in self.lock.withLock { self._fingerprint = f } } }
+                    .pair(with: i, name: name, services: services, mayLogIn: { _ in nil }) { f in self.lock.withLock { self._fingerprint = f } } }
                 self.lock.withLock { self._result = r }
             }.start()
         }
@@ -84,7 +84,7 @@ final class PairingEndToEndTests: XCTestCase {
     func pair(name: String = "omarchy", port local: Int = 2223) throws -> ConnectFile.PairedMac {
         let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, name: name)
         waitUntil(10, "the question") { incoming.snapshot.asking != nil }
-        try incoming.approve(incoming.snapshot.asking!.id, ports: [local])
+        try incoming.approve(incoming.snapshot.asking!, ports: [local])
         waitUntil(10, "paired") { a.result != nil }
         waitUntil(5, "saved") { incoming.snapshot.asking == nil }
         return try XCTUnwrap(a.result).get()
@@ -125,7 +125,7 @@ final class PairingEndToEndTests: XCTestCase {
         XCTAssertEqual(asking.services, services)
         XCTAssertNil(incoming.snapshot.invitedUntil)
         XCTAssertEqual(incoming.snapshot.computers, [], "it was let in before the answer")
-        try incoming.approve(asking.id, name: "My VM", ports: [2223, 0])
+        try incoming.approve(asking, name: "My VM", ports: [2223, 0])
         waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
         let paired = try XCTUnwrap(a.result).get()
         XCTAssertEqual(paired.name, "My Mac")
@@ -178,7 +178,7 @@ final class PairingEndToEndTests: XCTestCase {
             ConnectService(name: "SSH", host: "127.0.0.1", port: service.port), ConnectService(name: "Other", host: "127.0.0.1", port: other.port),
             ConnectService(name: "Nothing", host: "127.0.0.1", port: 1)])
         waitUntil(10, "the question") { incoming.snapshot.asking != nil }
-        try incoming.approve(incoming.snapshot.asking!.id, ports: [ports[0], 0, ports[1]])
+        try incoming.approve(incoming.snapshot.asking!, ports: [ports[0], 0, ports[1]])
         waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
         let c = incoming.snapshot.computers[0], t = try connector(try XCTUnwrap(a.paired))
         XCTAssertEqual(t.forwards.map(\.listenPort), ports)
@@ -245,7 +245,7 @@ final class PairingEndToEndTests: XCTestCase {
         try on()
         let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [one])
         waitUntil(10, "the question") { incoming.snapshot.asking != nil }
-        try incoming.approve(incoming.snapshot.asking!.id, ports: [ports[0]])
+        try incoming.approve(incoming.snapshot.asking!, ports: [ports[0]])
         waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
         let c = incoming.snapshot.computers[0].id, m = try XCTUnwrap(a.paired).id
         var d = Daemon(linux, supervisor())
@@ -259,7 +259,7 @@ final class PairingEndToEndTests: XCTestCase {
         XCTAssertNil(EchoService.ask(ports[0], "x"))
 
         // Offered later: nothing opens until the owner says so.
-        try Pairing(directory: linux).offer([one, two], to: m)
+        try Pairing(directory: linux).offer([two], to: m)
         d.connector.reload()
         waitUntil(10, "the offer") { incoming.snapshot.waiting(incoming.snapshot.computers[0]) == [two] }
         waitUntil(10, "waiting") { d.status()?.services.map(\.macPort) == [ports[1], 0] }
@@ -279,7 +279,7 @@ final class PairingEndToEndTests: XCTestCase {
         XCTAssertNil(EchoService.ask(ports[2], "x"))
         waitUntil(10, "told") { d.status()?.services.map(\.macPort) == [ports[1], 0] }
         XCTAssertEqual(incoming.snapshot.waiting(incoming.snapshot.computers[0]), [], "asked again after a no")
-        try Pairing(directory: linux).offer([two], to: m)
+        try Pairing(directory: linux).offer(dropping: ["ssh"], to: m)
         d.connector.reload()
         waitUntil(10, "withdrawn") { EchoService.ask(ports[1], "x") == nil && !incoming.snapshot.connected.isEmpty }
 
@@ -340,7 +340,7 @@ final class PairingEndToEndTests: XCTestCase {
         let dir = linux!
         var said: Error?
         Thread {
-            do { _ = try Pairing(directory: dir, builder: SSHCommandBuilder(appleKeychain: false)).pair(with: i, name: "a", services: [.ssh], cancel: c) { _ in waiting.fulfill() } } catch { said = error }
+            do { _ = try Pairing(directory: dir, builder: SSHCommandBuilder(appleKeychain: false)).pair(with: i, name: "a", services: [.ssh], cancel: c, mayLogIn: { _ in nil }) { _ in waiting.fulfill() } } catch { said = error }
             over.fulfill()
         }.start()
         wait(for: [waiting], timeout: 10)
@@ -348,7 +348,7 @@ final class PairingEndToEndTests: XCTestCase {
         wait(for: [over], timeout: 5)
         XCTAssertEqual(said as? Pairing.Problem, .interrupted)
         XCTAssertFalse(files(linux).contains { $0.contains(".key") })
-        XCTAssertThrowsError(try Pairing(directory: linux).pair(with: i, name: "a", services: [.ssh], cancel: c) { _ in XCTFail("went on") })
+        XCTAssertThrowsError(try Pairing(directory: linux).pair(with: i, name: "a", services: [.ssh], cancel: c, mayLogIn: { _ in nil }) { _ in XCTFail("went on") })
         XCTAssertFalse(files(linux).contains { $0.contains(".key") })
     }
 
@@ -390,7 +390,7 @@ final class PairingEndToEndTests: XCTestCase {
         // Both sides are this computer here: the port that nobody answers on
         // must not be the one the receiver opens.
         let ports = IncomingPorts.suggest(for: [one, gone], taken: incoming.snapshot.takenPorts.union([gone.port]))
-        try incoming.approve(incoming.snapshot.asking!.id, ports: ports)
+        try incoming.approve(incoming.snapshot.asking!, ports: ports)
         waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
         let d = Daemon(linux, supervisor())
         defer { d.sup.shutdown() }
@@ -419,7 +419,7 @@ final class PairingEndToEndTests: XCTestCase {
         let second = Attempt(used, in: linux.appendingPathComponent("b"))
         waitUntil(10, "refused") { second.result != nil }
         XCTAssertEqual(second.problem, .invitationClosed)
-        try incoming.refuse(incoming.snapshot.asking!.id)
+        try incoming.refuse(incoming.snapshot.asking!)
         waitUntil(10, "refused by the owner") { first.result != nil }
         XCTAssertEqual(first.problem, .refusedByOwner)
 
@@ -501,12 +501,12 @@ final class PairingEndToEndTests: XCTestCase {
         try on()
         let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux)
         waitUntil(10, "the question") { incoming.snapshot.asking != nil }
-        let id = incoming.snapshot.asking!.id
+        let asked = incoming.snapshot.asking!
         try incoming.turnOff()
         waitUntil(10, "interrupted") { a.result != nil }
         XCTAssertNotNil(a.problem)
         XCTAssertNil(incoming.snapshot.asking)
-        XCTAssertThrowsError(try incoming.approve(id, ports: [2223]))
+        XCTAssertThrowsError(try incoming.approve(asked, ports: [2223]))
         XCTAssertEqual(incoming.snapshot.computers, [])
     }
 
@@ -516,7 +516,7 @@ final class PairingEndToEndTests: XCTestCase {
         let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux)
         waitUntil(10, "the question") { incoming.snapshot.asking != nil }
         try FileManager.default.createDirectory(at: linux.appendingPathComponent("connect.json"), withIntermediateDirectories: true)
-        try incoming.approve(incoming.snapshot.asking!.id, ports: [2223])
+        try incoming.approve(incoming.snapshot.asking!, ports: [2223])
         waitUntil(10, "it gave up") { a.result != nil && incoming.snapshot.asking == nil }
         XCTAssertNil(a.paired)
         XCTAssertEqual(incoming.snapshot.computers, [])
@@ -528,14 +528,46 @@ final class PairingEndToEndTests: XCTestCase {
         _ = try pair(port: 2223)
         let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux.appendingPathComponent("b"))
         waitUntil(10, "the question") { incoming.snapshot.asking != nil }
-        let id = incoming.snapshot.asking!.id
-        XCTAssertThrowsError(try incoming.approve(id + 1, ports: [2224]))
-        for ports in [[], [2223], [port], [22], [70000], [2224, 2225]] { XCTAssertThrowsError(try incoming.approve(id, ports: ports), "\(ports)") }
-        XCTAssertThrowsError(try incoming.approve(id, name: "a\u{202E}b", ports: [2224]))
-        try incoming.approve(id, ports: [2224])
-        XCTAssertThrowsError(try incoming.approve(id, ports: [2224]), "twice")
+        let asked = incoming.snapshot.asking!
+        // The number may be the same after a restart. The key is not.
+        let other = PairingRequest(id: asked.id, key: ConnectTests.key(9), fingerprint: asked.fingerprint, name: asked.name, system: asked.system, services: asked.services)
+        XCTAssertThrowsError(try incoming.approve(other, ports: [2224])) { XCTAssertEqual($0 as? Incoming.Problem, .noSuchRequest) }
+        XCTAssertThrowsError(try incoming.refuse(other))
+        for ports in [[], [2223], [port], [22], [70000], [2224, 2225]] { XCTAssertThrowsError(try incoming.approve(asked, ports: ports), "\(ports)") }
+        XCTAssertThrowsError(try incoming.approve(asked, name: "a\u{202E}b", ports: [2224]))
+        try incoming.approve(asked, ports: [2224])
+        XCTAssertThrowsError(try incoming.approve(asked, ports: [2224]), "twice")
         waitUntil(10, "paired") { a.paired != nil && incoming.snapshot.computers.count == 2 }
         XCTAssertNotEqual(incoming.snapshot.computers[0].key, incoming.snapshot.computers[1].key)
+    }
+
+    /// While this computer waits for the other owner, its own owner lets a
+    /// third one in, on the port that is being offered.
+    func testAPortThatStartsToLeadElsewhereIsNotOffered() throws {
+        try on()
+        let web = ConnectService(name: "Web", host: "127.0.0.1", port: 3000)
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [web])
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        let store = ConnectStore(url: linux.appendingPathComponent("connect.json"))
+        try store.change { f in
+            f.incoming.computers = [.init(id: UUID(), name: "zed", key: ConnectTests.key(9), fingerprint: "SHA256:x", system: "linux",
+                                          pairedAt: Date(timeIntervalSince1970: 1), services: [.init(service: .ssh, localPort: 3000)])]
+        }
+        try incoming.approve(incoming.snapshot.asking!, ports: [2223])
+        waitUntil(10, "it gave up") { a.result != nil && incoming.snapshot.asking == nil }
+        XCTAssertEqual(a.problem, .leads(port: 3000, to: "zed"))
+        XCTAssertEqual(try store.load().macs, [])
+        XCTAssertEqual(incoming.snapshot.computers, [])
+    }
+
+    func testTheLoginLimitHoldsForPairing() throws {
+        try on()
+        let i = try incoming.invite(host: "127.0.0.1")
+        XCTAssertThrowsError(try Pairing(directory: linux).pair(with: i, name: "a", services: [.ssh], mayLogIn: { _ in "wait" }) { _ in XCTFail("went on") }) {
+            XCTAssertEqual($0 as? Pairing.Problem, .notNow("wait"))
+        }
+        XCTAssertNotNil(incoming.snapshot.invitedUntil, "nobody logged in")
+        XCTAssertFalse(files(linux).contains { $0.contains(".key") })
     }
 
     func testANewIdentityLocksEveryoneOut() throws {
