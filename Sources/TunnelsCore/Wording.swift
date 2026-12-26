@@ -280,7 +280,7 @@ public enum Wording {
 
     /// The key `message` says is locked: the tunnel's, or a jump host's.
     public static func lockedKey(of t: Tunnel, said message: String) -> String? {
-        ([t.keyPath] + t.jumpChain.map(\.keyPath)).first { !$0.isEmpty && message == keyNeedsAgent($0) }
+        ([t.keyPath] + t.jumpChain.map(\.keyPath)).first { !$0.isEmpty && message.hasSuffix(keyNeedsAgent($0)) }
     }
 
     public static func keyNeedsAgent(_ path: String) -> String {

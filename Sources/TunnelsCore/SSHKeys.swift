@@ -184,6 +184,10 @@ public enum SSHKeys {
         return !k.encrypted ? .ready : AgentCheck.keyIsUnlocked(k.path) ? .unlocked : .locked
     }
 
+    /// Whether the ssh agent holds the key at `path` now (on a Mac, after
+    /// loading what the Keychain has saved). Never prompts.
+    public static func isUnlocked(_ path: String) -> Bool { AgentCheck.keyIsUnlocked(path) }
+
     public static func fingerprint(of k: SSHKeyFile) -> String? { AgentCheck.fingerprint(k.path) }
 
     public struct CopyProblem: Error, Equatable, CustomStringConvertible { public var description: String }

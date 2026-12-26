@@ -172,3 +172,15 @@ final class RunningAgentTests: XCTestCase {
     }
 }
 #endif
+
+final class LockedKeyTests: XCTestCase {
+    /// A jump host's locked key is reported behind the host's name, and is
+    /// still the key to unlock.
+    func testNamesTheLockedKeyOfTheTunnelAndOfAJumpHost() {
+        var t = Tunnel(name: "web", host: "web.example.com", port: 22, user: "me", keyPath: "/k/one", forwards: [])
+        XCTAssertEqual(Wording.lockedKey(of: t, said: Wording.keyNeedsAgent("/k/one")), "/k/one")
+        XCTAssertNil(Wording.lockedKey(of: t, said: "Connection refused"))
+        t.jump = JumpHost(host: "gate", user: "me", keyPath: "/k/two")
+        XCTAssertEqual(Wording.lockedKey(of: t, said: "Jump host gate: " + Wording.keyNeedsAgent("/k/two")), "/k/two")
+    }
+}

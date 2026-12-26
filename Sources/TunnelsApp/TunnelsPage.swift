@@ -533,6 +533,11 @@ struct FailureFix: View {
                     model.show(.trust(TrustTarget(kind: kind, host: tunnel.host, port: tunnel.port, tunnelID: tunnel.id)))
                 }
                 .buttonStyle(.pill(.danger, 28))
+            } else if model.lockedKey(tunnel.id) != nil {
+                Button("Unlock key…") { model.unlockKey(for: tunnel.id) }
+                    .buttonStyle(.pill(.danger, 28))
+                    .help("Opens Terminal: you type the passphrase there, never in Tunnels. The tunnel starts once the key is unlocked.")
+                Button("Try again") { model.reconnect(tunnel.id) }
             } else {
                 Button(model.keyRefused(tunnel.id) ? "Choose a key" : "Edit tunnel") { model.show(.editor(EditorTarget(id: tunnel.id))) }
                     .buttonStyle(.pill(.danger, 28))

@@ -232,6 +232,10 @@ enum PassphraseTerminal {
         run("ssh-add --apple-use-keychain \(shellQuote(k.path))")
     }
 
+    static func unlock(_ path: String) {
+        run(Wording.keyUnlockCommand(path))
+    }
+
     static func addPassphrase(_ k: SSHKeyFile) {
         run("ssh-keygen -p -f \(shellQuote(k.path)) && ssh-add --apple-use-keychain \(shellQuote(k.path))")
     }

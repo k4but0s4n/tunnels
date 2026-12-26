@@ -388,6 +388,30 @@ final class AppModel: ObservableObject {
     func pause(_ id: UUID) { manager.setPaused(id, true) }
     func resume(_ id: UUID) { manager.setPaused(id, false) }
     func reconnect(_ id: UUID) { manager.reconnect(id) }
+
+    /// The key `id` is stopped for, when it is stopped because one is locked.
+    func lockedKey(_ id: UUID) -> String? {
+        guard let t = tunnels.first(where: { $0.id == id }), case .failed(let m) = state(id) else { return nil }
+        return Wording.lockedKey(of: t, said: m)
+    }
+
+    /// Opens Terminal to unlock the key, then starts the tunnel once the
+    /// agent holds it. Gives up after 3 minutes.
+    func unlockKey(for id: UUID) {
+        guard let path = lockedKey(id) else { return }
+        PassphraseTerminal.unlock(path)
+        Task {
+            for _ in 0..<90 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                // Started, paused or removed in the meantime: nothing to do.
+                guard lockedKey(id) == path else { return }
+                if await Task.detached(operation: { SSHKeys.isUnlocked(path) }).value {
+                    reconnect(id)
+                    return
+                }
+            }
+        }
+    }
     func pauseAll() { manager.setAllPaused(true) }
     func resumeAll() { manager.setAllPaused(false) }
     /// Adds a forward to `remote` on the tunnel's server (What's on this server?).
@@ -929,6 +953,9 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let log = UNNotificationAction(identifier: "log", title: "Show log", options: [.foreground])
         center.setNotificationCategories([
             UNNotificationCategory(identifier: "stopped", actions: [reconnect, log], intentIdentifiers: []),
+            UNNotificationCategory(identifier: "locked",
+                                   actions: [UNNotificationAction(identifier: "unlock", title: "Unlock key", options: [.foreground]), log],
+                                   intentIdentifiers: []),
             UNNotificationCategory(identifier: "back", actions: [log], intentIdentifiers: []),
             UNNotificationCategory(identifier: "update",
                                    actions: [UNNotificationAction(identifier: "install", title: "Install…", options: [.foreground])],
@@ -994,7 +1021,13 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             deliver(title: "\(stops.count) tunnels stopped", body: names.joined(separator: ", ") + ". Open Tunnels to see why.",
                     category: "stopped", id: nil)
         } else if let n = stops.first {
-            deliver(title: n.title, body: n.body, category: "stopped", id: n.tunnelID)
+            let tunnel = AppModel.shared.tunnels.first { $0.id == n.tunnelID }
+            if let path = tunnel.flatMap({ Wording.lockedKey(of: $0, said: n.body) }) {
+                deliver(title: n.title, body: "Its key \((path as NSString).lastPathComponent) is locked. Unlock it to start the tunnel.",
+                        category: "locked", id: n.tunnelID)
+            } else {
+                deliver(title: n.title, body: n.body, category: "stopped", id: n.tunnelID)
+            }
         }
         if backs.count > 1 {
             deliver(title: "\(backs.count) tunnels are back up", body: "They were down for more than 5 minutes.", category: "back", id: nil)
@@ -1076,6 +1109,8 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
             switch action {
             case "reconnect":
                 if let id { model.reconnect(id) }
+            case "unlock":
+                if let id { model.unlockKey(for: id) }
             default:
                 model.show(.log(id))
             }
