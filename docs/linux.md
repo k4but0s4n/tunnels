@@ -189,6 +189,8 @@ linux/install.sh
 
 ### The window
 
+<img src="images/linux-window.png" width="660" alt="The Tunnels window on Linux: the Terminal page, with hosts in groups and the selected host's details">
+
 Close it whenever you like: the service keeps your tunnels up. Only your open
 terminal sessions need it, so it asks first when there are any.
 
@@ -199,6 +201,13 @@ terminal sessions need it, so it asks first when there are any.
   the ones you add, in groups and with tags. A session goes over a tunnel that
   is already up when there is one, so it costs no login. Otherwise its login
   counts toward the same limit as your tunnels: 3 for a server in 10 minutes.
+- **Files** shows the server's folders beside a session: upload, download,
+  rename, delete, and edit a file in your own editor. See [Files](user-guide.md#files).
+- **Open in VS Code…** or **Open in Cursor…**, in a host's or session's menu
+  and on a folder in Files, opens it in the editor over SSH. It needs the
+  editor (not just `cursor-agent`) with its Remote SSH extension. Tunnels asks
+  first, and shows the lines to add to `~/.ssh/config` when the host needs an
+  entry there.
 - A session can be split in up to four, searched, and set to reopen in tmux or
   zellij. **Type in several** sends what you type to more than one.
 - With **command marks** (bash and zsh, offered once for each server; fish 4
@@ -231,7 +240,9 @@ terminal sessions need it, so it asks first when there are any.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
 
-It follows your desktop's light or dark look and, on Omarchy, its theme.
+It follows your desktop's light or dark look and, on Omarchy, its theme. Its
+text grows with the desktop's large text setting. It also opens `tunnels://`
+[links](command-line.md#links-for-shortcuts), from a bookmark or a launcher.
 
 ### Connect
 

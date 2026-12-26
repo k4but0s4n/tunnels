@@ -25,7 +25,9 @@ change, and it **cannot get your address banned** by the server's fail2ban.
 - **On Linux** (x86_64 and arm64; Omarchy, Arch, Ubuntu 22.04,
   Debian 12 and newer): a background service with the `tunnels` command
   and a full-screen terminal interface, a menu for GNOME, KDE and Xfce, and on
-  [Omarchy](https://omarchy.org) a panel in the top bar.
+  [Omarchy](https://omarchy.org) a panel in the top bar. On Omarchy, Arch,
+  Ubuntu 24.04, Debian 13 and newer there is also the full window, with
+  tunnels, terminal, files, shared links and keys.
 
 No account and no telemetry. Both systems share one core, so the rules that
 keep you unbanned are the same code on each. The Mac app uses two open-source
@@ -35,6 +37,10 @@ what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
   <a href="docs/media/tunnels-3-tour.mp4"><img src="docs/media/tunnels-3-tour.gif" width="100%" alt="Demo of Tunnels: a new port on the server is forwarded with one click; terminal sessions are dragged together until four share the window; a local server is shared with a public link and a QR code; and the menu bar menu switches a tunnel on. Click for the full tour."></a>
+</p>
+
+<p>
+<img src="docs/images/linux-window.png" width="660" alt="Tunnels on Linux: the window's Terminal page, with hosts in groups and the selected host's address, login and tunnels">
 </p>
 
 <p>
@@ -50,7 +56,7 @@ what's new in the [changelog](CHANGELOG.md).
 - **Opens what's behind them:** a database in TablePlus, a web page in the
   browser, with a button for each service. New ports on the server are
   offered as they appear.
-- **A terminal** (Mac): all your hosts in one list, to filter by group and tag.
+- **A terminal** (in the Mac app and the Linux window): all your hosts in one list, to filter by group and tag.
   Sessions go over a tunnel's own connection, up to four side by side, with
   files, ports, snippets and 31 themes.
 - **Shares a port** at a public address, through your own server or a free
