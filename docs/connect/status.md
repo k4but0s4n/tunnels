@@ -340,7 +340,8 @@ is how it was when only a Mac could be used.
 A Mac using a Linux computer (ARM, in a virtual machine with QEMU's own
 network), all through the windows: pairing and a terminal, a web app that
 listens only on the Linux computer, turning a service off and on, restarting
-the app and the Linux computer, and revoking. All passed.
+the app and the Linux computer, revoking, the log-in window for a first
+terminal, and the Mac's notification for a new service. All passed.
 
 Not yet run on real computers: a Linux computer using a Mac, two Macs, and two
 separate machines across a network with a firewall between them.
