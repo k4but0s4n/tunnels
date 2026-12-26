@@ -103,6 +103,8 @@ final class ForwardEditorTests: XCTestCase {
         defer { names.stop() }
         let port = try XCTUnwrap(names.servingPort)
         var f = Forward.local(backendPort, 3000); f.localName = "grafana"; f.openPath = "/d/home"
+        // The port is any free one, and one ending in 443 would be taken for https.
+        f.web = .http
         XCTAssertEqual(names.url(for: f)?.absoluteString, "http://grafana.localhost:\(port)/d/home")
 
         let reply = try ask(port: port, "GET /d/home HTTP/1.1\r\nHost: grafana.localhost\r\n\r\n")
