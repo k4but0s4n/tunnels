@@ -330,11 +330,27 @@ final class TunnelsPage: Pane {
 
 private func address(_ f: Forward, _ t: Tunnel) -> String { (f.kind == .remote ? Wording.shortHost(t.host) : "localhost") + ":\(f.listenPort)" }
 
+/// ssh-add in a terminal here, then the tunnel again.
+private func unlockThenReconnect(_ path: String, _ id: UUID) {
+    let name = (path as NSString).lastPathComponent
+    askInTerminal("Unlock \(name)", "ssh-add asks for its passphrase and gives the key to your ssh agent, until you log out. Tunnels doesn't keep the passphrase.", SSHKeys.unlockCommand(path: path)) { ok in
+        if ok { Service.shared.run("reconnect", id.uuidString, quiet: true) }
+    }
+}
+
 /// Why it stopped, with what helps. `before`: closes what it is in.
 func failureNote(_ s: TunnelSummary, _ t: Tunnel, before: @escaping () -> Void = {}) -> W {
     let m = s.problem ?? "It stopped."
     let unknown = m == Wording.hostKeyUnknown(t), changed = m == Wording.hostKeyChanged(t)
     let buttons = tg_flow(6)!
+    if let path = Wording.lockedKey(of: t, said: m) {
+        let name = (path as NSString).lastPathComponent
+        tg_flow_add(buttons, button("Unlock key…", nil, .danger, small: true) { before(); unlockThenReconnect(path, t.id) })
+        tg_flow_add(buttons, button("Try again", nil, .soft, small: true) { Service.shared.run("reconnect", t.id.uuidString, quiet: true) })
+        tg_flow_add(buttons, button("See the log", nil, .soft, small: true) { before(); showLog(t.id) })
+        return css("note bad", vbox(9, para("The key \(name) has a passphrase and is locked. Unlock it once, here or in a terminal. Tunnels doesn't see or keep the passphrase."),
+                                    codeLine(Wording.keyUnlockCommand(path)), buttons))
+    }
     if unknown || changed {
         tg_flow_add(buttons, button(unknown ? "Check its identity" : "What changed", nil, .danger, small: true) { before(); showTrust(t) { if t.isShare, let f = t.forwards.first(where: { $0.kind == .remote }) { showShare(t.id, port: f.targetPort, trusted: true) } } })
     } else {

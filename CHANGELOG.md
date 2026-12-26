@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed (a locked key)
+
+- A tunnel stopped for a locked key shows the command to unlock it with a
+  copy button. The Linux window also has Unlock key, which runs it in a
+  terminal there and starts the tunnel again.
+
 ### Fixed (Linux, pasting into New tunnel)
 
 - Filling New tunnel from a pasted ssh command or an entry of

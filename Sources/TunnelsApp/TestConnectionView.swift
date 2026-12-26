@@ -28,6 +28,10 @@ struct TestConnectionView: View {
                 }
             }
 
+            if let failed = run.steps.first(where: { $0.state == .failed }), let path = Wording.lockedKey(of: tunnel, said: failed.detail) {
+                CodeLine(Wording.keyUnlockCommand(path))
+            }
+
             if run.help != nil || run.trustTarget != nil {
                 let help = run.help ?? []
                 VStack(alignment: .leading, spacing: 6) {

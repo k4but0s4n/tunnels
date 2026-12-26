@@ -164,8 +164,9 @@ func askInTerminal(_ title: String, _ words: String, _ command: String, _ done: 
             gtk_widget_grab_focus(close)
             return
         }
-        d.close()
+        // Before the dialog goes: closing it counts as giving up.
         tell(true)
+        d.close()
     }
     d.closing { if !over { t.terminate() }; tell(false) }
     d.open(focus: t.vte)

@@ -508,6 +508,9 @@ struct FailureBox: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text(message).font(.system(size: 12.5)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+            if let path = Wording.lockedKey(of: tunnel, said: message) {
+                CodeLine(Wording.keyUnlockCommand(path))
+            }
             FailureFix(tunnel: tunnel)
         }
         .padding(12)

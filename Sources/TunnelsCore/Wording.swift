@@ -269,11 +269,26 @@ public enum Wording {
         t.port == 22 ? t.host : "'[\(t.host)]:\(t.port)'"
     }
 
+    /// What to type to unlock a key that has a passphrase.
+    public static func keyUnlockCommand(_ path: String) -> String {
+        #if os(Linux)
+        return "ssh-add \(shellQuote(path))"
+        #else
+        return "ssh-add --apple-use-keychain \(shellQuote(path))"
+        #endif
+    }
+
+    /// The key `message` says is locked: the tunnel's, or a jump host's.
+    public static func lockedKey(of t: Tunnel, said message: String) -> String? {
+        ([t.keyPath] + t.jumpChain.map(\.keyPath)).first { !$0.isEmpty && message == keyNeedsAgent($0) }
+    }
+
     public static func keyNeedsAgent(_ path: String) -> String {
         #if os(Linux)
-        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked in your ssh agent. Run `ssh-add \(shellQuote(path))` once (on Omarchy, Setup › Security › SSH Agent can remember it in the keyring), then press Reconnect. Tunnels never asks for the passphrase itself."
+        let remember = LinuxWindow.isOmarchy() ? " (on Omarchy, Setup › Security › SSH Agent can remember it in the keyring)" : ""
+        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked in your ssh agent. Run `\(keyUnlockCommand(path))` once\(remember), then press Reconnect. Tunnels never asks for the passphrase itself."
         #else
-        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked. Add it once to the Keychain in Terminal with `ssh-add --apple-use-keychain \(shellQuote(path))`, then press Reconnect. The app never asks for the passphrase itself."
+        return "The key \((path as NSString).lastPathComponent) has a passphrase and is not unlocked. Add it once to the Keychain in Terminal with `\(keyUnlockCommand(path))`, then press Reconnect. The app never asks for the passphrase itself."
         #endif
     }
 
