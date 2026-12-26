@@ -60,7 +60,7 @@ if [ "$for" != linux ]; then
   fi
 fi
 if [ "$for" != mac ]; then
-  for f in "tunnels-$v-linux-x86_64.tar.gz" "tunnels-$v-linux-aarch64.tar.gz" "tunnels_$v-1_amd64.deb" "tunnels_$v-1_arm64.deb"; do
+  for f in "Tunnels-$v-linux-server-x86_64.tar.gz" "Tunnels-$v-linux-server-arm64.tar.gz" "Tunnels-$v-linux-desktop-x86_64.tar.gz" "Tunnels-$v-linux-desktop-arm64.tar.gz" "tunnels-$v-linux-x86_64.tar.gz" "tunnels-$v-linux-aarch64.tar.gz" "tunnels_$v-1_amd64.deb" "tunnels_$v-1_arm64.deb"; do
     has "$f.sig" || stop "$f isn't signed yet: run scripts/sign-linux.sh $v first."
   done
   has "apt-dists-$v.tar" || stop "The APT repository isn't signed yet: run scripts/sign-apt.sh $v first."

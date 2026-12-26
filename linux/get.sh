@@ -35,7 +35,11 @@ if [ -z "$version" ]; then
   esac
 fi
 
-name="tunnels-$version-linux-$arch"
+# The download without the window. Before 4.0 it had another name.
+case $version in
+[0-3].*) name="tunnels-$version-linux-$arch" ;;
+*) name="Tunnels-$version-linux-server-$(echo "$arch" | sed s/aarch64/arm64/)" ;;
+esac
 base=${TUNNELS_BASE_URL:-"https://github.com/$repo/releases/download/v$version"}
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT

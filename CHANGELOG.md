@@ -9,6 +9,13 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed (Linux downloads)
+
+- Two downloads to choose from, named for what they are:
+  `Tunnels-X.Y.Z-linux-desktop-…` (the window, the service and the command, in
+  one install) and `Tunnels-X.Y.Z-linux-server-…` (without the window). The
+  old names are still attached in 4.0, so that 3.x copies can update.
+
 ### Added
 
 - **Linux: `tunnels://` links**, the same as on the Mac: pause, resume,

@@ -2,10 +2,12 @@
 # Installs Tunnels for the current user on Linux: the `tunnels` command, the
 # tunnelsd background service (a systemd user unit), and on Omarchy the bar
 # plugin, a Super+Ctrl+U key for its panel and a floating window for
-# `tunnels ui`. Nothing goes outside your home folder and nothing needs sudo.
+# `tunnels ui`. The desktop download also has the window, in window/, and it
+# is installed too. Nothing goes outside your home folder and nothing needs sudo.
 #
 #   linux/install.sh               install or update
 #   linux/install.sh --no-omarchy  skip the Omarchy parts
+#   linux/install.sh --no-keys     the window without its Omarchy shortcuts
 #   linux/install.sh --omarchy-only  only the Omarchy parts (after a package
 #                                  such as the AUR's tunnels-bin installed the rest)
 #   linux/install.sh --uninstall   remove it all (your tunnels.json stays)
@@ -28,13 +30,15 @@ mark_end="-- <<< tunnels"
 omarchy=auto
 action=install
 only_omarchy=no
+window_args=()
 for arg in "$@"; do
   case $arg in
   --no-omarchy) omarchy=no ;;
   --omarchy-only) only_omarchy=yes; omarchy=yes ;;
   --uninstall) action=uninstall ;;
+  --no-keys) window_args=(--no-keys) ;;
   -h | --help)
-    sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//'
     exit 0
     ;;
   *)
@@ -80,6 +84,7 @@ add_block() {
 
 if [[ $action == uninstall ]]; then
   say "Removing Tunnels"
+  if [[ -f $here/window/install.sh ]]; then "$here/window/install.sh" --uninstall; fi
   if have systemctl; then
     systemctl --user disable --now tunnels.service 2>/dev/null || true
   fi
@@ -135,7 +140,7 @@ if [[ $only_omarchy == no ]]; then
   # install fine and then fail to start; say so now instead.
   if ! "$src_tunnelsd" --version >/dev/null 2>&1; then
     echo "install.sh: $src_tunnelsd does not run on this machine ($(uname -m))." >&2
-    echo "Download the tunnels-…-linux-$(uname -m).tar.gz that matches it." >&2
+    echo "Download the Tunnels-…-linux-…-$(uname -m | sed s/aarch64/arm64/).tar.gz that matches it." >&2
     exit 1
   fi
   say "Installing tunnels and tunnelsd to $bindir"
@@ -225,4 +230,13 @@ echo "  tunnels import        bring in hosts from ~/.ssh/config (they start paus
 echo "  tunnels --help        everything else"
 if [[ $omarchy == yes ]]; then
   echo "  Super+Ctrl+U          the panel in the Omarchy bar"
+fi
+
+# 5. The window, when this download has it (the desktop one).
+if [[ $only_omarchy == no && -f $here/window/install.sh ]]; then
+  echo
+  "$here/window/install.sh" ${window_args[@]+"${window_args[@]}"} || {
+    echo "The command and the service are installed, but the window isn't (see above)." >&2
+    exit 1
+  }
 fi

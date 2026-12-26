@@ -27,9 +27,19 @@ and `tunnelsd`; only where the files go differs.
 | System | Install with |
 | --- | --- |
 | Ubuntu, Debian, Mint, Pop!_OS | the APT repository, or the `.deb` |
-| Omarchy | the one-line installer (it adds the bar panel too) |
-| Arch | the one-line installer |
-| Another system with systemd and glibc 2.35 | the one-line installer or the `.tar.gz` may work, but we don't test it |
+| Omarchy, Arch | the desktop download (with the window), or the one-line installer (without it) |
+| A server with no desktop | the one-line installer or the server download |
+| Another system with systemd and glibc 2.35 | the one-line installer or the server download may work, but we don't test it |
+
+The downloads on
+[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), where `CPU`
+is `x86_64` (Intel and AMD) or `arm64`:
+
+| File | What it installs |
+| --- | --- |
+| `Tunnels-X.Y.Z-linux-desktop-CPU.tar.gz` | The window, the service and the command |
+| `Tunnels-X.Y.Z-linux-server-CPU.tar.gz` | The service and the command |
+| `tunnels_…deb` and `tunnels-app_…deb` | The same two parts as Debian packages |
 
 ### Ubuntu and Debian
 
@@ -78,13 +88,13 @@ give both to `apt install`.
 It needs GTK 4.14, libadwaita 1.5 and VTE 0.76, so Ubuntu 22.04 and Debian 12
 keep `tunnels ui`.
 
-On Arch and Omarchy, install `tunnels` first (below), then the window from
-`tunnels-app-X.Y.Z-linux-x86_64.tar.gz` (or `aarch64`), in your home folder:
+On Arch and Omarchy, the desktop download installs it with everything else,
+in your home folder:
 
 ```bash
 sudo pacman -S --needed gtk4 libadwaita vte4 libsecret
-tar -xzf tunnels-app-*-linux-*.tar.gz
-tunnels-app-*-linux-*/install.sh        # --uninstall removes it
+tar -xzf Tunnels-*-linux-desktop-*.tar.gz
+Tunnels-*-linux-desktop-*/install.sh        # --uninstall removes it all
 ```
 
 On Omarchy the window's `install.sh` also binds **Super + Ctrl + Alt + K**
@@ -120,14 +130,14 @@ Run the same line again, or `tunnels update`, to update. Options go after `sh -s
 
 ### From the release download (.tar.gz)
 
-What `get.sh` does, by hand. Download `tunnels-X.Y.Z-linux-x86_64.tar.gz`
-(or `-aarch64`) from
+What `get.sh` does, by hand. Download `Tunnels-X.Y.Z-linux-server-x86_64.tar.gz`
+(or `-arm64`; `desktop` instead of `server` for the window too) from
 [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), check it
 against the `.sha256` next to it, then:
 
 ```bash
-tar xzf tunnels-X.Y.Z-linux-x86_64.tar.gz
-cd tunnels-X.Y.Z-linux-x86_64
+tar xzf Tunnels-X.Y.Z-linux-server-x86_64.tar.gz
+cd Tunnels-X.Y.Z-linux-server-x86_64
 ./install.sh
 ```
 
