@@ -72,7 +72,7 @@ tunnels completion fish > ~/.config/fish/completions/tunnels.fish
 
 ### Links, for Shortcuts
 
-The Mac app opens `tunnels://` links, so Shortcuts (**Open URLs**), Raycast,
+The Mac app and the Linux window open `tunnels://` links, so Shortcuts (**Open URLs**), Raycast,
 Alfred or a bookmark can drive it without a terminal:
 
 ```
@@ -89,6 +89,9 @@ tunnels://quick-share            opens Quick share
 
 The Shortcuts app also has Tunnels' own actions (Start Tunnel, Share a
 Port…): see the [user guide](user-guide.md#shortcuts-and-widgets).
+
+On Linux, `tunnels://open` shows the window, and `open-forward` opens the
+forward's web page.
 
 They go through the same rules as the command, login limit included.
 

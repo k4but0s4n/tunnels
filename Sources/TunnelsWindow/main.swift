@@ -26,7 +26,7 @@ gtk_window_set_default_icon_name("io.github.k4but0s4n.Tunnels")
 g_set_prgname("io.github.k4but0s4n.Tunnels")
 g_set_application_name("Tunnels")
 
-let gtkApp = UnsafeMutableRawPointer(adw_application_new("io.github.k4but0s4n.Tunnels", G_APPLICATION_HANDLES_COMMAND_LINE)!)
+let gtkApp = UnsafeMutableRawPointer(adw_application_new("io.github.k4but0s4n.Tunnels", GApplicationFlags(rawValue: G_APPLICATION_HANDLES_COMMAND_LINE.rawValue | G_APPLICATION_HANDLES_OPEN.rawValue))!)
 let theApp = gtkApp.assumingMemoryBound(to: GApplication.self)
 
 /// A second start only shows the window that is there, at what was asked.
@@ -40,6 +40,17 @@ let commandLine: @convention(c) (gpointer?, UnsafeMutablePointer<GApplicationCom
     return 0
 }
 g_signal_connect_data(gtkApp, "command-line", unsafeBitCast(commandLine, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
+
+/// A `tunnels://` link reaches a running window over D-Bus, as files would.
+let openLinks: @convention(c) (gpointer?, UnsafeMutablePointer<OpaquePointer?>?, gint, UnsafePointer<CChar>?, gpointer?) -> Void = { _, files, n, _, _ in
+    guard let files else { return }
+    for i in 0..<Int(n) {
+        guard let file = files[i], let uri = g_file_get_uri(file) else { continue }
+        openApp(String(cString: uri))
+        g_free(uri)
+    }
+}
+g_signal_connect_data(gtkApp, "open", unsafeBitCast(openLinks, to: GCallback.self), nil, nil, GConnectFlags(rawValue: 0))
 
 /// The desktop opens it over D-Bus, as `gtk-launch` and a notification do.
 let activate: @convention(c) (gpointer?, gpointer?) -> Void = { _, _ in openApp(nil) }
@@ -56,6 +67,7 @@ func openApp(_ what: String?) {
         w.build(gtkApp.assumingMemoryBound(to: GtkApplication.self))
     } else { w.present() }
     guard let what, !what.isEmpty else { return }
+    if what.lowercased().hasPrefix("tunnels:") { return follow(what) }
     if what == "--settings" { return w.show(.settings(.general)) }
     if what.hasPrefix("session:"), let id = UUID(uuidString: String(what.dropFirst(8))) { return Sessions.shared.reveal(id) }
     // For a shortcut: what the desktop runs when its keys are pressed.

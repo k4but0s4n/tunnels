@@ -11,6 +11,9 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Linux: `tunnels://` links**, the same as on the Mac: pause, resume,
+  reconnect or toggle a tunnel or a group, open a session, Quick share and the
+  rest, from a bookmark, a launcher or a script.
 - **Linux: shortcuts from any app.** `tunnels-app --find` opens Connect or
   find and `tunnels-app --quick-share` opens Quick share. On Omarchy the
   window's installer puts them on Super+Ctrl+Alt+K and Super+Ctrl+Alt+S
