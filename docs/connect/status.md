@@ -335,6 +335,16 @@ is how it was when only a Mac could be used.
   restart and `receive off` hold.
 - The window's page was clicked through on a virtual screen, both directions.
 
+### On real computers
+
+A Mac using a Linux computer (ARM, in a virtual machine with QEMU's own
+network), all through the windows: pairing and a terminal, a web app that
+listens only on the Linux computer, turning a service off and on, restarting
+the app and the Linux computer, and revoking. All passed.
+
+Not yet run on real computers: a Linux computer using a Mac, two Macs, and two
+separate machines across a network with a firewall between them.
+
 ### Independent security review
 
 A fresh reviewer read the change at `9de23a3` and tried to break it, with probes

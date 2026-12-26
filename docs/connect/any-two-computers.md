@@ -1,7 +1,7 @@
 # Connect between any two computers: design
 
-- **Status:** approved by the owner on 25 December 2026, for 4.0. Built; the
-  independent review and the runs on real computers are open.
+- **Status:** approved by the owner on 25 December 2026, for 4.0. Built and
+  reviewed; some runs on real computers are open (see [status](status.md)).
 - **Builds on:** the [decision record](decision.md), the
   [threat model](threat-model.md) and what 3.6.0 released: a Linux computer
   connects out to a Mac.
