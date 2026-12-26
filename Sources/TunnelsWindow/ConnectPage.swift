@@ -347,7 +347,7 @@ final class ConnectPage: Pane {
             else { look = (.offline, "off", "Not connected") }
         } else {
             sub = place
-            look = s == nil ? (.pause, "off", "Off") : (.clock, "warn", "Waiting for approval there")
+            look = s == nil ? (.pause, "off", "Off") : (.clock, "warn", "Waiting for approval on \(SafeText.line(m.name))")
         }
         let key = m.id.uuidString + ":" + v.name
         let sw = toggle(s != nil, "Let \(m.name) use \(v.name)") { [self] on in links.change { try Pairing().setOffered(v, on, to: m.id) } }

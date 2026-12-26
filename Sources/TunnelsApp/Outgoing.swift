@@ -250,7 +250,7 @@ struct OutgoingGroup: View {
         let there = now.flatMap { $0.macPort == 0 ? nil : ", 127.0.0.1:\($0.macPort) on \(m.name)" } ?? ""
         let look: Status
         if now == nil { look = Status(glyph: .pause, color: Tint.dim, back: Tint.well, words: "Off") }
-        else if there.isEmpty { look = Status(glyph: .clock, color: Tint.amber, back: Tint.amberBack, words: "Waiting for approval there") }
+        else if there.isEmpty { look = Status(glyph: .clock, color: Tint.amber, back: Tint.amberBack, words: "Waiting for approval on \(SafeText.line(m.name))") }
         else if model.answers[s] == false { look = Status(glyph: .warning, color: Tint.amber, back: Tint.amberBack, words: "Nothing answers here") }
         else if m.state == "up" { look = Status(glyph: .check, color: Tint.green, back: Tint.greenBack, words: "Ready") }
         else { look = Status(glyph: .offline, color: Tint.dim, back: Tint.well, words: "Not connected") }

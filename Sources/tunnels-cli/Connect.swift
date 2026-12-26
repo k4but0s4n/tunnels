@@ -144,7 +144,7 @@ private func connectPair(_ args: [String]) -> Never {
         }
         print("✓ Paired with \(SafeText.line(mac.name)).")
         for s in mac.services {
-            print("  \(SafeText.line(s.service.name)): " + (s.localPort == 0 ? "not allowed there" : "127.0.0.1:\(s.localPort) on \(SafeText.line(mac.name))"))
+            print("  \(SafeText.line(s.service.name)): " + (s.localPort == 0 ? "not allowed on \(SafeText.line(mac.name))" : "127.0.0.1:\(s.localPort) on \(SafeText.line(mac.name))"))
         }
         if ask(ControlRequest(command: "connect-reload"))?.ok == true {
             print("Tunnels keeps the connection in the background. See it with: tunnels connect status")
@@ -203,7 +203,7 @@ private func connectStatus(_ mac: String?, json: Bool) -> Never {
         print("\(mark) \(SafeText.line(m.name))  \(m.address)  \(m.state == "failed" ? "Stopped" : m.state == "paused" ? "Off" : m.status)")
         if let p = m.problem, m.state != "up" { print("  \(p)") }
         for s in m.services {
-            let place = s.macPort == 0 ? "waiting for approval there" : "127.0.0.1:\(s.macPort) on \(SafeText.line(m.name))"
+            let place = s.macPort == 0 ? "waiting for approval on \(SafeText.line(m.name))" : "127.0.0.1:\(s.macPort) on \(SafeText.line(m.name))"
             print("  \(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port) → \(place)" + (s.answers == false ? "  (nothing answers here)" : ""))
         }
         for s in m.off ?? [] { print("  \(SafeText.line(s.name))  \(s.host):\(s.port)  off") }
@@ -255,7 +255,7 @@ private func connectServices(_ args: [String], _ mac: String?) -> Never {
     }
     let now = pairedMac(m.name)
     for s in now.services {
-        print("\(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port)  " + (s.localPort == 0 ? "waiting for approval there" : "127.0.0.1:\(s.localPort) on \(SafeText.line(m.name))"))
+        print("\(SafeText.line(s.service.name))  \(s.service.host):\(s.service.port)  " + (s.localPort == 0 ? "waiting for approval on \(SafeText.line(m.name))" : "127.0.0.1:\(s.localPort) on \(SafeText.line(m.name))"))
     }
     for s in now.off ?? [] { print("\(SafeText.line(s.name))  \(s.host):\(s.port)  off") }
     exit(0)
