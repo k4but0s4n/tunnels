@@ -202,8 +202,13 @@ final class TerminalModel: ObservableObject {
         }
     }
 
+    /// What waits to be opened until a server's identity is trusted.
+    private var afterTrust: [ServerKey: @MainActor () -> Void] = [:]
+    func whenTrusted(_ server: ServerKey, _ then: @escaping @MainActor () -> Void) { afterTrust[server] = then }
+
     /// The person trusted a server: the sessions that stopped for it open.
     func trusted(_ server: ServerKey) {
+        afterTrust.removeValue(forKey: server)?()
         for t in tabs where t.identity?.server == server { reconnect(t, byHand: true) }
     }
 

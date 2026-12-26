@@ -38,6 +38,7 @@ struct IncomingSheet: View {
                          action: "Revoke \(c.name)") { model.revoke(c) }
             case .rename(let c)?: RenameSheet(computer: c)
             case .port(let c, let s)?: PortSheet(computer: c, service: s)
+            case .logIn(let c, let s)?: LogInSheet(computer: c, service: s)
             case nil: EmptyView()
             }
         }
@@ -277,7 +278,7 @@ private struct PairSheet: View {
                 Button { if let i = ready { model.copy(i) } } label: { Tag("Copy invitation", .copy) }.buttonStyle(.pill(.primary, 32)).disabled(ready == nil)
             }
             if ready == nil { Small("Type an address and a port first.") }
-            Small("Treat it like a password. On the other computer, open Tunnels, then Connect, and paste it. In a terminal there:")
+            Small("Treat it like a password. On the other computer, open Tunnels, then Connect, and paste it. If it has no window there, run this and paste it when asked:")
             CodeLine("tunnels connect pair")
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
@@ -403,6 +404,7 @@ private struct ReachSheet: View {
                 }
                 Warning(text: "Everyone on this network can reach port \(port) and try to log in. Without an approved key they are refused. If this Mac moves to another network, Tunnels stops listening. It never switches to a wider address by itself.")
             }
+            if reach == .network, let w = Wording.virtualMachineOnly(address) { Warning(text: w, bad: true) }
             if reach == .every {
                 Warning(text: "Everyone on every network this Mac joins, public Wi-Fi too, can reach port \(port) and try to log in. Without an approved key they are refused.")
                 Toggle("I want this Mac to listen on every network", isOn: $sure).toggleStyle(.checkbox).font(.system(size: 13))
@@ -471,6 +473,53 @@ private struct PortSheet: View {
                 .disabled(Int(port).map { !(1024...65535).contains($0) } ?? true || model.busy)
         }
         .onAppear { port = String(service.localPort ?? 0) }
+    }
+}
+
+/// The first terminal on a paired computer: who to be there, and how.
+private struct LogInSheet: View {
+    let computer: ConnectFile.PairedComputer
+    let service: IncomingService
+    @ObservedObject private var model = IncomingModel.shared
+    @State private var user = NSUserName()
+    @State private var withPassword = true
+    @State private var password = ""
+
+    private var name: String { user.trimmingCharacters(in: .whitespaces) }
+    private var ready: Bool { !name.isEmpty && (!withPassword || !password.isEmpty) }
+
+    var body: some View {
+        SheetFrame(title: "Log in to \(computer.name)", width: 440) {
+            HStack(spacing: 8) {
+                Small("User").frame(width: 70, alignment: .leading)
+                TextField("", text: $user).accessibilityLabel("User on \(computer.name)")
+            }
+            .textFieldStyle(.roundedBorder)
+            if !HostsModel.shared.firstKey.isEmpty {
+                Picker("Log in with", selection: $withPassword) {
+                    Text("Password").tag(true)
+                    Text("Key").tag(false)
+                }
+                .pickerStyle(.segmented)
+            }
+            if withPassword {
+                HStack(spacing: 8) {
+                    Small("Password").frame(width: 70, alignment: .leading)
+                    SecureField("", text: $password).accessibilityLabel("Password on \(computer.name)")
+                }
+                .textFieldStyle(.roundedBorder)
+                Small("Kept in your Mac's Keychain, never in a file.")
+            } else {
+                Small("\(computer.name) has to know your key already.")
+            }
+        } foot: {
+            Button("More settings…") { model.hostSettings(service, on: computer, user: name) }.buttonStyle(.pill(.soft, 32))
+            Spacer(minLength: 0)
+            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Connect") { model.logIn(service, on: computer, user: name, password: withPassword ? password : nil) }
+                .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction).disabled(!ready)
+        }
+        .onAppear { if HostsModel.shared.firstKey.isEmpty { withPassword = true } }
     }
 }
 

@@ -162,6 +162,12 @@ public enum Wording {
         }
     }
 
+    /// QEMU's own network gives every virtual machine this address, and
+    /// nothing outside can reach it. nil for any other address.
+    public static func virtualMachineOnly(_ address: String) -> String? {
+        address == "10.0.2.15" ? "\(address) is a virtual machine's private address. Computers outside it can't reach it unless the machine uses bridged networking." : nil
+    }
+
     /// "Only this computer and its virtual machines can reach it"
     public static func reachLine(_ address: String, everyNetwork: Bool) -> String {
         if everyNetwork { return "Every network \(here) is on can reach it" }

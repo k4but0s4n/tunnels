@@ -11,6 +11,10 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **Mac: Open Terminal on a paired computer asks for the login in a small
+  window** and opens the session, where it left you on the Terminal page.
+- **Connect warns when an address is a virtual machine's private one**, which
+  no other computer can reach.
 - **Connect: a notification when a paired computer asks to share something
   new**, on Mac and Linux. Pressing it opens Connect.
 - **Connect: the invitation window can be closed while it waits.** The

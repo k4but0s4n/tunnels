@@ -264,7 +264,7 @@ func invite() {
         let cmd = "tunnels connect pair"
         fill(below, [hbox(10, wide(para("This computer, seen from there", "dim s")), h, text("port", "dim s"), p),
                      hbox(8, wide(text("Invitation", "sb")), left), line,
-                     para("Treat it like a password. On the other computer, open Tunnels, then Connect, and paste it. In a terminal there:", "dim s"), codeLine(cmd)])
+                     para("Treat it like a password. On the other computer, open Tunnels, then Connect, and paste it. If it has no window there, run this and paste it when asked:", "dim s"), codeLine(cmd)])
         d.foot(nil, button("Cancel the invitation") { cancel() },
                button("Close, keep waiting", nil, .primary) { d.close() })
         if code == nil { make() } else { drawCode() }
@@ -398,9 +398,10 @@ func reach(_ then: @escaping () -> Void = {}) {
         named(e, "Port")
         var names = networks.map { "\($0.interface), \($0.address)" }, at = networks.firstIndex { $0.address == address }
         if at == nil, !address.isEmpty { names.append("\(address), not here now"); at = names.count - 1 }
-        let which = way == 1 && !names.isEmpty ? wide(named(choice(names, at: at ?? 0) { i in if networks.indices.contains(i) { address = networks[i].address; judge() } }, "Network")) : spacer()
+        let which = way == 1 && !names.isEmpty ? wide(named(choice(names, at: at ?? 0) { i in if networks.indices.contains(i) { address = networks[i].address; after(0.05, draw) } }, "Network")) : spacer()
         fill(below, [hbox(10, way == 1 ? text("Network", "dim s") : nil, which, text("Port", "dim s"), e),
                      way == 1 ? note("Everyone on this network can reach the port and try to log in. Without a key you approved they are refused. On another network, Tunnels stops listening. It never switches to a wider address by itself.", .warn) : nil,
+                     way == 1 ? Wording.virtualMachineOnly(address).map { note($0, .bad) } : nil,
                      way == 2 ? note("Everyone on every network this computer joins, public Wi-Fi too, can reach the port and try to log in. Without a key you approved they are refused.", .warn) : nil,
                      way == 2 ? checkbox("Listen on every network", sure) { sure = $0; judge() } : nil])
         judge()

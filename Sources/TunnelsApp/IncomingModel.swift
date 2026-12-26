@@ -18,6 +18,7 @@ final class IncomingModel: ObservableObject {
         case revoke(ConnectFile.PairedComputer)
         case rename(ConnectFile.PairedComputer)
         case port(ConnectFile.PairedComputer, IncomingService)
+        case logIn(ConnectFile.PairedComputer, IncomingService)
     }
 
     let incoming: Incoming
@@ -220,19 +221,49 @@ final class IncomingModel: ObservableObject {
         return TerminalModel.shared.hostList().all.first { ["127.0.0.1", "localhost"].contains($0.server.host) && $0.server.port == p }
     }
 
-    /// A session through the port. The first time, the other computer's own
-    /// identity is checked and the login is chosen, as for any new server.
+    /// A session through the port. The first time, the login is asked for.
     func openTerminal(_ s: IncomingService, on c: ConnectFile.PairedComputer) {
-        guard let p = s.localPort else { return }
+        guard s.localPort != nil else { return }
         if let h = host(s) { return AppModel.shared.show(.shell(h)) }
-        let hosts = HostsModel.shared
-        var h = SavedHost(host: "127.0.0.1", port: p, user: "", identity: hosts.firstKey)
+        problem = nil
+        sheet = .logIn(c, s)
+    }
+
+    private func newHost(_ port: Int, on c: ConnectFile.PairedComputer, user: String) -> SavedHost {
+        var h = SavedHost(host: "127.0.0.1", port: port, user: user, identity: HostsModel.shared.firstKey)
         h.label = c.name
-        MainNav.shared.go(.terminal)
+        return h
+    }
+
+    /// Saves the host, checks its identity as for any new server, and opens
+    /// the session. A password goes to the Keychain.
+    func logIn(_ s: IncomingService, on c: ConnectFile.PairedComputer, user: String, password: String?) {
+        guard let port = s.localPort else { return }
+        let hosts = HostsModel.shared
+        var h = newHost(port, on: c, user: user)
+        if password != nil { h.auth = .password }
         hosts.newHost(filled: h)
-        if HostKeys.knownFingerprints(host: "127.0.0.1", port: p).isEmpty {
-            AppModel.shared.show(.trust(TrustTarget(kind: .unknown, host: "127.0.0.1", port: p, tunnelID: nil)))
+        hosts.draftPassword = password ?? ""
+        if let why = hosts.saveDraft() {
+            hosts.cancel()
+            problem = why
+            return
         }
+        sheet = nil
+        let open = {
+            guard let saved = TerminalModel.shared.hostList().all.first(where: { $0.saved?.id == h.id }) else { return }
+            AppModel.shared.show(.shell(saved))
+        }
+        guard HostKeys.knownFingerprints(host: "127.0.0.1", port: port).isEmpty else { return open() }
+        TerminalModel.shared.whenTrusted(ServerKey(host: "127.0.0.1", port: port), open)
+        AppModel.shared.show(.trust(TrustTarget(kind: .unknown, host: "127.0.0.1", port: port, tunnelID: nil)))
+    }
+
+    /// Jump hosts, another key and the rest: the form for a new host.
+    func hostSettings(_ s: IncomingService, on c: ConnectFile.PairedComputer, user: String) {
+        guard let port = s.localPort else { return }
+        sheet = nil
+        HostActions.connect(.command(newHost(port, on: c, user: user)))
     }
 
     func sshCommand(_ s: IncomingService) -> String {
