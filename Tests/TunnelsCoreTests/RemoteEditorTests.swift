@@ -180,4 +180,19 @@ final class RemoteEditorTests: XCTestCase {
         XCTAssertEqual(try own("@cert-authority *.example.com \(a)\nweb-1.example.com \(b)\n", "web-1.example.com").count, 1)
         XCTAssertEqual(try own("web-1 \(a)\n@revoked * \(a)\n", "web-1"), [])
     }
+
+    func testLinuxCommandTakesTheFolderAsOneWord() {
+        XCTAssertEqual(RemoteEditor.vscode.arguments(alias: "web-1", folder: "/srv/my app"),
+                       ["--folder-uri", "vscode-remote://ssh-remote+web-1/srv/my%20app"])
+        XCTAssertEqual(RemoteEditor.cursor.arguments(alias: "web-1", folder: "/"),
+                       ["--folder-uri", "vscode-remote://ssh-remote+web-1/"])
+        XCTAssertNil(RemoteEditor.vscode.arguments(alias: "-oProxyCommand=x", folder: "/srv"))
+        XCTAssertNil(RemoteEditor.vscode.arguments(alias: "web-1", folder: "/srv/../etc"))
+    }
+
+    func testCommandIsLookedForOnlyAtWholePaths() {
+        XCTAssertEqual(RemoteEditor.vscode.installed(path: ".:bin:/opt/x", home: "/home/me") { _ in true }, "/opt/x/code")
+        XCTAssertEqual(RemoteEditor.cursor.installed(path: "", home: "/home/me") { $0 == "/home/me/.local/bin/cursor" }, "/home/me/.local/bin/cursor")
+        XCTAssertNil(RemoteEditor.cursor.installed(path: "/usr/bin", home: "/home/me") { _ in false })
+    }
 }

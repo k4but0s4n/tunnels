@@ -175,6 +175,7 @@ final class Sessions {
         m += [.item("Connect again") { [self] in reconnect(s, byHand: true) }, .line, .item("Edit host…") { editHost(s.host) }, .item("Theme…") { pickTheme(for: s.host) }]
         if WindowSettings.shared.noMarks.contains(s.host.id) { m.append(.item("Mark commands on \(s.host.name)…") { askMarks(s) }) }
         if s.term?.heard == true { m.append(.item("Remove the command marks") { removeMarks(s) }) }
+        m += editorItems(s.host)
         m += [.line, .item("Close", hint: "Ctrl Shift W", danger: true) { [self] in close(s) }]
         return m
     }

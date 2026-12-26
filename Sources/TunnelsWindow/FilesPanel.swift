@@ -286,6 +286,7 @@ final class FilesPanel {
     private func menu(_ f: RemoteFile) -> [MenuItem] {
         let on = session.isConnected
         return [f.isDirectory ? .item("Open", hint: "Enter", enabled: on) { [unowned self] in open(f) } : .item("Open in editor", hint: "Enter", enabled: on && session.canEdit(f)) { [unowned self] in edit(f) },
+                ] + (f.isDirectory ? editorItems(of.host, folder: session.whole(f), enabled: on) : []) + [
                 .item("Download", hint: "Ctrl D", enabled: on) { [unowned self] in download(f) },
                 .item("Download to…", enabled: on) { [unowned self] in downloadTo(f) },
                 .line,

@@ -575,11 +575,13 @@ attention, as coding agents do. See [Notifications](#notifications).
 ### Open in VS Code or Cursor
 
 Right-click a host, or a folder in **Files**, and choose **Open in VS Code…**
-or **Open in Cursor…**. The menu lists the ones on your Mac. A host opens in the
-folder its session is in, so it needs an open session.
+or **Open in Cursor…**. The menu lists the ones on your computer; on Linux,
+those whose `code` or `cursor` command is installed. A host opens in the folder
+its session is in, so it needs an open session. The editor needs its Remote SSH
+extension.
 
 Tunnels first tells you what this means: a server open in these editors can
-run commands on your Mac, and the editor logs in by itself. The host must be in
+run commands on your computer, and the editor logs in by itself. The host must be in
 your `~/.ssh/config` with one key, or with a password and no key; its jump
 hosts too. If it isn't, Tunnels shows the lines to add. An entry with the host's
 name but another address counts only when your `known_hosts` has the same host
