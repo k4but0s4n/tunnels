@@ -65,7 +65,14 @@ final class Editor {
         drafts = tunnel.forwards.isEmpty ? [ForwardDraft(.local)] : tunnel.forwards.map(ForwardDraft.init)
         checkPort = tunnel.healthCheck.map { "\($0.port)" } ?? ""
         dialog = Dialog(isNew ? "New tunnel" : "Edit tunnel", width: 860, height: 720)
+        // The form is laid out again after a paste, and these are put back in
+        // it: taking them out must not free them.
+        for w in kept { g_object_ref_sink(UnsafeMutableRawPointer(w)) }
     }
+
+    deinit { for w in kept { g_object_unref(UnsafeMutableRawPointer(w)) } }
+
+    private var kept: [W] { [problems, picture, forwardList, extras, command] }
 
     func open() {
         build()
@@ -158,6 +165,8 @@ final class Editor {
             (.server, "Database", "Postgres 5432, MySQL 3306", ForwardDraft(.local, 5433, 5432)),
             (.shield, "Private browsing proxy", "SOCKS on 1080", ForwardDraft(.dynamic, 1080)),
             (.laptop, "Show my dev server", "Reverse to port 3000", ForwardDraft(.remote, 8080, 3000))]
+        // Still in the box it was in the last time round.
+        if let p = gtk_widget_get_parent(command) { tg_remove(p, command) }
         fill(side, [
             isNew ? text("Start from a template", "b") : nil,
             isNew ? card(templates.map { g, a, b, d in

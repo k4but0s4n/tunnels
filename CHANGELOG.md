@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed (Linux, pasting into New tunnel)
+
+- Filling New tunnel from a pasted ssh command or an entry of
+  `~/.ssh/config` no longer breaks the window or closes the app.
+
 ### Changed (a refused key)
 
 - When Test connection finds that the server refuses your key, type the
