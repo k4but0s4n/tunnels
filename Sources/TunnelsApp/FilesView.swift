@@ -537,6 +537,9 @@ private struct TransferList: View {
         .padding(EdgeInsets(top: 11, leading: 14, bottom: 13, trailing: 14))
         .background(Tint.window)
         .overlay(alignment: .top) { Rule() }
+        // Nothing leaves the list from under the pointer.
+        .onHover { over in files.isAtTransfers = { over } }
+        .onDisappear { files.isAtTransfers = { false } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Wording.transfersTitle(all))
     }

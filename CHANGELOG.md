@@ -48,6 +48,8 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **Files: the Transfers list closes by itself** about 15 seconds after
+  everything has finished. A transfer that failed stays.
 - **Incoming on the Mac, and Connect to a Mac on Linux, are now both called
   Connect.** What you paired before stays paired. `tunnels connect` takes
   `--computer NAME`; `--mac` keeps working.

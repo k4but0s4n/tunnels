@@ -211,6 +211,7 @@ final class FileSessionTests: XCTestCase {
             RunLoop.main.run(until: Date() + 0.02)
         }
     }
+    private func pause(_ seconds: Double) { RunLoop.main.run(until: Date() + seconds) }
     private func still() { until("done") { !self.session.isChecking && self.session.transfers.allSatisfy(\.isOver) } }
     private func write(_ s: String, _ u: URL) throws -> URL {
         try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
@@ -394,6 +395,36 @@ final class FileSessionTests: XCTestCase {
         XCTAssertEqual(session.transfersTitle, "Transfers", "stopped by hand is no failure")
         session.clearFinished()
         XCTAssertTrue(session.transfers.isEmpty)
+    }
+
+    func testFinishedTransfersLeaveByThemselves() throws {
+        session.tidyAfter = 0.3
+        var at = true
+        session.isAtTransfers = { at }
+        session.upload([try here("a", "1")])
+        until("done") { self.session.transfers.first?.isOver == true }
+        XCTAssertFalse(session.transfers[0].hasFailed)
+        pause(0.8)
+        XCTAssertEqual(session.transfers.count, 1, "not from under the pointer")
+        at = false
+        until("gone") { self.session.transfers.isEmpty }
+
+        // One that is still going keeps the others, and one that failed stays.
+        _ = try write("", dir.appendingPathComponent("slow"))
+        session.upload([try here("b", "1"), try here("c", "2")])
+        until("running") { self.names(self.dir).contains("pid") && self.session.transfers.count == 2 }
+        session.stop(session.transfers[0].id)
+        pause(0.8)
+        XCTAssertEqual(session.transfers.count, 2)
+        session.stop(session.transfers[1].id)
+        until("gone too") { self.session.transfers.isEmpty }
+
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("slow"))
+        _ = try write("", dir.appendingPathComponent("die"))
+        session.upload([try here("d", "4")])
+        until("failed") { self.session.transfers.first?.hasFailed == true }
+        pause(0.8)
+        XCTAssertEqual(session.transfers.count, 1)
     }
 
     /// Started from a thread with its signals blocked, as a Mac's dispatch

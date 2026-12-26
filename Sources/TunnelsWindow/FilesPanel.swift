@@ -41,6 +41,11 @@ final class FilesPanel {
         session.tell = { MainWindow.shared.toast($0) }
         session.terminalFolder = { [weak self] in self?.of.says.folder }
 
+        session.isAtTransfers = { [weak self] in
+            guard let self else { return false }
+            func has(_ w: W, _ f: GtkStateFlags) -> Bool { gtk_widget_get_state_flags(w).rawValue & f.rawValue != 0 }
+            return has(moves, GTK_STATE_FLAG_PRELIGHT) || (focusInMoves.map { has($0, GTK_STATE_FLAG_FOCUS_VISIBLE) } ?? false)
+        }
         on(clear, "clicked") { [unowned self] in session.clearFinished() }
         tg_scroll_natural(movesScroll, 216)
         fill(moves, [size(hbox(8, wide(movesTitle), clear), -1, 26), movesScroll])
@@ -369,8 +374,16 @@ final class FilesPanel {
         }
     }
 
+    /// What has the keyboard in the list of transfers.
+    private var focusInMoves: W? {
+        guard let f = tg_window_focus(MainWindow.shared.window), gtk_widget_is_ancestor(f, moves) != 0 else { return nil }
+        return f
+    }
+
     private func updateMoves() {
         let all = session.transfers
+        // The keyboard must not be left on something that goes away.
+        if all.isEmpty, focusInMoves != nil { focus() }
         if all.isEmpty { if gtk_widget_get_parent(moves) != nil { tg_remove(root, moves); moveRows = [:]; tg_clear(movesRows); signs["moves"] = nil }; return }
         if gtk_widget_get_parent(moves) == nil {
             tg_append(root, moves)
