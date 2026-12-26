@@ -413,11 +413,31 @@ func showShortcuts() {
     d.open()
 }
 
+/// Keys that work while another app is in front. The desktop holds them: on
+/// Omarchy the installers bind them, elsewhere the person does.
+private func fromAnyApp() -> [W] {
+    let config = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? NSHomeDirectory() + "/.config"
+    let bound = (try? String(contentsOfFile: config + "/hypr/bindings.lua", encoding: .utf8))?
+        .split(whereSeparator: \.isNewline).filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("--") }.joined(separator: "\n") ?? ""
+    var keys: [(String, String)] = []
+    if bound.contains("SUPER + CTRL + U\", \"Tunnels\"") { keys.append(("The Tunnels panel", "Super Ctrl U")) }
+    if bound.contains("tunnels-app' --find") { keys.append(("Connect or find", "Super Ctrl Alt K")) }
+    if bound.contains("tunnels-app' --quick-share") { keys.append(("Quick share", "Super Ctrl Alt S")) }
+    var out: [W] = [text("From any app", "b")]
+    if !keys.isEmpty { out.append(card(keys.map { a, k in css("row tight", hbox(8, wide(text(a)), keycap(k))) })) }
+    let unbound = [("Connect or find", "tunnels-app --find"), ("Quick share", "tunnels-app --quick-share")].filter { name, _ in !keys.contains { $0.0 == name } }
+    if !unbound.isEmpty {
+        out.append(para("To open these from any app, give each command a key in your desktop's keyboard settings.", "dim s"))
+        out += unbound.flatMap { name, command in [text(name, "s"), codeLine(command)] }
+    }
+    return [vbox(6, list: out)]
+}
+
 func shortcutCards() -> [W] {
     func part(_ title: String, _ l: [(String, String)]) -> W {
         vbox(6, text(title, "b"), card(l.map { a, k in css("row tight", hbox(8, wide(text(a)), keycap(k))) }))
     }
-    return [part("Anywhere", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
+    return fromAnyApp() + [part("In this window", [("Connect or find", "Ctrl Shift K"), ("New session", "Ctrl Shift T"), ("Hide or show the sidebar", "F9")]),
           part("Outside a terminal", [("New tunnel", "Ctrl N"), ("Tunnels, Terminal, Snippets, Shared links", "Ctrl 1 to 4"), ("Quick share", "Ctrl Shift S"), ("Settings", "Ctrl ,"), ("Close the window", "Ctrl W"), ("Quit", "Ctrl Q")]),
           part("In a session", [("Copy and paste", "Ctrl Shift C, V"), ("Find in what it printed", "Ctrl Shift F"), ("Split right, split down", "Ctrl Shift D, E"), ("Next pane", "Ctrl Shift arrows"),
                                 ("Previous and next command", "Ctrl Shift ↑ ↓ in one pane"), ("Files", "Ctrl Shift O"), ("Snippets", "Ctrl Shift S"), ("Close the pane", "Ctrl Shift W"), ("Bigger, smaller, usual text", "Ctrl + − 0")])]

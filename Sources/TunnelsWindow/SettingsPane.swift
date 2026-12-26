@@ -13,7 +13,7 @@ enum SettingsTab: String, CaseIterable {
         case .general: return ["Start your tunnels when you log in", "Open the window too", "Notifications: a tunnel stopped", "Notifications: a tunnel is back", "Notifications: a long command ended", "Notifications: a program needs you",
                                "Servers from ~/.ssh/config", "Import and export tunnels", "Keep this computer awake while sharing"]
         case .appearance: return ["Look: match the desktop, light or dark"] + (OmarchyTheme.current() == nil ? [] : ["Colours: follow Omarchy's theme"]) + ["Icon in the top bar", "Terminal theme", "Font and size", "Keep sessions with tmux or zellij"]
-        case .shortcuts: return ["Keyboard shortcuts"]
+        case .shortcuts: return ["Keyboard shortcuts", "Shortcuts from any app"]
         case .agents: return ["Connect Claude Code, Cursor or VS Code", "Always allowed", "What an agent can do"]
         case .about: return ["Version", "Look for new versions", "What's new", "Documentation", "Report a problem", "Diagnostics for a bug report"]
         }

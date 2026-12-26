@@ -87,6 +87,12 @@ tar -xzf tunnels-app-*-linux-*.tar.gz
 tunnels-app-*-linux-*/install.sh        # --uninstall removes it
 ```
 
+On Omarchy the window's `install.sh` also binds **Super + Ctrl + Alt + K**
+(Connect or find) and **Super + Ctrl + Alt + S** (Quick share), in a marked
+block in `~/.config/hypr/bindings.lua`; `--no-keys` leaves that file alone. On
+other desktops, give `tunnels-app --find` and `tunnels-app --quick-share` a key
+in the keyboard settings.
+
 ### From the .rpm
 
 Up to 3.4.1 there was an `.rpm` for Fedora, RHEL and openSUSE. There is no

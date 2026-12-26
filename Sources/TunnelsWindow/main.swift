@@ -15,6 +15,8 @@ if arguments.contains("--help") || arguments.contains("-h") {
     tunnels-app            opens the window
     tunnels-app NAME       opens the window on that tunnel
     tunnels-app --settings opens Settings
+    tunnels-app --find     opens Connect or find
+    tunnels-app --quick-share
     """)
     exit(0)
 }
@@ -56,6 +58,16 @@ func openApp(_ what: String?) {
     guard let what, !what.isEmpty else { return }
     if what == "--settings" { return w.show(.settings(.general)) }
     if what.hasPrefix("session:"), let id = UUID(uuidString: String(what.dropFirst(8))) { return Sessions.shared.reveal(id) }
+    // For a shortcut: what the desktop runs when its keys are pressed.
+    if what == "--find" || what == "--quick-share" {
+        func open(_ tries: Int) {
+            // Right after a start, the service's list isn't here yet.
+            if !Service.shared.running, tries > 0 { return after(0.3) { open(tries - 1) } }
+            guard w.dialogs.isEmpty else { return }
+            if what == "--find" { Finder.open() } else { quickShare() }
+        }
+        return open(6)
+    }
     if what == "connect:show" { return w.show(.connect) }
     if what == "connect:asks" {
         w.show(.connect)

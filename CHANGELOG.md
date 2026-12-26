@@ -11,6 +11,11 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Linux: shortcuts from any app.** `tunnels-app --find` opens Connect or
+  find and `tunnels-app --quick-share` opens Quick share. On Omarchy the
+  window's installer puts them on Super+Ctrl+Alt+K and Super+Ctrl+Alt+S
+  (`--no-keys` to leave the key bindings alone); elsewhere, bind the commands
+  in the desktop's keyboard settings. Settings › Shortcuts shows both.
 - **Linux: Open in VS Code or Cursor**, from a host's menu, a session's menu
   and a folder in Files, with the same questions and checks as on the Mac. The
   menu lists the editors installed, found by their `code` or `cursor` command
