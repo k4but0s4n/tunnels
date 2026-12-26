@@ -42,6 +42,27 @@ public enum RemoteEditor: String, CaseIterable, Codable, Sendable {
             .map { $0 + "/" + command }.first(where: isExecutable)
     }
 
+    /// The desktop entry that opens this editor's `vscode:` or `cursor:`
+    /// addresses, for one installed with no command on `PATH`, as an AppImage
+    /// is. `data` is `XDG_DATA_HOME` and `XDG_DATA_DIRS`; the first wins.
+    public func desktopEntry(data: [String],
+                             list: (String) -> [String] = { (try? FileManager.default.contentsOfDirectory(atPath: $0)) ?? [] },
+                             read: (String) -> String? = { try? String(contentsOfFile: $0, encoding: .utf8) }) -> String? {
+        var seen: Set<String> = []
+        for folder in data where folder.hasPrefix("/") {
+            let apps = folder + "/applications"
+            // A file hides one of the same name further down, as on any desktop.
+            for name in list(apps).sorted() where name.hasSuffix(".desktop") && seen.insert(name).inserted {
+                guard let text = read(apps + "/" + name) else { continue }
+                let lines = text.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }
+                if !lines.contains("Hidden=true"), lines.contains(where: { l in
+                    l.hasPrefix("MimeType=") && l.dropFirst(9).split(separator: ";").contains("x-scheme-handler/\(rawValue)")
+                }) { return apps + "/" + name }
+            }
+        }
+        return nil
+    }
+
     static func isPlain(alias: String) -> Bool {
         guard let first = alias.utf8.first, first != UInt8(ascii: "-"), first != UInt8(ascii: "."), alias.utf8.count <= 255 else { return false }
         return alias.utf8.allSatisfy { b in

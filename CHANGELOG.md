@@ -13,7 +13,8 @@ Tunnels and how a release is made.
 
 - **Linux: Open in VS Code or Cursor**, from a host's menu, a session's menu
   and a folder in Files, with the same questions and checks as on the Mac. The
-  menu lists the editors whose `code` or `cursor` command is installed.
+  menu lists the editors installed, found by their `code` or `cursor` command
+  or their entry in the desktop's menu.
 
 ### Changed
 

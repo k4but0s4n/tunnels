@@ -4,10 +4,23 @@ import TunnelsCore
 
 // MARK: Open in VS Code or Cursor
 
+/// What to run to open `folder`: the editor's command, or, without one, its
+/// entry in the desktop's menu.
+private func start(_ e: RemoteEditor, alias: String, folder: String) -> (program: String, arguments: [String])? {
+    if let c = command(e) { return e.arguments(alias: alias, folder: folder).map { (c, $0) } }
+    guard let entry = entry(e), let url = e.url(alias: alias, folder: folder), let gio = ["/usr/bin/gio", "/usr/local/bin/gio"].first(where: FileManager.default.isExecutableFile) else { return nil }
+    return (gio, ["launch", entry, url.absoluteString])
+}
 private func command(_ e: RemoteEditor) -> String? {
     e.installed(path: ProcessInfo.processInfo.environment["PATH"] ?? "", home: NSHomeDirectory())
 }
-private var editors: [RemoteEditor] { RemoteEditor.allCases.filter { command($0) != nil } }
+private func entry(_ e: RemoteEditor) -> String? {
+    let env = ProcessInfo.processInfo.environment, home = NSHomeDirectory()
+    let own = env["XDG_DATA_HOME"].flatMap { $0.isEmpty ? nil : $0 } ?? home + "/.local/share"
+    let shared = env["XDG_DATA_DIRS"].flatMap { $0.isEmpty ? nil : $0 } ?? "/usr/local/share:/usr/share"
+    return e.desktopEntry(data: [own] + shared.split(separator: ":").map(String.init) + [home + "/.local/share/flatpak/exports/share", "/var/lib/flatpak/exports/share"])
+}
+private var editors: [RemoteEditor] { RemoteEditor.allCases.filter { command($0) != nil || entry($0) != nil } }
 
 /// "Open in VS Code…", for the editors on this computer. `folder` is on the
 /// server; nil: where the host's session is.
@@ -103,12 +116,12 @@ private func showLines(_ title: String, _ body: String, _ lines: [String]) {
 
 /// Asks the file again: it may have changed while the question was open.
 private func launch(_ e: RemoteEditor, _ h: HostList.Host, _ folder: String) {
-    guard case .ready(let alias, _) = check(h), let arguments = e.arguments(alias: alias, folder: folder), let path = command(e) else {
+    guard case .ready(let alias, _) = check(h), let run = start(e, alias: alias, folder: folder) else {
         return MainWindow.shared.toast("Couldn't open it in \(e.title)")
     }
     let p = Process()
-    p.executableURL = URL(fileURLWithPath: path)
-    p.arguments = arguments
+    p.executableURL = URL(fileURLWithPath: run.program)
+    p.arguments = run.arguments
     p.standardInput = FileHandle.nullDevice
     p.standardOutput = FileHandle.nullDevice
     p.standardError = FileHandle.nullDevice

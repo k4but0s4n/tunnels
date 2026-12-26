@@ -195,4 +195,23 @@ final class RemoteEditorTests: XCTestCase {
         XCTAssertEqual(RemoteEditor.cursor.installed(path: "", home: "/home/me") { $0 == "/home/me/.local/bin/cursor" }, "/home/me/.local/bin/cursor")
         XCTAssertNil(RemoteEditor.cursor.installed(path: "/usr/bin", home: "/home/me") { _ in false })
     }
+
+    func testAnEditorWithNoCommandIsFoundByItsDesktopEntry() {
+        let files = [
+            "/home/me/.local/share/applications": ["cursor.desktop", "old.desktop"],
+            "/usr/share/applications": ["cursor-url-handler.desktop", "old.desktop", "notes.txt"],
+        ]
+        let text = [
+            "/home/me/.local/share/applications/cursor.desktop": "[Desktop Entry]\nExec=/opt/c %F\nMimeType=text/plain;\n",
+            "/home/me/.local/share/applications/old.desktop": "[Desktop Entry]\nHidden=true\n",
+            "/usr/share/applications/cursor-url-handler.desktop": "[Desktop Entry]\nExec=/usr/share/cursor/cursor --open-url %U\nMimeType=x-scheme-handler/cursor;\n",
+            "/usr/share/applications/old.desktop": "MimeType=x-scheme-handler/vscode;\n",
+        ]
+        func found(_ e: RemoteEditor) -> String? {
+            e.desktopEntry(data: ["relative", "/home/me/.local/share", "/usr/share"], list: { files[$0] ?? [] }, read: { text[$0] })
+        }
+        XCTAssertEqual(found(.cursor), "/usr/share/applications/cursor-url-handler.desktop")
+        // Hidden by the person's own file of the same name.
+        XCTAssertNil(found(.vscode))
+    }
 }

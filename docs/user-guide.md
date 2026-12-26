@@ -576,7 +576,8 @@ attention, as coding agents do. See [Notifications](#notifications).
 
 Right-click a host, or a folder in **Files**, and choose **Open in VS Code…**
 or **Open in Cursor…**. The menu lists the ones on your computer; on Linux,
-those whose `code` or `cursor` command is installed. A host opens in the folder
+those with a `code` or `cursor` command or an entry
+in the desktop's menu (`cursor-agent` is not the editor). A host opens in the folder
 its session is in, so it needs an open session. The editor needs its Remote SSH
 extension.
 
