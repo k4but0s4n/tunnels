@@ -71,6 +71,9 @@ func showTest(_ t: Tunnel) {
     enum S { case waiting, running, ok, failed, skipped }
     let key = t.agent == nil ? tilde(t.keyPath) : t.keyDescription
     var rows: [(String, String, S)] = []
+    // Whether there is somewhere to hand ssh a password from, and whether
+    // this dialog has added the key with one.
+    var keyring = false, added = false
     func draw() {
         fill(steps, [card(rows.map { title, sub, s in
             let look: (Glyph, String) = s == .ok ? (.check, "ok") : s == .failed ? (.alert, "bad") : s == .running ? (.retry, "acc") : (.dots, "off")
@@ -92,7 +95,8 @@ func showTest(_ t: Tunnel) {
         tg_clear(more)
         draw()
         let first = t.jump?.host ?? t.host, firstPort = t.jump?.port ?? t.port
-        background({ (TunnelValidator.resolves(first), !HostKeys.knownFingerprints(host: first, port: firstPort).isEmpty, !HostKeys.knownFingerprints(host: t.host, port: t.port).isEmpty) }) { found, firstKnown, known in
+        background({ (TunnelValidator.resolves(first), !HostKeys.knownFingerprints(host: first, port: firstPort).isEmpty, !HostKeys.knownFingerprints(host: t.host, port: t.port).isEmpty, Keyring.isThere) }) { found, firstKnown, known, there in
+            keyring = there
             guard found else {
                 return stop(0, "\(first) can't be found. Check the name, and connect to your VPN if it needs one.", ["Is the name spelled right?", "Does it need a VPN, or a jump host?"])
             }
@@ -119,10 +123,18 @@ func showTest(_ t: Tunnel) {
                     rows[2].1 = same; rows[2].2 = .ok
                     rows[3].1 = r.message ?? "Logged in"; rows[3].2 = .ok
                     draw()
-                    fill(more, [note("It works.", .ok, show)])
+                    fill(more, [note(added ? "Your key is on the server, and it works." : "It works.", .ok, show)])
+                    // One that stopped for the refused key starts again.
+                    if added, Service.shared.list.contains(where: { $0.id == t.id && !$0.paused && $0.state == "failed" }) {
+                        Service.shared.ask(ControlRequest(command: "reconnect", name: t.name)) { _ in }
+                    }
                 case ("ssh", "refused"):
                     rows[2].1 = same; rows[2].2 = .ok
                     let pub = t.publicKeyText
+                    if let pub, keyring, let h = SavedHost.passwordLogin(for: t), let command = SSHKeys.manualInstallCommand(publicKey: pub) {
+                        stop(3, "The server refused \(key) for the user “\(t.user)”.")
+                        return offerKey(h, pub, command, show)
+                    }
                     let command = pub.flatMap { SSHKeys.manualInstallCommand(publicKey: $0) }
                     stop(3, "The server refused \(key) for the user “\(t.user)”.", ["Is “\(t.user)” the right user name on this server?"]
                          + (command == nil ? ["Is this key's public half in the server's ~/.ssh/authorized_keys?"] : []), command: command,
@@ -137,6 +149,39 @@ func showTest(_ t: Tunnel) {
                 }
             }
         }
+    }
+    /// The server's password, once, instead of a command to carry over.
+    func offerKey(_ h: SavedHost, _ pub: String, _ command: String, _ show: W?) {
+        let e = tg_password_entry()!
+        css(e, "field")
+        named(e, "Password of \(t.user)")
+        let why = vbox(0), manual = vbox(8)
+        var add: W!
+        add = button("Add my key", nil, .primary) {
+            let p = value(e)
+            guard !p.isEmpty else { return }
+            // Kept in the keyring's memory, for this one login.
+            if let w = Keyring.save(h.keychainAccount, "Tunnels: \(h.address)", p, keep: false) { return fill(why, [note(w, .bad)]) }
+            enabled(add, false); enabled(e, false)
+            fill(why, [para("Adding your key…", "dim")])
+            keyLogin(h, adding: pub) { problem in
+                Keyring.forget(h.keychainAccount)
+                guard d.showing else { return }
+                guard let problem else { added = true; return run() }
+                enabled(add, true); enabled(e, true)
+                fill(why, [note(problem, .bad)])
+            }
+        }
+        on(e, "activate") { gtk_widget_activate(add) }
+        var by: W!
+        by = button("Do it by hand instead", nil, .flat) {
+            visible(by, false)
+            fill(manual, [para("On the server, signed in as “\(t.user)”, run this:"), codeLine(command)])
+        }
+        fill(more, [text("Add your key to the server", "b"),
+                    para("Type the password of “\(t.user)” on \(t.host). Tunnels adds your public key, tests it, and doesn't keep the password."),
+                    hbox(8, wide(e), add), why, hbox(8, by, show), manual])
+        gtk_widget_grab_focus(e)
     }
     d.add(steps, more)
     d.foot(left, button("Close", nil, .primary) { d.close() })

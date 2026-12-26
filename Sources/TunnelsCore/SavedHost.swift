@@ -204,6 +204,15 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
                   identity: t.keyPath, agent: t.agent, jumps: t.jumpChain)
     }
 
+    /// A tunnel's server, to log into with its password once and add the
+    /// tunnel's key. Nil where that password could be asked for by, and so
+    /// handed to, anything but the server itself (a jump host), and for a
+    /// public relay. It is never saved, and the tunnel keeps its key.
+    public static func passwordLogin(for t: Tunnel) -> SavedHost? {
+        guard t.jumpChain.isEmpty, t.shareRelay == nil, !t.user.isEmpty else { return nil }
+        return SavedHost(label: t.name, host: t.host, port: t.port, user: t.user, auth: .password)
+    }
+
     /// What's wrong with it, in words, or nil when it can be saved.
     public var problem: String? {
         let h = host.trimmingCharacters(in: .whitespaces)

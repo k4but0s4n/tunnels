@@ -319,6 +319,23 @@ func editIdentity(_ old: SavedIdentity?) {
     d.open(focus: name, enter: ok)
 }
 
+/// One login: what ssh said, in words, when it didn't work.
+func keyLogin(_ h: SavedHost, adding key: String?, _ then: @escaping (String?) -> Void) {
+    Service.shared.ask(ControlRequest(command: "key-login", saved: h, publicKey: key)) { r in
+        guard let r, r.ok, let args = r.arguments else { return then(r?.message ?? Service.notRunning) }
+        let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
+        let env = SSHCommandBuilder.askpassEnvironment(for: h, helper: me).mapValues { Optional($0) }
+        background({ Spawn.start(SSHCommandBuilder.systemSSH, args, environment: env)?.result() }) { out in
+            guard let out else { return then("ssh didn't start.") }
+            guard out.status != 0 else { return then(nil) }
+            // ssh's own failure is 255; any other is the server's shell.
+            guard out.status == 255 else { return then("The server couldn't save it: \(out.stderr.split(separator: "\n").last.map { String($0.filter { !$0.isASCII || $0 >= " " }.prefix(200)) } ?? "it didn't say why.")") }
+            let why = FailureClassifier.classify(lines: out.stderr.split(separator: "\n").map(String.init), authenticated: false, exitCode: 255)
+            then(why == .loginRefused ? "The server refused the \(h.auth == .password ? "password. It may be wrong, or the server takes no passwords" : "key")." : Wording.problem(why, tunnel: h.server))
+        }
+    }
+}
+
 // MARK: Install on a server
 
 /// Puts a key on a server: one login the way it logs in now, to add the key,
@@ -371,23 +388,6 @@ func installKey(_ k: SSHKeyFile) {
             switchTo && login().auth == .password && own?.identityID == nil ? line("Forget the password", "Takes it out of your desktop's keyring", toggle(forget, "Forget the password") { forget = $0 }) : nil].compactMap { $0 })])
     }
 
-    /// One login: what ssh said, in words, when it didn't work.
-    func log(in h: SavedHost, adding key: String?, _ then: @escaping (String?) -> Void) {
-        Service.shared.ask(ControlRequest(command: "key-login", saved: h, publicKey: key)) { r in
-            guard let r, r.ok, let args = r.arguments else { return then(r?.message ?? Service.notRunning) }
-            let me = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? CommandLine.arguments[0]
-            let env = SSHCommandBuilder.askpassEnvironment(for: h, helper: me).mapValues { Optional($0) }
-            background({ Spawn.start(SSHCommandBuilder.systemSSH, args, environment: env)?.result() }) { out in
-                guard let out else { return then("ssh didn't start.") }
-                guard out.status != 0 else { return then(nil) }
-                // ssh's own failure is 255; any other is the server's shell.
-                guard out.status == 255 else { return then("The server couldn't save it: \(out.stderr.split(separator: "\n").last.map { String($0.filter { !$0.isASCII || $0 >= " " }.prefix(200)) } ?? "it didn't say why.")") }
-                let why = FailureClassifier.classify(lines: out.stderr.split(separator: "\n").map(String.init), authenticated: false, exitCode: 255)
-                then(why == .loginRefused ? "The server refused the \(h.auth == .password ? "password. It may be wrong, or the server takes no passwords" : "key")." : Wording.problem(why, tunnel: h.server))
-            }
-        }
-    }
-
     func run(asked: Bool = false) {
         guard !busy else { return }
         let h = login(), target = host
@@ -411,7 +411,7 @@ func installKey(_ k: SSHKeyFile) {
         enabled(go, false); enabled(pick, false)
         func start2() {
             begin("Log in with \(h.auth == .password ? "the password" : "the login it has now")", "Login 1")
-            log(in: h, adding: pub) { why in
+            keyLogin(h, adding: pub) { why in
                 // One that was just typed and didn't work isn't tried again.
                 if h.auth == .password, once || typed && why != nil { Keyring.forget(h.keychainAccount) }
                 // Closed meanwhile: no second login, and the host stays as it is.
@@ -421,7 +421,7 @@ func installKey(_ k: SSHKeyFile) {
                 var with = h
                 (with.identityID, with.auth, with.identity, with.agent) = (nil, k.isSecurityKey ? .securityKey : .key, k.path, nil)
                 begin("Log in with only the key", k.isSecurityKey ? "Touch your security key" : "Login 2")
-                log(in: with, adding: nil) { why in
+                keyLogin(with, adding: nil) { why in
                     guard d.showing else { return }
                     if let why { return fail(why + " \(target.name) logs in as before.") }
                     end("It works")

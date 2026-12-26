@@ -11,6 +11,8 @@ struct TestConnectionView: View {
     @EnvironmentObject private var model: AppModel
     @StateObject private var run = TestRun()
     @State private var showOutput = false
+    @State private var password = ""
+    @State private var byHand = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -33,7 +35,27 @@ struct TestConnectionView: View {
                     ForEach(help.indices, id: \.self) { i in
                         Text("\(i + 1). \(help[i])").font(.callout).fixedSize(horizontal: false, vertical: true)
                     }
-                    if let command = run.serverCommand {
+                    if run.passwordHost != nil {
+                        Text("Type the password of “\(tunnel.user)” on \(tunnel.host) to add your key. Tunnels tests it and doesn't keep the password.")
+                            .font(.callout).fixedSize(horizontal: false, vertical: true)
+                        HStack {
+                            SecureField("Password", text: $password)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit { addKey() }
+                            Button("Add my key") { addKey() }
+                                .prominentButton()
+                                .disabled(password.isEmpty || run.adding)
+                        }
+                        if let why = run.addProblem {
+                            Label(why, systemImage: "exclamationmark.triangle.fill")
+                                .font(.callout).foregroundStyle(Tint.red)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        if !byHand {
+                            Button("Do it by hand instead") { byHand = true }.buttonStyle(.link)
+                        }
+                    }
+                    if let command = run.serverCommand, byHand || run.passwordHost == nil {
                         Text("On the server, signed in as “\(run.serverUser)”, run this to accept your key:")
                             .font(.callout).fixedSize(horizontal: false, vertical: true)
                         CodeLine(command)
@@ -93,6 +115,13 @@ struct TestConnectionView: View {
         let who = tunnel.user.isEmpty ? tunnel.host : "\(tunnel.user)@\(tunnel.host)"
         if let j = tunnel.jump { return "One login to \(who) through \(Route.short(j.host))" }
         return "One login to \(who)"
+    }
+
+    private func addKey() {
+        guard !password.isEmpty, !run.adding else { return }
+        let typed = password
+        password = ""
+        run.addKey(tunnel, password: typed, model: model)
     }
 
     private func copyPublicKey() {
@@ -175,6 +204,11 @@ final class TestRun: ObservableObject {
     /// What to run on the server so it accepts the key, when it refused it.
     @Published var serverCommand: String?
     var serverUser = ""
+    /// Set when a password would let Tunnels add the key itself.
+    @Published var passwordHost: SavedHost?
+    @Published var adding = false
+    @Published var addProblem: String?
+    private var added = false
     /// The server to check, when its identity is the problem.
     @Published var trustTarget: TrustTarget?
     @Published var budgetLine: String?
@@ -192,7 +226,7 @@ final class TestRun: ObservableObject {
             TestStep(title: "Check the server's identity", detail: "", state: .waiting),
             TestStep(title: "Log in with your key", detail: t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription, state: .waiting),
         ]
-        help = nil; offerPublicKey = false; serverCommand = nil; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
+        help = nil; offerPublicKey = false; serverCommand = nil; passwordHost = nil; addProblem = nil; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
 
         Task {
             // 1. Name lookup, on this Mac only.
@@ -276,6 +310,7 @@ final class TestRun: ObservableObject {
                     set(I.identity, .ok, "Its key matches the one in known_hosts")
                     serverCommand = t.publicKeyText.flatMap { SSHKeys.manualInstallCommand(publicKey: $0) }
                     serverUser = t.user
+                    passwordHost = serverCommand == nil ? nil : SavedHost.passwordLogin(for: t)
                     fail(I.login, "The server refused \(t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription) for the user “\(t.user)”.",
                          help: ["Is “\(t.user)” the right user name on this server?"]
                             + (serverCommand == nil ? ["Is this key's public half in the server's ~/.ssh/authorized_keys?"] : []))
@@ -286,8 +321,40 @@ final class TestRun: ObservableObject {
                     set(I.login, .ok, outcome.message)
                     ok = true
                     finished = true
+                    // One that stopped for the refused key starts again.
+                    if added, model.manager.tunnel(t.id)?.paused == false { model.reconnect(t.id) }
                 }
             }
+        }
+    }
+
+    /// One login with the password, which adds the key; then the test again,
+    /// with the key only. The password leaves the Keychain with the login.
+    func addKey(_ t: Tunnel, password: String, model: AppModel) {
+        guard let h = passwordHost, let pub = t.publicKeyText, let command = SSHKeys.installCommand(publicKey: pub) else { return }
+        guard TerminalKeychain.save(password, account: h.keychainAccount) else {
+            addProblem = "The Keychain didn't take the password."
+            return
+        }
+        adding = true; addProblem = nil
+        let login = model.supervisor.singleLogin(for: h.server, command: command, saved: h)
+        guard case .login(let args, _) = login else {
+            TerminalKeychain.delete(h.keychainAccount)
+            adding = false
+            if case .refused(let why) = login { addProblem = why }
+            return
+        }
+        let env = SSHCommandBuilder.askpassEnvironment(for: h, helper: Bundle.main.executablePath ?? "").mapValues { Optional($0) }
+        Task {
+            let out = await Task.detached { Spawn.run(SSHCommandBuilder.systemSSH, args, environment: env) }.value
+            TerminalKeychain.delete(h.keychainAccount)
+            adding = false
+            guard out?.status == 0 else {
+                addProblem = out?.status == 255 ? "That didn't log in. The password may be wrong, or the server takes no passwords." : "The server couldn't save the key."
+                return
+            }
+            added = true
+            start(t, model: model)
         }
     }
 

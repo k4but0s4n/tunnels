@@ -11,9 +11,10 @@ Tunnels and how a release is made.
 
 ### Changed (a refused key)
 
-- When Test connection finds that the server refuses your key, it shows the
-  command to run on the server to accept it, with your public key already in
-  it, ready to copy.
+- When Test connection finds that the server refuses your key, type the
+  server's password once and choose Add my key: Tunnels adds the public key,
+  tests it, and doesn't keep the password. To do it by hand instead, the
+  command to run on the server is there too, with your key already in it.
 
 ### Changed (Linux icon)
 
