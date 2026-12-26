@@ -200,7 +200,7 @@ linux/install.sh
 
 ### The window
 
-<img src="images/linux-window.png" width="660" alt="The Tunnels window on Linux: the Terminal page, with hosts in groups and the selected host's details">
+<img src="images/linux-window.png" width="820" alt="The Tunnels window on Omarchy: the Terminal page, with hosts in groups and the selected host's details">
 
 Close it whenever you like: the service keeps your tunnels up. Only your open
 terminal sessions need it, so it asks first when there are any.
@@ -256,6 +256,8 @@ text grows with the desktop's large text setting. It also opens `tunnels://`
 [links](command-line.md#links-for-shortcuts), from a bookmark or a launcher.
 
 ### Connect
+
+<img src="images/linux-connect.png" width="820" alt="The Connect page on Omarchy, before anything is paired: use another computer from here, or let another computer use this one">
 
 The [user guide](user-guide.md#connect) explains how to pair two computers. On
 Linux:
