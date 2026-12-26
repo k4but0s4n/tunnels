@@ -18,8 +18,32 @@ final class Receive {
 
     private var asking = false, ticks = 0
     /// A dialog that waits for something to change.
-    private var watched: Bool { inviting != nil || shown != nil }
+    private var watched: Bool { inviting != nil || shown != nil || waiting != nil }
     fileprivate var inviting: Dialog?
+    /// An invitation that still works, also when its dialog is closed.
+    struct Waiting {
+        var code: Invitation
+        var place: Int, host: String, port: String
+        /// The copy of it on the clipboard.
+        var secret: UnsafeMutablePointer<GdkContentProvider>?
+        var until: Date?
+    }
+    private(set) var waiting: Waiting? { didSet { if (waiting == nil) != (oldValue == nil) { version += 1 } } }
+    /// The dialog that shows it again has it from then on.
+    fileprivate func takeWaiting() -> Waiting? {
+        defer { waiting = nil }
+        return waiting
+    }
+    fileprivate func keep(_ o: Waiting) { waiting = o }
+    /// Drops it here, and takes its copy off the clipboard.
+    fileprivate func forgetWaiting() {
+        if let s = waiting?.secret { tg_copy_forget(s) }
+        waiting = nil
+    }
+    func cancelWaiting() {
+        forgetWaiting()
+        send("cancel")
+    }
     private var shown: PairingRequest?, dialog: Dialog?
     /// Closed without an answer: the page still has it.
     private var later: PairingRequest?
@@ -54,6 +78,11 @@ final class Receive {
         }
         let before = now
         (now, suggested, loaded, problem) = (s.now, s.suggested ?? [], true, nil)
+        if waiting != nil, now.invitedUntil == nil, now.asking == nil, before.invitedUntil != nil || before.asking != nil {
+            // Its dialog was closed, so this is the only word about it.
+            if before.asking == nil, inviting == nil { MainWindow.shared.toast("The invitation ran out. Nobody was let in.") }
+            forgetWaiting()
+        }
         if let was = before.asking, now.asking != was { answered(was, before) }
         askIfNew()
         MainWindow.shared.refresh()
@@ -163,7 +192,10 @@ func invite() {
     let r = Receive.shared, networks = LocalNetwork.list()
     let d = Dialog("Use another computer from here", width: 540)
     func onlyHere() -> Bool { r.now.address.hasPrefix("127.") }
-    var place = networks.isEmpty ? 1 : 0, code: Invitation?, secret: UnsafeMutablePointer<GdkContentProvider>?, shows = false, busy = false, ended = false
+    // One that still waits is shown again, not replaced.
+    let was = r.now.invitedUntil == nil ? nil : r.takeWaiting()
+    var place = was?.place ?? (networks.isEmpty ? 1 : 0), code = was?.code, secret = was?.secret, shows = false, busy = false, ended = false
+    var cancelled = false, restore = was
     let below = vbox(12)
 
     func usual() -> String {
@@ -175,6 +207,7 @@ func invite() {
     /// With the address as it is typed: it says nothing about who may come in.
     func ready() -> Invitation? { Int(port.trimmingCharacters(in: .whitespaces)).flatMap { p in try? code?.at(host: host.trimmingCharacters(in: .whitespaces), port: p) } }
     func forget() { if let s = secret { secret = nil; tg_copy_forget(s) } }
+    func cancel() { cancelled = true; d.close() }
 
     let line = vbox(0), left = text("", "sb s")
     func drawCode() {
@@ -218,12 +251,13 @@ func invite() {
         if r.now.on { ask(20) } else { r.send("on") { p, _ in if let p { busy = false; fill(line, [note(p, .bad)]) } else { ask(25) } } }
     }
     func draw() {
-        host = usual()
-        port = "\(r.now.port)"
+        host = restore?.host ?? usual()
+        port = restore?.port ?? "\(r.now.port)"
+        restore = nil
         if place != 1 && onlyHere() {
-            d.foot(nil, button("Cancel") { d.close() })
+            d.foot(nil, button("Cancel") { cancel() })
             return fill(below, [note("This computer listens for itself and its virtual machines only, so the other one can't reach it yet.", .warn),
-                                start(button("Choose who can reach it…", nil, .primary) { r.inviting = nil; d.close(); after(0.25) { reach { invite() } } })])
+                                start(button("Choose who can reach it…", nil, .primary) { r.inviting = nil; cancel(); after(0.25) { reach { invite() } } })])
         }
         let h = narrow(entry(host, hint: "192.168.1.20") { host = $0; drawCode() }, 15), p = narrow(entry(port) { port = $0; drawCode() }, 6)
         named(h, "Address of this computer, seen from the other one"); named(p, "Port")
@@ -231,7 +265,8 @@ func invite() {
         fill(below, [hbox(10, wide(para("This computer, seen from there", "dim s")), h, text("port", "dim s"), p),
                      hbox(8, wide(text("Invitation", "sb")), left), line,
                      para("Treat it like a password. On the other computer, open Tunnels, then Connect, and paste it. In a terminal there:", "dim s"), codeLine(cmd)])
-        d.foot(text("Waiting for the other computer…", "dim s"), button("Cancel the invitation") { d.close() })
+        d.foot(nil, button("Cancel the invitation") { cancel() },
+               button("Close, keep waiting", nil, .primary) { d.close() })
         if code == nil { make() } else { drawCode() }
     }
     d.add(text("Where is the other computer?", "sb"),
@@ -240,9 +275,14 @@ func invite() {
                    ("Somewhere else", "Over a VPN, or an address you type")], at: place) { place = $0; draw() }, below)
     // They are taken out and put back.
     for w in [line, left] { g_object_ref_sink(w) }
+    // Closed, it stays open unless it was cancelled, and the page says so.
     func stop() {
         r.inviting = nil
+        if !cancelled, let c = code, r.now.invitedUntil != nil {
+            return r.keep(.init(code: c, place: place, host: host, port: port, secret: secret, until: r.now.invitedUntil))
+        }
         forget()
+        r.forgetWaiting()
         if r.now.invitedUntil != nil || busy { r.send("cancel") }
     }
     d.closing(stop)
@@ -251,7 +291,8 @@ func invite() {
     draw()
     every(1) {
         guard d.showing else {
-            forget()
+            // Not kept: its copy must not stay on the clipboard.
+            if r.waiting == nil { forget() }
             for w in [line, left] { g_object_unref(w) }
             return false
         }

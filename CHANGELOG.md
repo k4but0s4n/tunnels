@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **Connect: the invitation window can be closed while it waits.** The
+  invitation keeps working for its ten minutes, the Connect page says so, and
+  you are asked to approve when the other computer uses it.
+
 ### Fixed
 
 - **Mac: the invitation says why it can't start**, for example a port that is

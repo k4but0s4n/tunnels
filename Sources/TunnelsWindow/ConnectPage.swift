@@ -171,6 +171,11 @@ final class ConnectPage: Pane {
         if total == 0, !n.on, notes.isEmpty { return fill(root, [bar, keptScroll(firstTime())]) }
 
         let list = vbox(8, list: notes.map { note($0, .bad) })
+        if n.asking == nil, receive.waiting != nil, let until = n.invitedUntil {
+            let time = DateFormatter.localizedString(from: until, dateStyle: .none, timeStyle: .short)
+            tg_append(list, note("Your invitation is waiting for the other computer, until \(time).", .warn,
+                                 hbox(8, button("Show it") { invite() }, button("Cancel it") { [self] in receive.cancelWaiting() })))
+        }
         if let r = n.asking {
             tg_append(list, note("\(SafeText.line(r.name)) used your invitation and waits for your answer.", .warn, button("Answer…", nil, .primary) { [self] in receive.answer() }))
         }

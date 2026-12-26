@@ -40,6 +40,8 @@ final class IncomingModel: ObservableObject {
     var reachingToInvite = false
     /// The invitation starts with "on my network" picked.
     private(set) var invitingOnNetwork = false
+    /// Where the open invitation was for, to show it again as it was left.
+    var kept: (place: Int, host: String, port: String)?
     /// The pasteboard's count after the invitation was copied.
     private var copied: Int?
 
@@ -64,6 +66,8 @@ final class IncomingModel: ObservableObject {
         guard s != before else { return }
         now = s
         if s.invitedUntil == nil, invitation != nil, !busy {
+            // Its window was closed, so this is the only word about it.
+            if s.asking == nil, before.invitedUntil != nil, sheet != .pair { AppModel.shared.showToast("The invitation ran out. Nobody was let in.") }
             invitation = nil
             forgetCopy()
         }

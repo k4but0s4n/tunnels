@@ -153,7 +153,7 @@ private struct Question: View {
 // MARK: - Pair
 
 private struct PairSheet: View {
-    private enum Place { case vm, network, elsewhere }
+    private enum Place: Int { case vm, network, elsewhere }
     @ObservedObject private var model = IncomingModel.shared
     @EnvironmentObject private var app: AppModel
     @State private var place = Place.vm
@@ -182,7 +182,8 @@ private struct PairSheet: View {
     private func begin() {
         guard !asked, model.isListening else { return }
         asked = true
-        model.invite()
+        // One that still waits is shown again, not replaced.
+        if model.invitation == nil || model.now.invitedUntil == nil { model.invite() }
     }
 
     private func pick(_ p: Place) {
@@ -224,17 +225,27 @@ private struct PairSheet: View {
                 Button { model.invite() } label: { Tag("New invitation", .retry) }.buttonStyle(.pill(.soft, 32)).disabled(model.busy || !model.isListening)
             }
             Spacer(minLength: 0)
-            Button(unreachable ? "Cancel" : "Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            if unreachable || model.invitation == nil {
+                Button("Cancel") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            } else {
+                Button("Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32))
+                Button("Close, keep waiting") { model.sheet = nil }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.cancelAction)
+                    .help("The invitation keeps working, and you are asked when the other computer uses it")
+            }
         }
         .onAppear {
             port = String(model.now.port)
-            if model.invitingOnNetwork { pick(.network) }
+            if model.invitation != nil, model.now.invitedUntil != nil, let k = model.kept {
+                (place, host, port) = (Place(rawValue: k.place) ?? .vm, k.host, k.port)
+            } else if model.invitingOnNetwork {
+                pick(.network)
+            }
             begin()
         }
         // It was off: it needs a moment to start listening.
         .onChange(of: model.isListening) { _, _ in begin() }
-        // Closed in another way: the invitation must not stay open unseen.
-        .onDisappear { if model.sheet == nil, model.now.invitedUntil != nil { model.cancelInvitation() } }
+        // It stays open when this closes, and the page says so.
+        .onDisappear { model.kept = (place.rawValue, host, port) }
     }
 
     @ViewBuilder private var invitation: some View {

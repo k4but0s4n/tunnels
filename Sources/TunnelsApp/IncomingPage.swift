@@ -23,6 +23,7 @@ private extension IncomingService.Look {
 struct ConnectPage: View {
     @ObservedObject private var model = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
+    @EnvironmentObject private var app: AppModel
 
     var body: some View {
         let n = model.now
@@ -44,6 +45,7 @@ struct ConnectPage: View {
                 }
             }
             notes
+            waiting
             if used || total > 0 { list } else { ConnectStart() }
         }
         .onAppear { outgoing.look() }
@@ -58,6 +60,24 @@ struct ConnectPage: View {
                     NoteBar(text: t) { if t == model.problem { Button("OK") { model.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
                 }
             }
+            .padding(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 16))
+        }
+    }
+
+    /// An invitation whose window was closed.
+    @ViewBuilder private var waiting: some View {
+        if model.sheet == nil, model.invitation != nil, model.now.asking == nil, let until = model.now.invitedUntil {
+            let left = max(0, Int(until.timeIntervalSince(app.now)))
+            HStack(spacing: 10) {
+                ProgressView().controlSize(.small)
+                Text("Your invitation is waiting for the other computer, for \(left / 60) min \(left % 60) s more.")
+                    .font(.system(size: 13)).monospacedDigit().fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 8)
+                Button("Show it") { model.sheet = .pair }.buttonStyle(.pill(.soft, 28))
+                Button("Cancel it") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 28))
+            }
+            .padding(.horizontal, 14).padding(.vertical, 9)
+            .whiteCard()
             .padding(EdgeInsets(top: 0, leading: 24, bottom: 8, trailing: 16))
         }
     }
