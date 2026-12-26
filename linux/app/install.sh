@@ -62,7 +62,8 @@ case ${1:-} in
 --no-keys) keys=no ;;
 --uninstall)
   rm -f "$bindir/tunnels-app" "$data/applications/$id.desktop" "$data/dbus-1/services/$id.service" \
-    "$data/metainfo/$id.metainfo.xml" "$data"/icons/hicolor/*/apps/"$id.png"
+    "$data/metainfo/$id.metainfo.xml" "$data"/icons/hicolor/*/apps/"$id.png" \
+    "$data"/icons/hicolor/scalable/apps/"$id"-theme-*.svg
   remove_keys
   refresh
   echo "The window is gone. Your tunnels and their service are as they were."

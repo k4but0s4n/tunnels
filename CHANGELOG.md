@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed (Linux icon)
+
+- On Omarchy the window's icon, in its title bar and the app list, is the same
+  mark as in the bar, in the theme's colour.
+
 ### Changed (Linux downloads)
 
 - Two downloads to choose from, named for what they are:

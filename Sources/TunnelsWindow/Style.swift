@@ -83,11 +83,21 @@ final class Style {
         apply()
         onNotify(tg_style_manager(), "notify::dark") { [self] in apply() }
         if LinuxWindow.isOmarchy() {
+            Style.themeIcon()
             every(2) { [self] in
+                Style.themeIcon()
                 if WindowSettings.shared.omarchyColors, OmarchyTheme.current() != theme { apply() }
                 return true
             }
         }
+    }
+
+    /// The window's icon as the bar draws it, in the theme's colour, whatever
+    /// the window's own look is set to.
+    static func themeIcon() {
+        guard let color = OmarchyTheme.current()?.foreground else { return }
+        let set = ProcessInfo.processInfo.environment["XDG_DATA_HOME"] ?? ""
+        LinuxWindow.themeIcon(color: color, dataHome: set.isEmpty ? NSHomeDirectory() + "/.local/share" : set)
     }
 
     func apply() {
