@@ -197,6 +197,8 @@ public final class Incoming: @unchecked Sendable {
         now.on = true
         var s = ReceiverSettings(identity: identity, listen: file.incoming.listen, devices: devices)
         s.everyNetwork = file.incoming.everyNetwork
+        // Said at once: what was listening before is gone.
+        now.receiver = .starting
         receiver.start(s)
         tell()
     }

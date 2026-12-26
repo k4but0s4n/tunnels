@@ -35,6 +35,11 @@ final class IncomingModel: ObservableObject {
     /// One change after the other, away from the main thread: the Keychain
     /// and the disk may take a while.
     private let changes = DispatchQueue(label: "tunnels.incoming.changes")
+    /// "Who can reach this Mac" was opened from the invitation, so it goes
+    /// back there.
+    var reachingToInvite = false
+    /// The invitation starts with "on my network" picked.
+    private(set) var invitingOnNetwork = false
     /// The pasteboard's count after the invitation was copied.
     private var copied: Int?
 
@@ -107,14 +112,18 @@ final class IncomingModel: ObservableObject {
     func turnOff() { change { try $0.turnOff() } }
 
     func listen(on address: String, port: Int, everyNetwork: Bool) {
-        change({ try $0.setAddress(address, port: port, everyNetwork: everyNetwork) }) { self.sheet = nil }
+        change({ try $0.setAddress(address, port: port, everyNetwork: everyNetwork) }) {
+            if self.reachingToInvite { self.startInviting(onNetwork: true) } else { self.sheet = nil }
+        }
     }
 
     func newIdentity() { change({ try $0.newIdentity() }) { self.sheet = nil } }
 
     /// To the invitation, turning it on if it isn't yet.
-    func startInviting() {
+    func startInviting(onNetwork: Bool = false) {
         problem = nil
+        reachingToInvite = false
+        invitingOnNetwork = onNetwork
         sheet = .pair
         if !now.on { turnOn() }
     }

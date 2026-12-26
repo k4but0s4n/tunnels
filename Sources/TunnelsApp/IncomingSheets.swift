@@ -164,6 +164,7 @@ private struct PairSheet: View {
 
     private var address: String { model.now.address }
     private var onlyHere: Bool { address.hasPrefix("127.") }
+    private var unreachable: Bool { place == .network && onlyHere }
     /// The invitation with the address as typed; nil while that isn't one.
     private var ready: Invitation? {
         guard let i = model.invitation, let p = Int(port) else { return nil }
@@ -192,28 +193,34 @@ private struct PairSheet: View {
                 Choice(on: place == .elsewhere, title: "Somewhere else", text: "A cloud server, over a VPN or an address you type.") { pick(.elsewhere) }
             }
             .whiteCard(10)
-            if place != .vm && onlyHere {
+            if unreachable {
                 HStack(spacing: 8) {
                     Warning(text: "This Mac listens for itself and its virtual machines only, so that computer can't reach it.")
-                    Button("Change…") { let m = model; m.cancelInvitation(); m.sheet = .reach }.buttonStyle(.pill(.soft, 32))
+                    Button("Choose who can reach it…") { let m = model; m.cancelInvitation(); m.reachingToInvite = true; m.sheet = .reach }.buttonStyle(.pill(.primary, 32))
                 }
             }
-            HStack(spacing: 8) {
-                Small("This Mac's address, as seen from there").frame(maxWidth: .infinity, alignment: .leading)
-                TextField("", text: $host, prompt: Text(verbatim: "192.168.1.20")).frame(width: 190).accessibilityLabel("Address")
-                Small("port")
-                TextField("", text: $port).frame(width: 66).accessibilityLabel("Port")
+            // Nothing to type or copy while that computer couldn't get here.
+            if !unreachable {
+                HStack(spacing: 8) {
+                    Small("This Mac's address, as seen from there").frame(maxWidth: .infinity, alignment: .leading)
+                    TextField("", text: $host, prompt: Text(verbatim: "192.168.1.20")).frame(width: 190).accessibilityLabel("Address")
+                    Small("port")
+                    TextField("", text: $port).frame(width: 66).accessibilityLabel("Port")
+                }
+                .textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced))
+                Rule()
+                invitation
             }
-            .textFieldStyle(.roundedBorder).font(.system(size: 13, design: .monospaced))
-            Rule()
-            invitation
         } foot: {
-            Button { model.invite() } label: { Tag("New invitation", .retry) }.buttonStyle(.pill(.soft, 32)).disabled(model.busy || !model.isListening)
+            if !unreachable {
+                Button { model.invite() } label: { Tag("New invitation", .retry) }.buttonStyle(.pill(.soft, 32)).disabled(model.busy || !model.isListening)
+            }
             Spacer(minLength: 0)
-            Button("Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button(unreachable ? "Cancel" : "Cancel the invitation") { model.cancelInvitation() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
         }
         .onAppear {
             port = String(model.now.port)
+            if model.invitingOnNetwork { pick(.network) }
             begin()
         }
         // It was off: it needs a moment to start listening.
@@ -388,7 +395,7 @@ private struct ReachSheet: View {
             }
         } foot: {
             Spacer(minLength: 0)
-            Button("Cancel") { model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Cancel") { model.reachingToInvite = false; model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
             Button("Listen on \(target)") { if let p = Int(port) { model.listen(on: target, port: p, everyNetwork: reach == .every) } }
                 .buttonStyle(.pill(.primary, 32)).disabled(!valid || model.busy)
         }

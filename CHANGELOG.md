@@ -32,6 +32,8 @@ Tunnels and how a release is made.
   (Ctrl Shift S) lists the dev servers running here, one click each.
 - **Linux: the requests that reached a share**, with what your program answered.
   Send one again, change it first, or copy it as a `curl` command.
+- **Connect (Mac): the invitation waits until the other computer can reach
+  you.** It offers to choose who can, then brings you back to it.
 - **Connect any two computers**: two Linux computers, two Macs, or one of each.
   **Connect** shows both directions on one page: the computers you use from here,
   and those that use this one. Until now only a Linux computer could be used,
