@@ -28,8 +28,13 @@ struct TestConnectionView: View {
                 }
             }
 
-            if let failed = run.steps.first(where: { $0.state == .failed }), let path = Wording.lockedKey(of: tunnel, said: failed.detail) {
-                CodeLine(Wording.keyUnlockCommand(path))
+            if let path = run.lockedKey {
+                VStack(alignment: .leading, spacing: 8) {
+                    CodeLine(Wording.keyUnlockCommand(path))
+                    Button("Unlock key…") { run.unlockKey(tunnel, model: model) }
+                        .prominentButton()
+                        .help("Opens Terminal: you type the passphrase there, never in Tunnels. The test runs again once the key is unlocked.")
+                }
             }
 
             if run.help != nil || run.trustTarget != nil {
@@ -113,6 +118,7 @@ struct TestConnectionView: View {
         .padding(22)
         .frame(width: 540)
         .onAppear { run.start(tunnel, model: model) }
+        .onDisappear { run.stopWaiting() }
     }
 
     private var subtitle: String {
@@ -213,6 +219,9 @@ final class TestRun: ObservableObject {
     @Published var adding = false
     @Published var addProblem: String?
     private var added = false
+    /// The key to unlock, when the test stopped because it is locked.
+    @Published var lockedKey: String?
+    private var unlocking: Task<Void, Never>?
     /// The server to check, when its identity is the problem.
     @Published var trustTarget: TrustTarget?
     @Published var budgetLine: String?
@@ -230,7 +239,7 @@ final class TestRun: ObservableObject {
             TestStep(title: "Check the server's identity", detail: "", state: .waiting),
             TestStep(title: "Log in with your key", detail: t.agent == nil ? (t.keyPath as NSString).abbreviatingWithTildeInPath : t.keyDescription, state: .waiting),
         ]
-        help = nil; offerPublicKey = false; serverCommand = nil; passwordHost = nil; addProblem = nil; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false
+        help = nil; offerPublicKey = false; serverCommand = nil; passwordHost = nil; addProblem = nil; trustTarget = nil; budgetLine = nil; output = []; finished = false; ok = false; lockedKey = nil
 
         Task {
             // 1. Name lookup, on this Mac only.
@@ -289,7 +298,14 @@ final class TestRun: ObservableObject {
             case .preflight:
                 set(I.connect, .notReached, steps[I.connect].detail)
                 set(I.identity, .notReached, "")
-                fail(I.login, outcome.message, help: nil)
+                var why = outcome.message
+                if let path = Wording.lockedKey(of: t, said: why) {
+                    lockedKey = path
+                    // This window has Test again, not Reconnect.
+                    why = why.replacingOccurrences(of: Wording.keyNeedsAgent(path),
+                        with: "The key \((path as NSString).lastPathComponent) has a passphrase and is locked. Unlock it once, here or in Terminal, then test again. Tunnels never asks for the passphrase itself.")
+                }
+                fail(I.login, why, help: nil)
             case .loginLimit:
                 set(I.connect, .notReached, steps[I.connect].detail)
                 set(I.identity, .notReached, "")
@@ -331,6 +347,26 @@ final class TestRun: ObservableObject {
             }
         }
     }
+
+    /// Opens Terminal to unlock the key, then tests again once the agent holds
+    /// it. Gives up after 3 minutes, or when the window closes.
+    func unlockKey(_ t: Tunnel, model: AppModel) {
+        guard let path = lockedKey else { return }
+        PassphraseTerminal.unlock(path)
+        unlocking?.cancel()
+        unlocking = Task {
+            for _ in 0..<90 {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                // Closed, or tested again by hand in the meantime.
+                guard !Task.isCancelled, lockedKey == path else { return }
+                let open = await Task.detached { SSHKeys.isUnlocked(path) }.value
+                guard !Task.isCancelled, lockedKey == path else { return }
+                if open { return start(t, model: model) }
+            }
+        }
+    }
+
+    func stopWaiting() { unlocking?.cancel() }
 
     /// One login with the password, which adds the key; then the test again,
     /// with the key only. The password leaves the Keychain with the login.
