@@ -235,7 +235,8 @@ Linux:
 - The background service holds the connections, so they go on with the window
   closed, and on a server without a desktop.
 - **On a server**, `tunnels connect invite` makes the invitation in a terminal,
-  then asks for the last 4 characters of the other computer's key.
+  then shows the other computer's key without its last 4 characters, and asks
+  for those: read them from the other screen.
   `tunnels connect help` lists the rest. AI agents get none of these commands.
 - **A firewall** may keep the other computer out. If ufw or firewalld is on,
   Tunnels says so and shows the command that lets your network in. It never

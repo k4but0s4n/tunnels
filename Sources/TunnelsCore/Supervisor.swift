@@ -560,6 +560,12 @@ public final class Supervisor {
         }
     }
 
+    /// Counts the one login that a pairing makes. Returns why it has to wait,
+    /// or nil when it may go ahead.
+    public func pairingLogin(to s: ServerKey) -> String? {
+        reserveConnection(to: [s]).map { "Not connecting now: " + Wording.loginLimitWait($0, now: now(), servers: [s], limit: loginLimit(for: s)) }
+    }
+
     // MARK: Rules (on the queue)
 
     private func start(_ r: Runner) {

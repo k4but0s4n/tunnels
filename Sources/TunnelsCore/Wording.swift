@@ -106,6 +106,13 @@ public enum Wording {
         "\(SafeText.line(name)) could not be saved, so it was not let in. Free some disk space, then pair again."
     }
 
+    static let wrongFingerprint = "The part of Tunnels that lets computers in gave a key and a fingerprint that don't belong together. Nobody was let in. Turn it off, and install Tunnels again."
+    #if os(macOS)
+    static let pairingNeedsService = "Tunnels counts every login, so that no server bans this address, and it isn't running. Open it, then try again."
+    #else
+    static let pairingNeedsService = "The Tunnels service counts every login, so that no server bans this address, and it doesn't answer. Start it again: systemctl --user restart tunnels"
+    #endif
+
     public static func pairing(_ p: Pairing.Problem) -> String {
         switch p {
         case .notTheReceiver: return "Something else answered at that address, with another key than the one in the invitation. Nothing was sent to it. Check the address on the other computer, then make a new invitation."
@@ -116,6 +123,9 @@ public enum Wording {
         case .notUnderstood: return "The two computers did not understand each other. Update Tunnels on both, then try again."
         case .noKey(let path): return "A key for this pairing could not be made at \(path). Check that ssh-keygen is installed and the disk isn't full."
         case .leads(let port, let name): return "Port \(port) here leads to \(SafeText.line(name)). Only its owner can let others use it."
+        case .notNow(let why): return why
+        case .nameTaken(let name): return "There is a service called \(SafeText.line(name)) already."
+        case .tooMany: return "\(ConnectService.most) services at most."
         case .notSaved: return "The pairing could not be saved. Check the disk space, then make a new invitation."
         }
     }

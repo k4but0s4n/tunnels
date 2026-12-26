@@ -544,7 +544,7 @@ func pasteInvitation() {
         gtk_editable_set_text(OpaquePointer(field), "")
         waiting(nil)
         let host = ProcessInfo.processInfo.hostName, name = ConnectService.isLabel(host, max: 64) ? host : "Linux computer"
-        background({ Result { try Pairing().pair(with: i, name: name, services: offer, cancel: c) { f in onMain { if d.showing { waiting(f) } } } } }) { r in
+        background({ Result { try Pairing().pair(with: i, name: name, services: offer, cancel: c, mayLogIn: Pairing.askService) { f in onMain { if d.showing { waiting(f) } } } } }) { r in
             switch r {
             case .success(let mac):
                 MacLinks.shared.change {}

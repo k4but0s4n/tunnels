@@ -23,6 +23,7 @@ final class OutgoingModel: ObservableObject {
     @Published var picked: UUID?
 
     private var connector: Connector?
+    private var supervisor: Supervisor?
     private var cancel: Pairing.Cancel?
     private var ticks = 0, probed = Date.distantPast
     /// One change after the other, away from the main thread.
@@ -31,9 +32,10 @@ final class OutgoingModel: ObservableObject {
     func start(_ supervisor: Supervisor, _ manager: TunnelManager) {
         let c = Connector(supervisor: supervisor)
         connector = c
+        self.supervisor = supervisor
         manager.others = { c.tunnels }
         // For `tunnels connect status` and the rest.
-        for w in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + w] = { c.handle($0) } }
+        for w in ["reload", "start", "stop", "status", "list", "log", "login"] { manager.extraCommands["connect-" + w] = { c.handle($0) } }
         c.onChange = {
             manager.applyAll()
             DispatchQueue.main.async { MainActor.assumeIsolated { OutgoingModel.shared.look() } }
@@ -121,6 +123,7 @@ final class OutgoingModel: ObservableObject {
 
     /// Ends when the other computer's owner answered, or the sheet closes.
     func pair(_ i: Invitation, _ services: [ConnectService]) {
+        guard let supervisor else { return }
         let c = Pairing.Cancel()
         cancel = c
         pairing = .connecting
@@ -128,7 +131,7 @@ final class OutgoingModel: ObservableObject {
         let host = Host.current().localizedName ?? "Mac", name = ConnectService.isLabel(host, max: 64) ? host : "Mac"
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Result {
-                try Pairing().pair(with: i, name: name, services: services, cancel: c) { key in
+                try Pairing().pair(with: i, name: name, services: services, cancel: c, mayLogIn: { supervisor.pairingLogin(to: $0) }) { key in
                     DispatchQueue.main.async { MainActor.assumeIsolated { OutgoingModel.shared.waits(key, c) } }
                 }
             }

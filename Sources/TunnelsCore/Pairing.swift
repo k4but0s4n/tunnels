@@ -24,6 +24,10 @@ public struct Pairing {
         case notSaved
         /// The port here is one that Connect opened, to another computer.
         case leads(port: Int, to: String)
+        /// The login limit says to wait, or can't be asked.
+        case notNow(String)
+        case nameTaken(String)
+        case tooMany
     }
 
     static let connectUser = "connect"
@@ -74,10 +78,18 @@ public struct Pairing {
         }
     }
 
-    /// `onWaiting` gets this computer's new fingerprint when it is the
+    /// Asks the service that runs the tunnels: one count for every login.
+    public static func askService(_ s: ServerKey) -> String? {
+        let t = Tunnel(name: "", host: s.host, port: s.port, user: user, keyPath: "", forwards: [])
+        guard let r = try? ControlClient().send(ControlRequest(command: "connect-login", tunnel: t)) else { return Wording.pairingNeedsService }
+        return r.ok ? nil : r.message ?? Wording.pairingNeedsService
+    }
+
+    /// `mayLogIn` counts the login against the limit, and says why it has to
+    /// wait. `onWaiting` gets this computer's new fingerprint when it is the
     /// owner's turn. Blocks until it is over: at most about ten minutes.
     public func pair(with i: Invitation, name: String, services: [ConnectService], cancel: Cancel? = nil,
-                     onWaiting: @escaping (_ fingerprint: String) -> Void) throws -> ConnectFile.PairedMac {
+                     mayLogIn: (ServerKey) -> String?, onWaiting: @escaping (_ fingerprint: String) -> Void) throws -> ConnectFile.PairedMac {
         guard ConnectService.isLabel(name, max: 64), services.count <= ConnectService.most, services.allSatisfy(\.isValid),
               Set(services).count == services.count else {
             throw Problem.notUnderstood
@@ -92,6 +104,7 @@ public struct Pairing {
         var t = Tunnel(id: id, name: name, host: i.host, port: i.port, user: Self.user, keyPath: keyPath(id), forwards: [])
         t.receiver = try ReceiverPin.write(id: id, hostKey: i.hostKey, in: directory)
 
+        if let wait = mayLogIn(ServerKey(host: i.host, port: i.port)) { throw Problem.notNow(wait) }
         let talk = Talk()
         let child = try PipedChild.start(builder.sshPath, arguments: builder.arguments(for: t, mode: .run(Self.command)),
                                          environment: SystemLauncher.childEnvironment(),
@@ -127,12 +140,15 @@ public struct Pairing {
                 var old: [ConnectFile.PairedMac] = [], valid = true
                 do {
                     try store.change { f in
+                        // Again: the owner here may have let a computer in
+                        // while this one waited for the owner there.
+                        try Self.check(services, f)
                         old = f.macs.filter { $0.hostKey == mac.hostKey }
                         f.macs.removeAll { $0.hostKey == mac.hostKey }
                         f.macs.append(mac)
                         valid = f.isValid
                     }
-                } catch { throw valid ? Problem.notSaved : Problem.notUnderstood }
+                } catch let p as Problem { throw p } catch { throw valid ? Problem.notSaved : Problem.notUnderstood }
                 kept = true
                 guard child.send(Data("saved\n".utf8)), case .line(let last?) = talk.next(),
                       (try? JSONDecoder().decode(Reply.self, from: last))?.status == "done" else {
@@ -151,19 +167,26 @@ public struct Pairing {
         }
     }
 
-    /// What this computer offers to a paired Mac from now on. A service that
-    /// stays keeps its port there; a new one waits for the Mac's owner.
-    public func offer(_ services: [ConnectService], to id: UUID) throws {
-        guard services.count <= ConnectService.most, services.allSatisfy(\.isValid), Set(services).count == services.count,
-              Set(services.map { $0.name.lowercased() }).count == services.count else { throw Problem.notUnderstood }
-        // One that was offered before may be left as it is, to turn others off.
-        let file = try store.load(), had = file.macs.first { $0.id == id }?.services.map(\.service) ?? []
-        try Self.check(services.filter { !had.contains($0) }, file)
+    /// Offers more services, and takes others back for good. Each change is
+    /// made to the list as it is at that moment: another program may have
+    /// turned one off since it was read. A service that stays keeps its port
+    /// there; a new one waits for the other owner.
+    public func offer(_ more: [ConnectService] = [], dropping names: [String] = [], to id: UUID) throws {
+        guard more.allSatisfy(\.isValid) else { throw Problem.notUnderstood }
+        let names = Set(names.map { $0.lowercased() })
         try store.change { f in
             guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
-            f.macs[i].services = services.map { s in f.macs[i].services.first { $0.service == s } ?? .init(service: s, localPort: 0) }
-            let left = (f.macs[i].off ?? []).filter { o in !services.contains { $0.name.lowercased() == o.name.lowercased() } }
-            f.macs[i].off = left.isEmpty ? nil : left
+            var list = f.macs[i].services.filter { !names.contains($0.service.name.lowercased()) }
+            var off = (f.macs[i].off ?? []).filter { !names.contains($0.name.lowercased()) }
+            for s in more where !list.contains(where: { $0.service == s }) {
+                guard !list.contains(where: { $0.service.name.lowercased() == s.name.lowercased() }) else { throw Problem.nameTaken(s.name) }
+                try Self.check([s], f)
+                list.append(.init(service: s, localPort: 0))
+                off.removeAll { $0.name.lowercased() == s.name.lowercased() }
+            }
+            guard list.count <= ConnectService.most else { throw Problem.tooMany }
+            f.macs[i].services = list
+            f.macs[i].off = off.isEmpty ? nil : off
         }
     }
 
@@ -174,16 +197,10 @@ public struct Pairing {
     /// Offers one service or takes it back, and keeps it in the list. The Mac
     /// can't reach one that is off: this computer no longer carries it.
     public func setOffered(_ s: ConnectService, _ on: Bool, to id: UUID) throws {
-        let f = try store.load()
-        guard let m = f.macs.first(where: { $0.id == id }) else { return }
-        let offered = m.services.map(\.service)
-        if on {
-            guard !offered.contains(s) else { return }
-            return try offer(offered + [s], to: id)
-        }
-        guard offered.contains(s) else { return }
+        if on { return try offer([s], to: id) }
         try store.change { f in
             guard let i = f.macs.firstIndex(where: { $0.id == id }) else { return }
+            guard f.macs[i].services.contains(where: { $0.service == s }) else { return }
             f.macs[i].services.removeAll { $0.service == s }
             f.macs[i].off = Array(((f.macs[i].off ?? []).filter { $0.name.lowercased() != s.name.lowercased() } + [s]).suffix(ConnectService.most))
         }

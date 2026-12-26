@@ -20,9 +20,9 @@ final class Receive {
     /// A dialog that waits for something to change.
     private var watched: Bool { inviting != nil || shown != nil }
     fileprivate var inviting: Dialog?
-    private var shown: UInt64?, dialog: Dialog?
+    private var shown: PairingRequest?, dialog: Dialog?
     /// Closed without an answer: the page still has it.
-    private var later: UInt64?
+    private var later: PairingRequest?
 
     var signature: String { "\(loaded) \(problem ?? "") \(version)" }
 
@@ -54,7 +54,7 @@ final class Receive {
         }
         let before = now
         (now, suggested, loaded, problem) = (s.now, s.suggested ?? [], true, nil)
-        if let was = before.asking, now.asking?.id != was.id { answered(was, before) }
+        if let was = before.asking, now.asking != was { answered(was, before) }
         askIfNew()
         MainWindow.shared.refresh()
     }
@@ -76,7 +76,7 @@ final class Receive {
     /// It opens by itself for whoever made the invitation, and never over
     /// another dialog.
     func askIfNew() {
-        guard shown == nil, let r = now.asking, r.id != later, MainWindow.shared.isShown else { return }
+        guard shown == nil, let r = now.asking, r != later, MainWindow.shared.isShown else { return }
         if let d = inviting { inviting = nil; d.quiet(); return after(0.25) { [self] in askIfNew() } }
         if MainWindow.shared.dialogs.isEmpty { show(r) }
     }
@@ -89,11 +89,11 @@ final class Receive {
     }
 
     private func show(_ r: PairingRequest) {
-        shown = r.id
+        shown = r
         let d = approve(r, suggested)
         dialog = d
         d.closing { [self] in
-            later = r.id
+            later = r
             (dialog, shown) = (nil, nil)
             onMain { MainWindow.shared.refresh() }
         }
@@ -288,7 +288,7 @@ private func approve(_ r: PairingRequest, _ suggested: [Int]) -> Dialog {
         sent = true
         judge()
         fill(why, [para("Waiting for \(name) to confirm…", "dim s")])
-        Receive.shared.send("approve", .init(request: r.id, name: r.name, ports: p)) { p, _ in
+        Receive.shared.send("approve", .init(request: r, name: r.name, ports: p)) { p, _ in
             guard let p, d.showing else { return }
             sent = false
             judge()
@@ -310,7 +310,7 @@ private func approve(_ r: PairingRequest, _ suggested: [Int]) -> Dialog {
           rows.isEmpty ? para("It offers nothing yet. You can allow services later.", "dim") : card(rows),
           para("\(name) gets no shell, no files and no commands here. You can change this or revoke it at any time.", "dim s"),
           para("Every program on this computer can use these ports, also web pages open in a browser. Turn on a service that asks for no password only if that is fine.", "dim s"), why)
-    d.foot(button("Refuse") { Receive.shared.send("refuse", .init(request: r.id)) }, ok)
+    d.foot(button("Refuse") { Receive.shared.send("refuse", .init(request: r)) }, ok)
     judge()
     // No key approves it: a stray Enter must not.
     d.open()

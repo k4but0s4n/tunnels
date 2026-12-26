@@ -245,10 +245,12 @@ public final class Incoming: @unchecked Sendable {
 
     /// Lets the computer that waits in. `ports` has the local port of each
     /// service it offers, in the same order, 0 for one that isn't allowed.
-    /// It is saved once the other computer has confirmed.
-    public func approve(_ request: UInt64, name: String? = nil, ports: [Int]) throws {
+    /// It is saved once the other computer has confirmed. It takes the whole
+    /// request, as it was shown: a number alone could by now belong to
+    /// another computer, whose key nobody has compared.
+    public func approve(_ r: PairingRequest, name: String? = nil, ports: [Int]) throws {
         try sync {
-            guard let r = now.asking, r.id == request, approving == nil else { throw Problem.noSuchRequest }
+            guard now.asking == r, approving == nil else { throw Problem.noSuchRequest }
             guard ports.count == r.services.count else { throw Problem.badPorts }
             let name = name ?? r.name
             guard ConnectService.isLabel(name, max: 64) else { throw Problem.badName }
@@ -259,19 +261,19 @@ public final class Incoming: @unchecked Sendable {
             var after = file
             after.incoming.computers.append(c)
             guard after.isValid, offeredPorts.isDisjoint(with: ports) else { throw Problem.badPorts }
-            approving = (request, c)
+            approving = (r.id, c)
             receiver.setDevices(devices)
-            receiver.answer(request, approve: true, name: macName, ports: ports)
+            receiver.answer(r.id, approve: true, name: macName, ports: ports)
         }
     }
 
     /// Read again each time: another program may have changed them.
     var offeredPorts: Set<Int> { (try? store.load())?.offeredPorts ?? [] }
 
-    public func refuse(_ request: UInt64) throws {
+    public func refuse(_ r: PairingRequest) throws {
         try sync {
-            guard now.asking?.id == request, approving == nil else { throw Problem.noSuchRequest }
-            receiver.answer(request, approve: false)
+            guard now.asking == r, approving == nil else { throw Problem.noSuchRequest }
+            receiver.answer(r.id, approve: false)
         }
     }
 
@@ -392,6 +394,13 @@ public final class Incoming: @unchecked Sendable {
             // refuses it by itself.
             guard unconfirmed == 0, now.invitedUntil != nil else { break }
             now.invitedUntil = nil
+            // The person compares the fingerprint, and the key is what gets
+            // in. A receiver that was taken over could name another one.
+            guard Pairing.fingerprint(of: r.key) == r.fingerprint else {
+                receiver.answer(r.id, approve: false)
+                now.problem = Wording.wrongFingerprint
+                break
+            }
             now.asking = r
             note(.pairingAsked, r.name, fingerprint: r.fingerprint)
         case .paired(let id):
@@ -485,7 +494,14 @@ public final class Incoming: @unchecked Sendable {
     private func save(_ f: ConnectFile) throws {
         if locked { throw Problem.settings(now.problem ?? "") }
         // Only this side's part: the connections out may have changed since.
-        do { try store.change { $0.incoming = f.incoming } } catch { throw Problem.notSaved }
+        do {
+            try store.change { saved in
+                // A port may have been offered since this was asked for.
+                let new = f.incoming.localPorts.subtracting(saved.incoming.localPorts)
+                guard new.isDisjoint(with: saved.offeredPorts) else { throw Problem.badPorts }
+                saved.incoming = f.incoming
+            }
+        } catch let p as Problem { throw p } catch { throw Problem.notSaved }
     }
 
     private func note(_ k: ConnectActivity.Kind, _ computer: String? = nil, reason: String? = nil, fingerprint: String? = nil, from: String? = nil,

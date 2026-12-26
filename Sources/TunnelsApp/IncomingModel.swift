@@ -158,11 +158,11 @@ final class IncomingModel: ObservableObject {
         if NSPasteboard.general.changeCount == c { NSPasteboard.general.clearContents() }
     }
 
-    func approve(_ r: PairingRequest, name: String, ports: [Int]) { change { try $0.approve(r.id, name: name, ports: ports) } }
+    func approve(_ r: PairingRequest, name: String, ports: [Int]) { change { try $0.approve(r, name: name, ports: ports) } }
 
     func refuse(_ r: PairingRequest) {
         sheet = nil
-        change { try $0.refuse(r.id) }
+        change { try $0.refuse(r) }
     }
 
     // MARK: Paired computers

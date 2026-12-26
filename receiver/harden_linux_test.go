@@ -87,6 +87,27 @@ var forbidden = []struct {
 		_, err := syscall.Mmap(-1, 0, 4096, syscall.PROT_READ|syscall.PROT_EXEC, syscall.MAP_ANON|syscall.MAP_PRIVATE)
 		return err
 	}, 0},
+	{"make a thread in a new namespace", func(string) error {
+		// Without CLONE_SIGHAND the kernel refuses it with another error, before
+		// it makes anything: enough to see that the call got through.
+		_, _, e := syscall.RawSyscall6(syscall.SYS_CLONE, syscall.CLONE_THREAD|syscall.CLONE_NEWNET, 0, 0, 0, 0, 0)
+		if e != 0 && e != syscall.EINVAL {
+			return e
+		}
+		return nil
+	}, 0},
+	{"load a protocol into a socket", func(string) error { return option(syscall.IPPROTO_TCP, 31, "none") }, 0},
+	{"load a filter program", func(string) error { return option(syscall.SOL_SOCKET, syscall.SO_ATTACH_FILTER, "") }, 0},
+	{"use Multipath TCP", func(string) error {
+		fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 262)
+		if err == nil {
+			syscall.Close(fd)
+		}
+		if errors.Is(err, syscall.EPROTONOSUPPORT) {
+			return nil // not refused, only not there
+		}
+		return err
+	}, 0},
 	{"make a namespace", func(string) error {
 		_, _, e := syscall.RawSyscall(syscall.SYS_UNSHARE, 0, 0, 0)
 		if e != 0 {
@@ -94,6 +115,24 @@ var forbidden = []struct {
 		}
 		return nil
 	}, 0},
+}
+
+var inherited = struct {
+	name     string
+	try      func(dir string) error
+	landlock uintptr
+}{"use what it inherited", func(string) error { _, err := syscall.Write(3, []byte("x")); return err }, 0}
+
+func option(level, name int, value string) error {
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err != nil {
+		return err
+	}
+	defer syscall.Close(fd)
+	if err = syscall.SetsockoptString(fd, level, name, value+" "); errors.Is(err, syscall.EPERM) {
+		return err
+	}
+	return nil // whatever else the kernel says, it was asked
 }
 
 func socket(family, kind int) error {
@@ -124,7 +163,7 @@ func TestMain(m *testing.M) {
 		os.Exit(3)
 	}
 	what := os.Getenv("RECEIVER_TEST_TRY")
-	for _, f := range forbidden {
+	for _, f := range append(forbidden, inherited) {
 		if f.name != what {
 			continue
 		}
@@ -175,12 +214,16 @@ func tryInside(t *testing.T, lock, what string) string {
 func TestLockedInItCanDoNothingElse(t *testing.T) {
 	for _, f := range forbidden {
 		t.Run(f.name, func(t *testing.T) {
-			// A program that starts prints nothing more.
-			if free := tryInside(t, "none", f.name); !strings.HasPrefix(free, "worked") && free != "" {
-				t.Fatalf("free, it says %q, so this shows nothing", free)
-			}
 			if in := tryInside(t, "all", f.name); in != "refused\nrefused\n" {
 				t.Errorf("locked in: %q", in)
+			}
+			// A program that starts prints nothing more.
+			switch free := tryInside(t, "none", f.name); {
+			case strings.HasPrefix(free, "worked") || free == "":
+			case free == "refused\nrefused\n":
+				t.Skip("something else refuses it here too, such as a container")
+			default:
+				t.Fatalf("free, it says %q, so this shows nothing", free)
 			}
 		})
 	}
@@ -204,6 +247,24 @@ func TestLandlockAlone(t *testing.T) {
 	}
 }
 
+// What the program that started it left open by mistake is closed.
+func TestNothingInheritedStaysOpen(t *testing.T) {
+	r, w, err := os.Pipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer r.Close()
+	for lock, want := range map[string]string{"none": "worked\nworked\n", "all": "other: bad file descriptor\nother: bad file descriptor\n"} {
+		c := exec.Command(os.Args[0])
+		c.Env = append(os.Environ(), "RECEIVER_TEST_LOCK="+lock, "RECEIVER_TEST_TRY=use what it inherited")
+		c.ExtraFiles = []*os.File{w}
+		if out, _ := c.CombinedOutput(); string(out) != want && !strings.Contains(string(out), "lock: operation not supported") {
+			t.Errorf("%s: %q", lock, out)
+		}
+	}
+	w.Close()
+}
+
 // Every jump in the filter has to end inside it, at an answer.
 func TestFilterIsWhole(t *testing.T) {
 	f := filter(1)
@@ -223,7 +284,7 @@ func TestFilterIsWhole(t *testing.T) {
 // garbage and starts threads.
 func TestLockedInItStillServes(t *testing.T) {
 	bin := filepath.Join(t.TempDir(), "tunnels-receiver")
-	b := exec.Command("go", "build", "-o", bin, ".")
+	b := exec.Command("go", "build", "-buildvcs=false", "-o", bin, ".")
 	b.Env = append(os.Environ(), "CGO_ENABLED=0")
 	if out, err := b.CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, out)

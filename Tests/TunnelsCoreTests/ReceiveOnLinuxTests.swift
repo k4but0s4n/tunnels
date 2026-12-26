@@ -90,7 +90,7 @@ final class ReceiveOnLinuxTests: XCTestCase {
             f.incoming.computers = [.init(id: used, name: "attic", key: key, fingerprint: "SHA256:x", system: "linux", pairedAt: Date(timeIntervalSince1970: 1), services: [.init(service: there, localPort: 2223)])]
         }
         let p = Pairing(directory: dir)
-        for host in ["127.0.0.1", "localhost"] {
+        for host in ["127.0.0.1", "localhost", "LOCALHOST.", "127.1", "0.0.0.0", "0x7f.1", "::1", "::", "::ffff:127.0.0.1"] {
             let loop = ConnectService(name: "Loop", host: host, port: 2223)
             XCTAssertThrowsError(try p.setOffered(loop, true, to: id)) { XCTAssertEqual($0 as? Pairing.Problem, .leads(port: 2223, to: "attic")) }
             XCTAssertThrowsError(try p.offer([web, loop], to: id))
@@ -107,6 +107,94 @@ final class ReceiveOnLinuxTests: XCTestCase {
         try p.dropOff(web, to: id)
         try i.allow(there, of: used, at: 3000)
         XCTAssertEqual(i.snapshot.leads(web), "attic")
+    }
+
+    /// Another program changed the list since this one looked at it.
+    func testAServiceThatWasTurnedOffDoesNotComeBack() throws {
+        let store = ConnectStore(url: dir.appendingPathComponent("connect.json")), p = Pairing(directory: dir), id = UUID()
+        let web = ConnectService(name: "Web", host: "127.0.0.1", port: 3000), far = ConnectService(name: "Far", host: "192.0.2.9", port: 80)
+        try store.change { $0.macs = [.init(id: id, name: "studio", host: "192.0.2.1", port: 8443, hostKey: key, pairedAt: Date(timeIntervalSince1970: 1),
+                                            services: [.init(service: .ssh, localPort: 2223), .init(service: web, localPort: 3001)])] }
+        try p.setOffered(web, false, to: id)
+        try p.offer([far], to: id)
+        var m = try store.load().macs[0]
+        XCTAssertEqual(m.services, [.init(service: .ssh, localPort: 2223), .init(service: far, localPort: 0)])
+        XCTAssertEqual(m.off, [web])
+        XCTAssertThrowsError(try p.offer([ConnectService(name: "far", host: "127.0.0.1", port: 81)], to: id)) { XCTAssertEqual($0 as? Pairing.Problem, .nameTaken("far")) }
+        try p.offer(dropping: ["WEB", "far"], to: id)
+        m = try store.load().macs[0]
+        XCTAssertEqual(m.services.map(\.service), [.ssh])
+        XCTAssertNil(m.off)
+        let many = (0..<ConnectService.most).map { ConnectService(name: "S\($0)", host: "127.0.0.1", port: 4000 + $0) }
+        XCTAssertThrowsError(try p.offer(many, to: id)) { XCTAssertEqual($0 as? Pairing.Problem, .tooMany) }
+        XCTAssertEqual(try store.load().macs[0], m)
+    }
+
+    func testWhatIsThisComputer() {
+        func local(_ h: String) -> Bool { ConnectService(name: "a", host: h, port: 1).isLocal }
+        for h in ["127.0.0.2", "a.localhost", "0", "::ffff:0.0.0.0"] { XCTAssertTrue(local(h), h) }
+        for h in ["192.0.2.1", "10.1", "localhost.example.com", "127.example.com", "::2", "fe80::1", "::ffff:10.0.0.1", "studio"] { XCTAssertFalse(local(h), h) }
+    }
+
+    /// Every login counts, the one that a pairing makes too.
+    func testPairingIsCountedWithTheOtherLogins() throws {
+        let c = Connector(directory: dir, supervisor: Supervisor())
+        func ask(_ host: String) -> ControlResponse {
+            c.handle(ControlRequest(command: "connect-login", tunnel: Tunnel(name: "", host: host, port: 8443, user: "pair", keyPath: "", forwards: [])))
+        }
+        for (host, limit) in [("203.0.113.5", 3), ("192.168.1.5", 10)] {
+            for n in 0..<limit { XCTAssertTrue(ask(host).ok, "\(host) \(n)") }
+            let r = ask(host)
+            XCTAssertFalse(r.ok)
+            XCTAssertTrue(r.message?.contains("\(limit) logins") == true, r.message ?? "")
+        }
+        XCTAssertFalse(c.handle(ControlRequest(command: "connect-login")).ok)
+    }
+
+    /// The person compares a fingerprint, and the key is what gets in.
+    func testAReceiverThatNamesAnotherFingerprint() throws {
+        let program = dir.appendingPathComponent("receiver").path
+        try """
+        #!/bin/sh
+        read -r a
+        echo '{"event":"listening","version":1,"address":"127.0.0.1:8443","hostKey":"\(key)"}'
+        while read -r l; do case $l in *nvite*)
+        echo '{"event":"invited"}'
+        echo '{"event":"pairing","request":1,"key":"\(key)","fingerprint":"SHA256:\(String(repeating: "A", count: 43))","name":"n","system":"linux","services":[]}' ;;
+        esac; done
+        """.write(toFile: program, atomically: true, encoding: .utf8)
+        chmod(program, 0o700)
+        let i = Incoming(program: program, identities: MemoryIdentities(), macName: "here", directory: dir)
+        defer { i.shutdown() }
+        try i.turnOn()
+        waitUntil(5, "listening") { if case .listening = i.snapshot.receiver { return true }; return false }
+        _ = try i.invite(host: "192.0.2.7")
+        waitUntil(5, "a word about it") { i.snapshot.problem == Wording.wrongFingerprint }
+        XCTAssertNil(i.snapshot.asking)
+    }
+
+    /// It gets the identity: never one that another user can change.
+    func testOnlyAReceiverThatIsOurs() throws {
+        let bin = dir.appendingPathComponent("bin"), p = bin.appendingPathComponent("tunnels-receiver").path
+        try FileManager.default.createDirectory(at: bin, withIntermediateDirectories: true)
+        try "x".write(toFile: p, atomically: true, encoding: .utf8)
+        chmod(bin.path, 0o755)
+        chmod(p, 0o644)
+        XCTAssertFalse(Receiver.isOurs(p), "not a program")
+        chmod(p, 0o755)
+        XCTAssertTrue(Receiver.isOurs(p))
+        chmod(p, 0o757)
+        XCTAssertFalse(Receiver.isOurs(p))
+        chmod(p, 0o755)
+        chmod(bin.path, 0o777)
+        XCTAssertFalse(Receiver.isOurs(p))
+    }
+
+    func testTheEndOfAKeyComesFromTheOtherScreen() {
+        let f = "SHA256:" + String((0..<43).map { Character(UnicodeScalar(UInt8(65 + $0 % 26))) }), k = HostKeys.withoutEnd(f)
+        XCTAssertEqual(k.end, String(f.suffix(4)))
+        XCTAssertTrue(k.shown.hasSuffix("KLM? ???"), k.shown)
+        XCTAssertEqual(k.shown.count, HostKeys.grouped(f).count)
     }
 
     // MARK: The commands

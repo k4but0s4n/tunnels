@@ -74,7 +74,6 @@ func connectInvite() -> Never {
         let said = prompt("This computer's address, as the other one sees it [\(usual)]: ")
         host = said.isEmpty ? usual : said
     }
-    let old = Set(s.computers.map(\.id))
     guard let text = askIncoming("invite", .init(address: host, port: s.port)).invitation else { fail("No invitation could be made.") }
     print("""
 
@@ -97,20 +96,20 @@ func connectInvite() -> Never {
     guard let (r, ports) = r else { fail("Nobody used the invitation. Make a new one.") }
 
     let name = SafeText.line(r.name)
-    print("\n\(name) wants to connect. Its key:\n\n  \(HostKeys.grouped(r.fingerprint))\n\nYou can then use from it:")
+    print("\n\(name) wants to connect. Its key, without the end:\n\n  \(HostKeys.withoutEnd(r.fingerprint).shown)\n\nYou can then use from it:")
     for (s, p) in zip(r.services, ports) { print("  \(SafeText.line(s.name))  127.0.0.1:\(p) → \(s.host):\(s.port) there" + (s.isLocal ? "" : "   ← another machine, through \(name)")) }
     if r.services.isEmpty { print("  nothing yet") }
     print("It gets no shell, files or commands here.\n")
     // A plain yes is given without looking. This needs the other screen.
-    let end = String(r.fingerprint.filter { $0.isLetter || $0.isNumber || $0 == "+" || $0 == "/" }.suffix(4))
+    let end = HostKeys.withoutEnd(r.fingerprint).end
     for left in [2, 1, 0] {
-        let said = prompt("Type the last 4 characters of the key that \(name) shows, or no: ").filter { !$0.isWhitespace }
+        let said = prompt("Compare it with the key that \(name) shows, and type the last 4 characters from there, or no: ").filter { !$0.isWhitespace }
         if said.lowercased() == "no" { break }
         if said == end {
-            _ = askIncoming("approve", .init(request: r.id, ports: ports))
+            _ = askIncoming("approve", .init(request: r, ports: ports))
             let done = wait(20) { () -> Bool? in
                 let n = askIncoming("status").incoming!.now
-                if n.computers.contains(where: { !old.contains($0.id) }) { return true }
+                if n.computers.contains(where: { $0.key == r.key }) { return true }
                 return n.asking == nil ? false : nil
             }
             guard done == true else { fail("\(name) did not confirm, so nothing was kept. Make a new invitation.") }
@@ -119,7 +118,7 @@ func connectInvite() -> Never {
         }
         print(left == 0 ? "That is not this key." : "That is not this key. Look again: capital letters count.")
     }
-    _ = askIncoming("refuse", .init(request: r.id))
+    _ = askIncoming("refuse", .init(request: r))
     fail("Refused. Nothing was kept.")
 }
 

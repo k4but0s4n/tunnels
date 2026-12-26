@@ -345,8 +345,7 @@ func listenAlone(port uint16) (net.Listener, error) {
 	if err := usedEverywhere(port); err != nil {
 		return nil, err
 	}
-	var lc net.ListenConfig
-	return lc.Listen(context.Background(), "tcp4", netip.AddrPortFrom(serviceAddr, port).String())
+	return plainTCP().Listen(context.Background(), "tcp4", netip.AddrPortFrom(serviceAddr, port).String())
 }
 
 // usedEverywhere tries to bind the port on all addresses. It never listens

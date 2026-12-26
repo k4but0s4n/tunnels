@@ -188,7 +188,7 @@ final class Notifier: @unchecked Sendable {
     }()
 
     func send(_ n: Notice, tunnel: Tunnel? = nil) {
-        let title = n.title, body = n.body
+        let title = Self.text(n.title), body = Self.text(n.body)
         let failed = title.hasSuffix(" stopped")
         // Settings → Notifications in the panel.
         let prefs = Preferences.load()
@@ -230,7 +230,7 @@ final class Notifier: @unchecked Sendable {
 
     /// `what` tells the window which question to open.
     private func question(_ title: String, _ body: String, _ what: String) {
-        let window = LinuxWindow.program != nil
+        let window = LinuxWindow.program != nil, title = Self.text(title), body = Self.text(body)
         DispatchQueue.global().async { [cli] in
             if let omarchy = Spawn.which("omarchy-notification-send"),
                Spawn.run(omarchy, ["--app-name", "Tunnels", "-u", "critical", "-i", "network-transmit-receive", title, body]
@@ -243,6 +243,9 @@ final class Notifier: @unchecked Sendable {
             _ = Spawn.run(ns, words + ["-i", "network-transmit-receive", title, body])
         }
     }
+
+    /// A name from another computer must not be read as an option.
+    static func text(_ s: String) -> String { s.hasPrefix("-") ? " " + s : s }
 
     /// $1 is `tunnels`, $2 the tunnel, the rest the notification.
     static let waits = """

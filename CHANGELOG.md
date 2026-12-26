@@ -52,6 +52,14 @@ Tunnels and how a release is made.
   Connect.** What you paired before stays paired. `tunnels connect` takes
   `--computer NAME`; `--mac` keeps working.
 
+### Security
+
+- **Connect: an approval names the key you compared.** Before, it named a number
+  that starts over with the receiver, so an approval left open while the
+  receiver restarted could have let in whoever used the next invitation.
+- **Connect: Tunnels works out the fingerprint you compare by itself**, and the
+  login that a pairing makes counts toward the login limit like any other.
+
 ### Fixed
 
 - **Known servers** shows a server's name, not the comment on its line in

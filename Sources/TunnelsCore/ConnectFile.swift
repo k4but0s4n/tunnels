@@ -25,7 +25,21 @@ public struct ConnectService: Codable, Hashable, Sendable {
     public var isValid: Bool { Self.isLabel(name, max: 32) && Self.isHost(host) && (1...65535).contains(port) }
     /// Only this computer itself. Anything else is another machine that the
     /// Mac would reach through this one.
-    public var isLocal: Bool { ["127.0.0.1", "::1", "localhost"].contains(host.lowercased()) }
+    public var isLocal: Bool {
+        let h = host.lowercased(), name = h.hasSuffix(".") ? String(h.dropLast()) : h
+        if name == "localhost" || name.hasSuffix(".localhost") { return true }
+        // "127.1" and "0x7f.1" are addresses too, and 0.0.0.0 leads here.
+        func here(_ a: UInt32) -> Bool { a >> 24 == 127 || a == 0 }
+        var a = in_addr(), b = in6_addr()
+        if inet_aton(h, &a) != 0 { return here(UInt32(bigEndian: a.s_addr)) }
+        guard inet_pton(AF_INET6, h, &b) == 1 else { return false }
+        let bytes = withUnsafeBytes(of: &b) { Array($0) }
+        if bytes.dropLast().allSatisfy({ $0 == 0 }) { return bytes[15] <= 1 }
+        return bytes.prefix(10).allSatisfy { $0 == 0 } && bytes[10] == 255 && bytes[11] == 255
+            && here(bytes.suffix(4).reduce(0) { $0 << 8 | UInt32($1) })
+    }
+    /// Where looking at 127.0.0.1 tells whether the service answers.
+    var isAtTheUsualAddress: Bool { ["127.0.0.1", "::1", "localhost"].contains(host.lowercased()) }
 
     /// A short name of visible characters, with no space at either end.
     public static func isLabel(_ s: String, max: Int) -> Bool {
@@ -69,6 +83,9 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         public var everyNetwork = false
         public var computers: [PairedComputer] = []
         public init() {}
+
+        /// The ports that Connect opens here for paired computers.
+        var localPorts: Set<Int> { Set(computers.flatMap { $0.services.map(\.localPort) }) }
 
         var listen: String { SSHCommandBuilder.bracket(address) + ":\(port)" }
     }

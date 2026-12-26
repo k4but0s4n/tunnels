@@ -50,7 +50,7 @@ if let w = manager.loadWarning { log(w) }
 let connector = Connector(supervisor: supervisor)
 connector.onLog = { log($0) }
 manager.others = { connector.tunnels }
-for c in ["reload", "start", "stop", "status", "list", "log"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
+for c in ["reload", "start", "stop", "status", "list", "log", "login"] { manager.extraCommands["connect-" + c] = { connector.handle($0) } }
 
 // And the computers that connect to this one. Nothing listens until the
 // person turns it on.

@@ -138,7 +138,7 @@ private func connectPair(_ args: [String]) -> Never {
     guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was changed."); exit(1) }
 
     do {
-        let mac = try Pairing().pair(with: invitation, name: name, services: services) { fingerprint in
+        let mac = try Pairing().pair(with: invitation, name: name, services: services, mayLogIn: Pairing.askService) { fingerprint in
             print("\nNow approve this computer on the other one. Compare this key:\n\n  \(HostKeys.grouped(fingerprint))\n")
             fflush(stdout)
         }
@@ -226,7 +226,7 @@ private func connectLogs(_ mac: String?) -> Never {
 
 private func connectServices(_ args: [String], _ mac: String?) -> Never {
     let m = pairedMac(mac)
-    var list = m.services.map(\.service)
+    var more: [ConnectService] = [], gone: [String] = []
     var i = 0
     while i < args.count {
         guard i + 1 < args.count else { fail(connectHelp, code: 2) }
@@ -234,25 +234,23 @@ private func connectServices(_ args: [String], _ mac: String?) -> Never {
         switch args[i] {
         case "--add":
             guard let s = parseService(v) else { fail("A service looks like Web=3000 or Database=127.0.0.1:5432.") }
-            if list.contains(where: { $0.name.lowercased() == s.name.lowercased() }) { fail("There is a service called \(SafeText.line(s.name)) already.") }
+            let same = (m.services.map(\.service).filter { !gone.contains($0.name.lowercased()) } + more).contains { $0.name.lowercased() == s.name.lowercased() }
+            if same { fail("There is a service called \(SafeText.line(s.name)) already.") }
             if !s.isLocal {
                 print("\(s.host) is another machine. The other computer will reach it through this one. Type yes: ", terminator: "")
                 fflush(stdout)
                 guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was changed."); exit(1) }
             }
-            list.append(s) // one that was off is on again
+            more.append(s) // one that was off is on again
         case "--remove":
-            let off = (pairedMac(m.name).off ?? []).filter { $0.name.lowercased() == v.lowercased() }
-            guard !off.isEmpty || list.contains(where: { $0.name.lowercased() == v.lowercased() }) else { fail("There is no service called \(SafeText.line(v)).") }
-            list.removeAll { $0.name.lowercased() == v.lowercased() }
-            for s in off { do { try Pairing().dropOff(s, to: m.id) } catch { fail(Wording.connectSettings(error)) } }
+            guard (m.services.map(\.service) + (m.off ?? [])).contains(where: { $0.name.lowercased() == v.lowercased() }) else { fail("There is no service called \(SafeText.line(v)).") }
+            gone.append(v.lowercased())
         default: fail(connectHelp, code: 2)
         }
         i += 2
     }
     if !args.isEmpty {
-        guard list.count <= ConnectService.most else { fail("\(ConnectService.most) services at most.") }
-        do { try Pairing().offer(list, to: m.id) } catch { fail(Wording.connectSettings(error)) }
+        do { try Pairing().offer(more, dropping: gone, to: m.id) } catch let p as Pairing.Problem { fail(Wording.pairing(p)) } catch { fail(Wording.connectSettings(error)) }
         if ask(ControlRequest(command: "connect-reload")) == nil { print("\(serviceName) is not running. This applies when it starts.") }
     }
     let now = pairedMac(m.name)

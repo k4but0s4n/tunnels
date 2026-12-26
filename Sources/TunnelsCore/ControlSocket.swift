@@ -317,6 +317,8 @@ public final class ControlServer {
                 if errno == EINTR { continue }
                 break
             }
+            // No program started from here may keep it.
+            _ = fcntl(c, F_SETFD, FD_CLOEXEC)
             // One thread per client, so a slow request (a test login) or a
             // long-lived "watch" never holds up the others.
             let t = Thread { [weak self] in

@@ -8,9 +8,9 @@ import Foundation
 extension Incoming {
     /// The numbers and names that a command needs.
     public struct Change: Codable, Equatable, Sendable {
-        /// The computer, or the request of one that waits.
         public var id: UUID?
-        public var request: UInt64?
+        /// The computer that waits, as it was shown to the person.
+        public var request: PairingRequest?
         public var name: String?
         /// A service of that computer.
         public var service: ConnectService?
@@ -22,7 +22,7 @@ extension Incoming {
         public var port: Int?
         public var everyNetwork: Bool?
 
-        public init(id: UUID? = nil, request: UInt64? = nil, name: String? = nil, service: ConnectService? = nil, ports: [Int]? = nil,
+        public init(id: UUID? = nil, request: PairingRequest? = nil, name: String? = nil, service: ConnectService? = nil, ports: [Int]? = nil,
                     address: String? = nil, port: Int? = nil, everyNetwork: Bool? = nil) {
             self.id = id
             self.request = request
@@ -66,11 +66,11 @@ extension Incoming {
                 out.invitation = try invite(host: a, port: c.port).text
             case "incoming-cancel": cancelInvitation()
             case "incoming-approve":
-                guard let n = c.request, let ports = c.ports else { throw Problem.noSuchRequest }
-                try approve(n, name: c.name, ports: ports)
+                guard let r = c.request, let ports = c.ports else { throw Problem.noSuchRequest }
+                try approve(r, name: c.name, ports: ports)
             case "incoming-refuse":
-                guard let n = c.request else { throw Problem.noSuchRequest }
-                try refuse(n)
+                guard let r = c.request else { throw Problem.noSuchRequest }
+                try refuse(r)
             case "incoming-revoke":
                 guard let id = c.id else { throw Problem.notFound }
                 try revoke(id)

@@ -25,7 +25,7 @@ struct IncomingSheet: View {
                 Question(title: "Forget \(m.name)?",
                          text: "The connection ends and this Mac's key for it is deleted. To connect again, pair with a new invitation. Also revoke this Mac on \(m.name), under Connect.",
                          action: "Forget \(m.name)") { OutgoingModel.shared.forget(m.id); IncomingModel.shared.sheet = nil }
-            case .approve(let r)?: ApproveSheet(request: r).id(r.id)
+            case .approve(let r)?: ApproveSheet(request: r).id(r.key)
             case .reach?: ReachSheet()
             case .activity?: ActivitySheet()
             case .newIdentity?:

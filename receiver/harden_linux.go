@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 	"syscall"
 	"unsafe"
 )
@@ -16,6 +17,9 @@ import (
 // it can't open a file, start a program, connect anywhere, or touch another
 // process. Never allow another system call without a security review.
 func harden() error {
+	if err := closeInherited(); err != nil {
+		return fmt.Errorf("open files: %w", err)
+	}
 	// A crash must not leave the identity in a core file.
 	if err := syscall.Setrlimit(syscall.RLIMIT_CORE, &syscall.Rlimit{}); err != nil {
 		return fmt.Errorf("core file: %w", err)
@@ -32,6 +36,33 @@ func harden() error {
 	}
 	if err := lockCalls(); err != nil {
 		return fmt.Errorf("seccomp: %w", err)
+	}
+	return nil
+}
+
+// closeInherited closes what the program that started this one left open by
+// mistake, such as a connection to its control socket: it would stay usable
+// in here. Go marks every file it opens itself as close-on-exec, and what
+// came through the start can't have that mark.
+func closeInherited() error {
+	d, err := os.Open("/proc/self/fd")
+	if err != nil {
+		return err
+	}
+	names, err := d.Readdirnames(-1)
+	d.Close()
+	if err != nil {
+		return err
+	}
+	for _, n := range names {
+		fd, err := strconv.Atoi(n)
+		if err != nil || fd <= 2 {
+			continue
+		}
+		flags, _, e := syscall.RawSyscall(syscall.SYS_FCNTL, uintptr(fd), syscall.F_GETFD, 0)
+		if e == 0 && flags&syscall.FD_CLOEXEC == 0 {
+			syscall.Close(fd)
+		}
 	}
 	return nil
 }
@@ -135,6 +166,15 @@ func oneOf(values ...uint32) []filterStep {
 	return append(f, filterStep{verdict, 0, 0, refuse}, filterStep{verdict, 0, 0, allow})
 }
 
+// How the runtime makes a thread on every processor.
+const plainThread = syscall.CLONE_VM | syscall.CLONE_FS | syscall.CLONE_FILES | syscall.CLONE_SIGHAND | syscall.CLONE_SYSVSEM | syscall.CLONE_THREAD
+
+var socketOptions = [][2]uint32{
+	{syscall.SOL_SOCKET, syscall.SO_REUSEADDR}, {syscall.SOL_SOCKET, syscall.SO_BROADCAST}, {syscall.SOL_SOCKET, syscall.SO_KEEPALIVE},
+	{syscall.IPPROTO_TCP, syscall.TCP_NODELAY}, {syscall.IPPROTO_TCP, syscall.TCP_KEEPIDLE}, {syscall.IPPROTO_TCP, syscall.TCP_KEEPINTVL},
+	{syscall.IPPROTO_TCP, syscall.TCP_KEEPCNT}, {syscall.IPPROTO_IPV6, syscall.IPV6_V6ONLY},
+}
+
 // filter is the list of what this program may ask of the kernel.
 func filter(pid int) []filterStep {
 	f := []filterStep{
@@ -155,19 +195,27 @@ func filter(pid int) []filterStep {
 		// sendto, which can connect too.
 		syscall.SYS_EPOLL_CREATE1, syscall.SYS_EPOLL_CTL, syscall.SYS_EPOLL_PWAIT, syscall.SYS_EVENTFD2, syscall.SYS_PIPE2,
 		syscall.SYS_BIND, syscall.SYS_LISTEN, syscall.SYS_ACCEPT4, syscall.SYS_SHUTDOWN, syscall.SYS_GETSOCKNAME,
-		syscall.SYS_GETPEERNAME, syscall.SYS_SETSOCKOPT, syscall.SYS_GETSOCKOPT,
+		syscall.SYS_GETPEERNAME, syscall.SYS_GETSOCKOPT,
 	) {
 		f = append(f, ifCall(c, filterStep{verdict, 0, 0, allow})...)
 	}
-	// TCP over IPv4 and IPv6. 262 is Multipath TCP, which Go listens with.
+	// TCP over IPv4 and IPv6.
 	f = append(f, ifCall(syscall.SYS_SOCKET, append([]filterStep{
 		{loadWord, 0, 0, argument(0)}, {ifEqual, 2, 0, syscall.AF_INET}, {ifEqual, 1, 0, syscall.AF_INET6}, {verdict, 0, 0, refuse},
 		{loadWord, 0, 0, argument(1)}, {keepBits, 0, 0, 0xf}, {ifEqual, 1, 0, syscall.SOCK_STREAM}, {verdict, 0, 0, refuse},
 		{loadWord, 0, 0, argument(2)},
-	}, oneOf(0, syscall.IPPROTO_TCP, 262)...)...)...)
-	// Threads, never another process.
-	f = append(f, ifCall(syscall.SYS_CLONE, filterStep{loadWord, 0, 0, argument(0)},
-		filterStep{ifAnyBit, 0, 1, syscall.CLONE_THREAD}, filterStep{verdict, 0, 0, allow}, filterStep{verdict, 0, 0, refuse})...)
+	}, oneOf(0, syscall.IPPROTO_TCP)...)...)...)
+	// The options that Go sets on a connection and a listener. Others load
+	// parts of the kernel, or programs into it.
+	var options []filterStep
+	for _, o := range socketOptions {
+		options = append(options, filterStep{loadWord, 0, 0, argument(1)}, filterStep{ifEqual, 0, 3, o[0]},
+			filterStep{loadWord, 0, 0, argument(2)}, filterStep{ifEqual, 0, 1, o[1]}, filterStep{verdict, 0, 0, allow})
+	}
+	f = append(f, ifCall(syscall.SYS_SETSOCKOPT, append(options, filterStep{verdict, 0, 0, refuse})...)...)
+	// Threads exactly as the runtime makes them, never another process or a
+	// namespace.
+	f = append(f, ifCall(syscall.SYS_CLONE, append([]filterStep{{loadWord, 0, 0, argument(0)}}, oneOf(threadFlags)...)...)...)
 	// The runtime signals its own threads.
 	f = append(f, ifCall(syscall.SYS_TGKILL, append([]filterStep{{loadWord, 0, 0, argument(0)}}, oneOf(uint32(pid))...)...)...)
 	// Flags of a socket. F_SETOWN could signal other processes.

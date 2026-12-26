@@ -252,8 +252,8 @@ away an event that came early. It was replaced by a stricter one.
 
 ### Open after stage D
 
-- The login that `tunnels connect pair` makes is not in `tunnelsd`'s count. It
-  needs a person and a new invitation each time.
+- The login that `tunnels connect pair` makes is not in `tunnelsd`'s count.
+  (Since 4.0 it is.)
 - A port changed more than about 10 times in 10 minutes waits for the login
   limit.
 - Freezing the processes stands in for a real suspended VM, which is part of
@@ -318,8 +318,42 @@ login, the pairing approval, the port list or the loopback binding.
 | The approval did not say that every program here can use the ports | Low | Fixed |
 | Strangers who can reach the receiver can fill its login slots, or close an invitation with wrong tokens | Low | Accepted: it gives no access, and by default only this Mac and its virtual machines can reach it |
 
-The app shows the fingerprint that the receiver computed, and does not compute
-it again. That matters only if the sandboxed receiver itself is taken over.
+The app showed the fingerprint that the receiver computed. Since 4.0 it computes
+it itself.
+
+## Any two computers (4.0 work, 2026-12-26)
+
+"Connect to a Mac" became **Connect**: two Linux computers, two Macs, or one of
+each. The design is in [Any two computers](any-two-computers.md). What is above
+is how it was when only a Mac could be used.
+
+- Receiver on Linux: locked in with seccomp and Landlock before it reads
+  anything. Tests try what a receiver that was taken over would try, once free
+  and once locked in, on x86_64 and ARM.
+- Two Linux homes were paired with the real programs: wrong characters are asked
+  for again, the web server and SSH answer through the ports, and `deny`, a
+  restart and `receive off` hold.
+- The window's page was clicked through on a virtual screen, both directions.
+
+### Independent security review
+
+A fresh reviewer read the change at `9de23a3` and tried to break it, with probes
+run inside the locked-in receiver. Nothing critical or high, and no way out of
+the receiver was found.
+
+| Finding | | Now |
+| --- | --- | --- |
+| An approval named only a number, which starts over with the receiver. An old prompt could approve another computer | Medium | Fixed, tested: it names the whole request, with the key |
+| A service turned off during `services --add` came back | Low | Fixed, tested: each change is made to the list as it is then |
+| A port could start to lead to another computer while a pairing waited; `127.1` and `0.0.0.0` were not seen as this computer | Low | Fixed, tested |
+| The login of a pairing was not counted | Low | Fixed, tested: `tunnelsd` or the app counts it, and says when to wait |
+| The app believed the receiver's fingerprint | Low | Fixed, tested: it works it out from the key |
+| The receiver could set any socket option, use Multipath TCP, and make threads with other flags | Low | Fixed, tested |
+| An open file that slipped into the receiver stayed usable | Low | Fixed, tested: closed at the start |
+| `invite` showed the characters it asked for | Low | Fixed |
+| `tunnelsd` did not check whose receiver it starts | Low | Fixed, tested |
+| A name such as `--hint=…` could be read as an option of `notify-send` | Info | Fixed |
+| Two `tunnelsd` with one folder could write over each other | Info | Accepted: the second one refuses to start unless the first one's socket was removed |
 
 ## Not tested
 
@@ -328,6 +362,7 @@ it again. That matters only if the sandboxed receiver itself is taken over.
 - The changed workflow has not run.
 - The Mac firewall with our own program, or `sshd` without root.
 - Omarchy itself. The trial used Ubuntu 26.04's OpenSSH.
-- Arm Linux.
+- Connect between two real computers, on Linux or on a Mac, since the 4.0 change.
+- A real firewall, and kernels without Landlock.
 - The page for the SwiftNIO report #250 could not be opened. Its title comes
   from a search result; the failure itself was seen in our own trial.

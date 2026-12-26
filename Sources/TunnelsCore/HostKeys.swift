@@ -72,6 +72,19 @@ public enum HostKeys {
         return "SHA256: " + groups.joined(separator: " ")
     }
 
+    /// A key as it is shown where its last 4 characters are asked for: they
+    /// have to come from the other screen.
+    public static func withoutEnd(_ fingerprint: String) -> (shown: String, end: String) {
+        let g = grouped(fingerprint), end = String(fingerprint.suffix(4))
+        var left = 4
+        let shown = g.reversed().map { c -> Character in
+            guard left > 0, c != " " else { return c }
+            left -= 1
+            return "?"
+        }
+        return (String(shown.reversed()), end)
+    }
+
     /// Asks the server for its host keys with `ssh-keyscan`. This connects to
     /// the server without logging in. The caller must count it against the
     /// login limit first (`Supervisor.reserveConnection`). Ed25519 first.

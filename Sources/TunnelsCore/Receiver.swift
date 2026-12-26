@@ -77,8 +77,18 @@ public final class Receiver {
     public static func installedPath(program: String = ProcessInfo.processInfo.arguments[0]) -> String {
         let own = (try? FileManager.default.destinationOfSymbolicLink(atPath: "/proc/self/exe")) ?? program
         let bin = URL(fileURLWithPath: own).deletingLastPathComponent()
-        let all = [bin.appendingPathComponent("../lib/tunnels/tunnels-receiver").standardizedFileURL.path, bin.appendingPathComponent("tunnels-receiver").path]
-        return all.first { FileManager.default.isExecutableFile(atPath: $0) } ?? all[1]
+        let all = [bin.appendingPathComponent("tunnels-receiver").path, bin.appendingPathComponent("../lib/tunnels/tunnels-receiver").standardizedFileURL.path]
+        return all.first(where: isOurs) ?? all[1]
+    }
+
+    /// It gets this computer's identity, so neither the program nor its
+    /// folder may belong to another user, or be open to all.
+    static func isOurs(_ path: String) -> Bool {
+        func safe(_ p: String) -> Bool {
+            var st = stat()
+            return stat(p, &st) == 0 && (st.st_uid == 0 || st.st_uid == geteuid()) && st.st_mode & 0o002 == 0
+        }
+        return FileManager.default.isExecutableFile(atPath: path) && safe(path) && safe((path as NSString).deletingLastPathComponent)
     }
 
     public var state: State { sync { current } }

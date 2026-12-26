@@ -18,6 +18,8 @@ Restart=on-failure
 RestartSec=5
 # tunnelsd stops its ssh children itself on SIGTERM; give it time to.
 KillMode=mixed
+# A crash must not leave a key in a core file.
+LimitCORE=0
 TimeoutStopSec=10
 
 [Install]
