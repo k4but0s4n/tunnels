@@ -55,6 +55,10 @@ Tunnels reads `~/.ssh/config`, but never writes to it.
 
 ## The window
 
+This guide is written for the Mac. The Linux window has the same pages, with
+Ctrl Shift where the Mac uses ⌘; [Tunnels on Linux](linux.md#the-window) says
+what differs.
+
 Tunnels is one window with a sidebar:
 
 - **Tunnels**: your tunnels, by group.

@@ -32,7 +32,8 @@ and `tunnelsd`; only where the files go differs.
 | Another system with systemd and glibc 2.35 | the one-line installer or the server download may work, but we don't test it |
 
 The downloads on
-[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), where `CPU`
+[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), from 4.0,
+where `CPU`
 is `x86_64` (Intel and AMD) or `arm64`:
 
 | File | What it installs |

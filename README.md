@@ -19,15 +19,15 @@ macOS and Linux. Everything reconnects by itself after sleep or a network
 change, and it **cannot get your address banned** by the server's fail2ban.
 
 - **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
-  tunnels, a terminal with split view, files, shared links and keys in one
-  window, and a menu bar icon for a quick look. It is notarized by Apple and
+  tunnels, a terminal with split view, files, Connect, shared links and keys in
+  one window, and a menu bar icon for a quick look. It is notarized by Apple and
   updates itself.
 - **On Linux** (x86_64 and arm64; Omarchy, Arch, Ubuntu 22.04,
   Debian 12 and newer): a background service with the `tunnels` command
   and a full-screen terminal interface, a menu for GNOME, KDE and Xfce, and on
   [Omarchy](https://omarchy.org) a panel in the top bar. On Omarchy, Arch,
   Ubuntu 24.04, Debian 13 and newer there is also the full window, with
-  tunnels, terminal, files, shared links and keys.
+  tunnels, terminal, files, Connect, shared links and keys.
 
 No account and no telemetry. Both systems share one core, so the rules that
 keep you unbanned are the same code on each. The Mac app uses two open-source
@@ -59,6 +59,9 @@ what's new in the [changelog](CHANGELOG.md).
 - **A terminal** (in the Mac app and the Linux window): all your hosts in one list, to filter by group and tag.
   Sessions go over a tunnel's own connection, up to four side by side, with
   files, ports, snippets and 31 themes.
+- **Connects two computers** (from 4.0): use a Mac or a Linux computer from
+  another one, both ways, with each side approving, without turning on Remote
+  Login or opening it to anyone else. See [Connect](docs/user-guide.md#connect).
 - **Shares a port** at a public address, through your own server or a free
   relay, with a QR code, a password and a list of the requests that came in.
 - **Works with the rest:** the `tunnels` command, `.tunnels.toml` for a
@@ -91,6 +94,7 @@ From [Releases](https://github.com/k4but0s4n/tunnels/releases/latest):
 | --- | --- |
 | Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` |
 | Omarchy, Arch | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
+| Omarchy, Arch, with the window (from 4.0) | [The desktop download](docs/linux.md#the-window-on-ubuntu-2404-debian-13-and-newer) |
 
 Then start the service for your account with
 `systemctl --user enable --now tunnels` (the one-line installer does this
@@ -145,7 +149,8 @@ netlink and the boot clock on Linux).
 
 - **Install:** see above, [Installing](docs/installing.md) for the Mac and
   [Tunnels on Linux](docs/linux.md).
-- **Add a tunnel:** **New tunnel** (⌘N) on the Mac, **+** in the
+- **Add a tunnel:** **New tunnel** (⌘N) on the Mac, **New tunnel** (Ctrl N)
+  in the Linux window, **+** in the
   Omarchy panel, or `n` in `tunnels ui`. Paste the ssh command you already
   use, or fill it in (on the Mac, also from a `Host` in `~/.ssh/config`). See
   the [user guide](docs/user-guide.md).
