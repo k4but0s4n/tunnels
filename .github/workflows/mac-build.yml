@@ -17,6 +17,12 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # The runner may have no Go, and without it the app is built with no
+      # Tunnels Connect receiver.
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: receiver/go.mod
+          cache: false
       - name: Toolchain
         run: |
           xcodebuild -version
@@ -25,6 +31,8 @@ jobs:
         run: swift test
       - name: Build Tunnels.app (ad-hoc signed)
         run: scripts/build-app.sh
+      - name: The Tunnels Connect receiver is in the app
+        run: test -x build/Tunnels.app/Contents/Helpers/TunnelsReceiver.app/Contents/MacOS/tunnels-receiver
       - name: Zip the app
         run: ditto -c -k --keepParent build/Tunnels.app build/Tunnels-unsigned.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
