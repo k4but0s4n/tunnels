@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Fixed
+
+- **Mac: the invitation says why it can't start**, for example a port that is
+  in use, where it showed "Starting…" for good.
+
 ### Added
 
 - **Linux: Known servers**, a page with every server in `~/.ssh/known_hosts`,

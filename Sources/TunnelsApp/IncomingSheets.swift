@@ -165,6 +165,14 @@ private struct PairSheet: View {
     private var address: String { model.now.address }
     private var onlyHere: Bool { address.hasPrefix("127.") }
     private var unreachable: Bool { place == .network && onlyHere }
+    /// Why it isn't listening, when it tried and couldn't.
+    private var notListening: String? {
+        if let p = model.problem { return p }
+        switch model.now.receiver {
+        case .waiting(_, let p), .failed(let p): return p
+        default: return nil
+        }
+    }
     /// The invitation with the address as typed; nil while that isn't one.
     private var ready: Invitation? {
         guard let i = model.invitation, let p = Int(port) else { return nil }
@@ -242,7 +250,10 @@ private struct PairSheet: View {
                 .foregroundStyle(Tint.amber)
             }
         }
-        if model.invitation == nil {
+        if let p = notListening {
+            // It can't start, so "Starting…" would stay for good.
+            Warning(text: p, bad: true)
+        } else if model.invitation == nil {
             Small(!asked ? "Starting…" : model.busy ? "Making an invitation…" : "This invitation has ended. Make a new one.")
         } else {
             HStack(spacing: 8) {
