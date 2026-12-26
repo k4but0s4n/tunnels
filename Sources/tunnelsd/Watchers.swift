@@ -194,7 +194,11 @@ final class Notifier: @unchecked Sendable {
     }()
 
     func send(_ n: Notice, tunnel: Tunnel? = nil) {
-        let title = Self.text(n.title), body = Self.text(n.body)
+        let title = Self.text(n.title)
+        // A locked key gets a button that asks for its passphrase, in place
+        // of a command nobody can copy out of a notification.
+        let locked = LinuxWindow.program != nil ? tunnel.flatMap { Wording.lockedKey(of: $0, said: n.body) } : nil
+        let body = Self.text(locked.map { "Its key \(($0 as NSString).lastPathComponent) is locked. Unlock it to start the tunnel." } ?? n.body)
         let failed = title.hasSuffix(" stopped")
         // Settings → Notifications in the panel.
         let prefs = Preferences.load()
@@ -204,7 +208,9 @@ final class Notifier: @unchecked Sendable {
                 var args = ["--app-name", "Tunnels", "-u", failed ? "critical" : "normal", "-i", "network-transmit-receive", title, body]
                 if let name = tunnel?.name {
                     let show = LinuxWindow.program == nil ? ["ui", "--select", "--with", name] : ["app", name]
-                    args += failed
+                    args += locked != nil
+                        ? ["--action", "Unlock key", cli, "app", "unlock:" + (tunnel?.id.uuidString ?? ""), "--action", "Show log", cli] + show
+                        : failed
                         ? ["--action", "Reconnect", cli, "reconnect", "--action", "Show log", cli] + show
                         : ["--action", "Show", cli] + show
                 }
@@ -216,7 +222,7 @@ final class Notifier: @unchecked Sendable {
                 // shell waits for it, so this service doesn't have to.
                 if let t = tunnel, LinuxWindow.program != nil,
                    Spawn.run("/bin/sh", ["-c", Self.waits, "sh", cli, t.id.uuidString, ns] + words
-                       + ["-i", LinuxWindow.id, "-A", "default=Show", "-A", failed ? "again=Reconnect" : "show=Show", title, body])?.status == 0 { return }
+                       + ["-i", LinuxWindow.id, "-A", "default=Show", "-A", locked != nil ? "unlock=Unlock key" : failed ? "again=Reconnect" : "show=Show", title, body])?.status == 0 { return }
                 _ = Spawn.run(ns, words + ["-i", "network-transmit-receive", title, body])
             }
         }
@@ -265,6 +271,7 @@ final class Notifier: @unchecked Sendable {
     (cli=$1; id=$2; shift 2
      case $("$@") in
      again) "$cli" reconnect "$id" ;;
+     unlock) "$cli" app "unlock:$id" ;;
      default | show) "$cli" app "$id" ;;
      esac) >/dev/null 2>&1 </dev/null &
     """

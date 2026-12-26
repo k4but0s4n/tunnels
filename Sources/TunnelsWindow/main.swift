@@ -85,6 +85,21 @@ func openApp(_ what: String?) {
         w.show(.connect)
         return Receive.shared.answer()
     }
+    // The notification's "Unlock key".
+    if what.hasPrefix("unlock:") {
+        let id = String(what.dropFirst(7))
+        func ask(_ tries: Int) {
+            let s = Service.shared
+            guard let summary = s.list.first(where: { $0.id.uuidString == id }), let t = s.tunnels.first(where: { $0.id == summary.id }) else {
+                if tries > 0 { after(0.3) { ask(tries - 1) } }
+                return
+            }
+            showTunnel(t.id)
+            // Unlocked since, or stopped for something else: nothing to ask.
+            if let path = Wording.lockedKey(of: t, said: summary.problem ?? ""), w.dialogs.isEmpty { unlockThenReconnect(path, t.id) }
+        }
+        return ask(6)
+    }
     if what.hasPrefix("agent:") {
         func ask(_ tries: Int) {
             if Agents.shared.state.waiting.isEmpty, tries > 0 { after(0.3) { ask(tries - 1) } } else { Agents.shared.open(String(what.dropFirst(6))) }
