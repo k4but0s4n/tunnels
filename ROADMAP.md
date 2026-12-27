@@ -41,6 +41,19 @@ The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
+Left out of 4.0.0:
+
+- **Linux: Unlock key in Test connection.** The window there shows only the
+  unlock command. The button, and a message that names it, are written on the
+  branch `claude/copy-unlock` and not merged.
+- **Still to try by hand:** KDE, a screen reader in the Linux window, Connect
+  from Linux to a Mac, Unlock key on Omarchy and from the Mac's notification.
+- **Before the release after 4.0.0:** point the AUR packages and
+  `scripts/update-aur.sh` at the new Linux download names, and stop attaching
+  the old ones ([Releasing](docs/releasing.md#linux)).
+
+Also next:
+
 - **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
   new accounts at the moment.
 - **Homebrew's own list** (homebrew/cask), once Tunnels qualifies. Until then
