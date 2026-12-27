@@ -19,6 +19,9 @@ final class SharedPage: Pane {
     private var filter = ""
     private var asking = false
     private var sending = false
+    /// The explanations of requests, by request.
+    private var asked: [Int: UUID] = [:]
+    private var talk: AI.Talk? { exchange.flatMap { asked[$0.id] }.flatMap { AI.shared.talks[$0] } }
     // Filled again when requests come in, without the rest of the page.
     private var table = vbox(0), count: W?, detail = vbox(0)
 
@@ -34,7 +37,7 @@ final class SharedPage: Pane {
 
     override func content() -> String {
         let list = service.shares.map { s -> String in var s = s; s.status = ""; return "\(s)" }
-        return "\(service.running) \(service.tried) \(list) \(service.tunnels.hashValue) \(String(describing: shown)) \(String(describing: over))"
+        return "\(service.running) \(service.tried) \(list) \(service.tunnels.hashValue) \(String(describing: shown)) \(String(describing: over)) \(AI.shared.version)"
     }
 
     func pick(_ id: UUID, open: Bool = true) {
@@ -44,7 +47,11 @@ final class SharedPage: Pane {
         update(force: true)
         look()
     }
-    private func forget() { (view, viewOf, one, exchange, filter) = (nil, nil, nil, nil, "") }
+    private func forget() {
+        for id in asked.values where AI.shared.talks[id] != nil { onMain { AI.shared.close(id) } }
+        asked = [:]
+        (view, viewOf, one, exchange, filter) = (nil, nil, nil, nil, "")
+    }
 
     override func key(_ k: UInt32, _ m: Mods) -> Bool {
         guard m.none, k == Key.escape, slim, over != nil else { return false }
@@ -75,12 +82,13 @@ final class SharedPage: Pane {
         service.ask(ControlRequest(command: "inspect", name: id.uuidString, port: n)) { [self] r in
             guard shown == id, one == n else { return }
             exchange = r?.inspector?.exchange
-            drawRequests()
+            // An explanation takes the place of the whole panel, or leaves it.
+            if !asked.isEmpty { update(force: true) } else { drawRequests() }
         }
         drawRequests()
     }
 
-    private func send(_ q: ShareInspector.Request) {
+    func send(_ q: ShareInspector.Request) {
         guard let id = shown, !sending else { return }
         if let p = q.problem { return MainWindow.shared.toast(p) }
         sending = true
@@ -92,6 +100,7 @@ final class SharedPage: Pane {
             guard shown == id else { return }
             if let e = a?.inspector?.exchange {
                 (one, exchange, answerSide) = (e.id, e, true)
+                if !asked.isEmpty { update(force: true) }
                 MainWindow.shared.toast("Sent again. The port answered \(e.status).")
             } else { MainWindow.shared.toast(a?.message ?? Service.notRunning) }
             drawRequests()
@@ -145,6 +154,7 @@ final class SharedPage: Pane {
         return vbox(10, slim ? nil : rule(),
                     hbox(8, wide(para(SafeText.line("\(e.method) \(e.path)", limit: 300), "b", selectable: true)), top(text(ShareInspector.statusWords(e.status), "sb s \(tone(e.status))"))),
                     e.refused ? note("Turned away for a missing or wrong password. It never reached your port.", .warn) : nil,
+                    AIReport.hasProblem(e.status, refused: e.refused) && AI.shared.settings.canExplainRequests && talk == nil ? wide(button(Wording.AI.explain, .spark, .primary) { [self] in explain(e) }) : nil,
                     hbox(6, wide(again), wide(edit), curl),
                     whole ? nil : para("Only the first \(ShareInspector.bodyLimit / 1024) KB were kept, so it can't be sent again.", "dim s"),
                     part,
@@ -152,7 +162,14 @@ final class SharedPage: Pane {
                     lines.isEmpty ? nil : css("well", para(lines, "mono xs", selectable: true)))
     }
 
-    private func resend(_ q: ShareInspector.Request) {
+    private func explain(_ e: ShareInspector.Exchange) {
+        guard let t = shown.flatMap({ service.tunnel($0) }) else { return }
+        let id = UUID()
+        asked[e.id] = id
+        AI.shared.explain(e, share: t, as: id)
+    }
+
+    func resend(_ q: ShareInspector.Request) {
         let d = Dialog("Edit and resend", width: 620)
         var method = q.method.uppercased(), path = q.path
         let methods = ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"], known = methods.contains(method) ? methods : [method] + methods
@@ -186,7 +203,7 @@ final class SharedPage: Pane {
         let s = service.summary(shown)
         if slim, let over, let s {
             let back = { [self] in self.over = nil; update(force: true) }
-            let inner = over == .share ? vbox(13, list: link(s)) : detail
+            let inner = over == .share ? vbox(13, list: link(s)) : talk.map { AI.shared.panel($0.explain.report.facts.tunnel, $0, bare: true) } ?? detail
             fill(root, [win.bar(over == .share ? s.name : "Request", back: back, find: false), keptScroll(pad(inner, 4, 16, 16, 16))])
             return drawRequests()
         }
@@ -217,7 +234,8 @@ final class SharedPage: Pane {
             + [para("The last \(ShareInspector.capacity) are kept, in memory only. Strangers can write what is in them.", "dim s")]), 6, slim ? 14 : 18, 18, slim ? 14 : 20)))
         guard !slim else { fill(root, [bar, left]); return drawRequests() }
         let panel = css("panel", vbox(12, tall(tg_scroll(vbox(12, vbox(12, list: link(s)), detail), 0)), s.paused ? nil : button("Stop sharing", nil, .danger) { [self] in service.run("pause", s.id.uuidString, quiet: true) }))
-        fill(root, [bar, tall(hbox(0, left, pad(size(panel, 312), 4, 18, 18, 0)))])
+        let answer = talk.map { css("panel", AI.shared.panel($0.explain.report.facts.tunnel, $0, bare: false)) }
+        fill(root, [bar, tall(hbox(0, left, pad(size(answer ?? panel, answer == nil ? 312 : 372), 4, 18, 18, 0)))])
         drawRequests()
     }
 

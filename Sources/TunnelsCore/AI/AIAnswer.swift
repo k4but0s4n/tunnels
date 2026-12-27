@@ -212,6 +212,9 @@ public struct AICommand: Equatable, Sendable {
         for harmless in ["2>&1", "2>/dev/null", "2> /dev/null", ">/dev/null", "> /dev/null"] { s = s.replacingOccurrences(of: harmless, with: " ") }
         // The home folder.
         s = s.replacingOccurrences(of: #"(?<=\s)~(?=/|\s|$)"#, with: "/home", options: .regularExpression)
+        // "/var/log/*" stands for names that all start with that folder, so
+        // none of them can be an option.
+        s = s.split(separator: " ", omittingEmptySubsequences: false).map { w in w.hasPrefix("/") ? w.replacingOccurrences(of: "*", with: many) : String(w) }.joined(separator: " ")
         // Substitutions, files written, or something in the background: not
         // worth guessing at.
         if s.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) { return .careful }
@@ -228,10 +231,14 @@ public struct AICommand: Equatable, Sendable {
         return parts.isEmpty ? .careful : worst
     }
 
+    private static let many = "\u{1}"
+
     private static func one(_ all: [String]) -> Risk {
         var w = all[...]
         if w.first == "sudo" { w = w.dropFirst(); if w.first?.hasPrefix("-") == true { return .careful } }
         guard let name = w.first else { return .careful }
+        // Only where one more name makes no difference: uniq writes to its second.
+        if all.contains(where: { $0.contains(many) }), !looks.contains(name) || name == "ss" { return .careful }
         let rest = Array(w.dropFirst()), words = rest.filter { !$0.hasPrefix("-") }
         switch name {
         case "systemctl": return words.first.flatMap { systemctl[$0] } ?? (words.isEmpty ? .looks : .careful)

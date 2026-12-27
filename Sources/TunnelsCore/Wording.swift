@@ -1077,7 +1077,10 @@ extension Wording {
         public static let shareText = "AI fills in the form. It gets your sentence, and the names and ports of the web servers running on \(on)."
         public static let shareDone = "Nothing is shared until you press Share."
         public static let suchAs = "Such as"
-        public static let shareExamples = ["The web app on port 3000, for a day", "Port 8080 through my server, until I stop it", "Jupyter for an hour, with a password"]
+        /// `server`: one that the form has.
+        public static func shareExamples(_ server: String?) -> [String] {
+            ["The web app on port 3000, for a day", server.map { "Port 8080 through \(SafeText.line($0, limit: 40)), until I pause it" } ?? "Port 8080 through the free relay, until I pause it", "Jupyter for an hour, with a password"]
+        }
         static func runsHere(_ name: String, _ port: Int) -> String { "\(name.prefix(1).uppercased() + name.dropFirst()) runs on port \(port) on \(on)." }
         static func nothingRuns(_ port: Int) -> String { "Nothing answers on port \(port) on \(on) yet. Start your program, or check the port." }
         static let chooseSharePort = "The port on \(on). Your sentence names none that Tunnels can be sure of."
