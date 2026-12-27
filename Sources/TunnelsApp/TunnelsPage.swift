@@ -43,7 +43,7 @@ struct TunnelsPage: View {
                 .onMoveCommand(perform: move)
             }
         }
-        .sheet(item: $ai.draft) { SendSheet(draft: $0) }
+        .sheet(item: ai.sheet { !$0.isRequest }) { SendSheet(draft: $0) }
     }
 
     @ViewBuilder private var banners: some View {

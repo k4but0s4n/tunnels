@@ -33,6 +33,12 @@ final class AIModel: ObservableObject {
         var tunnel: Tunnel
         var report: AIReport
         var account: AIAccount
+        var isRequest: Bool { report.facts.request != nil }
+    }
+
+    /// The question for one window: the others leave it alone.
+    func sheet(where mine: @escaping (Draft) -> Bool) -> Binding<Draft?> {
+        Binding(get: { self.draft.flatMap { mine($0) ? $0 : nil } }, set: { new in if new == nil, let d = self.draft, mine(d) { self.draft = nil } })
     }
 
     /// One explanation, and the questions after it.
@@ -206,6 +212,13 @@ final class AIModel: ObservableObject {
         return await work { try AIDescribe.ask(sentence, engine, a, tunnels: tunnels, cancel: cancel).0 }
     }
 
+    /// Fills in the form of Share a port. What it may use is decided by
+    /// `AIShare`; the names of the servers stay here.
+    func describeShare(_ sentence: String, _ a: AIAccount, servers: [String], times: [TimeInterval], _ cancel: AICancel) async -> Result<AIShareDraft, AIProblem> {
+        let engine = self.engine, own = Set(AppModel.shared.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) })
+        return await work { try AIShare.ask(sentence, engine, a, running: LocalServer.filter(LocalServer.scan(), excluding: own), servers: servers, times: times, cancel: cancel).0 }
+    }
+
     /// The AI that answers first from now on.
     func prefer(_ a: AIAccount) {
         guard let i = settings.accounts.firstIndex(where: { $0.id == a.id }), i > 0 else { return }
@@ -249,6 +262,16 @@ final class AIModel: ObservableObject {
         }
     }
 
+    /// For one request to a shared link. `id` is the explanation's own: a
+    /// link can have many.
+    func explain(_ e: ShareInspector.Exchange, share: Tunnel, as id: UUID) {
+        guard settings.canExplainRequests, let a = settings.accounts.first else { return }
+        var t = share
+        (t.id, t.name) = (id, SafeText.line("\(e.method) \(e.path)", limit: 60))
+        let report = AIReport(e, share: t)
+        if settings.showsFirst(a) { draft = Draft(tunnel: t, report: report, account: a) } else { start(id, report, a) }
+    }
+
     nonisolated static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? TunnelsVersion.string }
 
     /// "Send". The AI that was picked comes first the next time.
@@ -271,7 +294,7 @@ final class AIModel: ObservableObject {
         guard let t = talks[id] else { return }
         let a = a ?? t.account
         let f = t.explain.report.facts
-        if settings.showsAgain(t.account, a), let tunnel = f.computer != nil ? f.tunnel : AppModel.shared.tunnels.first(where: { $0.id == id }) {
+        if settings.showsAgain(t.account, a), let tunnel = f.computer != nil || f.request != nil ? f.tunnel : AppModel.shared.tunnels.first(where: { $0.id == id }) {
             draft = Draft(tunnel: tunnel, report: t.explain.report, account: a)
             return
         }
@@ -528,6 +551,7 @@ enum AppleModel {
                     case .answer: out.set(.success(try await s.respond(to: text, generating: Explained.self, options: options).content.json))
                     case .draft: out.set(.success(try await s.respond(to: text, generating: Described.self, options: options).content.json))
                     case .shell: out.set(.success(try await s.respond(to: text, generating: Commands.self, options: options).content.json))
+                    case .share: out.set(.success(try await s.respond(to: text, generating: Shared.self, options: options).content.json))
                     }
                 } catch let e as LanguageModelSession.GenerationError {
                     switch e {
@@ -605,6 +629,27 @@ private struct Commands {
 
     var json: String {
         let o: [String: Any] = ["title": title, "text": text, "commands": commands.map { ["command": $0.command, "does": $0.does] }]
+        return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+}
+
+/// The parts of a shared link that was described.
+@available(macOS 26.0, *)
+@Generable
+private struct Shared {
+    @Guide(description: "the port on this computer: from the sentence, or of the one under Running here that it means, or 0")
+    var port: Int
+    @Guide(description: "relay only if the sentence asks for the free relay, server if it asks for the person's own server or names one, else none", .anyOf(["server", "relay", "none"]))
+    var through: String
+    @Guide(description: "the server's name exactly as it is in the sentence, or empty")
+    var server: String
+    @Guide(description: "true only if the sentence asks for a password")
+    var password: Bool
+    @Guide(description: "how long it stays shared, in minutes; -1 if until the person stops it; 0 if the sentence says nothing about time")
+    var minutes: Int
+
+    var json: String {
+        let o: [String: Any] = ["port": port, "through": through, "server": server, "password": password, "minutes": minutes]
         return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }

@@ -1,10 +1,19 @@
 import SwiftUI
 import TunnelsCore
 
-/// "Describe it", at the top of the right side of New tunnel: one sentence fills in the form. Shown once an
-/// AI is connected. Nothing is sent before "Fill in".
+/// "Describe it", at the top of the right side of New tunnel and of Share a
+/// port: one sentence fills in the form. Shown once an AI is connected.
+/// Nothing is sent before "Fill in".
 struct DescribeBox: View {
-    @ObservedObject var s: EditorState
+    var hint = Wording.AI.describeHint
+    var words = Wording.AI.describeText
+    var after = Wording.AI.describeDone
+    /// The form still has what a sentence filled in.
+    let filled: Bool
+    /// The sentence is being typed: Return belongs to it.
+    @Binding var isDescribing: Bool
+    /// What fills in the form, once there is an answer.
+    let ask: (String, AIAccount, AICancel) async -> Result<() -> Void, AIProblem>
     @ObservedObject private var ai = AIModel.shared
     @State private var sentence = ""
     /// The sentence that filled in the form.
@@ -13,7 +22,7 @@ struct DescribeBox: View {
     @State private var problem: String?
     @FocusState private var typing: Bool
 
-    private var isDone: Bool { s.described != nil && done == sentence }
+    private var isDone: Bool { filled && done == sentence }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 9) {
@@ -21,7 +30,7 @@ struct DescribeBox: View {
                 Icon(.spark, 16).foregroundStyle(Tint.link)
                 Text(Wording.AI.describe).font(.system(size: 13.5, weight: .bold))
             }
-            TextField("", text: $sentence, prompt: Text(Wording.AI.describeHint).foregroundColor(Tint.dim), axis: .vertical)
+            TextField("", text: $sentence, prompt: Text(hint).foregroundColor(Tint.dim), axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .lineLimit(isDone ? 2...4 : 3...6)
@@ -46,7 +55,7 @@ struct DescribeBox: View {
                 .font(.system(size: 13))
             } else if isDone {
                 HStack(spacing: 8) {
-                    say(Wording.AI.describeDone)
+                    say(after)
                     Spacer(minLength: 0)
                     Button(Wording.AI.change) { done = nil; typing = true }.buttonStyle(.pill())
                 }
@@ -55,13 +64,13 @@ struct DescribeBox: View {
                     // Return in the sentence asks. It never saves the form.
                     .keyboardShortcut(typing ? .defaultAction : nil)
                     .disabled(sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                say(problem ?? Wording.AI.describeText, bad: problem != nil)
+                say(problem ?? words, bad: problem != nil)
             }
         }
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 12))
         .background(Tint.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Tint.link))
-        .onChange(of: typing) { s.isDescribing = typing || asking != nil }
+        .onChange(of: typing) { isDescribing = typing || asking != nil }
         .onDisappear(perform: stop)
     }
 
@@ -96,19 +105,19 @@ struct DescribeBox: View {
         guard asking == nil, !isDone, !q.isEmpty, let a = ai.settings.accounts.first else { return }
         let cancel = AICancel()
         asking = cancel
-        s.isDescribing = true
+        isDescribing = true
         problem = nil
         Task {
-            let r = await ai.describe(q, a, cancel)
+            let r = await ask(q, a, cancel)
             // Stopped, or the window was closed.
             guard asking === cancel else { return }
             asking = nil
             backToSentence()
             switch r {
-            case .success(let d):
-                withAnimation { s.fill(fromDescription: d) }
+            case .success(let fill):
+                withAnimation { fill() }
                 done = sentence
-                AccessibilityNotification.Announcement(Wording.AI.describeDone).post()
+                AccessibilityNotification.Announcement(after).post()
             case .failure(let p): problem = Wording.AI.problem(p, a)
             }
         }
@@ -128,28 +137,46 @@ struct DescribeBox: View {
         let now = NSApp.keyWindow?.firstResponder
         if now == nil || now is NSWindow {
             Task { typing = true }
-        } else { s.isDescribing = false }
+        } else { isDescribing = false }
+    }
+}
+
+/// "Filled in", or "Your choice", beside a field.
+struct FilledMark: View {
+    let filled: Bool
+    var choose = false
+    var body: some View {
+        HStack(spacing: 4) {
+            if filled {
+                Icon(.spark, 12)
+                Text(Wording.AI.filledIn)
+            } else if choose { Text(Wording.AI.yourChoice) }
+        }
+        .font(.system(size: 11.5, weight: .semibold))
+        .foregroundStyle(filled ? Tint.blueText : Tint.amber)
+        .lineLimit(1).fixedSize()
     }
 }
 
 /// Beside the form that a sentence filled in.
 struct Understood: View {
-    let draft: AIDraft
+    let understood: [String], choose: [String]
+    var plain: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if !draft.understood.isEmpty {
+            if !understood.isEmpty {
                 heading(Wording.AI.understoodTitle)
-                VStack(alignment: .leading, spacing: 9) { ForEach(draft.understood, id: \.self) { line(.check, Tint.green, $0) } }
+                VStack(alignment: .leading, spacing: 9) { ForEach(understood, id: \.self) { line(.check, Tint.green, $0) } }
             }
-            if !draft.choose.isEmpty {
-                if !draft.understood.isEmpty { Rule() }
+            if !choose.isEmpty {
+                if !understood.isEmpty { Rule() }
                 heading(Wording.AI.chooseTitle)
                 VStack(alignment: .leading, spacing: 9) {
-                    ForEach(draft.choose, id: \.self) { line($0 == Wording.AI.chooseKey ? .key : .edit, Tint.amber, $0) }
+                    ForEach(choose, id: \.self) { line($0 == Wording.AI.chooseKey ? .key : .edit, Tint.amber, $0) }
                 }
             }
-            if let p = draft.plain {
+            if let p = plain {
                 Rule()
                 heading(Wording.AI.plainTitle)
                 Text(p).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)

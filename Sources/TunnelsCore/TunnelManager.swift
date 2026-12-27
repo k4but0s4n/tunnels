@@ -442,13 +442,16 @@ public final class TunnelManager {
         if t.jump != nil && server.host == t.host {
             return ControlResponse(ok: false, message: Wording.hostKeyUnknown(t))
         }
+        var keys: [ScannedHostKey] = []
         if let wait = supervisor.reserveConnection(to: [server]) {
-            return ControlResponse(ok: false, message: "Not asking now: " + Wording.loginLimitWait(wait, now: Date(), servers: [server],
-                                                                                            limit: supervisor.loginLimit(for: server)))
-        }
-        let keys = HostKeys.scan(host: server.host, port: server.port)
+            keys = HostKeys.lastRead(host: server.host, port: server.port)
+            if keys.isEmpty {
+                return ControlResponse(ok: false, message: "Not asking now: " + Wording.loginLimitWait(wait, now: Date(), servers: [server],
+                                                                                                limit: supervisor.loginLimit(for: server)))
+            }
+        } else { keys = HostKeys.scan(host: server.host, port: server.port) }
         if keys.isEmpty {
-            return ControlResponse(ok: false, message: "\(server.description) did not answer with a key. Check that it is on and reachable, then try again.")
+            return ControlResponse(ok: false, message: Wording.noHostKey(server.description, host: server.host))
         }
         scanLock.lock(); scanned[server.description] = keys; scanLock.unlock()
         return ControlResponse(ok: true, message: server.description,

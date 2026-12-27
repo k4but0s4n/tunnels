@@ -29,6 +29,7 @@ final class LocalServerTests: XCTestCase {
         XCTAssertEqual(next.detail(now: now, home: "/Users/me"), "node · acme-web · started 4 min ago")
         let http = LocalServer(port: 8000, pid: 2, program: "python3", command: "python3 -m http.server 8000", directory: "/Users/me/Downloads")
         XCTAssertEqual(http.name, "python -m http.server")
+        XCTAssertEqual(LocalServer(port: 3000, pid: 2, program: "python3", command: "python3 -c \nfrom http.server import *").name, "python3")
         XCTAssertEqual(http.detail(now: now, home: "/Users/me"), "python3 · ~/Downloads")
         XCTAssertEqual(LocalServer(port: 4000, pid: 3, program: "node", command: "node server.js --port 4000").name, "server.js")
         XCTAssertEqual(LocalServer(port: 4001, pid: 4, program: "myapp", command: "").name, "myapp")

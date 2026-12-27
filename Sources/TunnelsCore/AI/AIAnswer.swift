@@ -7,7 +7,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
     /// Every button an explanation can have. Each only opens something, or does
     /// what the same button elsewhere does. None is pressed by itself.
     public enum Action: String, Codable, CaseIterable, Sendable {
-        case ports, log, edit, key, identity, reconnect, test, command, pair
+        case ports, log, edit, key, identity, reconnect, test, command, pair, replay, resend
     }
 
     public struct Step: Codable, Equatable, Sendable, Identifiable {
@@ -51,7 +51,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"), a < b,
               let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { throw AIProblem.unclear }
         func words(_ v: Any?, _ limit: Int) -> String {
-            let one = (v as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            let one = AIAnswer.plain(v as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
             return SafeText.line(report.mask.restore(one), limit: limit)
         }
         let cause = words(o["cause"], 900)
@@ -85,8 +85,15 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         return out
     }
 
+    /// Without the marks some put around code and bold words, which would be
+    /// shown as they are. Commands are never read through this.
+    static func plain(_ s: String) -> String {
+        s.replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "**", with: "")
+    }
+
     /// The buttons that do something for this tunnel, in its state.
     public static func possible(_ f: AIReport.Facts) -> Set<Action> {
+        if f.request != nil { return [.replay, .resend] }
         if let c = f.computer {
             // Its key can't be changed or trusted here: only a new invitation
             // from it does that, and the person pastes it.
@@ -211,6 +218,9 @@ public struct AICommand: Equatable, Sendable {
         for harmless in ["2>&1", "2>/dev/null", "2> /dev/null", ">/dev/null", "> /dev/null"] { s = s.replacingOccurrences(of: harmless, with: " ") }
         // The home folder.
         s = s.replacingOccurrences(of: #"(?<=\s)~(?=/|\s|$)"#, with: "/home", options: .regularExpression)
+        // "/var/log/*" stands for names that all start with that folder, so
+        // none of them can be an option.
+        s = s.split(separator: " ", omittingEmptySubsequences: false).map { w in w.hasPrefix("/") ? w.replacingOccurrences(of: "*", with: many) : String(w) }.joined(separator: " ")
         // Substitutions, files written, or something in the background: not
         // worth guessing at.
         if s.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) { return .careful }
@@ -227,10 +237,14 @@ public struct AICommand: Equatable, Sendable {
         return parts.isEmpty ? .careful : worst
     }
 
+    private static let many = "\u{1}"
+
     private static func one(_ all: [String]) -> Risk {
         var w = all[...]
         if w.first == "sudo" { w = w.dropFirst(); if w.first?.hasPrefix("-") == true { return .careful } }
         guard let name = w.first else { return .careful }
+        // Only where one more name makes no difference: uniq writes to its second.
+        if all.contains(where: { $0.contains(many) }), !looks.contains(name) || name == "ss" { return .careful }
         let rest = Array(w.dropFirst()), words = rest.filter { !$0.hasPrefix("-") }
         switch name {
         case "systemctl": return words.first.flatMap { systemctl[$0] } ?? (words.isEmpty ? .looks : .careful)

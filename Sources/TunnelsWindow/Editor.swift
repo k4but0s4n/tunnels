@@ -54,14 +54,11 @@ final class Editor {
     private var looked = 0
     private var notes: [String]
     /// "Describe it", and what AI made of the sentence.
-    private let ask = vbox(9)
-    private var sentence = ""
+    private lazy var ask = AskBox(hint: Wording.AI.describeHint, text: Wording.AI.describeText, done: Wording.AI.describeDone, isOpen: { [self] in dialog.showing }) { [self, tunnels = Service.shared.tunnels] q, a, cancel in
+        let d = try AIDescribe.ask(q, AI.shared.engine, a, tunnels: tunnels, cancel: cancel).0
+        return { [self] in take(d) }
+    }
     private var described: AIDraft?
-    private var asking: AICancel?
-    private var askProblem: String?
-    private var askParts: (entry: W, pick: W, go: W, said: W)?
-    /// The sentence is being changed after it filled in the form.
-    private var changing = false
     private var marks: [AIDraft.Field: W] = [:]
     /// The jump host is in the form twice after a description.
     private var through: W?, hop: W?
@@ -92,7 +89,7 @@ final class Editor {
     private let isNarrow = MainWindow.shared.room != .wide
     private var showsCommand = false
 
-    private var kept: [W] { [problems, picture, forwardList, extras, command, ask] }
+    private var kept: [W] { [problems, picture, forwardList, extras, command] }
 
     func open() {
         build()
@@ -102,7 +99,7 @@ final class Editor {
             guard check() else { return }
             showTest(tunnel)
         }, button("Cancel") { [self] in dialog.close() }, save)
-        dialog.closing { [self] in asking?.cancel(); asking = nil; done() }
+        dialog.closing { [self] in if describes { ask.close() }; done() }
         dialog.open(focus: isNew ? nameEntry : nil)
     }
 
@@ -163,9 +160,9 @@ final class Editor {
                 clear()
             }
         }
-        if describes { buildAsk() }
+        if describes { ask.build() }
         fill(form, [
-            describes && isNarrow ? css("card ask", ask) : nil,
+            describes && isNarrow ? css("card ask", ask.box) : nil,
             hbox(8, kind, spacer(), button("Paste ssh command…", .copy) { [self] in
                 pasteCommand { [self] got, n in take(got, n) }
             }),
@@ -205,7 +202,7 @@ final class Editor {
             (.laptop, "Show my dev server", "Reverse to port 3000", ForwardDraft(.remote, 8080, 3000))]
         // Still in the box it was in the last time round.
         if let p = gtk_widget_get_parent(command) { tg_remove(p, command) }
-        let top = describes && !isNarrow ? css("card ask", ask) : nil
+        let top = describes && !isNarrow ? css("card ask", ask.box) : nil
         fill(side, [top] + (described.map(understood) ?? [
             isNew ? text("Start from a template", "b") : nil,
             isNew ? card(templates.map { g, a, b, d in
@@ -231,6 +228,7 @@ final class Editor {
     /// was typed as the name and group.
     private func take(_ x: Tunnel, _ n: [String]) {
         described = nil
+        if describes { ask.forget() }
         var c = x
         c.id = t.id; c.paused = t.paused; c.group = t.group
         if !t.name.isEmpty { c.name = t.name }
@@ -244,68 +242,6 @@ final class Editor {
     }
 
     // MARK: Describe it
-
-    /// One sentence fills in the form. Nothing is sent before "Fill in".
-    private func buildAsk() {
-        let ai = AI.shared, all = ai.settings.accounts
-        guard let a = all.first else { return }
-        let hint = pad(top(para(Wording.AI.describeHint, "dim")), 8, 11, 0, 11)
-        gtk_widget_set_can_target(hint, 0)
-        visible(hint, sentence.isEmpty)
-        let area = textArea(sentence, height: 74, mono: false) { [self] in
-            // Return asks, as in any other field. Pasted lines are one sentence.
-            let isReturn = $0.count == sentence.count + 1 && $0.filter(\.isNewline).count == sentence.filter(\.isNewline).count + 1
-            if !isReturn { sentence = $0 }
-            visible(hint, $0.isEmpty)
-            if isReturn { return onMain { [self] in buildAsk(); describe() } }
-            if described != nil, !changing { changing = true; onMain { [self] in showAsk() } }
-        }
-        let e = area.view, field = tg_overlay(area.box)!
-        tg_overlay_add(field, hint)
-        named(e, Wording.AI.describe)
-        let who = all.count > 1 ? menuButton(.down, "Choose the AI", .soft) { all.map { x in .item(x.name) { [self] in ai.prefer(x); buildAsk() } } } : nil
-        let model = modelMenu(a, again: { [self] in if dialog.showing { buildAsk() } }) { [self] in ai.use($0, for: a); buildAsk() }
-        let pick = hbox(6, wide(text(Wording.AI.reader(a), "dim s", middle: true)), who, model), go = hbox(0), said = para("", "s")
-        askParts = (e, pick, go, said)
-        fill(ask, [hbox(8, css("acc", drawn(.spark, 16)), text(Wording.AI.describe, "b")), field, pick, go])
-        showAsk()
-    }
-
-    /// What its button does now, and the words under it.
-    private func showAsk() {
-        guard let (e, pick, go, said) = askParts else { return }
-        let isDone = described != nil && !changing
-        enabled(e, asking == nil); enabled(pick, asking == nil)
-        css(said, "warn", askProblem != nil); css(said, "dim", askProblem == nil)
-        setText(said, asking != nil ? Wording.AI.asking : askProblem ?? (isDone ? Wording.AI.describeDone : Wording.AI.describeText))
-        let act = asking != nil ? button("Stop") { [self] in asking?.cancel(); asking = nil; onMain { [self] in showAsk() } }
-            : isDone ? button(Wording.AI.change) { [self] in changing = true; onMain { [self] in showAsk(); gtk_widget_grab_focus(e) } }
-            : wide(button(Wording.AI.fillIn, nil, .primary) { [self] in describe() })
-        // Beside its button once it is short, and under it before.
-        g_object_ref(UnsafeMutableRawPointer(said))
-        if let p = gtk_widget_get_parent(said) { tg_remove(p, said) }
-        fill(go, asking != nil || isDone ? [hbox(8, middle(wide(said)), middle(act))] : [vbox(8, act, said)])
-        g_object_unref(UnsafeMutableRawPointer(said))
-    }
-
-    private func describe() {
-        let q = sentence.trimmingCharacters(in: .whitespacesAndNewlines), ai = AI.shared
-        guard asking == nil, !q.isEmpty, let a = ai.settings.accounts.first else { return }
-        let cancel = AICancel(), tunnels = Service.shared.tunnels
-        asking = cancel
-        askProblem = nil
-        // Not from inside the signal of a widget that goes away.
-        onMain { [self] in showAsk() }
-        ai.work({ [engine = ai.engine] in try AIDescribe.ask(q, engine, a, tunnels: tunnels, cancel: cancel).0 }) { [self] r in
-            // Stopped, or closed.
-            guard asking === cancel else { return }
-            asking = nil
-            switch r {
-            case .success(let d): take(d)
-            case .failure(let p): askProblem = Wording.AI.problem(p, a); showAsk()
-            }
-        }
-    }
 
     /// The group stays, and so do a name and a key that the person chose.
     private func take(_ d: AIDraft) {
@@ -321,9 +257,7 @@ final class Editor {
         drafts = c.forwards.map(ForwardDraft.init)
         notes = []
         described = d
-        changing = false
         build()
-        tg_announce(ask, Wording.AI.describeDone)
     }
 
     /// AI filled in this field, and nobody changed it since.
@@ -346,17 +280,12 @@ final class Editor {
         return w
     }
     private func show(_ f: AIDraft.Field, _ w: W) {
-        fill(w, isFilled(f) ? [css("acc", drawn(.spark, 12)), text(Wording.AI.filledIn, "acc sb xs")] : f == .key ? [text(Wording.AI.yourChoice, "warn sb xs")] : [])
+        fill(w, filledMark(isFilled(f), choose: f == .key))
     }
 
     /// Beside the form that a sentence filled in.
     private func understood(_ d: AIDraft) -> [W?] {
-        func said(_ g: Glyph, _ c: String, _ s: String) -> W { hbox(9, top(css(c, drawn(g, 15, weight: 2.2))), wide(para(s, "s", selectable: true))) }
-        var out: [W?] = []
-        if !d.understood.isEmpty { out += [text(Wording.AI.understoodTitle, "b"), vbox(9, list: d.understood.map { said(.check, "ok", $0) })] }
-        if !d.choose.isEmpty {
-            out += [out.isEmpty ? nil : rule(), text(Wording.AI.chooseTitle, "b"), vbox(9, list: d.choose.map { said($0 == Wording.AI.chooseKey ? .key : .edit, "warn", $0) })]
-        }
+        var out = understoodRows(d.understood, d.choose)
         if let p = d.plain { out += [rule(), text(Wording.AI.plainTitle, "b"), para(p, "dim s", selectable: true)] }
         return out
     }

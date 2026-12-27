@@ -17,6 +17,8 @@ public struct AIReport: Sendable {
         /// Set when this is about a computer that uses this one, and not
         /// about a tunnel.
         public var computer: Computer?
+        /// Set when this is about one request to a shared link.
+        public var request: ShareInspector.Exchange?
 
         /// What matters between two computers under Connect.
         public struct Computer: Equatable, Sendable {
@@ -141,6 +143,13 @@ public struct AIReport: Sendable {
         out.append(contentsOf: log.isEmpty ? ["No output from ssh yet."] : log)
         text = mask.hide(out.map { SafeText.line($0, limit: 400) }.joined(separator: "\n"))
         self.mask = mask
+    }
+
+    /// For a text that is made elsewhere, with nothing of a tunnel in it.
+    init(_ f: Facts, text: String) {
+        facts = f
+        self.text = text
+        mask = AIMask([], on: false)
     }
 
     /// "Version 27.2 (Build 26B123)", as a Mac says it → "macOS 27.2"

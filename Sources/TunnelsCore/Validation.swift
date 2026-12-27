@@ -220,6 +220,30 @@ public enum TunnelValidator {
         if res != nil { freeaddrinfo(res) }
         return r == 0
     }
+
+    /// True if this network's DNS blocks the name: a filter such as Pi-hole
+    /// answers 0.0.0.0 for it, and a connection then ends at this computer.
+    /// May take a moment.
+    public static func isBlockedByDNS(_ host: String) -> Bool {
+        var hints = addrinfo()
+        #if os(Linux)
+        hints.ai_socktype = Int32(SOCK_STREAM.rawValue)
+        #else
+        hints.ai_socktype = SOCK_STREAM
+        #endif
+        var res: UnsafeMutablePointer<addrinfo>?
+        // An address that was typed is nobody's answer.
+        guard host.contains(where: \.isLetter), !host.contains(":"), getaddrinfo(host, nil, &hints, &res) == 0 else { return false }
+        defer { freeaddrinfo(res) }
+        var found: [String] = [], next = res
+        while let a = next {
+            var name = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(a.pointee.ai_addr, a.pointee.ai_addrlen, &name, socklen_t(name.count), nil, 0, NI_NUMERICHOST) == 0 { found.append(String(cString: name)) }
+            next = a.pointee.ai_next
+        }
+        return leadNowhere(found)
+    }
+    static func leadNowhere(_ addresses: [String]) -> Bool { !addresses.isEmpty && addresses.allSatisfy { ["0.0.0.0", "::", "::ffff:0.0.0.0"].contains($0) } }
 }
 
 /// Looks at a private key file without decrypting it.

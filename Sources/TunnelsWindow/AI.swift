@@ -132,10 +132,20 @@ final class AI {
         }
     }
 
+    /// "Explain this" for one request to a shared link. `id` is the
+    /// explanation's own: a link can have many.
+    func explain(_ e: ShareInspector.Exchange, share: Tunnel, as id: UUID) {
+        guard settings.canExplainRequests, let a = settings.accounts.first else { return }
+        var t = share
+        (t.id, t.name) = (id, SafeText.line("\(e.method) \(e.path)", limit: 60))
+        let r = AIReport(e, share: t)
+        if settings.showsFirst(a) { sendSheet(id, r, a) } else { begin(id, r, a) }
+    }
+
     func begin(_ id: UUID, _ r: AIReport, _ a: AIAccount) {
         talks[id]?.cancel.cancel()
         talks[id] = Talk(a, r)
-        if r.facts.computer == nil { showTunnel(id) } else { MainWindow.shared.show(.connect); ConnectPage.current?.pick(computer: id) }
+        if r.facts.request != nil { MainWindow.shared.show(.shared) } else if r.facts.computer == nil { showTunnel(id) } else { MainWindow.shared.show(.connect); ConnectPage.current?.pick(computer: id) }
         run(id, nil)
     }
 
@@ -264,13 +274,13 @@ func serviceNote(_ t: Tunnel) -> W { css("note warn", vbox(10, para(Wording.serv
 
 private func sendSheet(_ id: UUID, _ report: AIReport, _ first: AIAccount) {
     var r = report, a = first
-    let ai = AI.shared, accounts = ai.settings.accounts
+    let ai = AI.shared, accounts = ai.settings.accounts, isRequest = report.facts.request != nil
     func title() -> String { a.isLocal ? Wording.AI.askTitle(a) : Wording.AI.sendTitle(a.name) }
     let d = Dialog(title(), width: 640)
     let words = para("", "dim")
     func say() {
         setText(d.heading, title())
-        setText(words, a.isLocal ? Wording.AI.askText : Wording.AI.sendText(names: ai.settings.replaceNames))
+        setText(words, isRequest ? Wording.AI.requestText : a.isLocal ? Wording.AI.askText : Wording.AI.sendText(names: ai.settings.replaceNames))
     }
     say()
     let shown = codeBox(r.text)
@@ -284,7 +294,7 @@ private func sendSheet(_ id: UUID, _ report: AIReport, _ first: AIAccount) {
     func showModels() { let id = a.id; fill(models, [modelMenu(a, again: { if d.showing, a.id == id { showModels() } }) { a = a.with($0); showModels() }].compactMap { $0 }) }
     showModels()
     let pick = accounts.count > 1 ? choice(accounts.map(\.name), at: accounts.firstIndex { $0.id == a.id } ?? 0) { a = accounts[$0]; say(); showModels() } : nil
-    d.add(words, shown, area.box, css("dim s", hbox(8, drawn(.lock, 15), wide(para(Wording.AI.sendNever)))))
+    d.add(words, shown, area.box, css("dim s", hbox(8, drawn(.lock, 15), wide(para(isRequest ? Wording.AI.requestNever : Wording.AI.sendNever)))))
     d.foot(hbox(8, edit, pick, models), button("Cancel") { d.close() }, send)
     d.open(focus: send)
 }
@@ -366,6 +376,8 @@ extension AI {
         case .pair: return b(.plus) { pasteInvitation() }
         case .reconnect: return b(.retry) { Service.shared.run("reconnect", t.id.uuidString, quiet: true) }
         case .test: return b(.check) { showTest(t) }
+        case .replay: return b(.retry) { [self] in if let e = talks[t.id]?.explain.report.facts.request { SharedPage.current?.send(ShareInspector.Request(e)) } }
+        case .resend: return b(.edit) { [self] in if let e = talks[t.id]?.explain.report.facts.request { SharedPage.current?.resend(ShareInspector.Request(e)) } }
         case .command:
             let c = s.command ?? ""
             // Tunnels never presses Return for it.
@@ -389,9 +401,10 @@ extension AI {
             rows.append(line(w.0, w.1, button("Use", small: true) { [self] in again(t.id, with: a) }))
         }
         if let l = local, !(settings.accounts + [k.account]).contains(where: { $0.kind == l.kind }) { rows.append(line(Wording.AI.localInstead.0, Wording.AI.localInstead.1, button("Use", small: true) { [self] in again(t.id, with: l) })) }
+        let isRequest = k.explain.report.facts.request != nil
         let g = k.explain.report.facts.isServiceDown ? Wording.AI.guide : Wording.AI.guideStopped
-        rows.append(line(g.0, g.1, button("Open", small: true) { openLink(Wording.AI.guideAddress) }))
-        return [words(Wording.AI.problem(p, k.account)), start(first), rule(), text("Without \(k.account.name)", "sb"), card(rows)]
+        if !isRequest { rows.append(line(g.0, g.1, button("Open", small: true) { openLink(Wording.AI.guideAddress) })) }
+        return [words(Wording.AI.problem(p, k.account)), start(first)] + (rows.isEmpty ? [] : [rule(), text("Without \(k.account.name)", "sb"), card(rows)])
     }
 
     private func foot(_ k: Talk, _ id: UUID) -> [W] {
@@ -452,7 +465,7 @@ private func connected() -> [W?] {
                      named(button("Disconnect") { ai.disconnect(a) }, "Disconnect \(a.name)"))] + (m.map { [line(Wording.AI.modelFor(a).0, Wording.AI.modelFor(a).1, $0)] } ?? [])
             } + [line(Wording.AI.another.0, Wording.AI.another.1, button("Add…") { chooseAI() })]),
             heading(Wording.AI.mayInclude), card([set(Wording.AI.showFirst, \.showFirst), set(Wording.AI.replaceNames, \.replaceNames)]),
-            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, Wording.AI.explainWhere), \.explain), set((Wording.AI.fromSentence, ""), \.describe), set(Wording.AI.terminalHelp, \.terminal)])]
+            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, Wording.AI.explainWhere), \.explain), set((Wording.AI.fromSentence, ""), \.describe), set(Wording.AI.terminalHelp, \.terminal), set(Wording.AI.requestsHelp, \.requests)])]
 }
 
 // MARK: - Connecting one

@@ -459,6 +459,13 @@ extension Wording {
         return first.lowercased() == "localhost" ? host : first
     }
 
+    /// Why a server's key could not be read. Looks the name up: may take a
+    /// moment.
+    public static func noHostKey(_ name: String, host: String) -> String {
+        TunnelValidator.isBlockedByDNS(host) ? "The DNS on your network blocks \(host): it answers 0.0.0.0, which leads nowhere. Allow the name there, then try again."
+            : "\(name) did not answer with a key. Check that it is on and reachable, then try again."
+    }
+
     static func isLoopbackHost(_ h: String) -> Bool {
         ["localhost", "127.0.0.1", "::1", "[::1]"].contains(h.lowercased())
     }
@@ -952,12 +959,12 @@ extension Wording {
         public static let yourAI = "Your AI"
         public static let another = ("Another AI", "Add a second one and choose it for each question.")
         public static let mayInclude = "What a question may include"
-        public static let showFirst = ("Show me what is sent first", "For a problem, and for lines from a terminal.")
+        public static let showFirst = ("Show me what is sent first", "For a problem, for lines from a terminal and for a request.")
         public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
         public static let helps = "Where it helps"
         public static let explainProblem = "Explain a problem"
         public static let explainWhere = "Tunnels, and computers under Connect."
-        public static let fromSentence = "New tunnel from a sentence"
+        public static let fromSentence = "New tunnel or shared link from a sentence"
         public static let terminalHelp = ("Terminal", "Commands from a sentence, and lines you select.")
 
         // In a session
@@ -1045,6 +1052,8 @@ extension Wording {
             case .test: return "Test connection"
             case .command: return putInTerminal
             case .pair: return "Paste an invitation…"
+            case .replay: return "Replay"
+            case .resend: return "Edit & resend"
             }
         }
         /// Under the title of an answer about a computer.
@@ -1070,6 +1079,43 @@ extension Wording {
         public static let understoodTitle = "How it understood you"
         public static let chooseTitle = "You still choose"
         public static let plainTitle = "In plain words"
+        // Share a port: describe it
+        public static let shareHint = "Such as: my dev server on port 3000 for 8 hours, with a password"
+        public static let shareText = "AI fills in the form. It gets your sentence, and the names and ports of the web servers running on \(on)."
+        public static let shareDone = "Nothing is shared until you press Share."
+        public static let suchAs = "Such as"
+        /// `server`: one that the form has.
+        public static func shareExamples(_ server: String?) -> [String] {
+            ["The web app on port 3000, for a day", server.map { "Port 8080 through \(SafeText.line($0, limit: 40)), until I pause it" } ?? "Port 8080 through the free relay, until I pause it", "Jupyter for an hour, with a password"]
+        }
+        static func runsHere(_ name: String, _ port: Int) -> String { "\(name.prefix(1).uppercased() + name.dropFirst()) runs on port \(port) on \(on)." }
+        static func nothingRuns(_ port: Int) -> String { "Nothing answers on port \(port) on \(on) yet. Start your program, or check the port." }
+        static let chooseSharePort = "The port on \(on). Your sentence names none that Tunnels can be sure of."
+        static func throughYours(_ s: String) -> String { "It goes through “\(SafeText.line(s, limit: 60))”, your own server." }
+        static let throughRelay = "It goes through the free relay, as you asked. The relay’s owner could see the traffic."
+        static let chooseThroughWhat = "Your own server or the free relay. The relay’s owner could see the traffic."
+        static let chooseOwnServer = "Which of your servers it goes through."
+        static let staysShared = "The link stays until you stop it."
+        static func stopsItself(_ t: TimeInterval) -> String { "The link stops by itself after \(span(t))." }
+        static func otherTime(_ t: TimeInterval) -> String { "The time: you asked for \(span(t)), which is not in the list." }
+        static func span(_ t: TimeInterval) -> String {
+            let m = Int(t / 60)
+            if m % 1440 == 0 { return m == 1440 ? "1 day" : "\(m / 1440) days" }
+            if m % 60 == 0 { return m == 60 ? "1 hour" : "\(m / 60) hours" }
+            return m == 1 ? "1 minute" : "\(m) minutes"
+        }
+        static let passwordMade = "Tunnels made the password. AI never sees it."
+        /// Before Share is pressed, from what the form has now.
+        public static func plainShare(port: Int, password: Bool, stops: TimeInterval?) -> String {
+            "Anyone with the link\(password ? " and the password" : "") can open port \(port) on \(on) " + (stops.map { "for the next \(span($0).replacingOccurrences(of: "^1 ", with: "", options: .regularExpression))." } ?? "until you stop it.")
+        }
+
+        // A request to a shared link
+        public static let requestsHelp = ("Requests to a shared link", "Only one you pick. Values are replaced.")
+        static let needRequest = "What I need: explain why this request failed, and what to try."
+        public static let requestText = "This is everything it gets. What people sent you is replaced by its kind: “text” or “number”."
+        public static let requestNever = "No cookies, no authorization, no signature, no visitor’s address. The response is shown as it is, so read it first."
+
         /// Which AI reads it, beside its model.
         public static func reader(_ a: AIAccount) -> String {
             switch a.kind {
@@ -1254,7 +1300,7 @@ extension Wording {
             case .reconnect: return "tunnels reconnect \(n)"
             case .test: return "tunnels test \(n)"
             case .command: return "on the server: \(s.command ?? "")" + (s.risk == .careful ? "\n     " + careful : "")
-            case .pair, nil: return s.text
+            case .pair, .replay, .resend, nil: return s.text
             }
         }
         /// The answer in a terminal. `dim` and `bold` colour it.

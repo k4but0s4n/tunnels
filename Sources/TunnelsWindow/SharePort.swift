@@ -69,7 +69,16 @@ func sharePort(through server: Tunnel? = nil) { SharePort(through: server).open(
 /// A port, through one's own server or the free relay, and how: a password,
 /// the inspector, and when it stops.
 private final class SharePort {
-    private let d = Dialog("Share a port", width: 560)
+    private let d: Dialog
+    /// "Describe it" beside the form, or before it when there is no room.
+    private let describes = AI.shared.settings.canDescribe, isWide = MainWindow.shared.room == .wide
+    private lazy var ask = AskBox(hint: Wording.AI.shareHint, text: Wording.AI.shareText, done: Wording.AI.shareDone, isOpen: { [self] in d.showing }) { [self, servers = choices.map(\.name)] q, a, cancel in
+        let x = try AIShare.ask(q, AI.shared.engine, a, running: LocalServer.filter(LocalServer.scan()), servers: servers, times: shareTimes.compactMap(\.seconds), cancel: cancel).0
+        return { [self] in take(x) }
+    }
+    private var described: AIShareDraft?
+    private var marks: [AIShareDraft.Field: W] = [:]
+    private let form = vbox(12), side = vbox(13), plain = para("", "dim s", selectable: true)
     private var port = "", found: LocalServer?
     private var relay = false
     /// An address that is set up already, or nil for a new one.
@@ -81,9 +90,11 @@ private final class SharePort {
     private var busy = false
     private let bases: [Tunnel], addresses: [Tunnel]
     private let foundBox = hbox(8), via = vbox(12), extra = vbox(12), pass = vbox(0), warn = vbox(0), why = vbox(0), foot = hbox(8)
+    private var kept: [W] { [extra, check, sharing, foundBox, via, pass, warn, why, plain] }
     private var portField: W!
 
     init(through server: Tunnel?) {
+        d = Dialog("Share a port", width: describes && isWide ? 896 : 560)
         let all = Service.shared.tunnels
         addresses = Share.reusable(all)
         // One of each login: which tunnel it came from makes no difference.
@@ -97,26 +108,90 @@ private final class SharePort {
 
     func open() {
         // They move in and out of rows that are built again.
-        for w in [extra, check, sharing] { g_object_ref_sink(w) }
-        d.closing { [self] in after(0) { [self] in for w in [extra, check, sharing] { g_object_unref(w) } } }
-        portField = size(entry("", hint: "3000") { [self] in port = $0.trimmingCharacters(in: .whitespaces); drawFound(); drawExtra() }, 90)
-        tg_enter_presses_default(portField)
-        let row = field("Port", portField, wide(foundBox))
-        gtk_widget_set_hexpand(portField, 0)
-        let awake = Preferences.load().keepAwakeWhileSharing
-        d.add(row, field("Through", segments(["Your server", "Free relay"], at: relay ? 1 : 0) { [self] in relay = $0 == 1; draw() }), via,
-              card([vbox(0, line("Ask for a password", "Before anything opens. Any user name works.", toggle(asks, "Ask for a password") { [self] in asks = $0; drawPassword() }), pass),
-                    line("Inspect requests", "Keeps the last \(ShareInspector.capacity), in memory only", toggle(inspect, "Inspect requests") { [self] in inspect = $0 }),
-                    line("Keep this computer awake", "While anything is shared", toggle(awake, "Keep this computer awake") { on in changePreferences { $0.keepAwakeWhileSharing = on } }),
-                    line("Stop sharing after", "", named(choice(shareTimes.map(\.name), at: lasts) { [self] in lasts = $0 }, "Stop sharing after"))]),
-              warn, why)
-        draw(); drawPassword()
+        for w in kept { g_object_ref_sink(w) }
+        d.closing { [self] in after(0) { [self] in for w in kept { g_object_unref(w) } } }
+        d.closing { [self] in if describes { ask.close() } }
+        if !describes { d.add(form) } else if isWide { d.add(hbox(20, wide(form), size(side, 296))) } else { d.add(vbox(16, form, side)) }
+        build()
         d.open(focus: portField, enter: sharing)
         findServers { [self] l in
             guard d.showing, let f = l.first else { return }
             found = f
             if port.isEmpty { tg_text_set(portField, "\(f.port)") } else { drawFound() }
         }
+    }
+
+    private func build() {
+        marks = [:]
+        portField = size(entry(port, hint: "3000") { [self] in port = $0.trimmingCharacters(in: .whitespaces); drawFound(); drawExtra(); again(.port) }, 90)
+        tg_enter_presses_default(portField)
+        let row = field("Port", portField, wide(foundBox), mark(.port))
+        gtk_widget_set_hexpand(portField, 0)
+        let awake = Preferences.load().keepAwakeWhileSharing
+        if describes { ask.build() }
+        fill(form, [describes && !isWide ? css("card ask", ask.box) : nil,
+              row, field("Through", segments(["Your server", "Free relay"], at: relay ? 1 : 0) { [self] in relay = $0 == 1; draw(); again(.through) }, described.map { _ in spacer() }, mark(.through)), via,
+              card([vbox(0, line("Ask for a password", "Before anything opens. Any user name works.", mark(.password), toggle(asks, "Ask for a password") { [self] in asks = $0; drawPassword(); again(.password) }), pass),
+                    line("Inspect requests", "Keeps the last \(ShareInspector.capacity), in memory only", toggle(inspect, "Inspect requests") { [self] in inspect = $0 }),
+                    line("Keep this computer awake", "While anything is shared", toggle(awake, "Keep this computer awake") { on in changePreferences { $0.keepAwakeWhileSharing = on } }),
+                    line("Stop sharing after", "", mark(.stops), named(choice(shareTimes.map(\.name), at: lasts) { [self] in lasts = $0; again(.stops) }, "Stop sharing after"))]),
+              warn, why])
+        draw(); drawFound(); drawPassword(); buildSide()
+    }
+
+    // MARK: Describe it
+
+    /// One's own servers in the form, by every name they have in it.
+    private var choices: [(name: String, tunnel: Tunnel, isReady: Bool)] {
+        (addresses.map { ($0, true) } + bases.map { ($0, false) }).flatMap { t, isReady in
+            ([t.name, t.host, Wording.shortHost(t.host)] + (isReady ? [t.publicURL.flatMap { Share.domain(of: $0) }].compactMap { $0 } : [])).map { ($0, t, isReady) }
+        }
+    }
+
+    private func buildSide() {
+        guard describes else { return }
+        var rows: [W?] = [isWide ? css("card ask", ask.box) : nil]
+        if let x = described {
+            rows += understoodRows(x.understood, x.choose) + [rule(), text(Wording.AI.plainTitle, "b"), plain]
+            say()
+        } else {
+            rows += [text(Wording.AI.suchAs, "b")] + Wording.AI.shareExamples((ready ?? base).map { Wording.shortHost($0.host) }).map { css("card row", para($0, "s")) }
+        }
+        fill(side, rows)
+    }
+
+    /// What pressing Share does now, also after the form was changed.
+    private func say() { setText(plain, Int(port).map { Wording.AI.plainShare(port: $0, password: asks, stops: shareTimes[lasts].seconds) } ?? "") }
+
+    private func take(_ x: AIShareDraft) {
+        if let p = x.port { port = "\(p)" }
+        if let r = x.relay { relay = r }
+        if let hit = choices.first(where: { $0.name == x.server }) {
+            if hit.isReady { ready = hit.tunnel } else { (ready, base) = (nil, hit.tunnel) }
+            (checked, checkWords) = (nil, nil)
+        }
+        if x.password { asks = true }
+        switch x.stops {
+        case .after(let t)?: lasts = shareTimes.firstIndex { $0.seconds == t } ?? lasts
+        case .never?: lasts = shareTimes.firstIndex { $0.seconds == nil } ?? lasts
+        case nil: break
+        }
+        described = x
+        build()
+    }
+
+    private func mark(_ f: AIShareDraft.Field) -> W? {
+        guard let x = described else { return nil }
+        let w = hbox(4, list: filledMark(x.filled.contains(f), choose: f == .through))
+        middle(w)
+        marks[f] = w
+        return w
+    }
+    /// The person changed it: it is theirs now.
+    private func again(_ f: AIShareDraft.Field) {
+        guard described != nil else { return }
+        if let w = marks[f] { fill(w, []) }
+        say()
     }
 
     private lazy var sharing: W = button("Share", nil, .primary) { [self] in share() }

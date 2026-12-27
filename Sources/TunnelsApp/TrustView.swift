@@ -181,12 +181,18 @@ struct TrustView: View {
         }
         if behindJump { return }
         if let wait = model.supervisor.reserveConnection(to: [ServerKey(host: host, port: port)]) {
+            let read = target.kind == .unknown ? HostKeys.lastRead(host: host, port: port) : []
+            if !read.isEmpty { scanned = read; return }
             scanProblem = "Not asking now: \(name) has had \(model.supervisor.loginLimit(for: ServerKey(host: host, port: port))) logins in the last 10 minutes. Try again after \(wait.formatted(date: .omitted, time: .shortened))."
             scanned = []
             return
         }
-        let keys = await Task.detached { HostKeys.scan(host: host, port: port) }.value
-        if keys.isEmpty { scanProblem = "\(name) did not answer with a key. Check that it is on and reachable, then try again." }
+        let short = name
+        let (keys, problem) = await Task.detached { () -> ([ScannedHostKey], String?) in
+            let k = HostKeys.scan(host: host, port: port)
+            return (k, k.isEmpty ? Wording.noHostKey(short, host: host) : nil)
+        }.value
+        scanProblem = problem
         scanned = keys
     }
 

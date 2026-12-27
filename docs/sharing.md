@@ -47,6 +47,10 @@ To set up a new share through your own server:
    button and a QR code. Pause it to stop sharing; it pauses by itself at the
    end time you chose.
 
+With an AI connected in **Settings › AI**, **Describe it** beside the form fills it
+in from a sentence, on the Mac and on Linux. See
+[Describe a shared link](ai.md#describe-a-shared-link).
+
 ## In the Linux window
 
 **Shared links → Share a port** has the same choices as on the Mac:
@@ -129,6 +133,9 @@ relay gives it.
 
 What to know:
 
+- **Some networks block the relay.** When a DNS filter such as Pi-hole answers
+  0.0.0.0 for `localhost.run`, Tunnels says so. Allow the name there, or share
+  through your own server.
 - **Traffic passes through localhost.run's servers**, which Tunnels doesn't
   run. Share a dev server or a demo, nothing private.
 - The address changes after a few hours, and each time you share again.
@@ -195,6 +202,10 @@ that share without restarting it.
 - Anyone who has the address can send a request, so treat what's in the list
   as text from a stranger. `tunnels requests` writes out control characters
   instead of passing them on to your terminal.
+
+With an AI connected, a request that failed has **Explain this**. What people sent
+you is replaced before anything goes to the AI. See
+[Explain a request](ai.md#explain-a-request-to-a-shared-link).
 
 ## Quick share (⌃⌥S)
 

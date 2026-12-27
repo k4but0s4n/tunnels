@@ -98,10 +98,10 @@ final class AITerminalTests: XCTestCase {
 
     func testQuotesHideNothing() {
         func risk(_ s: String) -> AICommand.Risk? { AICommand(s)?.risk }
-        for s in ["journalctl '--vacuum-size=1M'", "journalctl --vac'uum'-size=1M", "ip link 'del' eth0", "find /srv \"-delete\"", "'rm' -r /srv", "grep 'x", "echo \"$(rm x)\"", "echo \"`id`\""] {
+        for s in ["journalctl '--vacuum-size=1M'", "journalctl --vac'uum'-size=1M", "ip link 'del' eth0", "find /srv \"-delete\"", "'rm' -r /srv", "sudo rm -r /srv/*", "uniq /tmp/*", "ls *", "/bin/*", "find /srv/* -delete", "sort /a* -o /b", "grep 'x", "echo \"$(rm x)\"", "echo \"`id`\""] {
             XCTAssertEqual(risk(s), .careful, s)
         }
-        for s in ["find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~"] { XCTAssertEqual(risk(s), .looks, s) }
+        for s in ["find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~", "sudo du -sh /var/lib/prometheus/*", "ls /var/log/*.log | wc -l"] { XCTAssertEqual(risk(s), .looks, s) }
     }
 
     func testWhatWritesIsNeverTyped() {

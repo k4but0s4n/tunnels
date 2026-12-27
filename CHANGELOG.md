@@ -36,6 +36,13 @@ Tunnels and how a release is made.
 - **Explain this under Connect**, for a computer that can't connect and for a
   pairing that failed. The invitation is never sent to an AI. After a pairing
   that reached nobody, the invitation stays in its field, because it still works.
+- **Describe a shared link in a sentence.** **Share a port** has **Describe it**
+  too: your AI fills in the port, the time and whether to ask for a password.
+  The free relay is chosen only when you ask for it, and nothing is shared until
+  you press **Share**.
+- **Explain this for a request to a shared link** that failed. The AI gets that
+  one request with every value replaced by its kind, no header but the content
+  type, and your app's response.
 - **Agents: one-click setup** for Claude Code, Codex and Grok Build in
   **Settings › AI**, with what they may do and what they did lately.
 - **Agents can explain a tunnel and suggest a new one.** A suggestion opens as a
@@ -138,6 +145,13 @@ names; the old ones are still attached to this release.
 
 ### Fixed
 
+- **Sharing a port through the free relay again** on the Mac asks to check the
+  relay's identity if that wasn't done the first time. The Share window kept
+  waiting for an address. If the login limit doesn't allow asking for the key
+  again, the one read in the last 10 minutes is shown.
+- **A server that your network's DNS blocks** is named as such when Tunnels asks
+  for its key, for example the free relay behind a Pi-hole. It said only that
+  the server didn't answer, and on the Mac it called the relay "localhost".
 - **Linux**: when `$SSH_AUTH_SOCK` names a socket that isn't there, Tunnels uses the
   agent that is running, in place of "Error connecting to agent".
 - **Linux**: filling New tunnel from a pasted ssh command or an entry of
