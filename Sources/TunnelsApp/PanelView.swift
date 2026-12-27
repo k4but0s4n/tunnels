@@ -211,9 +211,9 @@ private struct NoAnswerBox: View {
     let tunnel: Tunnel
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                Badge(status: .noAnswer, size: 28, back: Tint.card)
+                Badge(status: .noAnswer, size: 26, back: .clear)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tunnel.name).font(.system(size: 13.5, weight: .semibold))
                     Text(Wording.upNoAnswer).font(.system(size: 12, weight: .medium)).foregroundStyle(Tint.amber)
@@ -222,11 +222,11 @@ private struct NoAnswerBox: View {
                 Spacer(minLength: 0)
                 RunSwitch(tunnel: tunnel)
             }
-            ExplainButtons(tunnel: tunnel)
+            ExplainButtons(tunnel: tunnel, plainLog: true)
         }
-        .padding(12)
+        .padding(EdgeInsets(top: 8, leading: 10, bottom: 11, trailing: 10))
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
+        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contextMenu { TunnelActions(tunnel: tunnel) }
     }
 }

@@ -10,6 +10,15 @@ struct AIPage: View {
     @State private var choosing = false
 
     var body: some View {
+        // The gaps are the mockups', one for each of the three.
+        VStack(alignment: .leading, spacing: agents ? 16 : ai.settings.accounts.isEmpty ? 20 : 18) { content }
+            .padding(.top, -4)
+            .environment(\.aiScreen, true)
+            .sheet(isPresented: $choosing) { ChooseAI(agents: { choosing = false; agents = true }, close: { choosing = false }) }
+            .sheet(item: $ai.planNotice) { PlanNotice(account: $0) }
+    }
+
+    @ViewBuilder private var content: some View {
         HStack(spacing: 2) {
             half(Wording.AI.inTunnels, !agents) { agents = false }
             half(Wording.AI.agents, agents) { agents = true }
@@ -25,9 +34,6 @@ struct AIPage: View {
         } else {
             connected
         }
-        Color.clear.frame(height: 0)
-            .sheet(isPresented: $choosing) { ChooseAI(agents: { choosing = false; agents = true }, close: { choosing = false }) }
-            .sheet(item: $ai.planNotice) { PlanNotice(account: $0) }
     }
 
     private func half(_ s: String, _ on: Bool, _ f: @escaping () -> Void) -> some View {

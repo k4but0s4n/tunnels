@@ -54,13 +54,14 @@ struct ModalCard<Content: View, Foot: View>: View {
                 .padding(EdgeInsets(top: 6, leading: 22, bottom: 18, trailing: 22))
             if Foot.self != EmptyView.self {
                 Rule()
-                HStack(spacing: 8) { foot }.padding(EdgeInsets(top: 14, leading: 18, bottom: 16, trailing: 22))
+                HStack(spacing: 8) { foot }.padding(EdgeInsets(top: 14, leading: 18, bottom: 16, trailing: 18))
             }
         }
         .frame(width: width)
         .foregroundStyle(Tint.text)
         .background(Tint.window)
         .tint(Tint.blue)
+        .environment(\.aiScreen, true)
     }
 }
 
@@ -90,14 +91,17 @@ struct ExplainButtons: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var ai = AIModel.shared
     let tunnel: Tunnel
+    /// "See the log" without its icon, as in the menu.
+    var plainLog = false
 
     var body: some View {
         HStack(spacing: 7) {
             if ai.canExplain {
-                Button { ai.explain(tunnel) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary, 28))
+                Button { ai.explain(tunnel) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary, 26, padding: 11))
             }
-            Button { model.show(.log(tunnel.id)) } label: { Tag(Wording.AI.seeLog, .log) }.buttonStyle(.pill(.soft, 28))
+            Button { model.show(.log(tunnel.id)) } label: { if plainLog { Text(Wording.AI.seeLog) } else { Tag(Wording.AI.seeLog, .log) } }.buttonStyle(.pill(.soft, 26, padding: 11))
         }
+        .environment(\.aiScreen, true)
     }
 }
 
@@ -179,11 +183,11 @@ struct ExplainPanel: View {
     @State private var question = ""
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             head
             ScrollViewReader { at in
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 14) {
+                    VStack(alignment: .leading, spacing: 12) {
                         if case .problem(let p) = talk.state, talk.answer == nil { problem(p) } else { answer }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -196,6 +200,7 @@ struct ExplainPanel: View {
             foot
         }
         .detailsPanel(width: 372)
+        .environment(\.aiScreen, true)
     }
 
     private var title: String {
@@ -307,7 +312,7 @@ struct ExplainPanel: View {
                 }
             }
         }
-        .buttonStyle(.pill(.soft, 26))
+        .buttonStyle(.pill(.soft, 26, padding: 11))
     }
     private func act(_ x: AIAnswer.Action, _ g: Glyph, _ f: @escaping () -> Void) -> some View {
         Button(action: f) { Tag(Wording.AI.button(x), g) }
@@ -345,9 +350,9 @@ struct ExplainPanel: View {
                 Text(w.1).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-            Button(button, action: f).buttonStyle(.pill(.soft, 26))
+            Button(button, action: f).buttonStyle(.pill(.soft, 26, padding: 11))
         }
-        .padding(.horizontal, 14).padding(.vertical, 12)
+        .padding(.horizontal, 14).padding(.vertical, 13)
     }
 
     // MARK: Below
@@ -357,7 +362,7 @@ struct ExplainPanel: View {
             usage(p == .limitReached && talk.account.kind == .chatgpt ? Wording.AI.usageLimit : Wording.AI.usage(talk.account), link: false)
         } else {
             if talk.answer != nil {
-                VStack(alignment: .leading, spacing: 14) {
+                VStack(alignment: .leading, spacing: 12) {
                     Text(Wording.AI.canBeWrong).font(.system(size: 12)).foregroundStyle(Tint.dim)
                     AskField(hint: Wording.AI.followUp, text: $question, busy: { if case .asking = talk.state { return true }; return false }()) {
                         ai.followUp(tunnel.id, question)
@@ -374,7 +379,7 @@ struct ExplainPanel: View {
             Icon(.spark, 13)
             Text(s).font(.system(size: 12))
             Spacer(minLength: 4)
-            if link { LinkButton(Wording.AI.manageUsage) { open(ChatGPTSignIn.usage) } }
+            if link { LinkButton(Wording.AI.manageUsage, size: 12) { open(ChatGPTSignIn.usage) }.padding(.trailing, -4) }
         }
         .foregroundStyle(Tint.dim).frame(height: 20)
     }
@@ -395,7 +400,7 @@ struct AskField: View {
             TextField("", text: $text, prompt: Text(hint).foregroundColor(Tint.dim), axis: .vertical).lineLimit(1...4)
                 .textFieldStyle(.plain).font(.system(size: 13)).accessibilityLabel(hint)
                 .onSubmit { if ready { send() } }
-            Button(action: send) { Icon(.up, 15) }.buttonStyle(.round(.primary, 28)).accessibilityLabel("Send").disabled(!ready)
+            Button(action: send) { Icon(.up, 15) }.buttonStyle(Pill(kind: .primary, height: 28, round: true, fades: false)).accessibilityLabel("Send").disabled(!ready)
         }
         .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 6))
         .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.edge))
