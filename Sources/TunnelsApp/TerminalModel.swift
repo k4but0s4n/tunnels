@@ -1208,8 +1208,8 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
             add("Find “\(first.count > 14 ? first.prefix(12) + "…" : first)”") { v in
                 let i = NSMenuItem()
                 i.tag = NSTextFinder.Action.setSearchString.rawValue
+                // Opens the find bar too.
                 v.performTextFinderAction(i)
-                TerminalModel.shared.find(in: TerminalModel.shared.tabs.first { $0.pane === v })
             }
         }
         m.addItem(.separator())

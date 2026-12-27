@@ -38,6 +38,9 @@ struct SessionAIBox: View {
     @State private var question = ""
     @State private var editing = false
     @FocusState private var typing: Bool
+    /// The box has the keyboard while there is no field in it, so that Esc
+    /// closes it and nothing goes to the server.
+    @FocusState private var here: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
@@ -56,12 +59,16 @@ struct SessionAIBox: View {
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
         .foregroundStyle(Tint.text)
-        .background(Tint.window, in: shape)
+        // The shadow is the box's alone, not that of each thing in it.
+        .background(shape.fill(Tint.window).shadow(color: .black.opacity(0.14), radius: 15, y: 10))
         .overlay(shape.strokeBorder(Tint.edge))
-        .shadow(color: .black.opacity(0.14), radius: 15, y: 10)
         .environment(\.aiScreen, true)
+        .focusable(shell.stage != .asks).focused($here).focusEffectDisabled()
         .onExitCommand(perform: close)
-        .onAppear { sentence = shell.sentence }
+        .onAppear {
+            sentence = shell.sentence
+            if shell.stage != .asks { Task { here = true } }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Wording.AI.ask)
     }
@@ -169,6 +176,11 @@ struct SessionAIBox: View {
                     }
                 }
                 .onChange(of: shell.more.count) { _, n in if n > 0 { at.scrollTo(n - 1, anchor: .top) } }
+                // Again when its answer is there: only then is there enough below it.
+                .onChange(of: shell.busy) { _, busy in
+                    let n = shell.more.count
+                    if !busy, n > 0 { DispatchQueue.main.async { at.scrollTo(n - 1, anchor: .top) } }
+                }
             }
             if shell.busy { waiting }
             if let p = shell.problem { words(Wording.AI.problem(p, shell.account)).foregroundStyle(Tint.amber) }
