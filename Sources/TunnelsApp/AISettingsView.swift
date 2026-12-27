@@ -24,7 +24,7 @@ struct AIPage: View {
             half(Wording.AI.agents, agents) { agents = true }
         }
         .padding(3)
-        .frame(width: 440)
+        .frame(width: 446)
         .background(Tint.well, in: Capsule())
         .accessibilityElement(children: .contain)
         if agents {
@@ -115,7 +115,7 @@ struct TileRow<Control: View>: View {
                 tile
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 13.5, weight: .medium))
-                    Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                    Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.vertical, 1.5)
                 }
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 HStack(spacing: 8) { control }
@@ -180,7 +180,7 @@ private struct ChooseAI: View {
                 InfoNote(.info, Wording.AI.otherPlans)
             }
         } foot: {
-            LinkButton(Wording.AI.setThatUp) { ai.stopConnecting(); agents() }
+            LinkButton(Wording.AI.setThatUp, size: 13) { ai.stopConnecting(); agents() }
             Spacer()
             Button("Cancel", action: end).buttonStyle(.pill())
         }
@@ -238,7 +238,7 @@ private struct PlanNotice: View {
             Text(Wording.AI.plan).font(.system(size: 13.5)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             FactWell([("Signed in as", account.email ?? "Your ChatGPT account"), ("Sign-in kept", Wording.AI.kept), ("Can read", Wording.AI.canRead)])
         } foot: {
-            LinkButton(Wording.AI.manageUsage) { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } }
+            LinkButton(Wording.AI.manageUsage, size: 13) { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } }
             Spacer()
             Button("Got it", action: done).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction)
         }

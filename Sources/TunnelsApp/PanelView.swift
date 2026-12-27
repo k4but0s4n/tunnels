@@ -222,6 +222,7 @@ private struct NoAnswerBox: View {
                 Spacer(minLength: 0)
                 RunSwitch(tunnel: tunnel)
             }
+            .padding(.horizontal, 4).padding(.vertical, 6)
             ExplainButtons(tunnel: tunnel, plainLog: true)
         }
         .padding(EdgeInsets(top: 8, leading: 10, bottom: 11, trailing: 10))

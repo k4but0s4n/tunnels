@@ -74,7 +74,7 @@ extension ModalCard where Foot == EmptyView {
 /// Words that a server or a program wrote.
 struct CodeBox: View {
     let text: String
-    var padding = EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+    var padding = EdgeInsets(top: 11, leading: 11, bottom: 11, trailing: 11)
     var wide = false
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -135,7 +135,7 @@ struct SendSheet: View {
             Group {
                 if editing {
                     TextEditor(text: $draft.report.text).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3)
-                        .scrollContentBackground(.hidden).padding(EdgeInsets(top: 14, leading: 11, bottom: 14, trailing: 11))
+                        .scrollContentBackground(.hidden).padding(EdgeInsets(top: 17, leading: 12, bottom: 17, trailing: 12))
                         .frame(height: 300)
                         .accessibilityLabel("What is sent")
                 } else {
@@ -143,7 +143,7 @@ struct SendSheet: View {
                         Text(verbatim: draft.report.text).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3)
                             .textSelection(.enabled)
                             .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                            .padding(EdgeInsets(top: 17, leading: 17, bottom: 17, trailing: 17))
                     }
                     .frame(maxHeight: 380)
                     .fixedSize(horizontal: false, vertical: true)
@@ -156,7 +156,7 @@ struct SendSheet: View {
             }
             .foregroundStyle(Tint.dim)
         } foot: {
-            if !editing { LinkButton(Wording.AI.editText) { editing = true } }
+            if !editing { LinkButton(Wording.AI.editText, size: 13) { editing = true } }
             if ai.settings.accounts.count > 1 {
                 PickMenu(a.name) {
                     ForEach(ai.settings.accounts) { x in Button(x.name) { draft.account = x } }
@@ -347,12 +347,12 @@ struct ExplainPanel: View {
         HStack(spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(w.0).font(.system(size: 13.5, weight: .medium))
-                Text(w.1).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Text(w.1).font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.vertical, 1.5)
             }
             .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             Button(button, action: f).buttonStyle(.pill(.soft, 26, padding: 11))
         }
-        .padding(.horizontal, 14).padding(.vertical, 13)
+        .padding(.horizontal, 14).padding(.vertical, 12)
     }
 
     // MARK: Below
@@ -402,7 +402,7 @@ struct AskField: View {
                 .onSubmit { if ready { send() } }
             Button(action: send) { Icon(.up, 15) }.buttonStyle(Pill(kind: .primary, height: 28, round: true, fades: false)).accessibilityLabel("Send").disabled(!ready)
         }
-        .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 6))
+        .padding(EdgeInsets(top: 7, leading: 15, bottom: 7, trailing: 7))
         .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.edge))
     }
     private var ready: Bool { !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }

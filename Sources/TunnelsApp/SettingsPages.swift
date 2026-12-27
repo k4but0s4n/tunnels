@@ -134,7 +134,7 @@ struct SetRow<Control: View>: View {
                     if let warning {
                         Text(warning).font(.system(size: 12.5)).foregroundStyle(Tint.amber)
                     } else if !text.isEmpty {
-                        Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                        Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.vertical, ai ? 1.5 : 0)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
