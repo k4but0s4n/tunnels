@@ -440,9 +440,10 @@ private func addKey() {
     let ai = AI.shared, all = AIAccount.Provider.allCases
     var provider = AIAccount.Provider.claude, models: [AIEngine.Model] = [], model = 0, asked = 0
     let d = Dialog("Add an API key", width: 460)
-    let key = css("field", wide(tg_password_entry()!)), where_ = entry("", hint: "https://ai.example.com/v1") { _ in reset() }
+    let key = css("field", wide(tg_password_entry()!)), where_ = entry("", hint: "https://ai.example.com/v1")
     let place = field("Address", where_), pick = vbox(0), said = vbox(0)
-    let ok = button("Check the key", nil, .primary) { next() }
+    var go = {}
+    let ok = button("Check the key", nil, .primary) { go() }
     visible(place, false)
     func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
     func ready() { enabled(ok, provider == .compatible ? !trimmed(value(where_)).isEmpty : !trimmed(value(key)).isEmpty) }
@@ -480,7 +481,9 @@ private func addKey() {
             }
         }
     }
+    go = next
     on(key, "changed") { reset() }
+    on(where_, "changed") { reset() }
     on(key, "activate") { if gtk_widget_get_sensitive(ok) != 0 { next() } }
     d.add(field("Provider", choice(all.map(\.name), at: 0) { provider = all[$0]; visible(place, provider == .compatible); reset() }), place, field("Key", key), pick, said)
     d.foot(button("Cancel") { d.close() }, ok)
