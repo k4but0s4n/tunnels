@@ -191,7 +191,7 @@ glibc 2.35:
 | --- | --- |
 | `Tunnels-X.Y.Z-linux-desktop-CPU.tar.gz` | A desktop: the server download plus the window in `window/`, made by `scripts/bundle-linux.sh`. `CPU` is `x86_64` or `arm64`. |
 | `Tunnels-X.Y.Z-linux-server-CPU.tar.gz` | Servers and `linux/get.sh`: static Swift binaries, the systemd unit, the Omarchy plugin and `install.sh` |
-| `tunnels-X.Y.Z-linux-ARCH.tar.gz`, `tunnels-app-X.Y.Z-linux-ARCH.tar.gz` | The old names (`aarch64` for ARM), attached in 4.0 only so that 3.x copies and the AUR packages can update. Before the release after 4.0, point `packaging/aur*` and `scripts/update-aur.sh` at the new names and stop attaching these. |
+| `tunnels-X.Y.Z-linux-ARCH.tar.gz`, `tunnels-app-X.Y.Z-linux-ARCH.tar.gz` | The old names (`aarch64` for ARM), attached in 4.0 and 4.1 so that 3.x copies and the AUR packages can update. Before the release after 4.1, point `packaging/aur*` and `scripts/update-aur.sh` at the new names and stop attaching these. |
 | `tunnels_X.Y.Z-1_amd64.deb`, `_arm64.deb` | Debian, Ubuntu and their relatives |
 | `tunnels-app_X.Y.Z-1_….deb` | The window, built on Ubuntu 24.04 by `scripts/build-app-linux.sh`, for that, Debian 13, Arch and newer |
 

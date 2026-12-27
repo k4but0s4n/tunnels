@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [4.1.0] - 2026-12-27
+
+For the Mac and Linux. The AI you already use can now help in every part of
+Tunnels. It is off until you connect one, and it only suggests: you press the
+button.
+
 ### Added
 
 - **AI in Tunnels.** Connect an AI you already use in **Settings › AI**, and
@@ -53,6 +59,21 @@ Tunnels and how a release is made.
 - A tunnel that is up with nothing answering behind it now says **Up, but no
   answer** in amber, with what that means and a button for the log.
 - **Settings › AI agents** is now a half of **Settings › AI**.
+
+### Fixed
+
+- **Files on the Mac showed an empty list** for a folder with a few files, when
+  a longer folder had been scrolled to its end first. Each folder now starts at
+  its top.
+- **A narrow Mac window with sessions side by side** no longer cuts off
+  **New session** and the sessions on the right.
+- **Sharing a port through the free relay again** on the Mac asks to check the
+  relay's identity if that wasn't done the first time. The Share window kept
+  waiting for an address. If the login limit doesn't allow asking for the key
+  again, the one read in the last 10 minutes is shown.
+- **A server that your network's DNS blocks** is named as such when Tunnels asks
+  for its key, for example the free relay behind a Pi-hole. It said only that
+  the server didn't answer, and on the Mac it called the relay "localhost".
 
 ## [4.0.0] - 2026-12-26
 
@@ -145,18 +166,6 @@ names; the old ones are still attached to this release.
 
 ### Fixed
 
-- **Files on the Mac showed an empty list** for a folder with a few files, when
-  a longer folder had been scrolled to its end first. Each folder now starts at
-  its top.
-- **A narrow Mac window with sessions side by side** no longer cuts off
-  **New session** and the sessions on the right.
-- **Sharing a port through the free relay again** on the Mac asks to check the
-  relay's identity if that wasn't done the first time. The Share window kept
-  waiting for an address. If the login limit doesn't allow asking for the key
-  again, the one read in the last 10 minutes is shown.
-- **A server that your network's DNS blocks** is named as such when Tunnels asks
-  for its key, for example the free relay behind a Pi-hole. It said only that
-  the server didn't answer, and on the Mac it called the relay "localhost".
 - **Linux**: when `$SSH_AUTH_SOCK` names a socket that isn't there, Tunnels uses the
   agent that is running, in place of "Error connecting to agent".
 - **Linux**: filling New tunnel from a pasted ssh command or an entry of
@@ -1086,7 +1095,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...HEAD
+[4.1.0]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...v4.0.0
 [3.6.0]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...v3.6.0
 [3.5.0]: https://github.com/k4but0s4n/tunnels/compare/v3.4.1...v3.5.0
