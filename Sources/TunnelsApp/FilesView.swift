@@ -254,6 +254,10 @@ private struct FilesPanel: View {
                         }
                     }
                 }
+                // Each folder's list starts at its top. Kept from the end of a
+                // long one in a tall window, a short one showed no rows at all.
+                // The same goes for a folder that lost most of its files.
+                .id(files.path + (files.items.count > 60 ? "\n" : ""))
                 .frame(maxHeight: .infinity)
                 .contentShape(Rectangle())
                 .contextMenu { Button("New folder…") { naming = Naming() }.disabled(!ready) }

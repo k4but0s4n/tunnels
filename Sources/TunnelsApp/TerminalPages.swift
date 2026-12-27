@@ -58,12 +58,21 @@ private struct SessionPage: View {
     @ObservedObject private var model = TerminalModel.shared
     @ObservedObject private var nav = MainNav.shared
 
+    /// In a narrow window the tools are icons from the start: beside a short
+    /// name they could be left less than that, and pushed the page out of it.
     private var title: some View {
+        ViewThatFits(in: .horizontal) {
+            bar(words: true)
+            bar(words: false)
+        }
+    }
+
+    private func bar(words: Bool) -> some View {
         PageBar(tab.title, tab.hostname) {
             AskButton(tab: tab)
             if let v = tab.pane { JumpPill(tab: tab, marks: v.marks) }
             if layout.isSplit || model.together?.layout == layout.id { TogetherButton(layout: layout) }
-            tools
+            if words { tools } else { toolbar(words: false) }
             if alone {
                 Button { model.bringBack(layout.id) } label: { Icon(.window, 16) }
                     .buttonStyle(.round(.ghost, 32)).help("Move back into the main window").accessibilityLabel("Move back into the main window")

@@ -145,6 +145,11 @@ names; the old ones are still attached to this release.
 
 ### Fixed
 
+- **Files on the Mac showed an empty list** for a folder with a few files, when
+  a longer folder had been scrolled to its end first. Each folder now starts at
+  its top.
+- **A narrow Mac window with sessions side by side** no longer cuts off
+  **New session** and the sessions on the right.
 - **Sharing a port through the free relay again** on the Mac asks to check the
   relay's identity if that wasn't done the first time. The Share window kept
   waiting for an address. If the login limit doesn't allow asking for the key
