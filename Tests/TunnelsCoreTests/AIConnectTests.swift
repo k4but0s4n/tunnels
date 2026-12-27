@@ -4,7 +4,8 @@ import XCTest
 /// "Explain this" for a computer under Connect, and for a pairing that failed.
 final class AIConnectTests: XCTestCase {
     let home = LocalNetwork(interface: "en0", address: "192.168.1.31"), office = LocalNetwork(interface: "en0", address: "10.0.20.31")
-    func studio() -> Tunnel { Tunnel(name: "studio", host: "192.168.1.20", port: 8443, user: Pairing.connectUser, keyPath: "/home/sam/.config/tunnels/connect/a.key", forwards: []) }
+    let key = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEXAMPLE"
+    func studio() -> ConnectFile.PairedMac { ConnectFile.PairedMac(id: UUID(), name: "studio", host: "192.168.1.20", port: 8443, hostKey: key, pairedAt: Date(), services: []) }
     func status(_ state: String = "waiting", _ problem: String? = "The other computer did not answer.") -> ConnectStatus {
         var s = ConnectStatus(id: UUID(), name: "studio", address: "192.168.1.20:8443", state: state, status: "", problem: problem, services: [])
         s.log = ["14:51:02 ssh: connect to host 192.168.1.20 port 8443: Operation timed out", "14:52:12 ssh: connect to host 192.168.1.20 port 8443: Operation timed out"]
@@ -28,7 +29,7 @@ final class AIConnectTests: XCTestCase {
         XCTAssertTrue(r.text.contains("Same network: no"), r.text)
         XCTAssertTrue(r.text.contains("port 8443"), r.text)
         XCTAssertTrue(r.text.contains("Operation timed out"), r.text)
-        for w in ["studio", "192.168.1.20", "10.0.20.31", "a.key", "Tunnel:", "Server:"] { XCTAssertFalse(r.text.contains(w), w + " in\n" + r.text) }
+        for w in ["studio", "192.168.1.20", "10.0.20.31", "AAAAC3", "Tunnel:", "Server:"] { XCTAssertFalse(r.text.contains(w), w + " in\n" + r.text) }
         XCTAssertTrue(report(AIReport.Facts(status(), studio(), networks: [home])).text.contains("Same network: yes"))
     }
 
@@ -40,7 +41,7 @@ final class AIConnectTests: XCTestCase {
         XCTAssertEqual(a.cause, "Nothing answers at 192.168.1.20.")
         XCTAssertEqual(a.evidenceCount, 2)
         // A tunnel never gets the button for an invitation.
-        XCTAssertFalse(AIAnswer.possible(AIReport.Facts(tunnel: studio(), state: .up(since: Date()))).contains(.pair))
+        XCTAssertFalse(AIAnswer.possible(AIReport.Facts(tunnel: Tunnel(name: "a", host: "b", user: "c", keyPath: "", forwards: []), state: .up(since: Date()))).contains(.pair))
     }
 
     func testWhenThereIsSomethingToExplain() {

@@ -28,6 +28,14 @@ public struct Pairing {
         case notNow(String)
         case nameTaken(String)
         case tooMany
+
+        /// Something between the two computers, and not what was typed here.
+        public var canBeExplained: Bool {
+            switch self {
+            case .notTheReceiver, .invitationClosed, .unreachable, .interrupted: return true
+            default: return false
+            }
+        }
     }
 
     static let connectUser = "connect"

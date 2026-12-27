@@ -119,10 +119,23 @@ final class AI {
         }
     }
 
+    /// "Explain this" for a computer that uses this one.
+    func explain(computer m: ConnectFile.PairedMac) {
+        guard settings.canExplain, let a = settings.accounts.first else { return }
+        let names = settings.replaceNames, ask = settings.showsFirst(a), all = Service.shared.tunnels
+        background({ () -> AIReport? in
+            guard let s = (try? ControlClient().send(ControlRequest(command: "connect-log", name: m.id.uuidString)))?.connect?.first(where: { $0.id == m.id }) else { return nil }
+            return AIReport(AIReport.Facts(s, m), tunnels: all, replaceNames: names, environment: .current(appVersion: TunnelsVersion.string))
+        }) { [self] r in
+            guard let r else { return MainWindow.shared.toast(Service.notRunning) }
+            if ask { sendSheet(m.id, r, a) } else { begin(m.id, r, a) }
+        }
+    }
+
     func begin(_ id: UUID, _ r: AIReport, _ a: AIAccount) {
         talks[id]?.cancel.cancel()
         talks[id] = Talk(a, r)
-        showTunnel(id)
+        if r.facts.computer == nil { showTunnel(id) } else { MainWindow.shared.show(.connect); ConnectPage.current?.pick(computer: id) }
         run(id, nil)
     }
 
@@ -348,6 +361,9 @@ extension AI {
         case .edit: return b(.edit) { editTunnel(t.id) }
         case .key: return b(.key) { editTunnel(t.id) }
         case .identity: return b(.shield) { showTrust(t) }
+        case .reconnect where talks[t.id]?.explain.report.facts.computer != nil: return b(.retry) { MacLinks.shared.tell("connect-start", t.id) }
+        case .log where talks[t.id]?.explain.report.facts.computer != nil: return b(.menu) { showLinkLog(t.id, t.name) }
+        case .pair: return b(.plus) { pasteInvitation() }
         case .reconnect: return b(.retry) { Service.shared.run("reconnect", t.id.uuidString, quiet: true) }
         case .test: return b(.check) { showTest(t) }
         case .command:
@@ -436,7 +452,7 @@ private func connected() -> [W?] {
                      named(button("Disconnect") { ai.disconnect(a) }, "Disconnect \(a.name)"))] + (m.map { [line(Wording.AI.modelFor(a).0, Wording.AI.modelFor(a).1, $0)] } ?? [])
             } + [line(Wording.AI.another.0, Wording.AI.another.1, button("Add…") { chooseAI() })]),
             heading(Wording.AI.mayInclude), card([set(Wording.AI.showFirst, \.showFirst), set(Wording.AI.replaceNames, \.replaceNames)]),
-            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, ""), \.explain), set((Wording.AI.fromSentence, ""), \.describe), set(Wording.AI.terminalHelp, \.terminal)])]
+            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, Wording.AI.explainWhere), \.explain), set((Wording.AI.fromSentence, ""), \.describe), set(Wording.AI.terminalHelp, \.terminal)])]
 }
 
 // MARK: - Connecting one

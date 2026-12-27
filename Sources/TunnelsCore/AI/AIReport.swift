@@ -48,7 +48,7 @@ public struct AIReport: Sendable {
         }
 
         /// A computer that uses this one and can't be reached.
-        public init(_ s: ConnectStatus, _ t: Tunnel, networks: [LocalNetwork] = LocalNetwork.list(), now: Date = Date()) {
+        public init(_ s: ConnectStatus, _ m: ConnectFile.PairedMac, networks: [LocalNetwork] = LocalNetwork.list(), now: Date = Date()) {
             let state: TunnelState
             switch s.state {
             case "up": state = .up(since: s.upSince.map { Date(timeIntervalSince1970: $0) } ?? now)
@@ -58,6 +58,7 @@ public struct AIReport: Sendable {
             case "paused": state = .paused
             default: state = .connecting
             }
+            let t = Tunnel(id: m.id, name: m.name, host: m.host, port: m.port, user: Pairing.connectUser, keyPath: "", forwards: [])
             self.init(tunnel: t, state: state, lastProblem: s.problem, log: s.log ?? [], logins: s.logins)
             computer = Computer(pairing: false, sameNetwork: LocalNetwork.has(t.host, networks))
         }
@@ -118,6 +119,8 @@ public struct AIReport: Sendable {
         var out = [Wording.AI.need(f), "", "Tunnels \(e.appVersion) · \(Self.system(e.macOS)) · \(Self.shortSSH(e.ssh))"]
         if f.computer == nil { out.append("Tunnel: \(t.name)") } else if !t.name.isEmpty { out.append("Computer: \(t.name)") }
         var state = Wording.AI.state(f.state, now: now)
+        // When, is not known here.
+        if f.computer != nil, case .waiting = f.state { state = "waiting, and tries again by itself" }
         if f.isServiceDown { state += ", service check failing" }
         out.append("State: " + state)
         if let p = Wording.AI.problem(of: f) { out.append("Problem: " + p) }

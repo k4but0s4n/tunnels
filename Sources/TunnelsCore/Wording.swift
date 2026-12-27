@@ -956,6 +956,7 @@ extension Wording {
         public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
         public static let helps = "Where it helps"
         public static let explainProblem = "Explain a problem"
+        public static let explainWhere = "Tunnels, and computers under Connect."
         public static let fromSentence = "New tunnel from a sentence"
         public static let terminalHelp = ("Terminal", "Commands from a sentence, and lines you select.")
 
