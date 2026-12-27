@@ -428,22 +428,35 @@ struct ExplainPanel: View {
         }
     }
 
-    /// Whose plan or key it was, and which model.
+    /// Whose plan or key it was, and which model. The model's name is what
+    /// matters: "Using" goes when there is no room for all of it.
     private func usage(_ s: String?, link: Bool) -> some View {
         let a = talk.account, others = ai.settings.others(than: a), picks = s == nil && (a.canPickModel || !others.isEmpty)
+        let all = s ?? (picks ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))
+        let short = all.hasPrefix("Using ") ? all.dropFirst(6) : all[...]
+        return ViewThatFits(in: .horizontal) {
+            usageLine(all, others, picks, link)
+            usageLine(short.prefix(1).uppercased() + short.dropFirst(), others, picks, link)
+        }
+        .foregroundStyle(Tint.dim).frame(height: 20)
+    }
+
+    private func usageLine(_ words: String, _ others: [AIAccount], _ picks: Bool, _ link: Bool) -> some View {
+        let a = talk.account
         return HStack(spacing: 6) {
             Icon(.spark, 13)
-            Text(s ?? (picks ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
+            Text(words).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
             if picks {
                 ModelMenu(account: a, small: true, title: Wording.AI.askAgainWith, others: others, other: { ai.again(tunnel.id, with: $0) }) { m in
                     ai.use(m, for: a)
                     ai.again(tunnel.id, with: a.with(m))
                 }
+                // Before the empty space beside it.
+                .layoutPriority(0.5)
             }
             Spacer(minLength: 4)
             if link { LinkButton(Wording.AI.manageUsage, size: 12) { open(ChatGPTSignIn.usage) }.padding(.trailing, -4).layoutPriority(1) }
         }
-        .foregroundStyle(Tint.dim).frame(height: 20)
     }
 
     private func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
