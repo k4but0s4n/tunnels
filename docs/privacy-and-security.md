@@ -67,7 +67,7 @@ passwords, also to a file only you can read.
   `~/.bashrc` or `~/.zshrc`, adds one line to it, and writes the small file
   that Tunnels showed you. **Remove the command marks** in the host's menu
   takes both out again.
-- `/usr/bin/curl` on Linux, to reach the AI you connected. The key is never on
+- `curl` on Linux, to reach the AI you connected. The key is never on
   its command line.
 - `grok`, only if you connected Grok and only when you ask, with all its tools
   taken away.
