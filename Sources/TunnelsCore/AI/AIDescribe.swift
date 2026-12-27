@@ -119,7 +119,7 @@ public enum AIDescribe {
         if let t = same.first, Set(same.map(\.host)).count == 1 {
             return Found(place: .tunnel, shown: n, host: t.host, port: t.port, user: t.user, key: t.keyPath, agent: t.agent, jump: t.jump, alias: t.sshConfigHost)
         }
-        guard !vague.contains(n.lowercased()) else { return nil }
+        guard !vague.contains(n.lowercased()), !services.contains(where: { $0.words.contains(n.lowercased()) }) else { return nil }
         return Found(place: .typed, shown: n, host: n, doubt: n.contains(".") ? nil : Wording.AI.checkName(n))
     }
 
@@ -133,14 +133,21 @@ public enum AIDescribe {
         guard ["forward", "reverse", "socks"].contains(kind) else { throw AIProblem.unclear }
         typealias W = Wording.AI
 
-        let server = find(word("server"), sentence, tunnels, config)
+        // "alice@gpu.example.org" is the server, whatever the AI called it,
+        // unless that is the way there.
+        let asked = word("through")
+        let login = sentence.range(of: #"(?<=\w@)[\w.-]*\w"#, options: .regularExpression).map { String(sentence[$0]) } ?? ""
+        let server = find(word("server"), sentence, tunnels, config) ?? (asked.lowercased().contains(login.lowercased()) ? nil : find(login, sentence, tunnels, config))
         var out = AIDraft(tunnel: Tunnel(name: "", host: server?.host ?? "", port: server?.port ?? 22, user: server?.user ?? "", keyPath: server?.key ?? "", forwards: []))
         out.tunnel.agent = server?.agent
         out.tunnel.jump = server?.jump
         out.tunnel.sshConfigHost = server?.alias
 
         // Who it goes through.
-        let asked = word("through"), via = find(asked, sentence, tunnels, config).flatMap { $0.host == server?.host ? nil : $0 }
+        let hop = find(asked, sentence, tunnels, config), via = hop.flatMap { $0.host == server?.host ? nil : $0 }
+        // A small model names a jump host nobody asked for, or misses one.
+        let hinted = ["bastion", "jump"].contains { sentence.lowercased().contains($0) && server?.shown.lowercased().contains($0) != true }
+        let wantsHop = hop == nil && (hinted || has(asked, in: sentence))
         if let v = via { out.tunnel.jump = JumpHost(host: v.host, port: v.port, user: v.user, keyPath: v.key.isEmpty ? out.tunnel.keyPath : v.key) }
 
         for (place, words) in [(Found.Place.config, W.inConfig), (.tunnel, W.inTunnels), (.typed, W.asTyped)] {
@@ -149,7 +156,7 @@ public enum AIDescribe {
         }
         out.choose += [server, via].compactMap { $0?.doubt }
         if server == nil { out.choose.append(W.chooseServer) } else { out.filled.insert(.server) }
-        if out.tunnel.jump != nil { out.filled.insert(.through) } else if !asked.isEmpty { out.choose.append(W.chooseThrough) }
+        if out.tunnel.jump != nil { out.filled.insert(.through) } else if wantsHop { out.choose.append(W.chooseThrough) }
 
         let user = word("user")
         if user.count <= 64, has(user, in: sentence.replacingOccurrences(of: "@", with: " ")) { out.tunnel.user = user }
@@ -186,8 +193,10 @@ public enum AIDescribe {
                     there = s.port
                     out.understood.append(W.usualPort(s.name, s.port))
                 } else if there == 0 { out.choose.append(W.choosePort) } else { out.choose.append(W.checkPort(there)) }
-            }
-            let target = word("target")
+            } else if let s = service, s.port != there { out.choose.append(W.unusualPort(s.name, s.port, there)) }
+            // The service's own name ("Redis") is no address.
+            var target = word("target")
+            if target.contains(" ") || services.contains(where: { $0.words.contains(target.lowercased()) }) { target = "" }
             // The server itself, however it was named, is "localhost" there.
             let far = has(target, in: sentence) && !Wording.isLoopback(target) && target.lowercased() != server?.shown.lowercased() && target != server?.host
             let local = said(here) ? listen(here, asked: true) : there == 0 ? 0 : listen(there < 1024 ? there + 8000 : there, asked: false)

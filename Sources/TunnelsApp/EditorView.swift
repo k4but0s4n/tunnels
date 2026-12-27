@@ -916,7 +916,9 @@ struct EditorView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let d = s.described { Understood(draft: d) } else { templates }
+            if let d = s.described {
+                ScrollView { Understood(draft: d).frame(maxWidth: .infinity, alignment: .leading) }.layoutPriority(1)
+            } else { templates }
 
             Spacer(minLength: 8)
 

@@ -1054,6 +1054,7 @@ extension Wording {
         static func closest(_ n: String) -> String { "“\(n)” is the closest name in your ssh config. Check that you meant it." }
         static func checkName(_ n: String) -> String { "“\(n)” isn’t in your ssh config or your tunnels. Check that it is the whole address." }
         static func checkPort(_ port: Int) -> String { "Port \(port) was not in your sentence. Check it." }
+        static func unusualPort(_ service: String, _ usual: Int, _ port: Int) -> String { "The server’s port is \(port), but \(service) usually listens on \(usual). Check it." }
         static func plain(_ f: Forward, service: String?, server: String, through: String?) -> String {
             let mine = on.prefix(1).uppercased() + on.dropFirst(), via = through.map { ", through \($0)" } ?? ""
             switch f.kind {

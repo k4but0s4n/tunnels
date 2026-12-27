@@ -115,6 +115,23 @@ final class AIDescribeTests: XCTestCase {
         XCTAssertTrue(d.choose.contains("The jump host’s user name, further down in the form."))
     }
 
+    func testWhatASmallModelGetsWrong() throws {
+        // The login in the sentence names the server, but not when it is the way there.
+        XCTAssertEqual(try read("jupyter on alice@gpu.example.org", ["server": "jupyter"]).tunnel.host, "gpu.example.org")
+        let hop = try read("my database through alice@gpu.example.org", ["through": "alice@gpu.example.org"])
+        XCTAssertEqual(hop.tunnel.host, "")
+        XCTAssertEqual(hop.tunnel.jump?.host, "gpu.example.org")
+        // A jump host that nobody asked for, one that was missed, and one that is the server.
+        XCTAssertFalse(try read("redis on keyed", ["server": "keyed", "through": "gateway"]).choose.contains(Wording.AI.chooseThrough))
+        let none = SSHConfig.parse("Host keyed\n  HostName keyed.example.com\n")
+        XCTAssertTrue(try AIDescribe.read(json(["server": "keyed"]), "redis on keyed through the bastion", tunnels: [], config: none) { _ in true }.choose.contains(Wording.AI.chooseThrough))
+        XCTAssertFalse(try read("redis on bastion", ["server": "bastion"]).choose.contains(Wording.AI.chooseThrough))
+        // The service's name is no address, and its port may be the one here.
+        let d = try read("redis on keyed, port 7000", ["server": "keyed", "target": "Redis", "there": 7000])
+        XCTAssertEqual(d.tunnel.forwards.first?.targetHost, "localhost")
+        XCTAssertTrue(d.choose.contains(Wording.AI.unusualPort("Redis", 6379, 7000)))
+    }
+
     func testReverseAndProxy() throws {
         let r = try read("let keyed reach my dev server on 3000", ["kind": "reverse", "server": "keyed", "here": 3000])
         XCTAssertEqual(r.tunnel.forwards.first?.kind, .remote)
