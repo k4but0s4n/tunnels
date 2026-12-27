@@ -31,7 +31,7 @@ final class TunnelsPage: Pane {
             s.status = ""
             return "\(s)"
         }
-        return "\(service.running) \(service.tried) \(list) \(service.tunnels.hashValue) \(shown?.uuidString ?? "") \(opened) \(WindowSettings.shared.foldedGroups) \(Service.shared.update ?? "") \(Projects.shared.files.map { "\($0) \($1)" }.sorted())"
+        return "\(AI.shared.version) \(service.running) \(service.tried) \(list) \(service.tunnels.hashValue) \(shown?.uuidString ?? "") \(opened) \(WindowSettings.shared.foldedGroups) \(Service.shared.update ?? "") \(Projects.shared.files.map { "\($0) \($1)" }.sorted())"
     }
 
     /// The picked tunnel, else the one that needs you, else the first.
@@ -93,6 +93,10 @@ final class TunnelsPage: Pane {
         let over = slim && opened
         let win = MainWindow.shared
         if over, let s = service.summary(shown) {
+            if let k = AI.shared.talks[s.id], let t = service.tunnel(s.id) {
+                fill(root, [win.bar(s.name, back: { [self] in opened = false; update(force: true) }, find: false), keptScroll(pad(AI.shared.panel(t, k, bare: true), 4, 16, 16, 16))])
+                return
+            }
             fill(root, [win.bar(s.name, back: { [self] in opened = false; update(force: true) }, find: false), keptScroll(pad(panel(s, bare: true), 4, 16, 16, 16))])
             return
         }
@@ -113,8 +117,9 @@ final class TunnelsPage: Pane {
         tg_append(list, pad(text("Closing the window keeps every tunnel running.", "dim s"), 2, 0, 0, 2))
         let left = wide(keptScroll(pad(list, 6, slim ? 14 : 18, 18, slim ? 14 : 20)))
         guard !slim, let s = service.summary(shown) else { return fill(root, [bar, left]) }
-        let p = css("panel", vbox(0, tall(panel(s, bare: false))))
-        fill(root, [bar, tall(hbox(0, left, pad(size(p, 312), 4, 18, 18, 0)))])
+        let talk = AI.shared.talks[s.id].flatMap { k in service.tunnel(s.id).map { AI.shared.panel($0, k, bare: false) } }
+        let p = css("panel", vbox(0, tall(talk ?? panel(s, bare: false))))
+        fill(root, [bar, tall(hbox(0, left, pad(size(p, talk == nil ? 312 : 372), 4, 18, 18, 0)))])
     }
 
     // MARK: The list
@@ -195,7 +200,9 @@ final class TunnelsPage: Pane {
         let words = live("sb s \(look.ink)") { [self] in service.summary(s.id).map { StateLook($0).words } ?? "" }
         tg_append(out, hbox(10, badge(look.glyph, look.tone, 40), wide(middle(vbox(1, help(text(s.name, "b m"), s.name), words))),
                             middle(menuButton(.dots, "More for \(s.name)") { [self] in service.summary(s.id).map(tunnelMenu) ?? [] })))
-        for w in primary(s, t) { tg_append(out, w) }
+        // Opening it would only show the same.
+        let down = s.state == "up" && look.tone == "warn"
+        if !down { for w in primary(s, t) { tg_append(out, w) } }
         let more = hbox(6, half(button("Terminal", .terminal) { Sessions.shared.open(tunnel: t) }),
                         half(button("Server's ports", .ports) { showPorts(t) }))
         if t.shareRelay == nil { tg_append(out, more) }
@@ -203,6 +210,7 @@ final class TunnelsPage: Pane {
 
         let inner = vbox(13)
         if s.state == "failed" { tg_append(inner, failureNote(s, t)) }
+        if down { tg_append(inner, serviceNote(t)) }
         for p in newPorts(t) { tg_append(inner, p) }
         tg_append(inner, facts(s, t, d))
         if s.state == "waiting", let p = s.problem { tg_append(inner, para(p, "dim s", selectable: true)) }
@@ -343,12 +351,17 @@ func failureNote(_ s: TunnelSummary, _ t: Tunnel, before: @escaping () -> Void =
     let m = s.problem ?? "It stopped."
     let unknown = m == Wording.hostKeyUnknown(t), changed = m == Wording.hostKeyChanged(t)
     let buttons = tg_flow(6)!
+    func explain() {
+        guard AI.shared.settings.canExplain, !t.isShare else { return }
+        tg_flow_add(buttons, button(Wording.AI.explain, .spark, .soft, small: true) { before(); AI.shared.explain(t.id) })
+    }
     if let path = Wording.lockedKey(of: t, said: m) {
         let name = (path as NSString).lastPathComponent
         let command = Wording.keyUnlockCommand(path)
         tg_flow_add(buttons, button("Unlock key…", nil, .danger, small: true) { before(); unlockThenReconnect(path, t.id) })
         tg_flow_add(buttons, button("Copy command", .copy, .soft, small: true) { copy(command, toast: "Copied the command") })
         tg_flow_add(buttons, button("Try again", nil, .soft, small: true) { Service.shared.run("reconnect", t.id.uuidString, quiet: true) })
+        explain()
         tg_flow_add(buttons, button("See the log", nil, .soft, small: true) { before(); showLog(t.id) })
         return css("note bad", vbox(9, para("The key \(name) has a passphrase and is locked. Unlock it once, here or in a terminal. Tunnels doesn't see or keep the passphrase."),
                                     css("card row", para(command, "mono s", selectable: true)), buttons))
@@ -359,6 +372,7 @@ func failureNote(_ s: TunnelSummary, _ t: Tunnel, before: @escaping () -> Void =
         tg_flow_add(buttons, button(m == Wording.refusedStop ? "Choose a key" : "Edit tunnel", nil, .danger, small: true) { before(); editTunnel(t.id) })
         tg_flow_add(buttons, button("Try again", nil, .soft, small: true) { Service.shared.run("reconnect", t.id.uuidString, quiet: true) })
     }
+    explain()
     tg_flow_add(buttons, button("See the log", nil, .soft, small: true) { before(); showLog(t.id) })
     // The service's words name a command; here there is a button for it.
     let words = unknown && t.jump == nil ? "This computer has never connected to \(t.host). Check its identity once, before Tunnels logs in." : Wording.stopped(t, message: m)

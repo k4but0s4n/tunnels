@@ -54,7 +54,7 @@ public final class AICancel: @unchecked Sendable {
         s?()
     }
 
-    func onCancel(_ f: @escaping () -> Void) {
+    public func onCancel(_ f: @escaping () -> Void) {
         lock.lock()
         let now = stopped
         if !now { stop = f }

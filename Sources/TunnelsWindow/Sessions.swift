@@ -71,6 +71,7 @@ final class Session {
     /// Its own ssh logged in, and others on that server go over it.
     var sharesLogin = false
     var fromSplit = false
+    var typing: String?
     var everConnected = false
     /// Why ssh gave up before the shell: only its own words, never a server's.
     var stopped: ExitReason?
@@ -182,13 +183,15 @@ final class Sessions {
 
     // MARK: Opening
 
-    func open(tunnel t: Tunnel) {
+    /// `typing`: a command an AI suggested, for the first prompt of a new
+    /// session. It is put there and never run.
+    func open(tunnel t: Tunnel, typing: String? = nil) {
         let list = Hosts.shared.list().all
         // The tunnel's own host, by where it goes and as whom.
         let want = t.connectionIdentity()
         let h = list.first { $0.server.connectionIdentity(saved: $0.saved) == want } ?? list.first { $0.server.id == t.id }
             ?? HostList.Host(id: t.id.uuidString, name: Wording.shortHost(t.host), detail: t.name, tunnelUp: t.name, server: t)
-        open(h)
+        open(h).typing = typing.flatMap(AICommand.init).flatMap { $0.canBeTyped ? $0.text : nil }
     }
 
     @discardableResult func open(_ h: HostList.Host, split: Bool = false) -> Session {
@@ -430,6 +433,11 @@ final class Sessions {
     }
 
     private func startup(_ s: Session) {
+        defer {
+            // Without Return: the person reads it, and runs it or not.
+            if s.phase == .connected, let c = s.typing { s.term?.sendAlone(c); s.term?.focus() }
+            s.typing = nil
+        }
         guard s.phase == .connected, let id = s.host.saved?.startupSnippet, let n = SnippetStore().load().first(where: { $0.id == id }) else { return }
         send(n, to: s)
     }
