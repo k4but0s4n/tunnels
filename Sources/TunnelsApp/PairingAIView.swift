@@ -22,7 +22,17 @@ struct PairingExplained: View {
 
     var body: some View {
         SheetFrame(title: "Let another computer use this one", width: 540, saysProblem: false) {
-            if let k = talk { answer(k) } else { preview }
+            // As high as what it says, up to what fits on the screen.
+            ScrollViewReader { at in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 15) { if let k = talk { answer(k) } else { preview } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .onChange(of: asksMore) { _, on in if on { DispatchQueue.main.async { at.scrollTo("ask", anchor: .bottom) } } }
+                // The new question at the top, with the room under it for its answer.
+                .onChange(of: busy) { _, b in if !b, let n = talk?.more.count, n > 0 { DispatchQueue.main.async { at.scrollTo(n - 1, anchor: .top) } } }
+            }
+            .frame(maxHeight: min(560, max(200, (NSScreen.main?.visibleFrame.height ?? 800) - 240))).fixedSize(horizontal: false, vertical: true)
         } foot: {
             if let k = talk { foot(k) } else { sendFoot }
         }
@@ -127,7 +137,7 @@ struct PairingExplained: View {
             }
         }
         if asksMore, k.answer != nil {
-            AskField(hint: Wording.AI.followUp, text: $question, busy: busy) { ai.followUp(id, question); question = "" }
+            AskField(hint: Wording.AI.followUp, text: $question, busy: busy) { ai.followUp(id, question); question = "" }.id("ask")
         }
         if k.answer != nil { lock(Wording.AI.pairingNote) }
         if !busy {
