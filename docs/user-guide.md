@@ -169,6 +169,10 @@ On the right is **Start from a template**:
 | Private browsing proxy | A SOCKS proxy on this Mac's port 1080 |
 | Show my local dev server | A reverse forward from the server's port 8080 to port 3000 on this Mac |
 
+**Rather say it in a sentence?** Once an AI is connected in **Settings › AI**,
+**Describe it** is at the top of the right side: write what you want, and the AI
+fills in the form for you to check. The templates are under it. See [Describe a tunnel](ai.md#describe-a-tunnel).
+
 **Already have an ssh command?** Click **Paste ssh command…** at the top of
 the editor and paste it, for example:
 
@@ -185,7 +189,8 @@ holds an ssh command, it is already in the box. **File › New Tunnel from an
 ssh Command…** (⇧⌘N) opens it directly.
 
 Below the templates is **the exact command Tunnels will run**, which updates
-as you type. You can copy it.
+as you type. You can copy it. With **Describe it** on, it is folded: click its
+name to see it.
 
 Fill in:
 
@@ -897,7 +902,7 @@ settings on it, and ⌘K finds a single setting.
 | **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
 | **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |
 | **Keys and logins** | Every key your tunnels use, and whether each is ready, has a passphrase that is unlocked, or still needs unlocking. Agent keys show whether the agent offers them right now. |
-| **AI agents** | The command that connects Claude Code or another agent, and an example of the question you'll get. See [AI agents](agents.md). |
+| **AI** | **AI in Tunnels**: connect ChatGPT, Grok, a model on this Mac or an API key, and choose what a question may include. See [AI in Tunnels](ai.md). **Agents that use Tunnels**: connect Claude Code, Codex or Grok Build with one click, see what they may do and what they did lately. See [AI agents](agents.md). |
 | **Advanced** | **Keep the Mac awake while sharing**. **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
 | **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 

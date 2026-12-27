@@ -422,11 +422,13 @@ func keepingFocus(_ part: W, _ build: () -> Void) {
     var name: String?
     if let win = MainWindow.shared.window, let f = tg_window_focus(win), gtk_widget_is_ancestor(f, part) != 0 {
         name = String(cString: gtk_widget_get_name(f))
+        // In a field it is the text inside that has the keyboard.
+        if name == "GtkText", let p = gtk_widget_get_parent(f) { name = String(cString: gtk_widget_get_name(p)) }
     }
-    let at = tg_find(part, "scroll").map { tg_scroll_value($0) } ?? 0
+    let kept = ["scroll", "answer"].map { (n: String) in (n, tg_find(part, n).map { tg_scroll_value($0) } ?? 0) }
     build()
-    if let name, !name.hasPrefix("Gtk"), !name.hasPrefix("Vte"), let w = tg_find(part, name) { gtk_widget_grab_focus(w) }
-    if at > 0, let s = tg_find(part, "scroll") { onMain { tg_scroll_to(s, at) } }
+    if let name, !name.hasPrefix("Gtk"), !name.hasPrefix("Vte"), let w = tg_find(part, name) { tg_focus_on(w) }
+    for (n, at) in kept where at > 0 { if let s = tg_find(part, n) { onMain { tg_scroll_to(s, at) } } }
 }
 
 /// The part of a page whose scrolling is kept.
@@ -440,7 +442,10 @@ final class Dialog {
     private let footer = css("foot", hbox(8))
     private(set) var widget: W!
     private var after: (() -> Void)?
-    private let title: String, width: Int, height: Int
+    private let title: String
+    /// Its words can change while it is open.
+    let heading: W
+    private let width: Int, height: Int
     /// Without the title and the edges: the rows are all there is.
     private let bare: Bool
     private var onClose: [() -> Void] = []
@@ -449,6 +454,7 @@ final class Dialog {
     init(_ title: String, width: Int = 560, height: Int = 0, bare: Bool = false) {
         self.bare = bare
         self.title = title
+        heading = text(title, "b l")
         self.width = width
         self.height = height
         visible(footer, false)
@@ -463,7 +469,7 @@ final class Dialog {
     func closing(_ f: @escaping () -> Void) { onClose.append(f) }
 
     func open(focus: W? = nil, enter: W? = nil) {
-        let head = size(css("bar", hbox(8, wide(text(title, "b l")), iconButton(.close, "Close") { [self] in close() })), -1, 56)
+        let head = size(css("bar", hbox(8, wide(heading), iconButton(.close, "Close") { [self] in close() })), -1, 56)
         if !bare { pad(body, 2, 20, 18, 20) }
         let s = bare ? body : tg_scroll(body, 0)!
         tall(s)

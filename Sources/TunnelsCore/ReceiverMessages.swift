@@ -172,7 +172,7 @@ public enum ReceiverEvent: Equatable, Sendable {
 
     /// Nil when the line is not one of the receiver's messages.
     static func parse(_ line: Data) -> ReceiverEvent? {
-        guard line.count <= PipedChild.maxLine, let r = try? JSONDecoder().decode(Raw.self, from: line) else { return nil }
+        guard line.count <= PipedChild.usualLine, let r = try? JSONDecoder().decode(Raw.self, from: line) else { return nil }
         let reason = r.reason ?? ""
         switch r.event {
         case "listening":

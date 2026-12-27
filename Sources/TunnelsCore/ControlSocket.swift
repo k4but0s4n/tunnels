@@ -25,6 +25,10 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var directory: String?
     /// For "agent-answer": once, always or deny.
     public var answer: String?
+    /// For "agent-ask": the tunnel an agent would like.
+    public var suggestion: AgentGate.Suggestion?
+    /// For "explain": only show what would be sent.
+    public var show: Bool?
     /// For "terminal": off, tmux or zellij (Reattach).
     public var reattach: String?
     /// For "session": the saved host, when the session is on one. Its server
@@ -81,6 +85,8 @@ public struct TunnelDetails: Codable, Equatable, Sendable {
     /// older service.
     public var pid: Int32?
     public var logins: LoginBudget?
+    /// When the service behind it answered last.
+    public var answered: Date?
 
     public init(tunnel: Tunnel, state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent],
                 service: String?, command: String, pid: Int32? = nil, logins: LoginBudget? = nil) {
@@ -143,6 +149,8 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     public var stage: String?
     public var reason: String?
     public var output: [String]?
+    /// For "explain".
+    public var explained: AIExplain.Reply?
 
     public init(ok: Bool, message: String? = nil, tunnels: [TunnelSummary]? = nil, details: TunnelDetails? = nil,
                 overall: String? = nil, hostKeys: [HostKeyInfo]? = nil, update: String? = nil, removed: [RemovedSummary]? = nil,

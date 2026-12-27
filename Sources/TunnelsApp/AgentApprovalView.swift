@@ -1,4 +1,5 @@
 import AppKit
+import Combine
 import SwiftUI
 import TunnelsCore
 
@@ -12,12 +13,15 @@ struct AgentApprovalView: View {
     var body: some View {
         Group {
             if let r = model.agentQuestions.first {
-                card(r)
+                if case .suggest(let g) = r.action {
+                    SuggestionCard(request: r, suggestion: g, review: { model.review(r, g) }, deny: { model.answerAgent(r.id, .deny) })
+                } else {
+                    card(r).frame(width: 400)
+                }
             } else {
-                Text("No AI agent is waiting for an answer.").foregroundStyle(.secondary).padding(30)
+                Text("No AI agent is waiting for an answer.").foregroundStyle(.secondary).padding(30).frame(width: 400)
             }
         }
-        .frame(width: 400)
         .onAppear { model.refreshAgentQuestions() }
         .onReceive(tick) { _ in
             model.refreshAgentQuestions()
@@ -45,6 +49,7 @@ struct AgentApprovalView: View {
             return place + (ports.isEmpty ? "" : "It will reach \(ports.joined(separator: ", ")). ") + "It never sees your key."
         case .share(let port):
             return place + "Anyone with the address could open port \(port) for 1 hour, through \(ShareRelay.defaultRelay.name)."
+        case .suggest: return place
         }
     }
 }
@@ -98,42 +103,208 @@ struct AgentQuestionCard: View {
     }
 }
 
-/// Settings › AI agents: how to connect Claude Code, Cursor or VS Code, and
-/// what the question looks like when one asks.
-struct AgentSettings: View {
-    @State private var example: AgentGate.Request?
-    @State private var copied = false
-    private let command = "claude mcp add tunnels -- tunnels mcp"
+/// An agent suggests a tunnel: what it is, in the agent's words, and the form
+/// to check it in. As in the Propose mockup.
+struct SuggestionCard: View {
+    let request: AgentGate.Request
+    let suggestion: AgentGate.Suggestion
+    let review: () -> Void
+    let deny: () -> Void
+    /// How tall the window's own title bar is: the card goes over it.
+    @State private var bar: CGFloat = 0
 
     var body: some View {
-        Text("An AI coding agent can list your tunnels and ask to start one when it needs, say, the staging database. Tunnels asks you first, here on the Mac, and the agent never sees a key.")
-            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
-        SetGroup("Connect an agent") {
-            SetRow("Claude Code", "Run \(command) once in Terminal. It needs the tunnels command (Advanced).") {
-                Button(copied ? "Copied" : "Copy") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(command, forType: .string)
-                    copied = true
+        let s = suggestion
+        ModalCard(title: Wording.agentTitle(request), width: 470, close: deny) {
+            HStack(spacing: 12) {
+                if let p = AgentProgram.allCases.first(where: { $0.name == request.client }) { Tile(p.short, 40) } else { Tile(.robot, 40) }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(Wording.agentQuestion(request)).font(.system(size: 14, weight: .semibold))
+                    if !request.directory.isEmpty { Text("From " + Wording.folder(request.directory)).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
                 }
-                .buttonStyle(.pill())
+                .fixedSize(horizontal: false, vertical: true)
             }
-            SetRow("Cursor or VS Code", "Add an MCP server with the command tunnels and the argument mcp.", last: true) { EmptyView() }
+            FactWell([("On this Mac", "localhost:\(s.localPort)"),
+                      ("Server", SafeText.line(s.host) + (s.sshPort == 22 ? "" : ":\(s.sshPort)")),
+                      s.target == "localhost" ? nil : ("Goes to", SafeText.line(s.target) + ":\(s.port)"),
+                      ("Login", s.user.isEmpty ? "You choose it next" : SafeText.line(s.user)), ("Key", "You choose it next")].compactMap { $0 })
+            if !s.reason.isEmpty {
+                (Text("Its reason: ").fontWeight(.semibold).foregroundColor(Tint.text) + Text(Wording.agentReason(s)))
+                    .font(.system(size: 13)).lineSpacing(3).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            }
+            VStack(spacing: 8) {
+                Button("Review and add…", action: review).buttonStyle(.pill(.primary, 36, wide: true))
+                Button("Don’t add", action: deny).buttonStyle(.pill(.soft, 36, wide: true))
+            }
+            Text("With no answer in 2 min, nothing is added.").font(.system(size: 12)).foregroundStyle(Tint.dim).frame(maxWidth: .infinity)
+        }
+        .background(OwnTitle(bar: $bar))
+        // SwiftUI draws the bar again after the window is set up.
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .padding(.top, -bar)
+    }
+}
+
+/// The card has a title and a close button of its own, so the window shows none.
+private struct OwnTitle: NSViewRepresentable {
+    @Binding var bar: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let v = Look()
+        v.found = { bar = $0 }
+        return v
+    }
+    func updateNSView(_ v: NSView, context: Context) {}
+
+    final class Look: NSView {
+        private weak var changed: NSWindow?
+        private var title: NSKeyValueObservation?
+        var found: (CGFloat) -> Void = { _ in }
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Only the agents' window: in Settings the card is a sheet.
+            guard let window, window.sheetParent == nil, window.identifier?.rawValue.contains("agent-approval") == true else {
+                title = nil
+                return changed.map { set($0, false) } ?? ()
+            }
+            changed = window
+            set(window, true)
+            // SwiftUI shows the title again each time it draws the bar.
+            title = window.observe(\.titleVisibility) { w, _ in
+                if w.titleVisibility != .hidden { w.titleVisibility = .hidden }
+            }
+            let bar = window.frame.height - window.contentLayoutRect.height
+            // Not while SwiftUI is still laying the view out.
+            DispatchQueue.main.async { [weak self] in self?.found(bar) }
+        }
+        /// The window is used again for other questions, which have no title.
+        private func set(_ w: NSWindow, _ own: Bool) {
+            if own { w.styleMask.insert(.fullSizeContentView) } else { w.styleMask.remove(.fullSizeContentView) }
+            w.titlebarAppearsTransparent = own
+            w.titleVisibility = own ? .hidden : .visible
+            w.isMovableByWindowBackground = own
+            for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = own }
+        }
+    }
+}
+
+/// Settings, AI, "Agents that use Tunnels": the agents found here, what they
+/// may do, and what they did.
+struct AgentSettings: View {
+    @EnvironmentObject private var model: AppModel
+    @State private var found: [(program: AgentProgram, connected: Bool)] = []
+    @State private var busy: AgentProgram?
+    @State private var problem: String?
+    @State private var log = AgentGate.Log()
+    @State private var allowed: [String: [String]] = [:]
+    @State private var example: AgentGate.Request?
+    @State private var allowances = false
+    private let tick = Timer.publish(every: 2, on: .main, in: .common).autoconnect()
+
+    var body: some View {
+        Text(Wording.AI.agentsIntro).font(.system(size: 13.5)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+        if let problem { InfoNote(.warning, problem, amber: true) }
+        SetGroup("Agents on this Mac") {
+            ForEach(found, id: \.program) { p, on in
+                TileRow(Tile(p.short), p.name, on ? Wording.agentSeen(log.seen[p.name], now: model.now) : "Found on this Mac.") {
+                    Button(on ? "Remove" : "Connect…") { change(p, !on) }.buttonStyle(.pill(on ? .soft : .primary)).disabled(busy != nil)
+                }
+            }
+            TileRow(Tile(.robot), "Cursor, VS Code, Antigravity or another", "Copy the settings to add yourself.", last: true) {
+                Button { model.copy(AgentProgram.settings(tunnels: CommandLineTool.helperPath), toast: "Copied. Paste it where the agent keeps its MCP servers.") } label: { Tag("Copy", .copy) }.buttonStyle(.pill())
+            }
         }
         SetGroup("What agents may do") {
-            SetRow("A window asks each time", "Allow once, Always allow in this project, or Deny. Sharing a port to the internet always asks.", last: true) {
-                Button("Show an example") {
-                    example = AgentGate.Request(client: "Claude Code", action: .start("Staging DB"),
-                                                directory: NSHomeDirectory() + "/code/acme-web")
+            SetRow("See tunnels and explain a problem", "Names, states and routes. Never a key.") { quiet("Doesn’t ask") }
+            SetRow("Start a tunnel", Wording.agentsAllowed(allowed)) { Button("Asks you") { allowances = true }.buttonStyle(.pill()) }
+            SetRow("Suggest a new tunnel", "You get the filled-in form and choose the key.") {
+                Button("Asks you") {
+                    example = AgentGate.Request(client: "Claude Code", action: .suggest(.init(name: "Search", host: "search-1.example.com", user: "ops", port: 9200, reason: "The tests need the search index.")),
+                                                directory: NSHomeDirectory() + "/code/acme")
                 }
                 .buttonStyle(.pill())
             }
+            SetRow("Share a port to the internet", last: true) { quiet("Asks every time") }
         }
-        .sheet(item: $example) { r in
-            VStack(spacing: 0) {
-                Text("Example: nothing starts").font(.caption).foregroundStyle(.secondary).padding(.top, 10)
-                AgentQuestionCard(request: r, detail: "From a terminal in ~/code/acme-web. It will reach localhost:5433. It never sees your key.") { _ in example = nil }
+        if !log.entries.isEmpty {
+            SetGroup("Lately") {
+                let some = Array(log.entries.prefix(5))
+                ForEach(some) { e in
+                    let w = Wording.agentDid(e)
+                    SetRow(w.title, w.detail, last: e.id == some.last?.id) {
+                        quiet(Calendar.current.isDateInToday(e.date) ? Wording.AI.time(e.date) : e.date.formatted(date: .abbreviated, time: .omitted))
+                    }
+                }
             }
-            .frame(width: 420)
+        }
+        Color.clear.frame(height: 0)
+            .onAppear(perform: look)
+            .onReceive(tick) { _ in read() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in look() }
+            .sheet(item: $example) { r in
+                VStack(spacing: 0) {
+                    Text("Example: nothing starts").font(.system(size: 12)).foregroundStyle(Tint.dim).padding(.top, 10)
+                    if case .suggest(let s) = r.action {
+                        SuggestionCard(request: r, suggestion: s, review: { example = nil }, deny: { example = nil })
+                    } else {
+                        AgentQuestionCard(request: r, detail: "From a terminal in ~/code/acme. It will reach localhost:5433. It never sees your key.") { _ in example = nil }.frame(width: 420)
+                    }
+                }
+                .background(Tint.window)
+            }
+            .sheet(isPresented: $allowances) { allowanceSheet }
+    }
+
+    /// What no longer asks, to take back.
+    private var allowanceSheet: some View {
+        ModalCard(title: "Start a tunnel", width: 470, close: { allowances = false }) {
+            Text("A window asks you each time: allow once, always allow in this project, or deny.").font(.system(size: 13)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            let list = allowed.filter { !$0.value.isEmpty }.sorted { $0.key < $1.key }
+            if !list.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(list, id: \.key) { d, names in
+                        SetRow(Wording.folder(d), "Always allowed: " + SafeText.line(names.joined(separator: ", ")), last: d == list.last?.key) {
+                            Button("Take back") { model.manager.agents.forgetAllowances(in: d); read() }.buttonStyle(.pill())
+                        }
+                    }
+                }
+                .whiteCard()
+            }
+        } foot: {
+            LinkButton("Show an example") {
+                allowances = false
+                example = AgentGate.Request(client: "Claude Code", action: .start("Staging DB"), directory: NSHomeDirectory() + "/code/acme")
+            }
+            Spacer()
+            Button("Done") { allowances = false }.buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction)
+        }
+    }
+
+    private func quiet(_ s: String) -> some View { Text(s).font(.system(size: 13)).foregroundStyle(Tint.dim) }
+
+    private func read() {
+        let s = model.manager.agents.state
+        if let l = s.log, l != log { log = l }
+        if s.allowed != allowed { allowed = s.allowed }
+    }
+
+    private func look() {
+        read()
+        Task {
+            let now = await Task.detached { AgentProgram.allCases.filter { $0.find() != nil }.map { (program: $0, connected: $0.isConnected()) } }.value
+            found = now
+        }
+    }
+
+    /// The agent's own command changes the agent's own list.
+    private func change(_ p: AgentProgram, _ on: Bool) {
+        busy = p
+        problem = nil
+        let tunnels = CommandLineTool.helperPath
+        Task {
+            problem = await Task.detached { on ? p.connect(tunnels: tunnels) : p.disconnect() }.value
+            busy = nil
+            look()
         }
     }
 }

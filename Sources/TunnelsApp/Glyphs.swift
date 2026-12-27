@@ -8,7 +8,7 @@ enum Glyph: String {
     case tunnel, terminal, share, files, host, laptop, key, snippets, shield, gear, sliders, plus, search, funnel, check, retry, pause, warning, open, copy,
          split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, log, edit, enter, play, more,
          lock, clock, offline, bolt, qr, trash, download, grip,
-         file, upload, newFolder, up, here
+         file, upload, newFolder, up, here, robot
 
     private var shapes: String {
         switch self {
@@ -61,6 +61,7 @@ enum Glyph: String {
         case .newFolder: return #"<path d="M21 11V9a2 2 0 0 0-2-2h-8L9 5H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h7M18 14v6M15 17h6"/>"#
         case .up: return #"<path d="M12 19V5M6 11l6-6 6 6"/>"#
         case .here: return #"<path d="M4 5v9a2 2 0 0 0 2 2h13M15 12l4 4-4 4"/>"#
+        case .robot: return #"<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v.01M15 13v.01M2 13v2M22 13v2"/>"#
         case .grip: return #"<path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/>"#
         case .download: return #"<path d="M12 4v11"/><path d="m7.500 11 4.500 4.500 4.500-4.500"/><path d="M5 20h14"/>"#
         }

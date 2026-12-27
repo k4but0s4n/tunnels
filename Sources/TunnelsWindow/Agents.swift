@@ -32,17 +32,51 @@ final class Agents {
 
     private func show(_ r: AgentGate.Request) {
         shown = r.id
-        dialog = askAgent(r, tunnel: tunnel(r), more: state.waiting.count - 1) { [self] a in
+        if case .suggest(let g) = r.action {
+            dialog = askSuggestion(r, g) { [self] yes in
+                later.insert(r.id)
+                (dialog, shown) = (nil, nil)
+                Service.shared.ask(ControlRequest(command: "agent-answer", name: r.id, answer: (yes ? AgentGate.Answer.once : .deny).rawValue)) { a in
+                    guard yes, a?.ok == true else { return MainWindow.shared.toast(a?.message ?? Service.notRunning) }
+                    // The person chooses the key, and saves it or not.
+                    var t = g.tunnel
+                    t.paused = false
+                    Editor(t, isNew: true).open()
+                }
+            }
+        } else { dialog = askAgent(r, tunnel: tunnel(r), more: state.waiting.count - 1) { [self] a in
             later.insert(r.id)
             (dialog, shown) = (nil, nil)
             Service.shared.ask(ControlRequest(command: "agent-answer", name: r.id, answer: a.rawValue)) { MainWindow.shared.toast($0?.message ?? Service.notRunning) }
-        }
+        } }
         dialog?.closing { [self] in
             later.insert(r.id)
             (dialog, shown) = (nil, nil)
             onMain { MainWindow.shared.refresh() }
         }
     }
+
+    /// What Settings shows, in a string.
+    var signature: String { "\(state.allowed.sorted { $0.key < $1.key }) \(String(describing: state.log)) \(found.map { "\($0) \($1)" }) \(busy) \(problem ?? "")" }
+    /// The agents installed here, and whether each has Tunnels in its list.
+    private(set) var found: [(AgentProgram, Bool)] = []
+    private(set) var busy = false
+    private(set) var problem: String?
+    private var lookedAt = Date.distantPast
+
+    func find(now: Bool = false) {
+        guard now || Date().timeIntervalSince(lookedAt) > 3 else { return }
+        lookedAt = Date()
+        background({ AgentProgram.allCases.filter { $0.find() != nil }.map { ($0, $0.isConnected()) } }) { [self] f in found = f; MainWindow.shared.refresh() }
+    }
+
+    /// The agent's own command changes the agent's own list.
+    func change(_ p: AgentProgram, _ on: Bool) {
+        (busy, problem) = (true, nil)
+        MainWindow.shared.refresh()
+        background({ on ? p.connect(tunnels: Self.tunnels) : p.disconnect() }) { [self] e in (busy, problem) = (false, e); find(now: true) }
+    }
+    static var tunnels: String { Spawn.which("tunnels") ?? "tunnels" }
 
     private func tunnel(_ r: AgentGate.Request) -> Tunnel? {
         guard case .start(let n) = r.action else { return nil }
@@ -81,27 +115,80 @@ private func askAgent(_ r: AgentGate.Request, tunnel: Tunnel?, more: Int = 0, ex
     return d
 }
 
-// MARK: Settings, AI agents
+/// An agent suggests a tunnel: what it is, in the agent's words, and the form
+/// to check it in.
+@discardableResult
+private func askSuggestion(_ r: AgentGate.Request, _ g: AgentGate.Suggestion, example: Bool = false, _ answer: @escaping (_ yes: Bool) -> Void) -> Dialog {
+    let d = Dialog(Wording.agentTitle(r), width: 470)
+    let short = AgentProgram.allCases.first { $0.name == r.client }?.short
+    let rows = [fact("This computer", "localhost:\(g.localPort)"), fact("Server", SafeText.line(g.host) + (g.sshPort == 22 ? "" : ":\(g.sshPort)")),
+                g.target == "localhost" ? nil : fact("Goes to", SafeText.line(g.target) + ":\(g.port)"),
+                fact("Login", g.user.isEmpty ? "You choose it next" : SafeText.line(g.user)), fact("Key", "You choose it next")]
+    let answers = [button("Review and add…", nil, .primary) { d.quiet(); answer(true) }, button("Don’t add") { d.quiet(); answer(false) }]
+    let left = para(example ? "This is an example. Nothing is added, whatever you press." : "With no answer in 2 min, nothing is added.", "dim s")
+    tg_label_center(left)
+    d.add(hbox(12, middle(short.map { tile(nil, $0, 40) } ?? tile(.agent, "", 40)),
+               middle(wide(vbox(2, para(Wording.agentQuestion(r), "sb"), r.directory.isEmpty ? nil : text("From " + Wording.folder(r.directory), "dim s"))))),
+          css("well", vbox(5, list: rows)), g.reason.isEmpty ? nil : para("Its reason: " + Wording.agentReason(g), "dim", selectable: true), vbox(8, list: answers), left)
+    // A click that was on its way to something else isn't an answer.
+    answers.forEach { enabled($0, false) }
+    d.open(focus: d.body)
+    after(0.7) { if d.showing { answers.forEach { enabled($0, true) } } }
+    return d
+}
+
+// MARK: Settings, AI, "Agents that use Tunnels"
 
 func agentSettings() -> [W?] {
-    let add = "claude mcp add tunnels -- tunnels mcp"
-    let allowed = Agents.shared.state.allowed.filter { !$0.value.isEmpty }.sorted { $0.key < $1.key }
-    func can(_ what: String, _ sub: String, _ asks: String) -> W { line(what, sub, text(asks, "dim s")) }
-    return [heading("Connect an agent"),
-            card([css("row", hbox(12, middle(wide(vbox(2, text("Claude Code", "sb"), para(add, "mono s", selectable: true)))), named(button("Copy", .copy) { copy(add, toast: "Copied. Run it once in a terminal.") }, "Copy the command for Claude Code"))),
-                  line("Cursor and VS Code", "Add an MCP server that runs the command tunnels with the argument mcp", named(button("Copy", .copy) { copy("tunnels mcp", toast: "Copied tunnels mcp") }, "Copy the command for Cursor and VS Code"))]),
-            allowed.isEmpty ? nil : heading("Always allowed"),
-            allowed.isEmpty ? nil : card(allowed.map { d, names in
-                line(SafeText.line(tilde(d)), "May start " + SafeText.line(names.joined(separator: ", ")), named(button("Take back") {
-                    Service.shared.ask(ControlRequest(command: "agent-forget", directory: d)) { MainWindow.shared.toast($0?.message ?? Service.notRunning) }
-                }, "Take back what agents may do in \(tilde(d))"))
-            }),
-            heading("What an agent can do"),
-            card([can("See names, states and routes", "", "Doesn't ask"), can("Pause a tunnel", "", "Doesn't ask"), can("Start a tunnel", "", "Asks you"),
-                  can("Share a port", "For 1 hour, through the free relay", "Asks every time")]),
-            para("These are the tools Tunnels gives it. An agent that you also let run commands is held back only by its own permission questions.", "dim s"),
-            start(button("Show an example") {
-                let t = Tunnel(name: "Postgres staging", host: "db-staging", user: "deploy", keyPath: "", forwards: [.local(5432, 5432)])
-                askAgent(AgentGate.Request(client: "Claude Code", action: .start(t.name), directory: NSHomeDirectory() + "/code/acme-web"), tunnel: t, example: true) { _ in }
-            })]
+    let me = Agents.shared, state = me.state, log = state.log ?? AgentGate.Log()
+    me.find()
+    func quiet(_ s: String) -> W { let t = text(s, "dim"); gtk_widget_set_hexpand(t, 0); tg_label_ellipsis_off(t); return middle(t) }
+    func asks(_ what: String, _ f: @escaping () -> Void) -> W { named(button("Asks you") { f() }, "Asks you: \(what)") }
+    let programs = me.found.map { p, on -> W in
+        let b = named(button(on ? "Remove" : "Connect…", nil, on ? .soft : .primary) { me.change(p, !on) }, (on ? "Remove Tunnels from " : "Connect ") + p.name)
+        enabled(b, !me.busy)
+        return line(p.name, on ? Wording.agentSeen(log.seen[p.name]) : "Found on this computer.", left: middle(tile(nil, p.short)), b)
+    }
+    let lately = log.entries.prefix(5).map { e -> W in
+        let w = Wording.agentDid(e)
+        let f = DateFormatter()
+        f.dateStyle = .medium
+        return line(w.title, w.detail, quiet(Calendar.current.isDateInToday(e.date) ? Wording.AI.time(e.date) : f.string(from: e.date)))
+    }
+    return [para(Wording.AI.agentsIntro), me.problem.map { note($0, .warn) },
+            heading("Agents on this computer"),
+            card(programs + [line("Cursor, VS Code, Antigravity or another", "Copy the settings to add yourself.", left: middle(tile(.agent)), button("Copy", .copy) {
+                copy(AgentProgram.settings(tunnels: Agents.tunnels), toast: "Copied. Paste it where the agent keeps its MCP servers.")
+            })]),
+            heading("What agents may do"),
+            card([line("See tunnels and explain a problem", "Names, states and routes. Never a key.", quiet("Doesn’t ask")),
+                  line("Start a tunnel", Wording.agentsAllowed(state.allowed), asks("Start a tunnel") { showAllowed() }),
+                  line("Suggest a new tunnel", "You get the filled-in form and choose the key.", asks("Suggest a new tunnel") {
+                      let g = AgentGate.Suggestion(name: "Search", host: "search-1.example.com", user: "ops", port: 9200, reason: "The tests need the search index.")
+                      askSuggestion(AgentGate.Request(client: "Claude Code", action: .suggest(g), directory: NSHomeDirectory() + "/code/acme"), g, example: true) { _ in }
+                  }),
+                  line("Share a port to the internet", "", quiet("Asks every time"))]),
+            lately.isEmpty ? nil : heading("Lately"), lately.isEmpty ? nil : card(Array(lately))]
+}
+
+/// What no longer asks, to take back.
+private func showAllowed() {
+    let d = Dialog("Start a tunnel", width: 470)
+    let rows = Agents.shared.state.allowed.filter { !$0.value.isEmpty }.sorted { $0.key < $1.key }.map { f, names -> W in
+        var r: W!
+        r = line(Wording.folder(f), "Always allowed: " + SafeText.line(names.joined(separator: ", ")), named(button("Take back") {
+            Service.shared.ask(ControlRequest(command: "agent-forget", directory: f)) { a in
+                if a?.ok == true { visible(r, false) }
+                MainWindow.shared.toast(a?.message ?? Service.notRunning)
+            }
+        }, "Take back what agents may do in \(Wording.folder(f))"))
+        return r
+    }
+    d.add(para("A window asks you each time: allow once, always allow in this project, or deny.", "dim"), rows.isEmpty ? nil : card(rows))
+    d.foot(button("Show an example", nil, .link) {
+        d.quiet()
+        let t = Tunnel(name: "Staging DB", host: "db-staging", user: "deploy", keyPath: "", forwards: [.local(5432, 5432)])
+        askAgent(AgentGate.Request(client: "Claude Code", action: .start(t.name), directory: NSHomeDirectory() + "/code/acme"), tunnel: t, example: true) { _ in }
+    }, button("Done", nil, .primary) { d.close() })
+    d.open()
 }

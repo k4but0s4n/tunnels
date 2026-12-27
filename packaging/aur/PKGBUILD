@@ -15,7 +15,7 @@ url="https://github.com/k4but0s4n/tunnels"
 license=('MIT')
 depends=('openssh' 'gcc-libs' 'glibc')
 optdepends=('libnotify: desktop notifications outside Omarchy'
-            'curl: checks that a forwarded web service answers')
+            'curl: checks that a forwarded web service answers, and reaches an AI you connect')
 provides=("tunnels=$pkgver")
 conflicts=('tunnels')
 source_x86_64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-x86_64.tar.gz")

@@ -83,7 +83,7 @@ struct SettingsContent: View {
         case .shortcuts: ShortcutsPage()
         case .openWith: OpenWithSettings()
         case .keys: KeysSettings()
-        case .agents: AgentSettings()
+        case .agents: AIPage()
         case .advanced: AdvancedPage()
         case .about: AboutPage()
         }
@@ -116,6 +116,7 @@ struct SetRow<Control: View>: View {
     var warning: String?
     var last = false
     @ViewBuilder let control: Control
+    @Environment(\.aiScreen) private var ai
 
     init(_ title: String, _ text: String = "", warning: String? = nil, last: Bool = false, @ViewBuilder control: () -> Control) {
         self.title = title
@@ -127,21 +128,21 @@ struct SetRow<Control: View>: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack(spacing: 16) {
+            HStack(spacing: ai ? 14 : 16) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.system(size: 13.5, weight: .medium))
                     if let warning {
                         Text(warning).font(.system(size: 12.5)).foregroundStyle(Tint.amber)
                     } else if !text.isEmpty {
-                        Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                        Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.vertical, ai ? 1.5 : 0)
                     }
                 }
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 control
             }
-            .padding(.horizontal, 16).padding(.vertical, 12)
-            .frame(minHeight: 52)
+            .padding(.horizontal, ai ? 14 : 16).padding(.vertical, 12)
+            .frame(minHeight: ai ? nil : 52)
             if !last { Rule() }
         }
     }

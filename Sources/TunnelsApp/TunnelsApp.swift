@@ -9,6 +9,8 @@ struct EditorTarget: Codable, Hashable {
     var template: TunnelTemplate?
     /// Open the "Paste your ssh command" sheet at once.
     var pasteCommand: Bool?
+    /// A tunnel an AI agent suggested, to check and to choose the key for.
+    var suggested: AgentGate.Suggestion?
 }
 
 /// Identifies a "trust this server" window.

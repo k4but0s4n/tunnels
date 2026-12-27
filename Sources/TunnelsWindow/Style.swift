@@ -133,6 +133,7 @@ final class Style {
         .head { min-height: 24px; }
         .panel { background-color: \(p.side); border-radius: 14px; padding: 16px; }
         .card { background-color: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
+        .card.ask { border-color: \(p.acc); padding: 12px 12px 12px 14px; }
         .row { padding: 10px 14px; }
         .row.tight { padding: 7px 12px; }
         .sel { background-color: \(p.sel); }
@@ -186,6 +187,11 @@ final class Style {
         dropdown popover > contents, popover.sheet > contents { background: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
         button.mi { padding: 7px 14px; font-size: 10.125pt; font-weight: 500; min-width: 200px; } button.mi:hover, button.mi:focus { background: \(p.sel); } button.mi.red { color: \(p.bad); }
         .menu .rule { margin: 4px 0; }
+        .tile { background: \(p.sel); color: \(p.acc); border-radius: 10px; } .tile.ink { background: \(p.ink); color: \(p.bg); }
+        .codebox { background: \(p.card); border: 1px solid \(p.line); border-radius: 8px; padding: 8px 10px; }
+        .num { background: \(p.sel); color: \(p.acc); border-radius: 99px; }
+        .me { background: \(p.sel); border-radius: 12px 12px 4px 12px; padding: 9px 12px; margin-left: 46px; }
+        .askbox { background: \(p.card); border: 1px solid \(p.line); border-radius: 12px; padding: 6px; } .askbox entry.field { background: transparent; border: none; outline: none; min-height: 28px; padding: 0 6px; }
         .toast { background: \(p.ink); color: \(p.bg); border-radius: 99px; padding: 9px 16px; font-size: 9.75pt; font-weight: 500; }
         .shade { background: rgba(0,0,0,0.35); }
         .finder { background: \(p.card); border: 1px solid \(p.line); border-radius: 14px; padding: 10px; box-shadow: 0 18px 60px rgba(0,0,0,0.35); }

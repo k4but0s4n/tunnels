@@ -8,7 +8,8 @@ import TunnelsCore
 ///
 /// Listing and pausing need nothing; starting a tunnel waits for the person
 /// to allow it (in the Mac app, or `tunnels agents` on Linux); sharing a
-/// port to the internet asks every time. Keys never leave this computer.
+/// port to the internet asks every time. A tunnel it suggests is only a filled-in
+/// form until the person chooses a key and saves it. Keys never leave this computer.
 enum MCPServer {
     static let tools: [[String: Any]] = [
         tool("list_tunnels", "List the SSH tunnels on this computer: name, state (up, paused, failed…), route and address.", [:], []),
@@ -18,6 +19,17 @@ enum MCPServer {
              ["name": ["type": "string", "description": "The tunnel's name."]], ["name"]),
         tool("share_port", "Give a port on this computer a public HTTPS address for 1 hour, through the free relay localhost.run. The person is always asked first. Returns the address.",
              ["port": ["type": "integer", "description": "The local port, such as 3000."]], ["port"]),
+        tool("explain_tunnel", "What Tunnels knows about a tunnel that has a problem: its state, route, service check and the last lines ssh wrote. Read it and explain the problem yourself. Doesn't ask the person, and never holds a key.",
+             ["name": ["type": "string", "description": "The tunnel's name, as list_tunnels shows it."]], ["name"]),
+        tool("suggest_tunnel", "Suggest a new tunnel to a service that a server can reach. The person gets a filled-in form, checks it and chooses the key: nothing is added or started otherwise. Waits up to 2 minutes for the answer. Only use a server the person or their project named.",
+             ["name": ["type": "string", "description": "A short name, such as Search."],
+              "server": ["type": "string", "description": "The SSH server's address."],
+              "user": ["type": "string", "description": "The user name to log in with, if known."],
+              "ssh_port": ["type": "integer", "description": "The SSH port. 22 when left out."],
+              "port": ["type": "integer", "description": "The service's port, such as 9200."],
+              "target": ["type": "string", "description": "Where the service is, seen from the server. localhost when left out."],
+              "local_port": ["type": "integer", "description": "The port on this computer. The same as port when left out."],
+              "reason": ["type": "string", "description": "Why you need it, in one sentence. The person reads it."]], ["name", "server", "port", "reason"]),
         tool("list_requests", "The HTTP requests that reached a share (webhook inspector), oldest first.",
              ["name": ["type": "string", "description": "The share's name."]], ["name"]),
     ]
@@ -28,14 +40,6 @@ enum MCPServer {
     }
 
     nonisolated(unsafe) static var clientName = "An AI agent"
-
-    /// "claude-code" → "Claude Code"
-    static func displayName(_ raw: String) -> String {
-        let known = ["claude-code": "Claude Code", "claude-ai": "Claude", "cursor": "Cursor", "cursor-vscode": "Cursor",
-                     "visual studio code": "VS Code", "vscode": "VS Code", "windsurf": "Windsurf", "zed": "Zed", "codex": "Codex"]
-        if let k = known[raw.lowercased()] { return k }
-        return raw.split(whereSeparator: { $0 == "-" || $0 == "_" }).map { $0.prefix(1).uppercased() + $0.dropFirst() }.joined(separator: " ")
-    }
 
     static func run() -> Never {
         while let line = readLine(strippingNewline: true) {
@@ -59,11 +63,11 @@ enum MCPServer {
         }
         switch method {
         case "initialize":
-            if let info = params["clientInfo"] as? [String: Any], let n = info["name"] as? String { clientName = displayName(n) }
+            if let info = params["clientInfo"] as? [String: Any], let n = info["name"] as? String { clientName = AgentProgram.displayName(n) }
             let version = params["protocolVersion"] as? String ?? "2025-06-18"
             return ok(["protocolVersion": version, "capabilities": ["tools": [:]],
                        "serverInfo": ["name": "tunnels", "version": TunnelsVersion.string],
-                       "instructions": "Tunnels manages SSH tunnels on the person's computer. Use list_tunnels first. Starting a tunnel or sharing a port asks the person; tell them to look for the Tunnels prompt."])
+                       "instructions": "Tunnels manages SSH tunnels on the person's computer. Use list_tunnels first. Starting a tunnel, sharing a port or suggesting a new tunnel asks the person; tell them to look for the Tunnels prompt."])
         case "ping":
             return ok([:])
         case "tools/list":
@@ -84,7 +88,22 @@ enum MCPServer {
             return ("Tunnels isn't running on this computer, so nothing can be done. The person can start it.", true)
         }
         let cwd = FileManager.default.currentDirectoryPath
+        func number(_ k: String) -> Int? { (args[k] as? Int) ?? (args[k] as? String).flatMap(Int.init) }
+        _ = ask(ControlRequest(command: "agent-saw", client: clientName, directory: cwd))
         switch tool {
+        case "explain_tunnel":
+            guard let n = args["name"] as? String else { return ("Say which tunnel: name.", true) }
+            let r = ask(ControlRequest(command: "get", name: n))
+            guard let d = r?.details else { return (r?.message ?? "Couldn't read that tunnel.", true) }
+            // It sees names in list_tunnels too, so they stay as they are.
+            let report = AIReport(AIReport.Facts(d), tunnels: [d.tunnel], replaceNames: false, environment: .current(appVersion: TunnelsVersion.string))
+            return (Wording.AI.reportIsData + "\n\n" + report.text, false)
+        case "suggest_tunnel":
+            guard let n = args["name"] as? String, let host = args["server"] as? String, let port = number("port") else { return ("Say its name, server and port.", true) }
+            var r = ControlRequest(command: "agent-ask", client: clientName, directory: cwd)
+            r.suggestion = AgentGate.Suggestion(name: n, host: host, user: args["user"] as? String ?? "", sshPort: number("ssh_port") ?? 22, target: args["target"] as? String ?? "localhost",
+                                                port: port, localPort: number("local_port"), reason: String((args["reason"] as? String ?? "").prefix(300)))
+            return askAndWait(r)
         case "list_tunnels":
             guard let list = ask(ControlRequest(command: "status"))?.tunnels else { return ("Couldn't read the tunnels.", true) }
             if list.isEmpty { return ("No tunnels yet.", false) }
@@ -104,7 +123,7 @@ enum MCPServer {
             guard let n = args["name"] as? String else { return ("Say which tunnel: name.", true) }
             return askAndWait(ControlRequest(command: "agent-ask", name: n, client: clientName, directory: cwd))
         case "share_port":
-            guard let p = (args["port"] as? Int) ?? (args["port"] as? String).flatMap(Int.init) else { return ("Say which port: port.", true) }
+            guard let p = number("port") else { return ("Say which port: port.", true) }
             let (text, err) = askAndWait(ControlRequest(command: "agent-ask", port: p, client: clientName, directory: cwd))
             if err { return (text, err) }
             // Wait for the relay's address.

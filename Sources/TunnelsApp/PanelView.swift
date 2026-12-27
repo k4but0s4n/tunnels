@@ -11,6 +11,7 @@ struct PanelView: View {
     @State private var opened: UUID?
 
     private var needsYou: [Tunnel] { model.tunnels.filter { model.state($0.id).isFailed } }
+    private var noAnswer: [Tunnel] { model.tunnels.filter { model.serviceDown($0.id) } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -25,6 +26,7 @@ struct PanelView: View {
                     UpdateLine()
                     if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
                     ForEach(needsYou) { StoppedBox(tunnel: $0) }
+                    ForEach(noAnswer) { NoAnswerBox(tunnel: $0) }
                     if let t = model.justRemoved {
                         NoteBar(text: "Removed \(t.name)") {
                             Button("Undo") { model.restore(t.id, asItWas: true) }.buttonStyle(.pill(.primary, 28)).keyboardShortcut("z")
@@ -73,7 +75,7 @@ struct PanelView: View {
 
     @ViewBuilder private var groups: some View {
         // One that stopped is already at the top, with what to do.
-        let stopped = Set(needsYou.map(\.id))
+        let stopped = Set((needsYou + noAnswer).map(\.id))
         ForEach(model.projects) { p in
             MenuGroup(title: p.name, folds: "project " + p.directory, tunnels: p.tunnels, hidden: stopped, opened: $opened)
         }
@@ -200,6 +202,33 @@ private struct StoppedBox: View {
             .background(Tint.redBack, in: RoundedRectangle(cornerRadius: 15, style: .continuous))
             .contextMenu { TunnelActions(tunnel: tunnel) }
         }
+    }
+}
+
+/// A tunnel that is up with nothing answering behind it.
+private struct NoAnswerBox: View {
+    @EnvironmentObject private var model: AppModel
+    let tunnel: Tunnel
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 10) {
+                Badge(status: .noAnswer, size: 26, back: .clear)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(tunnel.name).font(.system(size: 13.5, weight: .semibold))
+                    Text(Wording.upNoAnswer).font(.system(size: 12, weight: .medium)).foregroundStyle(Tint.amber)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                RunSwitch(tunnel: tunnel)
+            }
+            .padding(.horizontal, 4).padding(.vertical, 6)
+            ExplainButtons(tunnel: tunnel, plainLog: true)
+        }
+        .padding(EdgeInsets(top: 8, leading: 10, bottom: 11, trailing: 10))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .contextMenu { TunnelActions(tunnel: tunnel) }
     }
 }
 

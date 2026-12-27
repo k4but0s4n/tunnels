@@ -1,0 +1,230 @@
+import Foundation
+
+/// An explanation, after Tunnels checked it. An AI writes words and picks from
+/// a fixed list of buttons. Whatever a server put in the log, or the AI made of
+/// it, nothing else can come out of here.
+public struct AIAnswer: Codable, Equatable, Sendable {
+    /// Every button an explanation can have. Each only opens something, or does
+    /// what the same button elsewhere does. None is pressed by itself.
+    public enum Action: String, Codable, CaseIterable, Sendable {
+        case ports, log, edit, key, identity, reconnect, test, command
+    }
+
+    public struct Step: Codable, Equatable, Sendable, Identifiable {
+        public var id: Int
+        public var text: String
+        public var action: Action?
+        /// For `.command`: what to type on the server.
+        public var command: String?
+        public var risk: AICommand.Risk?
+        public init(id: Int, text: String, action: Action? = nil, command: String? = nil, risk: AICommand.Risk? = nil) {
+            self.id = id
+            self.text = text
+            self.action = action
+            self.command = command
+            self.risk = risk
+        }
+    }
+
+    public var title: String
+    public var cause: String
+    /// The line that shows it, taken from the log and not from the AI.
+    public var evidence: String?
+    /// "14 times in the log since 9:58 AM"
+    public var evidenceNote: String?
+    public var evidenceCount: Int?
+    public var steps: [Step]
+
+    static let schema: [String: Any] = [
+        "type": "object", "additionalProperties": false, "required": ["title", "cause", "evidence", "steps"],
+        "properties": [
+            "title": ["type": "string"], "cause": ["type": "string"], "evidence": ["type": "string"],
+            "steps": ["type": "array", "items": [
+                "type": "object", "additionalProperties": false, "required": ["text", "button", "command"],
+                "properties": ["text": ["type": "string"], "button": ["type": "string", "enum": Action.allCases.map(\.rawValue) + ["none"]], "command": ["type": "string"]]]],
+        ],
+    ]
+
+    /// Reads what an AI wrote. `facts` decides which buttons make sense now.
+    public static func read(_ raw: String, report: AIReport, followUp: Bool = false, time: (Date) -> String = Wording.AI.time) throws -> AIAnswer {
+        // Some put a fence or a sentence around it.
+        guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"), a < b,
+              let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { throw AIProblem.unclear }
+        func words(_ v: Any?, _ limit: Int) -> String {
+            let one = (v as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            return SafeText.line(report.mask.restore(one), limit: limit)
+        }
+        let cause = words(o["cause"], 900)
+        guard !cause.isEmpty else { throw AIProblem.unclear }
+        var out = AIAnswer(title: words(o["title"], 90), cause: cause, steps: [])
+        if out.title.isEmpty { out.title = followUp ? "" : Wording.AI.need(report.facts) }
+        if !followUp, let e = evidence(o["evidence"] as? String ?? "", report, time) { (out.evidence, out.evidenceNote, out.evidenceCount) = e }
+        let can = possible(report.facts)
+        // The prompt is on the server already, so ssh is never the way there.
+        // Restarting it can lock the person out, and when nothing listens on
+        // the port it works: looking at it leads nowhere.
+        func helps(_ c: AICommand) -> Bool {
+            if c.text.range(of: #"^(sudo\s+)?(ssh|autossh)\s"#, options: .regularExpression) != nil { return false }
+            return (c.risk == .looks && !report.facts.isPortClosed) || c.text.range(of: #"\bsshd?\b"#, options: .regularExpression) == nil
+        }
+        for s in (o["steps"] as? [[String: Any]] ?? []).prefix(5) {
+            let text = words(s["text"], 300)
+            guard !text.isEmpty else { continue }
+            var step = Step(id: out.steps.count + 1, text: text)
+            if let x = (s["button"] as? String).flatMap(Action.init(rawValue:)), can.contains(x) {
+                if x != .command { step.action = x } else if let c = AICommand(report.mask.restore(s["command"] as? String ?? "")), helps(c) {
+                    (step.action, step.command, step.risk) = (.command, c.text, c.risk)
+                }
+            } else if let c = AICommand(report.mask.restore(s["command"] as? String ?? "")), s["button"] as? String == "none", can.contains(.command), helps(c) {
+                (step.action, step.command, step.risk) = (.command, c.text, c.risk)
+            }
+            out.steps.append(step)
+        }
+        // An identity can be an attack: what to do then is never an AI's words.
+        if report.facts.isIdentity, !followUp { out.steps = Wording.AI.identitySteps(report.facts.tunnel, can: can) }
+        return out
+    }
+
+    /// The buttons that do something for this tunnel, in its state.
+    public static func possible(_ f: AIReport.Facts) -> Set<Action> {
+        var all: Set<Action> = [.log, .edit]
+        if f.isIdentity { return f.tunnel.jump == nil ? all.union([.identity]) : all }
+        var loggedIn = f.state.isUp
+        if !f.state.isUp {
+            all.formUnion([.reconnect, .test])
+            switch f.reason {
+            // The key was never tried.
+            case .unreachable, .closedBeforeLogin, .localPortInUse: break
+            // The login worked.
+            case .remotePortBusy: loggedIn = true; all.remove(.test)
+            case .dropped: loggedIn = true
+            default: all.insert(.key)
+            }
+            if f.state == .failed(message: Wording.refusedStop) { all.insert(.key) }
+        }
+        if f.tunnel.shareRelay == nil {
+            // Open ports say nothing about a forward that ssh itself refuses.
+            if f.state.isUp, !(f.isServiceDown && f.log.last { $0.contains("open failed") }?.contains("administratively prohibited") == true) { all.insert(.ports) }
+            // A command needs a login that works.
+            if loggedIn { all.insert(.command) }
+        }
+        return all
+    }
+
+    /// The log line an AI pointed at. One that isn't in the log is left out.
+    static func evidence(_ said: String, _ r: AIReport, _ time: (Date) -> String) -> (String, String, Int)? {
+        let want = AIReport.split(said.trimmingCharacters(in: .whitespacesAndNewlines)).text.trimmingCharacters(in: .whitespaces)
+        guard want.count >= 8 else { return nil }
+        var mask = r.mask
+        var hits: [(time: String, text: String)] = []
+        for l in r.facts.log {
+            let p = AIReport.split(l)
+            if mask.hide(p.text).contains(want) || p.text.contains(want) { hits.append(p) }
+        }
+        guard let first = hits.first else { return nil }
+        // A few words of it say little: then the whole line, once.
+        let line = SafeText.line(want.count * 2 < first.text.count ? first.text : r.mask.restore(want), limit: 300)
+        guard hits.count > 1 else { return (line, first.time.isEmpty ? "" : Wording.AI.once(at: clock(first.time, time)), 1) }
+        return (line, Wording.AI.times(hits.count, since: clock(first.time, time)), hits.count)
+    }
+
+    /// "09:58:04" as the person's clock shows it.
+    private static func clock(_ s: String, _ time: (Date) -> String) -> String {
+        let n = s.split(separator: ":").compactMap { Int($0) }
+        guard n.count == 3, let d = Calendar.current.date(bySettingHour: n[0], minute: n[1], second: n[2], of: Date()) else { return s }
+        return time(d)
+    }
+
+    /// For the next question: what it had answered, in its own shape.
+    func asSaid(_ mask: AIMask) -> String {
+        var m = mask
+        let o: [String: Any] = ["title": m.hide(title), "cause": m.hide(cause), "evidence": evidence.map { m.hide($0) } ?? "",
+                                "steps": steps.map { ["text": m.hide($0.text), "button": $0.action?.rawValue ?? "none", "command": $0.command.map { m.hide($0) } ?? ""] }]
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.sortedKeys, .withoutEscapingSlashes])).map { String(decoding: $0, as: UTF8.self) } ?? "{}"
+    }
+}
+
+/// A command an AI wrote for the server. Tunnels never runs it. What only
+/// looks, or what restarts a service, can be put at a prompt for the person
+/// to run; everything else, and everything unknown, can only be copied.
+public struct AICommand: Equatable, Sendable {
+    public enum Risk: String, Codable, Sendable {
+        case looks
+        case changes
+        /// Deletes, or Tunnels can't tell what it does.
+        case careful
+    }
+
+    public let text: String
+    public let risk: Risk
+
+    /// Nil when it isn't one plain line.
+    public init?(_ raw: String) {
+        let t = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, t.count <= 300, !SafeText.hasInvisible(t) else { return nil }
+        text = t
+        risk = Self.risk(t)
+    }
+
+    public var canBeTyped: Bool { risk != .careful }
+
+    private static let looks: Set<String> = ["ls", "cat", "head", "tail", "grep", "ss", "netstat", "lsof", "ps", "df", "du", "free", "uptime", "id", "whoami", "groups", "hostname",
+                                            "uname", "stat", "wc", "sort", "uniq", "cut", "pgrep", "dig", "host", "getent", "last", "date", "printenv", "file", "readlink", "nproc", "vmstat", "sshd"]
+    private static let systemctl: [String: Risk] = ["status": .looks, "is-active": .looks, "is-enabled": .looks, "is-failed": .looks, "list-units": .looks, "list-unit-files": .looks, "list-timers": .looks,
+                                                    "show": .looks, "cat": .looks, "start": .changes, "restart": .changes, "reload": .changes]
+    private static let docker: [String: Risk] = ["ps": .looks, "logs": .looks, "port": .looks, "inspect": .looks, "stats": .looks, "images": .looks, "top": .looks, "version": .looks, "info": .looks,
+                                                 "start": .changes, "restart": .changes]
+
+    static func risk(_ t: String) -> Risk {
+        var s = t
+        for harmless in ["2>&1", "2>/dev/null", "2> /dev/null", ">/dev/null", "> /dev/null"] { s = s.replacingOccurrences(of: harmless, with: " ") }
+        // Quotes, substitutions, files written, or something in the background:
+        // not worth guessing at.
+        if s.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) {
+            // Plain quoted words, such as grep 'refused', are fine.
+            let bare = s.replacingOccurrences(of: #"'[A-Za-z0-9 _.:/@%|-]*'|"[A-Za-z0-9 _.:/@%|-]*""#, with: "q", options: .regularExpression)
+            if bare.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) { return .careful }
+            s = bare
+        }
+        var worst = Risk.looks
+        let parts = s.replacingOccurrences(of: "&&", with: ";").replacingOccurrences(of: "||", with: ";").split(whereSeparator: { "|;".contains($0) })
+        for p in parts {
+            guard !p.contains("&") else { return .careful }
+            switch one(p.split(separator: " ").map(String.init)) {
+            case .careful: return .careful
+            case .changes: worst = .changes
+            case .looks: break
+            }
+        }
+        return parts.isEmpty ? .careful : worst
+    }
+
+    private static func one(_ all: [String]) -> Risk {
+        var w = all[...]
+        if w.first == "sudo" { w = w.dropFirst(); if w.first?.hasPrefix("-") == true { return .careful } }
+        guard let name = w.first else { return .careful }
+        let rest = Array(w.dropFirst()), words = rest.filter { !$0.hasPrefix("-") }
+        switch name {
+        case "systemctl": return words.first.flatMap { systemctl[$0] } ?? (words.isEmpty ? .looks : .careful)
+        case "service": return words.count == 2 ? ["status": .looks, "start": .changes, "restart": .changes, "reload": .changes][words[1]] ?? .careful : .careful
+        case "docker", "podman":
+            if words.first == "compose" { return words.count > 1 ? docker[words[1]] ?? .careful : .careful }
+            return words.first.flatMap { docker[$0] } ?? .careful
+        case "journalctl": return rest.contains { $0.hasPrefix("--vacuum") || $0.hasPrefix("--rotate") || $0.hasPrefix("--flush") || $0.hasPrefix("--setup") || $0.hasPrefix("--update") || $0.hasPrefix("--cursor-file") } ? .careful : .looks
+        case "sshd": return rest == ["-T"] || rest == ["-t"] ? .looks : .careful
+        case "ip": return rest.contains { ["add", "del", "delete", "set", "flush", "replace", "change", "exec", "-b", "-batch"].contains($0) } ? .careful : .looks
+        case "ufw": return words == ["status"] || words == ["status", "verbose"] ? .looks : .careful
+        case "nc": return rest.contains("-z") || rest.contains("-zv") || rest.contains("-vz") ? .looks : .careful
+        case "curl":
+            // A look at a service on the server itself, and nothing sent or kept.
+            let flags = rest.filter { $0.hasPrefix("-") }
+            let near = words.allSatisfy { w in ["localhost", "127.0.0.1", "http://localhost", "http://127.0.0.1", "https://localhost", "https://127.0.0.1"].contains { w == $0 || w.hasPrefix($0 + ":") || w.hasPrefix($0 + "/") } }
+            return near && !words.isEmpty && !words.contains { $0.contains("@") } && flags.allSatisfy { ["-s", "-S", "-sS", "-I", "-sI", "-v", "-i", "-k", "-f", "-fsS", "--head", "--silent"].contains($0) } ? .looks : .careful
+        case "hostname", "date": return words.isEmpty ? .looks : .careful
+        case "sort": return rest.contains { $0.hasPrefix("-o") || $0.hasPrefix("--output") || $0.hasPrefix("--compress") } ? .careful : .looks
+        case "file": return rest.contains { $0.hasPrefix("-C") || $0.hasPrefix("--compile") } ? .careful : .looks
+        case "ss": return rest.contains { $0 == "--kill" || ($0.hasPrefix("-") && !$0.hasPrefix("--") && ($0.contains("K") || $0.contains("D"))) } ? .careful : .looks
+        default: return looks.contains(name) ? .looks : .careful
+        }
+    }
+}

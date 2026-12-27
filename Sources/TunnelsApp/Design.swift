@@ -76,6 +76,11 @@ struct Status {
     }
 }
 
+extension Status {
+    /// The tunnel is up, and the service behind it isn't.
+    static var noAnswer: Status { Status(glyph: .warning, color: Tint.amber, back: Tint.amberBack, words: Wording.upNoAnswer) }
+}
+
 struct Badge: View {
     let status: Status
     var size: CGFloat = 30
@@ -115,21 +120,24 @@ struct Pill: ButtonStyle {
     var wide = false
     /// Round, for an icon alone.
     var round = false
-    var padding: CGFloat = 12
+    var padding: CGFloat?
+    /// Pale when it can't be pressed.
+    var fades = true
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.aiScreen) private var ai
 
     func makeBody(configuration: Configuration) -> some View {
-        Face(kind: kind, height: height, wide: wide, round: round, padding: padding, enabled: enabled, configuration: configuration)
+        Face(kind: kind, height: height, wide: wide, round: round, padding: padding ?? (ai ? 13 : 12), size: ai && height <= 26 ? 12.5 : 13, enabled: enabled || !fades, configuration: configuration)
     }
 
     private struct Face: View {
-        let kind: Kind, height: CGFloat, wide: Bool, round: Bool, padding: CGFloat, enabled: Bool
+        let kind: Kind, height: CGFloat, wide: Bool, round: Bool, padding: CGFloat, size: CGFloat, enabled: Bool
         let configuration: Configuration
         @State private var over = false
 
         var body: some View {
             configuration.label
-                .font(.system(size: 13, weight: .medium))
+                .font(.system(size: size, weight: .medium))
                 .lineLimit(1)
                 .padding(.horizontal, round ? 0 : padding)
                 .frame(maxWidth: wide ? .infinity : nil)
@@ -155,7 +163,7 @@ struct Pill: ButtonStyle {
 }
 
 extension ButtonStyle where Self == Pill {
-    static func pill(_ kind: Pill.Kind = .soft, _ height: CGFloat = 30, wide: Bool = false, padding: CGFloat = 12) -> Pill {
+    static func pill(_ kind: Pill.Kind = .soft, _ height: CGFloat = 30, wide: Bool = false, padding: CGFloat? = nil) -> Pill {
         Pill(kind: kind, height: height, wide: wide, padding: padding)
     }
     static func round(_ kind: Pill.Kind = .ghost, _ size: CGFloat = 30) -> Pill { Pill(kind: kind, height: size, round: true) }
@@ -177,11 +185,12 @@ struct Tag: View {
 /// A plain blue word that acts: "Pause group".
 struct LinkButton: View {
     let title: String
+    let size: CGFloat
     let action: () -> Void
-    init(_ title: String, action: @escaping () -> Void) { self.title = title; self.action = action }
+    init(_ title: String, size: CGFloat = 12.5, action: @escaping () -> Void) { self.title = title; self.size = size; self.action = action }
     var body: some View {
         Button(action: action) {
-            Text(title).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.link)
+            Text(title).font(.system(size: size, weight: .medium)).foregroundStyle(Tint.link)
                 .padding(4).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -219,17 +228,19 @@ struct SwitchRow: ToggleStyle {
 /// A menu that looks like the mockup's pickers: a capsule with a chevron.
 struct PickMenu<Content: View>: View {
     let title: String
+    /// Cuts a long title in the middle when there is no room for it.
+    let shrinks: Bool
     @ViewBuilder let content: Content
-    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    init(_ title: String, shrinks: Bool = false, @ViewBuilder content: () -> Content) { self.title = title; self.shrinks = shrinks; self.content = content() }
 
     var body: some View {
         Menu { content } label: {
-            HStack(spacing: 7) { Text(title); Icon(.down, 15) }
+            HStack(spacing: 7) { Text(title).lineLimit(1).truncationMode(.middle); Icon(.down, 15) }
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.pill())
-        .fixedSize()
+        .fixedSize(horizontal: !shrinks, vertical: true)
     }
 }
 
@@ -274,9 +285,9 @@ extension View {
     }
 
     /// The details panel on the right of a page.
-    func detailsPanel() -> some View {
+    func detailsPanel(width: CGFloat = 316) -> some View {
         padding(18)
-            .frame(width: 316)
+            .frame(width: width)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Tint.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .padding(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 12))
@@ -292,10 +303,11 @@ struct Fact: View {
     let name: String
     let value: String
     var lines = 1
+    @Environment(\.aiScreen) private var ai
     init(_ name: String, _ value: String, lines: Int = 1) { self.name = name; self.value = value; self.lines = lines }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).foregroundStyle(Tint.dim).frame(width: 92, alignment: .leading)
+            Text(name).foregroundStyle(Tint.dim).frame(width: ai ? 96 : 92, alignment: .leading)
             Text(value).fontWeight(.medium).foregroundStyle(Tint.text).lineLimit(lines).truncationMode(.middle)
                 .textSelection(.enabled).help(value)
             Spacer(minLength: 0)
@@ -309,6 +321,8 @@ struct Fact: View {
 extension EnvironmentValues {
     /// A page bar at the window's left edge, beside its three buttons.
     @Entry var holdsWindowButtons = false
+    /// The AI screens have sizes of their own, from their mockups.
+    @Entry var aiScreen = false
 }
 
 /// A page's title bar: the title, a dim line next to it, and its actions.

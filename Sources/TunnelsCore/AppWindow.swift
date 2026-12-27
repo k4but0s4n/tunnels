@@ -110,7 +110,7 @@ public enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
         case .shortcuts: return "Shortcuts"
         case .openWith: return "Open with"
         case .keys: return "Keys and logins"
-        case .agents: return "AI agents"
+        case .agents: return "AI"
         case .advanced: return "Advanced"
         case .about: return "About and updates"
         }
@@ -129,7 +129,7 @@ public enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
                                  "Shortcuts app and tunnels:// links"]
         case .openWith: return ["Which app opens each service", "Offer new ports on the server"]
         case .keys: return ["Keys your tunnels use", "Keys with a passphrase", "Staying unbanned"]
-        case .agents: return ["AI agents: Claude Code and MCP", "What agents may do"]
+        case .agents: return ["Connect an AI: ChatGPT, Grok, on this Mac, or an API key", "What a question may include", "Explain a problem", "AI agents: Claude Code, Codex, Grok Build and MCP", "What agents may do"]
         case .advanced: return ["Keep the Mac awake while sharing", "The tunnels command", "Diagnostics for a bug report", "Show the tunnel list in Finder"]
         case .about: return ["Version", "Check for updates", "Check for updates automatically", "Documentation", "Report a problem"]
         }
@@ -249,28 +249,72 @@ extension Wording {
 
     /// "Claude Code wants to start a tunnel". The agent says its own name.
     public static func agentTitle(_ r: AgentGate.Request) -> String {
-        SafeText.line(r.client, limit: 40) + (r.canAlwaysAllow ? " wants to start a tunnel" : " wants to share a port")
+        SafeText.line(r.client, limit: 40) + (r.isSuggestion ? " suggests a new tunnel" : r.canAlwaysAllow ? " wants to start a tunnel" : " wants to share a port")
     }
 
     public static func agentQuestion(_ r: AgentGate.Request) -> String {
         switch r.action {
         case .start(let n): return "Start “\(SafeText.line(n))”?"
         case .share(let p): return "Share port \(p) to the internet?"
+        case .suggest(let s): return "“\(SafeText.line(s.name))”, to reach port \(s.port) on \(shortHost(SafeText.line(s.host)))"
         }
     }
 
     /// "From ~/code/acme-web. It opens localhost:5432 → db-staging."
     /// `tunnel`: the one it asks for.
     public static func agentDetail(_ r: AgentGate.Request, tunnel: Tunnel?, home: String = NSHomeDirectory()) -> String {
-        let d = r.directory
-        let from = d.isEmpty ? "" : "From \(SafeText.line(d == home ? "~" : d.hasPrefix(home + "/") ? "~" + d.dropFirst(home.count) : d)). "
+        let from = r.directory.isEmpty ? "" : "From \(folder(r.directory, home: home)). "
         switch r.action {
         case .start:
             let l = tunnel.map(routes) ?? []
             return from + (l.isEmpty ? "" : "It opens \(l.joined(separator: ", ")). ") + "It never sees your key."
         case .share:
             return from + "Anyone with the address can open it for 1 hour, through \(ShareRelay.defaultRelay.name)."
+        case .suggest:
+            return from + "You check it and choose the key."
         }
+    }
+
+    /// "~/code/acme"
+    public static func folder(_ d: String, home: String = NSHomeDirectory()) -> String {
+        SafeText.line(d == home ? "~" : d.hasPrefix(home + "/") ? "~" + d.dropFirst(home.count) : d)
+    }
+
+    /// "Lately", in Settings: what an agent did, and how it was allowed.
+    public static func agentDid(_ e: AgentGate.Log.Entry, home: String = NSHomeDirectory()) -> (title: String, detail: String) {
+        let who = SafeText.line(e.client, limit: 40)
+        let yes = e.outcome == .always || e.outcome == .once
+        let what: String
+        switch e.action {
+        case .start(let n): what = (yes ? "started " : "asked to start ") + SafeText.line(n)
+        case .share(let p): what = (yes ? "shared" : "asked to share") + " port \(p)"
+        case .suggest(let s): what = "suggested the tunnel " + SafeText.line(s.name)
+        }
+        let how: String
+        switch e.outcome {
+        case .always: how = "Always allowed in " + folder(e.directory, home: home)
+        case .once: how = e.action.isSuggestion ? "You opened the form" : "You allowed it once"
+        case .denied: how = "You said no"
+        case .expired: how = "Nobody answered in time"
+        case .failed: how = "You allowed it, but it didn’t work"
+        }
+        return (who + " " + what, how)
+    }
+
+    /// "Connected. Last used today, in ~/code/acme."
+    public static func agentSeen(_ v: AgentGate.Log.Visit?, now: Date = Date(), home: String = NSHomeDirectory(), calendar: Calendar = .current) -> String {
+        guard let v else { return "Connected. Not used yet." }
+        let days = calendar.dateComponents([.day], from: calendar.startOfDay(for: v.date), to: calendar.startOfDay(for: now)).day ?? 0
+        let when = days <= 0 ? "today" : days == 1 ? "yesterday" : "\(days) days ago"
+        return "Connected. Last used \(when)" + (v.directory.isEmpty ? "." : ", in \(folder(v.directory, home: home)).")
+    }
+
+    /// "2 tunnels always allowed in ~/code/acme."
+    public static func agentsAllowed(_ all: [String: [String]], home: String = NSHomeDirectory()) -> String {
+        let some = all.filter { !$0.value.isEmpty }.sorted { $0.key < $1.key }
+        guard let first = some.first else { return "Allow once, or always for one project." }
+        let n = some.reduce(0) { $0 + $1.value.count }
+        return "\(n) tunnel\(n == 1 ? "" : "s") always allowed in " + (some.count == 1 ? folder(first.key, home: home) : "\(some.count) projects") + "."
     }
 
     private static func end(_ f: Forward, of t: Tunnel) -> String {

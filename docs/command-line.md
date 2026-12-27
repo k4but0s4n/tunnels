@@ -39,6 +39,7 @@ tunnels run [--] COMMAND Start this project's tunnels, then run the command
 tunnels up | down        Start or pause this project's tunnels
 tunnels project          Review this project's .tunnels.toml and add its tunnels
 tunnels hook SHELL       Lines for bash, zsh or fish that start a project's tunnels in its folder
+tunnels explain NAME     Why it doesn't work, from the AI you connected (--show: only print what would be sent)
 tunnels mcp              The server for AI agents
 tunnels agents           Questions from AI agents (allow, always or deny ID; forget). On a Mac, yes comes from the window
 tunnels connect devices  The computers you use from here, which connect to this one
@@ -56,8 +57,8 @@ tunnels --help           Show this list
 ```
 
 `tunnels --help` shows them all, with a few more for Linux. See also
-[Project tunnels](projects.md), [Sharing](sharing.md) and
-[AI agents](agents.md).
+[Project tunnels](projects.md), [Sharing](sharing.md),
+[AI in Tunnels](ai.md) and [AI agents](agents.md).
 
 `NAME` is the tunnel's name, in any case, or a unique start of it. A name
 with spaces can be typed as is or in quotes: `tunnels pause Cloud web`.

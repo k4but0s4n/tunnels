@@ -1,8 +1,9 @@
 # Privacy and security
 
 Tunnels is a client only. It has no server, no account and no telemetry.
-Nothing leaves your Mac except the SSH connections you set up and the check
-for updates, which you can turn off.
+Nothing leaves your Mac except the SSH connections you set up, the check for
+updates, which you can turn off, and questions to an AI, if you connect one
+and ask.
 
 ## What Tunnels stores
 
@@ -14,6 +15,7 @@ can open (mode 700), and each file in it can be read only by you (mode 600):
 - the terminal hosts, identities and snippets you saved;
 - the last 24 hours of each tunnel, which app opens what, and the projects
   and AI agents you allowed;
+- which AI you connected, if any, and what it may be told, but not its key;
 - the password of a share, if you set one. It is made to be handed out, so
   it is in plain text.
 
@@ -26,6 +28,9 @@ passwords, also to a file only you can read.
 - Passphrases. Keys with a passphrase are unlocked by macOS
   (`ssh-add --apple-use-keychain`); you type the passphrase in Terminal, never
   in Tunnels.
+- An AI's sign-in or API key in a file. It goes to your Mac's Keychain (item
+  "Tunnels: AI"), on Linux to the desktop's keyring.
+- What an AI was asked and answered.
 - Passwords for tunnels. A tunnel only ever logs in with a key.
 - A terminal host's password in a file. If you choose **Password** for a
   saved terminal host, it goes to your Mac's Keychain (item "Tunnels terminal
@@ -62,6 +67,12 @@ passwords, also to a file only you can read.
   `~/.bashrc` or `~/.zshrc`, adds one line to it, and writes the small file
   that Tunnels showed you. **Remove the command marks** in the host's menu
   takes both out again.
+- `curl` on Linux, to reach the AI you connected. The key is never on
+  its command line.
+- `grok`, only if you connected Grok and only when you ask, with all its tools
+  taken away.
+- `claude mcp`, `codex mcp` or `grok mcp`, only when you press **Connect…** or
+  **Remove** beside that agent, to change its own list of servers.
 - VS Code or Cursor, when you choose **Open in…** and agree.
 
 Tunnels' own connections can't ask for a password: ssh runs in batch mode,
@@ -70,6 +81,9 @@ terminal host you saved with **Password**, as described above.
 
 ## What Tunnels doesn't trust
 
+- **An AI's answer.** It is shown as plain text. Its buttons come from a fixed
+  list, a command it writes is never run, and the log line it points at is
+  looked up in your log. See [AI in Tunnels](ai.md).
 - **A server's files.** **Open in editor** always opens a text editor, so a
   file from a server can't run. A name that would put the copy in another
   folder is refused, and macOS marks the copy as coming from another computer.

@@ -171,6 +171,9 @@ public final class TunnelManager {
             if let p = problems.first { return (false, p.message) }
             upsert(t)
             return (true, "Sharing port \(port) as \"\(t.name)\" for 1 hour through \(ShareRelay.defaultRelay.name). Its address shows in list_tunnels once it's up.")
+        case .suggest(let s):
+            // The window opened the form. Nothing is added from here.
+            return (true, "The person is looking at the filled-in form for \"\(s.name)\" and chooses the key. When they save it, list_tunnels shows it.")
         }
     }
 
@@ -353,6 +356,8 @@ public final class TunnelManager {
     /// The service check's result for a tunnel, filled in by whoever runs
     /// the checks (the Linux daemon).
     public var serviceStatus: ((UUID) -> String?)?
+    /// When it answered last.
+    public var serviceAnswered: ((UUID) -> Date?)?
 
     public func summaries(now: Date = Date()) -> [TunnelSummary] {
         let info = supervisor.allInfo()
@@ -604,9 +609,11 @@ public final class TunnelManager {
     public func details(_ t: Tunnel) -> TunnelDetails {
         let info = supervisor.info(t.id)
         let state = info?.state ?? (t.paused ? .paused : .connecting)
-        return TunnelDetails(tunnel: t, state: state, lastProblem: info?.lastProblem, log: info?.log ?? [],
-                             events: info?.events ?? [], service: state.isUp ? serviceStatus?(t.id) : nil,
-                             command: supervisor.builder.commandLine(for: t), pid: info?.pid, logins: loginBudget(t))
+        var d = TunnelDetails(tunnel: t, state: state, lastProblem: info?.lastProblem, log: info?.log ?? [],
+                              events: info?.events ?? [], service: state.isUp ? serviceStatus?(t.id) : nil,
+                              command: supervisor.builder.commandLine(for: t), pid: info?.pid, logins: loginBudget(t))
+        d.answered = state.isUp ? serviceAnswered?(t.id) : nil
+        return d
     }
 
     private func loginBudget(_ t: Tunnel) -> LoginBudget {
@@ -762,7 +769,10 @@ public final class TunnelManager {
             return extraCommands[c]!(req)
         case "agent-ask":
             let action: AgentGate.Action
-            if let p = req.port {
+            if let s = req.suggestion {
+                if let p = s.problem(others: tunnels) { return ControlResponse(ok: false, message: p) }
+                action = .suggest(s)
+            } else if let p = req.port {
                 guard (1...65535).contains(p) else { return ControlResponse(ok: false, message: "Port \(p) isn't a port.") }
                 action = .share(p)
             } else if let name = req.name {
@@ -777,6 +787,9 @@ public final class TunnelManager {
             let id = agents.ask(client: req.client ?? "", action: action, directory: req.directory ?? "")
             let (st, m) = agents.status(id)
             return ControlResponse(ok: true, message: m, agentRequest: id, agentStatus: st.word)
+        case "agent-saw":
+            agents.saw(SafeText.line(req.client ?? "", limit: 40), directory: SafeText.line(req.directory ?? "", limit: 400))
+            return ControlResponse(ok: true)
         case "agent-status":
             guard let id = req.name else { return ControlResponse(ok: false, message: "Say which request.") }
             let (st, m) = agents.status(id)

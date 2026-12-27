@@ -20,6 +20,7 @@ final class HealthChecker: @unchecked Sendable {
     private var lastRun: [UUID: Date] = [:]
     private var upSince: [UUID: Date] = [:]
     private var running: Set<UUID> = []
+    private var answers: [UUID: Date] = [:]
 
     static let interval: TimeInterval = 60
     static let downInterval: TimeInterval = 20
@@ -39,6 +40,9 @@ final class HealthChecker: @unchecked Sendable {
         }
     }
 
+    /// When it answered last, since the tunnel came up.
+    func answered(_ id: UUID) -> Date? { queue.sync { answers[id] } }
+
     func tick(_ tunnels: [Tunnel], state: @escaping (UUID) -> TunnelState) {
         queue.async { [self] in
             let now = Date()
@@ -50,6 +54,7 @@ final class HealthChecker: @unchecked Sendable {
                     if results[t.id] != nil { results[t.id] = nil; changed = true }
                     lastRun[t.id] = nil
                     upSince[t.id] = nil
+                    answers[t.id] = nil
                     continue
                 }
                 if upSince[t.id] != since { upSince[t.id] = since; lastRun[t.id] = nil }
@@ -67,6 +72,7 @@ final class HealthChecker: @unchecked Sendable {
                         running.remove(id)
                         guard upSince[id] != nil else { return }
                         let r: Result = problem.map { .down($0) } ?? .ok
+                        if r == .ok { answers[id] = Date() }
                         if results[id] != r { results[id] = r; onChange?() }
                     }
                 }

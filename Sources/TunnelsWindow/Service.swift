@@ -124,7 +124,7 @@ struct StateLook: Equatable {
         case "standby": (glyph, tone, words) = (.clock, "off", s.status.replacingOccurrences(of: " · ", with: ", "))
         default: (glyph, tone, words) = (.retry, "warn", "Connecting…")
         }
-        if s.state == "up", let v = s.service, v.lowercased().contains("not") { (tone, words) = ("warn", "Service not answering") }
+        if s.state == "up", let v = s.service, v.lowercased().contains("not") { (glyph, tone, words) = (.warning, "warn", Wording.upNoAnswer) }
     }
     /// The class for its words: grey for what is off.
     var ink: String { tone == "off" ? "dim" : tone }

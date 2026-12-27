@@ -5,8 +5,8 @@ import TunnelsCore
 enum SettingsTab: String, CaseIterable {
     case general, appearance, shortcuts, agents, about
 
-    var title: String { self == .about ? "About and updates" : self == .agents ? "AI agents" : rawValue.capitalized }
-    var glyph: Glyph { switch self { case .general: return .gear; case .appearance: return .brush; case .shortcuts: return .keyboard; case .agents: return .agent; case .about: return .info } }
+    var title: String { self == .about ? "About and updates" : self == .agents ? Wording.AI.page : rawValue.capitalized }
+    var glyph: Glyph { switch self { case .general: return .gear; case .appearance: return .brush; case .shortcuts: return .keyboard; case .agents: return .spark; case .about: return .info } }
     /// The settings there, for the search.
     var items: [String] {
         switch self {
@@ -14,7 +14,7 @@ enum SettingsTab: String, CaseIterable {
                                "Servers from ~/.ssh/config", "Import and export tunnels", "Keep this computer awake while sharing"]
         case .appearance: return ["Look: match the desktop, light or dark"] + (OmarchyTheme.current() == nil ? [] : ["Colours: follow Omarchy's theme"]) + ["Icon in the top bar", "Terminal theme", "Font and size", "Keep sessions with tmux or zellij"]
         case .shortcuts: return ["Keyboard shortcuts", "Shortcuts from any app"]
-        case .agents: return ["Connect Claude Code, Cursor or VS Code", "Always allowed", "What an agent can do"]
+        case .agents: return ["Connect an AI: ChatGPT, Grok, Ollama or an API key", "What a question to an AI may include", "Agents that use Tunnels: Claude Code, Codex, Grok Build, Cursor", "What agents may do"]
         case .about: return ["Version", "Look for new versions", "What's new", "Documentation", "Report a problem", "Diagnostics for a bug report"]
         }
     }
@@ -24,7 +24,7 @@ final class SettingsPane: Pane {
     private var tab: SettingsTab { if case .settings(let t) = MainWindow.shared.page { return t }; return .general }
     private var atLogin: Bool?
 
-    override func content() -> String { "\(tab) \(Preferences.load()) \(WindowSettings.shared) \(Service.shared.update ?? "") \(String(describing: atLogin)) \(Service.shared.running) \(tab == .agents ? "\(Agents.shared.state.allowed.sorted { $0.key < $1.key })" : "")" }
+    override func content() -> String { "\(tab) \(Preferences.load()) \(WindowSettings.shared) \(Service.shared.update ?? "") \(String(describing: atLogin)) \(Service.shared.running) \(tab == .agents ? "\(AI.shared.version) \(showsAgents) \(Agents.shared.signature)" : "")" }
 
     override func build() {
         let narrow = MainWindow.shared.room != .wide
@@ -33,7 +33,7 @@ final class SettingsPane: Pane {
         case .general: rows = general()
         case .appearance: rows = appearance()
         case .shortcuts: rows = shortcutCards()
-        case .agents: rows = agentSettings()
+        case .agents: rows = aiSettings()
         case .about: rows = about()
         }
         let col = vbox(10, list: rows)

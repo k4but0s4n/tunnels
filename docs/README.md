@@ -16,6 +16,7 @@ banned by a server.
 | [Command line](command-line.md) | The `tunnels` command, on both systems |
 | [Sharing](sharing.md) | A public address for a port on your computer, through your own server or a free relay |
 | [Project tunnels](projects.md) | `.tunnels.toml`: the tunnels a repository needs, and `tunnels run` |
+| [AI in Tunnels](ai.md) | Asking ChatGPT, Grok or another AI you use why a tunnel fails, and what it is sent |
 | [AI agents](agents.md) | Letting Claude Code or another agent see your tunnels and ask to start one |
 | [Files and settings](files.md) | Where Tunnels keeps its files, the `tunnels.json` format, import and export |
 | [Troubleshooting](troubleshooting.md) | Every message Tunnels can show, what it means, and what to do |
