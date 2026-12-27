@@ -36,7 +36,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-4-tour.mp4"><img src="docs/media/tunnels-4-tour.gif" width="100%" alt="Demo of Tunnels. On the Mac, a new port on the server is forwarded with one click, four terminal sessions share the window, a local server gets a public link and a QR code, and the menu bar switches a tunnel on. On Linux, recorded on Omarchy, the window shows tunnels, hosts, shared links, Connect or find, Connect and Quick share. Click for the video."></a>
+  <a href="docs/media/tunnels-4.0.mp4"><img src="docs/media/tunnels-4.0.gif" width="100%" alt="Demo of Tunnels 4.0. On the Mac, a new port on the server is forwarded with one click, a locked key is unlocked in Terminal and its tunnel starts, four terminal sessions share the window, Connect lists the SSH, database and dev server of a paired laptop, a local server gets a public link and a QR code, and the menu bar switches a tunnel on. On Linux, recorded on Omarchy, the window shows tunnels, hosts, Connect or find, and pairing two computers. Click for the video."></a>
 </p>
 
 <p>
@@ -53,13 +53,15 @@ what's new in the [changelog](CHANGELOG.md).
 - **Keeps tunnels up:** local forwards (`-L`), reverse forwards (`-R`) and
   SOCKS proxies (`-D`), through jump hosts if needed, always on, on demand, or
   only on some Wi-Fi networks.
+- **Unlocks your key:** when a key is locked, the tunnel stops before any login,
+  and **Unlock key…** asks for the passphrase in a terminal, never in Tunnels.
 - **Opens what's behind them:** a database in TablePlus, a web page in the
   browser, with a button for each service. New ports on the server are
   offered as they appear.
 - **A terminal** (in the Mac app and the Linux window): all your hosts in one list, to filter by group and tag.
   Sessions go over a tunnel's own connection, up to four side by side, with
   files, ports, snippets and 31 themes.
-- **Connects two computers** (from 4.0): use a Mac or a Linux computer from
+- **Connects two computers:** use a Mac or a Linux computer from
   another one, both ways, with each side approving, without turning on Remote
   Login or opening it to anyone else. See [Connect](docs/user-guide.md#connect).
 - **Shares a port** at a public address, through your own server or a free
@@ -94,7 +96,7 @@ From [Releases](https://github.com/k4but0s4n/tunnels/releases/latest):
 | --- | --- |
 | Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` |
 | Omarchy, Arch | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
-| Omarchy, Arch, with the window (from 4.0) | [The desktop download](docs/linux.md#the-window-on-ubuntu-2404-debian-13-and-newer) |
+| Omarchy, Arch, with the window | [The desktop download](docs/linux.md#the-window-on-ubuntu-2404-debian-13-and-newer) |
 
 Then start the service for your account with
 `systemctl --user enable --now tunnels` (the one-line installer does this

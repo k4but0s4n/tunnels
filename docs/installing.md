@@ -67,7 +67,9 @@ Then run `tunnels --version` to check that it works. See
 ## Keys with a passphrase
 
 Tunnels never asks for a passphrase or a password. If your key has a
-passphrase, add it to the macOS Keychain once:
+passphrase, press **Unlock key…** when a tunnel says that the key is locked:
+Terminal asks for the passphrase, once. Or add it to the macOS Keychain
+yourself:
 
 ```bash
 ssh-add --apple-use-keychain ~/.ssh/your_key

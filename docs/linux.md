@@ -32,8 +32,7 @@ and `tunnelsd`; only where the files go differs.
 | Another system with systemd and glibc 2.35 | the one-line installer or the server download may work, but we don't test it |
 
 The downloads on
-[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), from 4.0,
-where `CPU`
+[Releases](https://github.com/k4but0s4n/tunnels/releases/latest), where `CPU`
 is `x86_64` (Intel and AMD) or `arm64`:
 
 | File | What it installs |
@@ -450,7 +449,9 @@ ssh-add ~/.ssh/id_ed25519
 ```
 
 A tunnel whose key is locked stops with "…has a passphrase and is not unlocked
-in your ssh agent" without contacting the server.
+in your ssh agent" without contacting the server. In the window, **Unlock
+key…** asks for the passphrase in a small terminal and then starts the tunnel
+again. The notification has the button too.
 
 ### What's on the server
 
@@ -512,8 +513,9 @@ Your tunnels stay in `~/.config/tunnels` either way.
 - **The bar icon is struck through.** The service isn't running:
   `systemctl --user enable --now tunnels`, or press **Start the service** in
   the panel. `journalctl --user -u tunnels` says why it stopped.
-- **"…not unlocked in your ssh agent".** Run `ssh-add` with that key (see
-  above). If you use the Omarchy agent and the service started before you
+- **"…not unlocked in your ssh agent".** Press **Unlock key…** in the window,
+  or run `ssh-add` with that key (see above). If you use the Omarchy agent and
+  the service started before you
   turned it on, restart it: `systemctl --user restart tunnels`.
 - **"This computer doesn't know the server yet".** Run `tunnels trust NAME`
   (or press `i` in `tunnels ui`) and compare the fingerprint with the one

@@ -5,7 +5,7 @@ companies: one person, their own computer, their own servers and keys. It
 has no server run by the project, no account, no cloud service and no
 telemetry, and it has no admin features. The one part that accepts connections
 is [Tunnels Connect](docs/connect/decision.md), a receiver on the user's own
-Mac that is off until they turn it on.
+computer that is off until they turn it on.
 
 Three goals, for every version:
 
@@ -34,6 +34,8 @@ Three goals, for every version:
 | 3.3 | Done and Needs you for sessions, jumping between commands, VS Code and Cursor, a wider sidebar, a clear notice of new versions, and stricter limits on what a server's output can do |
 | 3.4 | Typing in several sessions at once, project tunnels that start in their folder, and fixes for a crash in the settings and for widgets that went blank after an update |
 | 3.5 | For Linux: signed downloads and an APT repository for Ubuntu and Debian; no more .rpm |
+| 3.6 | Linux gets a window and a terminal like the Mac's, files beside the terminal, and a computer you can't reach can connect to your Mac |
+| 4.0 | Linux level with the Mac: Files, Keys, Known servers, sharing, AI agents and projects in the window; Connect between any two computers; Unlock key and Add my key |
 
 The [changelog](CHANGELOG.md) has the details.
 
@@ -46,14 +48,6 @@ The [changelog](CHANGELOG.md) has the details.
 - **A check on real hardware before each release:** lid closed, Wi-Fi off and
   on, a change of network, a wrong key against a server with fail2ban, a
   crash and restart.
-
-## Linux, as a full app
-
-- **3.6: the window and the terminal.** Tunnels, hosts, sessions, split view,
-  command marks, snippets and settings, in a window like the Mac's.
-- **4.0: level with the Mac.** Files, Keys, Known servers, the requests that
-  reached a share, approving agents and projects, Open with, shortcuts that
-  work anywhere, and sessions in windows of their own.
 
 ## Later, if people ask
 

@@ -93,8 +93,8 @@ off, it is paused. Click a row to see it on the right:
   more.
 
 A tunnel that stopped says why there, with the one button that fixes it:
-**Choose a key**, **Check its identity** or **Edit tunnel**, then **Try
-again** and **See the log**.
+**Choose a key**, **Unlock key…**, **Check its identity** or **Edit tunnel**,
+then **Try again** and **See the log**.
 
 **Groups.** Give tunnels a **Group** in the editor (Work, Home lab…), or
 right-click a row → **Group**. Each group shows how many of it are up, with
@@ -277,14 +277,21 @@ server.
 Tunnels offers each server **only the key you chose**. It never tries other
 keys from the agent or from `~/.ssh`, and it never tries a password.
 
-If the key has a passphrase, unlock it once into the macOS Keychain:
+Before connecting, Tunnels checks that the key is unlocked. If it has a
+passphrase and is locked, the tunnel stops, and no login attempt is used:
+
+![A tunnel stopped because its key is locked, with the Unlock key button](images/unlock.png)
+
+Press **Unlock key…**. Terminal opens and asks for the passphrase, which goes
+into the macOS Keychain; Tunnels never sees it. The tunnel then starts by
+itself. The notification about it has the same button.
+
+To do it by hand, or before you add the tunnel, run this once:
 
 ```bash
 ssh-add --apple-use-keychain ~/.ssh/your_key
 ```
 
-Before connecting, Tunnels checks that the key is unlocked. If it isn't, the
-tunnel stops and tells you to run that command, and no login attempt is used.
 **Settings › Keys and logins** lists every key your tunnels use, with its state.
 
 ### Keys in 1Password, Secretive or on a YubiKey
@@ -330,9 +337,16 @@ to look at. For a refused key, for example, it asks whether the user name is
 right and whether the key is in the server's `authorized_keys`, and it offers
 **Copy the public key**. Steps after the failure show "Not reached".
 
+**When the server refuses your key**, type your password on that server once and
+press **Add my key**. Tunnels adds the public key to the server, tests it, and
+doesn't keep the password. **Do it by hand instead** gives the command to run
+on the server, with your key already in it.
+
 The test sends **at most one login**. It sends none when the result is
 already known: if this Mac doesn't know the server's identity yet, or if the
-key is locked. At the bottom, the test shows how many of the 3 logins allowed
+key is locked. For a locked key it shows **Unlock key…**, which asks for the
+passphrase in Terminal, and then tests again. At the bottom, the test shows how
+many of the 3 logins allowed
 every 10 minutes are left. **Show ssh output** shows ssh's own words.
 
 ## Meeting a new server
@@ -507,7 +521,7 @@ beside the session you have open (**Open as a split**) or shows its files.
 **Hide from this list** puts a host you never open (a Git server, say) under
 **Hidden** at the end of the list; you still find it by typing its name.
 
-![Your hosts, filtered by the tag prod: the Filter menu lists the groups and tags](images/hosts.png)
+![Your hosts by group, with their tags, and the selected host on the right](images/hosts.png)
 
 **Filter** in the search field shows only some groups or tags. Tick them in
 its menu, or click a tag on a host's line. With two groups you see the hosts
@@ -739,6 +753,8 @@ you can't reach connects out to your computer with Connect, and you use what it
 offers back through that connection. It has to be able to reach your computer,
 on the same network, over a VPN or at a public address.](images/connect-when.png)
 
+![The Connect page: a paired laptop with its SSH, Postgres and dev server, each on a port of this Mac](images/connect.png)
+
 The page has both directions:
 
 - **Computers you use from here.** They connect to this one. It is off until
@@ -851,7 +867,8 @@ every tunnel in a sidebar. For the selected tunnel it shows:
 Tunnels notifies you only when it matters:
 
 - **A tunnel stopped for good**, for example because the server refused the
-  key twice. The notification has **Reconnect** and **Show log** buttons.
+  key twice. The notification has **Reconnect** and **Show log** buttons. For
+  a locked key it has **Unlock key** instead of **Reconnect**.
 - **A tunnel is back** after being down for more than 5 minutes.
 - **A long command ended** in a session you aren't looking at. You choose how
   long: 10 or 30 seconds, 1 or 5 minutes. This needs a shell that marks its
