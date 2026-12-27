@@ -498,6 +498,7 @@ final class AppModel: ObservableObject {
             t.stopsAt = Date().addingTimeInterval(lasts)
             manager.upsert(t)
             refresh()
+            askWhoItIs(t)
             return .success(t.id)
         }
         let relay = ShareRelay.defaultRelay
@@ -508,10 +509,14 @@ final class AppModel: ObservableObject {
         while tunnels.contains(where: { $0.name.lowercased() == name.lowercased() }) { name = "Share :\(port) (\(n))"; n += 1 }
         let t = Share.make(relay: relay, localPort: port, keyPath: key, stopsAt: Date().addingTimeInterval(lasts), name: name)
         if let e = addShare(t) { return .failure(.init(message: e)) }
-        if HostKeys.knownFingerprints(host: relay.host, port: relay.port).isEmpty {
-            show(.trust(TrustTarget(kind: .unknown, host: relay.host, port: relay.port, tunnelID: t.id)))
-        }
+        askWhoItIs(t)
         return .success(t.id)
+    }
+
+    /// A relay this Mac doesn't know yet shows its identity first.
+    private func askWhoItIs(_ t: Tunnel) {
+        guard HostKeys.knownFingerprints(host: t.host, port: t.port).isEmpty else { return }
+        show(.trust(TrustTarget(kind: .unknown, host: t.host, port: t.port, tunnelID: t.id)))
     }
 
     struct QuickShareError: Error { let message: String }

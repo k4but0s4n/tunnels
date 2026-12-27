@@ -145,6 +145,9 @@ names; the old ones are still attached to this release.
 
 ### Fixed
 
+- **Sharing a port through the free relay again** on the Mac asks to check the
+  relay's identity if that wasn't done the first time. The Share window kept
+  waiting for an address.
 - **A server that your network's DNS blocks** is named as such when Tunnels asks
   for its key, for example the free relay behind a Pi-hole. It said only that
   the server didn't answer, and on the Mac it called the relay "localhost".
