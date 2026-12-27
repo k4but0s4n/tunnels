@@ -184,6 +184,8 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var describe = true
     /// "Ask" and "Explain these lines…" in a session.
     public var terminal = true
+    /// "Explain this" for a request to a shared link.
+    public var requests = true
     /// The notice about using the ChatGPT plan was shown.
     public var sawPlanNotice = false
 
@@ -198,11 +200,13 @@ public struct AISettings: Codable, Equatable, Sendable {
         explain = get(.explain, d.explain)
         describe = get(.describe, d.describe)
         terminal = get(.terminal, d.terminal)
+        requests = get(.requests, d.requests)
         sawPlanNotice = get(.sawPlanNotice, d.sawPlanNotice)
     }
 
     public var canExplain: Bool { explain && !accounts.isEmpty }
     public var canDescribe: Bool { describe && !accounts.isEmpty }
+    public var canExplainRequests: Bool { requests && !accounts.isEmpty }
     public var canUseTerminal: Bool { terminal && !accounts.isEmpty }
 
     /// Whether a question is shown before it goes to `a`: not when it stays

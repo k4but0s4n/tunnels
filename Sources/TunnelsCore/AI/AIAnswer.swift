@@ -7,7 +7,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
     /// Every button an explanation can have. Each only opens something, or does
     /// what the same button elsewhere does. None is pressed by itself.
     public enum Action: String, Codable, CaseIterable, Sendable {
-        case ports, log, edit, key, identity, reconnect, test, command, pair
+        case ports, log, edit, key, identity, reconnect, test, command, pair, replay, resend
     }
 
     public struct Step: Codable, Equatable, Sendable, Identifiable {
@@ -87,6 +87,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
 
     /// The buttons that do something for this tunnel, in its state.
     public static func possible(_ f: AIReport.Facts) -> Set<Action> {
+        if f.request != nil { return [.replay, .resend] }
         if let c = f.computer {
             // Its key can't be changed or trusted here: only a new invitation
             // from it does that, and the person pastes it.
