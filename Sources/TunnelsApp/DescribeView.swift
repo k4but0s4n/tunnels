@@ -61,7 +61,7 @@ struct DescribeBox: View {
         .padding(EdgeInsets(top: 12, leading: 14, bottom: 12, trailing: 12))
         .background(Tint.card, in: RoundedRectangle(cornerRadius: 12))
         .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(Tint.link))
-        .onChange(of: typing) { s.isDescribing = typing }
+        .onChange(of: typing) { s.isDescribing = typing || asking != nil }
         .onDisappear(perform: stop)
     }
 
@@ -93,15 +93,17 @@ struct DescribeBox: View {
 
     private func fill() {
         let q = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard asking == nil, !q.isEmpty, let a = ai.settings.accounts.first else { return }
+        guard asking == nil, !isDone, !q.isEmpty, let a = ai.settings.accounts.first else { return }
         let cancel = AICancel()
         asking = cancel
+        s.isDescribing = true
         problem = nil
         Task {
             let r = await ai.describe(q, a, cancel)
             // Stopped, or the window was closed.
             guard asking === cancel else { return }
             asking = nil
+            backToSentence()
             switch r {
             case .success(let d):
                 withAnimation { s.fill(fromDescription: d) }
@@ -113,8 +115,20 @@ struct DescribeBox: View {
     }
 
     private func stop() {
-        asking?.cancel()
+        guard let a = asking else { return }
+        a.cancel()
         asking = nil
+        backToSentence()
+    }
+
+    /// Asking turned the sentence off, which took the focus away. A second
+    /// Return must not reach "Save and start", unless another field has the
+    /// focus now.
+    private func backToSentence() {
+        let now = NSApp.keyWindow?.firstResponder
+        if now == nil || now is NSWindow {
+            Task { typing = true }
+        } else { s.isDescribing = false }
     }
 }
 

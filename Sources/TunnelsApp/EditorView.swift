@@ -392,7 +392,9 @@ struct EditorView: View {
     @State private var pasting = false
     /// The command is folded away while "Describe it" needs the room.
     @State private var showsCommand = false
-    private var describes: Bool { s.isNew && target.id == nil && ai.settings.canDescribe }
+    /// Not `s.isNew`: filling in the form clears that for a moment, and the
+    /// box would come back without its sentence.
+    private var describes: Bool { target.id == nil && ai.settings.canDescribe }
     private let aliases = SSHConfig.load().hostAliases
 
     var body: some View {
