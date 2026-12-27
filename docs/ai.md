@@ -82,6 +82,20 @@ An AI can be wrong. Nothing changes until you press something.
 In a terminal, `tunnels explain NAME` does the same, and `tunnels explain NAME
 --show` prints what would be sent and sends nothing.
 
+## Explain a computer under Connect
+
+A computer that uses this one, and can't connect, has **Explain this** next to
+its problem under **Connect**. So has **Pair** when it fails, and the answer
+stays in the same window.
+
+The AI gets the error, where the other computer listens, and whether its
+address is on a network that this computer is on now, with names and addresses
+replaced. It never gets the invitation. What to try can only have these
+buttons: **Try again**, **Paste an invitation…** and the log. Nothing is paired
+or connected until you press one.
+
+When something answers there with another key, the steps are Tunnels' own.
+
 ## Describe a tunnel
 
 In **New tunnel**, write what you want in **Describe it**, such as "the Postgres
@@ -144,8 +158,8 @@ The switch **Terminal** in **Settings › AI** hides both.
 
 ## What is sent
 
-This is about explaining a problem; what **Describe it** and a terminal session
-send is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
+This is about explaining a problem with a tunnel; what **Describe it**, a terminal session
+and Connect send is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
 (You can turn that off in Settings. A model on your own computer is asked at
 once, and you see the text if you then ask another AI.) It has:
 

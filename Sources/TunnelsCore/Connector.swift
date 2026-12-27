@@ -105,8 +105,14 @@ public final class Connector: @unchecked Sendable {
             load()
         }
         onChange?()
-        // One that gave up is tried again.
-        if !stopped { for t in tunnels where id == nil || t.id == id { if case .failed? = supervisor.info(t.id)?.state { supervisor.reconnect(t.id) } } }
+        // One that gave up is tried again, and one that waits is tried now.
+        guard !stopped else { return }
+        for t in tunnels where id == nil || t.id == id {
+            switch supervisor.info(t.id)?.state {
+            case .failed?, .waiting?: supervisor.reconnect(t.id)
+            default: break
+            }
+        }
     }
 
     public func status(probe: Bool = true) -> [ConnectStatus] {

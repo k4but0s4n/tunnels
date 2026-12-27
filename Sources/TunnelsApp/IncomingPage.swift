@@ -23,6 +23,7 @@ private extension IncomingService.Look {
 struct ConnectPage: View {
     @ObservedObject private var model = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
+    @ObservedObject private var ai = AIModel.shared
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
@@ -50,6 +51,7 @@ struct ConnectPage: View {
         }
         .onAppear { outgoing.look() }
         .sheet(isPresented: Binding(get: { model.sheet != nil }, set: { if !$0 { model.sheet = nil } })) { IncomingSheet() }
+        .sheet(item: $ai.draft) { SendSheet(draft: $0) }
     }
 
     @ViewBuilder private var notes: some View {
@@ -110,7 +112,7 @@ struct ConnectPage: View {
             if let s = shown, let c = n.computers.first(where: { $0.id == s.id.computer }) {
                 ServiceDetails(service: s, computer: c).id(s.id)
             } else if let m = out {
-                OutgoingDetails(computer: m).id(m.id)
+                if let k = ai.talks[m.id] { ExplainPanel(tunnel: k.explain.report.facts.tunnel, talk: k).id(m.id) } else { OutgoingDetails(computer: m).id(m.id) }
             }
         }
     }

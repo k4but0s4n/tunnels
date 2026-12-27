@@ -107,6 +107,7 @@ final class MacLinks {
 /// others use of this one.
 final class ConnectPage: Pane {
     private enum Pick: Equatable { case out(UUID), here(IncomingService.ID) }
+    static weak var current: ConnectPage?
     private var picked: Pick?
     private var opened = false
     /// The service in the panel.
@@ -123,10 +124,13 @@ final class ConnectPage: Pane {
             m.status = "" // only moves with the clock
             return "\(m) \(m.services.map { links.answers($0.service) })"
         }
-        return "\(links.loaded) \(Service.shared.running) \(Service.shared.tried) \(l) \(links.saved.count) \(links.problem ?? "") \(String(describing: picked)) \(opened) \(receive.signature)"
+        return "\(links.loaded) \(Service.shared.running) \(Service.shared.tried) \(l) \(links.saved.count) \(links.problem ?? "") \(String(describing: picked)) \(opened) \(receive.signature) \(AI.shared.version)"
     }
 
-    override func focus() { links.look(); receive.look() }
+    override func focus() { ConnectPage.current = self; links.look(); receive.look() }
+
+    /// Shows a computer that uses this one, for its explanation.
+    func pick(computer id: UUID) { pick(.out(id)) }
 
     private func now(_ id: UUID) -> ConnectStatus? { links.macs.first { $0.id == id } }
 
@@ -143,11 +147,19 @@ final class ConnectPage: Pane {
 
     override func build() {
         let win = MainWindow.shared
+        ConnectPage.current = self
         guard Service.shared.running else { return fill(root, [win.bar(windowTitle), Service.shared.tried ? serviceStopped() : vspacer()]) }
         let n = receive.now, all = n.computers.flatMap { n.list($0) }
         showing = nil
         var side: (title: String, make: () -> W)?
-        func outOne(_ m: ConnectStatus) { side = (m.name, { [self] in details(m) }) }
+        var shown: UUID?
+        func outOne(_ m: ConnectStatus) {
+            shown = m.id
+            side = (m.name, { [self] in
+                guard let k = AI.shared.talks[m.id] else { return details(m) }
+                return AI.shared.panel(k.explain.report.facts.tunnel, k, bare: slim)
+            })
+        }
         func hereOne(_ s: IncomingService) {
             if let c = n.computers.first(where: { $0.id == s.id.computer }) { side = (s.service.name, { [self] in details(s, c) }); showing = s.id }
         }
@@ -192,7 +204,9 @@ final class ConnectPage: Pane {
         }
         let left = wide(keptScroll(pad(list, 6, slim ? 14 : 18, 18, slim ? 14 : 20)))
         guard !slim, let one = side else { return fill(root, [bar, left]) }
-        fill(root, [bar, tall(hbox(0, left, pad(size(css("panel", vbox(0, tall(tg_scroll(one.make(), 0)))), 312), 4, 18, 18, 0)))])
+        // An explanation scrolls by itself, and needs more room.
+        let talks = shown.map { AI.shared.talks[$0] != nil } ?? false
+        fill(root, [bar, tall(hbox(0, left, pad(size(css("panel", vbox(0, tall(talks ? one.make() : tg_scroll(one.make(), 0)))), talks ? 372 : 312), 4, 18, 18, 0)))])
     }
 
     private func pick(_ p: Pick) { picked = p; opened = true; update(force: true) }
@@ -332,7 +346,7 @@ final class ConnectPage: Pane {
         gtk_widget_set_name(more, "morem:" + id)
         let rows = m.services.map { row(m, $0.service, $0) } + (m.off ?? []).map { row(m, $0, nil) }
         return vbox(4, hbox(8, start(name), spacer(), add, more),
-                    m.problem.flatMap { up || m.state == "paused" ? nil : note($0, m.state == "failed" ? .bad : .warn) },
+                    m.problem.flatMap { up || m.state == "paused" ? nil : problem($0, m) },
                     rows.isEmpty ? card([css("row", text("Nothing yet. Add a service to share it.", "dim"))]) : card(rows))
     }
 
@@ -394,11 +408,13 @@ final class ConnectPage: Pane {
         return f.string(from: d)
     }
 
-    private func log(_ m: ConnectStatus) {
-        Service.shared.ask(ControlRequest(command: "connect-log", name: m.id.uuidString)) { r in
-            guard let l = r?.connect?.first(where: { $0.id == m.id })?.log else { return MainWindow.shared.toast(r?.message ?? Service.notRunning) }
-            showText("Log of \(m.name)", l.isEmpty ? "Nothing yet." : l.map { SafeText.line($0) }.joined(separator: "\n"))
-        }
+    private func log(_ m: ConnectStatus) { showLinkLog(m.id, m.name) }
+
+    private func problem(_ p: String, _ m: ConnectStatus) -> W {
+        let bad = m.state == "failed"
+        guard AI.shared.settings.canExplain, let saved = links.saved[m.id] else { return note(p, bad ? .bad : .warn) }
+        return css(bad ? "note bad" : "note warn", vbox(10, para(p, selectable: true), hbox(7, button(Wording.AI.explain, .spark, .primary, small: true) { AI.shared.explain(computer: saved) },
+                    button(Wording.AI.seeLog, .menu, .soft, small: true) { [self] in log(m) })))
     }
 
     private func forget(_ m: ConnectStatus) {
@@ -412,6 +428,13 @@ final class ConnectPage: Pane {
         askService(taken: m.services.map(\.service.name) + (m.off ?? []).map(\.name)) { [self] v in
             links.change { try Pairing().setOffered(v, true, to: m.id) }
         }
+    }
+}
+
+func showLinkLog(_ id: UUID, _ name: String) {
+    Service.shared.ask(ControlRequest(command: "connect-log", name: id.uuidString)) { r in
+        guard let l = r?.connect?.first(where: { $0.id == id })?.log else { return MainWindow.shared.toast(r?.message ?? Service.notRunning) }
+        showText("Log of \(name)", l.isEmpty ? "Nothing yet." : l.map { SafeText.line($0) }.joined(separator: "\n"))
     }
 }
 
@@ -509,11 +532,19 @@ func pasteInvitation() {
         fill(picks, [card(rows)])
         judge()
     }
-    func form(_ problem: String?) {
+    var talk: PairingAI?
+    func form(_ problem: String?, _ report: AIReport? = nil) {
         cancel = nil
+        talk?.close()
+        talk = nil
         let mac = vbox(0)
         fill(state, [
-            problem.map { note($0, .bad) },
+            problem.map { p in
+                guard let r = report else { return note(p, .bad) }
+                return css("note bad", vbox(10, para(p, selectable: true), start(button(Wording.AI.explain, .spark, .primary, small: true) {
+                    talk = PairingAI(d, state, r) { form(nil) }
+                })))
+            },
             vbox(6, text("Invitation", "sb"), field, para("Made on the other computer: Tunnels, then Connect, then Pair a computer. On a Mac with Tunnels 3 it is under Incoming.", "dim s")), mac,
             hbox(8, wide(text("What it may use", "sb")), button("Another service…", .plus, .link) {
                 askService(taken: services.map(\.service.name)) { services.append(($0, true)); drawPicks() }
@@ -557,7 +588,11 @@ func pasteInvitation() {
                 d.close()
             case .failure(let e):
                 guard d.showing, !c.isCancelled else { return }
-                form((e as? Pairing.Problem).map(Wording.pairing) ?? Wording.connectSettings(e))
+                let p = e as? Pairing.Problem
+                form(p.map(Wording.pairing) ?? Wording.connectSettings(e), p.flatMap { $0.canBeExplained && AI.shared.settings.canExplain ? pairingReport($0, i, c.said) : nil })
+                // Nothing got there, so the invitation still works. After the
+                // form, which has the place that it is read into.
+                if case .unreachable? = p { gtk_editable_set_text(OpaquePointer(field), i.text) }
             }
         }
     }
@@ -568,6 +603,7 @@ func pasteInvitation() {
     on(field, "activate") { if gtk_widget_get_sensitive(ok) != 0 { go() } }
     d.closing {
         cancel?.cancel()
+        talk?.close()
         for w in [field, ok!, picks] { g_object_unref(w) }
     }
     d.add(state)

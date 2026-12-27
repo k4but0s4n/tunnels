@@ -233,6 +233,22 @@ final class AIModel: ObservableObject {
         }
     }
 
+    /// For a computer that uses this Mac, on the Connect page.
+    func explain(_ m: ConnectStatus) {
+        let out = OutgoingModel.shared
+        guard canExplain, let a = settings.accounts.first, let saved = out.saved[m.id] else { return }
+        out.picked = m.id
+        IncomingModel.shared.picked = nil
+        let names = settings.replaceNames, ask = settings.showsFirst(a), all = AppModel.shared.tunnels
+        var now = m
+        now.log = out.log(m.id)
+        let facts = AIReport.Facts(now, saved)
+        Task {
+            let report = await Task.detached { AIReport(facts, tunnels: all, replaceNames: names, environment: .current(appVersion: Self.version)) }.value
+            if ask { draft = Draft(tunnel: facts.tunnel, report: report, account: a) } else { start(m.id, report, a) }
+        }
+    }
+
     nonisolated static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? TunnelsVersion.string }
 
     /// "Send". The AI that was picked comes first the next time.
@@ -254,7 +270,8 @@ final class AIModel: ObservableObject {
     func again(_ id: UUID, with a: AIAccount? = nil) {
         guard let t = talks[id] else { return }
         let a = a ?? t.account
-        if settings.showsAgain(t.account, a), let tunnel = AppModel.shared.tunnels.first(where: { $0.id == id }) {
+        let f = t.explain.report.facts
+        if settings.showsAgain(t.account, a), let tunnel = f.computer != nil ? f.tunnel : AppModel.shared.tunnels.first(where: { $0.id == id }) {
             draft = Draft(tunnel: tunnel, report: t.explain.report, account: a)
             return
         }

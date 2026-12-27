@@ -344,6 +344,12 @@ struct ExplainPanel: View {
         Group {
             switch x {
             case .ports: act(x, .ports) { model.show(.ports(id)) }
+            case .log where link: act(x, .log) {
+                IncomingModel.shared.problem = nil
+                if let m = OutgoingModel.shared.macs.first(where: { $0.id == id }) { IncomingModel.shared.sheet = .outgoingLog(m) }
+            }
+            case .reconnect where link: act(x, .retry) { OutgoingModel.shared.connect(id, true) }
+            case .pair: Button { IncomingModel.shared.problem = nil; IncomingModel.shared.sheet = .paste } label: { Text(Wording.AI.button(x)) }
             case .log: act(x, .log) { model.show(.log(id)) }
             case .edit: act(x, .edit) { model.show(.editor(EditorTarget(id: id))) }
             case .key: act(x, .key) { model.show(.editor(EditorTarget(id: id))) }
@@ -363,6 +369,8 @@ struct ExplainPanel: View {
         }
         .buttonStyle(.pill(.soft, 26, padding: 11))
     }
+    /// About a computer under Connect, and not a tunnel.
+    private var link: Bool { talk.explain.report.facts.computer != nil }
     private func act(_ x: AIAnswer.Action, _ g: Glyph, _ f: @escaping () -> Void) -> some View {
         Button(action: f) { Tag(Wording.AI.button(x), g) }
     }

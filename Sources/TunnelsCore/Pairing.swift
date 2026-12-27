@@ -28,6 +28,14 @@ public struct Pairing {
         case notNow(String)
         case nameTaken(String)
         case tooMany
+
+        /// Something between the two computers, and not what was typed here.
+        public var canBeExplained: Bool {
+            switch self {
+            case .notTheReceiver, .invitationClosed, .unreachable, .interrupted: return true
+            default: return false
+            }
+        }
     }
 
     static let connectUser = "connect"
@@ -63,11 +71,15 @@ public struct Pairing {
     /// Lets another thread end a pairing that waits for the Mac's owner.
     public final class Cancel: @unchecked Sendable {
         private let lock = NSLock()
-        private var done = false, child: PipedChild?
+        private var done = false, child: PipedChild?, lines: [String] = []
         public init() {}
         public func cancel() {
             lock.withLock { done = true; child?.kill() }
         }
+        /// What ssh said when it failed, for an explanation. ssh never prints
+        /// the invitation: it is sent only after the login.
+        public var said: [String] { lock.withLock { lines } }
+        fileprivate func keep(_ l: [String]) { lock.withLock { lines = l.flatMap { $0.split(whereSeparator: \.isNewline).map(String.init) } } }
         public var isCancelled: Bool { lock.withLock { done } }
         /// False when it was cancelled before.
         fileprivate func holds(_ c: PipedChild) -> Bool {
@@ -118,7 +130,7 @@ public struct Pairing {
 
         var approved: ConnectFile.PairedMac?
         while true {
-            guard case .line(let line) = talk.next() else { throw problem(talk.errors, t) }
+            guard case .line(let line) = talk.next() else { cancel?.keep(talk.errors); throw problem(talk.errors, t) }
             guard let line, let r = try? JSONDecoder().decode(Reply.self, from: line) else { throw Problem.notUnderstood }
             switch (r.status, approved) {
             case ("waiting", nil):

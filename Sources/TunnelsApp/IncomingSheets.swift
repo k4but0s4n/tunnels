@@ -52,9 +52,11 @@ struct IncomingSheet: View {
 
 // MARK: - Parts
 
-private struct SheetFrame<Content: View, Foot: View>: View {
+struct SheetFrame<Content: View, Foot: View>: View {
     let title: String
     var width: CGFloat = 560
+    /// False when the content says itself what went wrong.
+    var saysProblem = true
     @ViewBuilder let content: Content
     @ViewBuilder let foot: Foot
     @ObservedObject private var model = IncomingModel.shared
@@ -63,7 +65,7 @@ private struct SheetFrame<Content: View, Foot: View>: View {
         VStack(alignment: .leading, spacing: 15) {
             Text(title).font(.system(size: 17, weight: .bold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
             content
-            if let p = model.problem { Warning(text: p, bad: true) }
+            if saysProblem, let p = model.problem { Warning(text: p, bad: true) }
             HStack(spacing: 8) { foot }.padding(.top, 3)
         }
         .padding(22)
@@ -630,10 +632,39 @@ private struct PasteSheet: View {
     @State private var adding = false
     /// Nothing answers on this Mac's SSH port.
     @State private var noSSH = false
+    @ObservedObject private var ai = AIModel.shared
+    /// "Explain this" was pressed, for a pairing that failed.
+    @State private var explaining: AIModel.Draft?
     private var invitation: Invitation? { try? Invitation(text: text) }
 
     var body: some View {
-        SheetFrame(title: "Let another computer use this one", width: 540) {
+        Group {
+            if let d = explaining {
+                PairingExplained(draft: d, close: { model.sheet = nil }) { explaining = nil }
+            } else { sheet }
+        }
+        // Nothing got there, so the invitation still works.
+        .onChange(of: outgoing.failed) { _, f in if let f, case .unreachable = f.problem { text = f.invitation.text } }
+        .onAppear {
+            // What runs here is offered, and off: only the person turns it on.
+            Task.detached {
+                let found = LocalServer.filter(LocalServer.scan()).prefix(4).map {
+                    ConnectService(name: $0.program.prefix(1).uppercased() + $0.program.dropFirst() + " \($0.port)", host: "127.0.0.1", port: $0.port)
+                }
+                let ssh = LocalServer.answers(22)
+                await MainActor.run {
+                    noSSH = !ssh
+                    for s in found where s.isValid && model.now.leads(s) == nil && s.port != model.now.port && !services.contains(where: { $0.port == s.port || $0.name == s.name }) {
+                        services.append(s)
+                    }
+                }
+            }
+        }
+        .onDisappear { outgoing.cancelPairing() }
+    }
+
+    private var sheet: some View {
+        SheetFrame(title: "Let another computer use this one", width: 540, saysProblem: outgoing.failed == nil || !ai.canExplain) {
             switch outgoing.pairing {
             case .idle: form
             case .connecting: Small("Connecting…")
@@ -659,22 +690,16 @@ private struct PasteSheet: View {
                 .disabled(invitation == nil || on.isEmpty || adding)
             }
         }
-        .onAppear {
-            // What runs here is offered, and off: only the person turns it on.
-            Task.detached {
-                let found = LocalServer.filter(LocalServer.scan()).prefix(4).map {
-                    ConnectService(name: $0.program.prefix(1).uppercased() + $0.program.dropFirst() + " \($0.port)", host: "127.0.0.1", port: $0.port)
-                }
-                let ssh = LocalServer.answers(22)
-                await MainActor.run {
-                    noSSH = !ssh
-                    for s in found where s.isValid && model.now.leads(s) == nil && s.port != model.now.port && !services.contains(where: { $0.port == s.port || $0.name == s.name }) {
-                        services.append(s)
-                    }
-                }
-            }
+    }
+
+    private func explain(_ f: OutgoingModel.Failed) {
+        guard let a = ai.settings.accounts.first else { return }
+        let facts = AIReport.Facts(pairing: f.problem, host: f.invitation.host, port: f.invitation.port, said: f.said)
+        let names = ai.settings.replaceNames, all = AppModel.shared.tunnels
+        Task {
+            let r = await Task.detached { AIReport(facts, tunnels: all, replaceNames: names, environment: .current(appVersion: AIModel.version)) }.value
+            explaining = AIModel.Draft(tunnel: facts.tunnel, report: r, account: a)
         }
-        .onDisappear { outgoing.cancelPairing() }
     }
 
     @ViewBuilder private var form: some View {
@@ -682,6 +707,14 @@ private struct PasteSheet: View {
             Text("Invitation").font(.system(size: 13.5, weight: .semibold))
             SecureField("", text: $text).textFieldStyle(.roundedBorder).accessibilityLabel("Invitation")
             Small("Made on the other computer: Tunnels, then Connect, then Pair a computer.")
+        }
+        if let f = outgoing.failed, ai.canExplain {
+            VStack(alignment: .leading, spacing: 10) {
+                Text(Wording.pairing(f.problem)).font(.system(size: 13)).lineSpacing(2).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                Button { explain(f) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary, 26, padding: 11)).environment(\.aiScreen, true)
+            }
+            .padding(.horizontal, 13).padding(.vertical, 11).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Tint.redBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         }
         if let i = invitation {
             VStack(alignment: .leading, spacing: 5) {

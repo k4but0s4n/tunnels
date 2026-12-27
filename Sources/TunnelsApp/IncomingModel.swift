@@ -23,7 +23,10 @@ final class IncomingModel: ObservableObject {
 
     let incoming: Incoming
     @Published private(set) var now: Incoming.Snapshot
-    @Published var sheet: Sheet?
+    @Published var sheet: Sheet? {
+        // A closed sheet can go away late, so an earlier pairing's problem is forgotten here too.
+        didSet { if sheet == .paste, oldValue != .paste { OutgoingModel.shared.cancelPairing() } }
+    }
     /// The service whose details are shown.
     @Published var picked: IncomingService.ID?
     /// Why the last change didn't happen, on the page or in the open sheet.
