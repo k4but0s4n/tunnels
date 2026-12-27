@@ -15,7 +15,8 @@ Tunnels and how a release is made.
   **Explain this** says why a tunnel fails and what to try: with your ChatGPT
   plan, with your Grok plan through Grok Build, with a model on your own
   computer (Apple's on the Mac, or Ollama), or with an API key for Claude,
-  Gemini, OpenAI, xAI or a compatible server. It is off until you connect one.
+  Gemini, OpenAI or xAI. A server on your own network works too, by IP and port,
+  and you choose which model answers. It is off until you connect one.
   Tunnels shows you what is sent first, with names replaced, and never sends a
   key, a passphrase or a password. The AI only suggests: you press the button,
   and a command for the server is put at a prompt and never run. See

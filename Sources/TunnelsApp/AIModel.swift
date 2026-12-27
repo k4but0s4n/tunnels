@@ -52,6 +52,19 @@ final class AIModel: ObservableObject {
     }()
 
     private var signIn: AICancel?
+    /// The models each connected AI offers, once they were asked for.
+    @Published private(set) var offered: [String: [AIEngine.Model]] = [:]
+
+    func lookForModels(_ a: AIAccount) {
+        guard a.canPickModel, offered[a.id] == nil else { return }
+        let engine = self.engine
+        Task { if case .success(let m) = await work({ try engine.offered(a) }), !m.isEmpty { offered[a.id] = m } }
+    }
+
+    /// The model that answers from now on.
+    func use(_ m: AIEngine.Model, for a: AIAccount) {
+        change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = s.accounts[i].with(m) } }
+    }
 
     func change(_ f: (inout AISettings) -> Void) {
         var s = settings
@@ -72,6 +85,7 @@ final class AIModel: ObservableObject {
     }
 
     private func add(_ a: AIAccount) {
+        offered[a.id] = nil
         change { s in
             s.accounts.removeAll { $0.id == a.id || ($0.kind == a.kind && $0.kind != .key) }
             s.accounts.append(a)
@@ -187,8 +201,8 @@ final class AIModel: ObservableObject {
     /// "Send". The AI that was picked comes first the next time.
     func send(_ d: Draft) {
         draft = nil
-        if settings.accounts.first?.id != d.account.id, let i = settings.accounts.firstIndex(where: { $0.id == d.account.id }) {
-            change { s in let a = s.accounts.remove(at: i); s.accounts.insert(a, at: 0) }
+        if let i = settings.accounts.firstIndex(where: { $0.id == d.account.id }) {
+            change { s in s.accounts.remove(at: i); s.accounts.insert(d.account, at: 0) }
         }
         start(d.tunnel.id, d.report, d.account)
     }
@@ -217,15 +231,17 @@ final class AIModel: ObservableObject {
         guard let t = talks[id] else { return }
         let engine = self.engine
         Task {
-            let r = await work { () -> (AIExplain, AIAnswer) in
+            let r = await work { () -> (AIAccount, AIExplain, AIAnswer) in
                 var e = t.explain
-                let a = try e.ask(engine, t.account, followUp: question, cancel: t.cancel)
-                return (e, a)
+                let who = try engine.ready(t.account)
+                let a = try e.ask(engine, who, followUp: question, cancel: t.cancel)
+                return (who, e, a)
             }
             // Closed, or asked again meanwhile.
             guard let now = talks[id], now.cancel === t.cancel else { return }
             switch r {
-            case .success(let (e, a)):
+            case .success(let (who, e, a)):
+                talks[id]?.account = who
                 talks[id]?.explain = e
                 if question == nil { talks[id]?.answer = a } else { talks[id]?.more[now.more.count - 1].answer = a }
                 talks[id]?.state = .answer

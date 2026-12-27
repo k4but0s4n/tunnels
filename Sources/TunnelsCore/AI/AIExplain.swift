@@ -106,8 +106,9 @@ public struct AIExplain: Sendable {
         guard facts.hasProblem else { return ControlResponse(ok: true, message: Wording.AI.nothingWrong(d.tunnel.name)) }
         guard let a = settings.accounts.first else { return ControlResponse(ok: false, message: Wording.AI.commandNoAI) }
         guard settings.explain else { return ControlResponse(ok: false, message: Wording.AI.explainOff) }
-        out.explained?.usage = Wording.AI.usage(a)
         do {
+            let a = try engine.ready(a)
+            out.explained?.usage = Wording.AI.usageAndModel(a)
             var e = AIExplain(report)
             out.explained?.answer = try e.ask(engine, a)
             return out

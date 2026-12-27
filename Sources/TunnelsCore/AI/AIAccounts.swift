@@ -59,7 +59,7 @@ public struct AIAccount: Codable, Equatable, Sendable, Identifiable {
             case .gemini: return "Gemini"
             case .openai: return "OpenAI"
             case .xai: return "xAI"
-            case .compatible: return "Compatible server"
+            case .compatible: return "Your own server"
             }
         }
 
@@ -79,7 +79,10 @@ public struct AIAccount: Codable, Equatable, Sendable, Identifiable {
     public var provider: Provider?
     /// The address of a compatible server.
     public var address: String?
+    /// Nil: the first one that is offered.
     public var model: String?
+    /// "GPT-6", where the model has a name besides its id.
+    public var modelName: String?
     /// Who is signed in.
     public var email: String?
 
@@ -99,18 +102,63 @@ public struct AIAccount: Codable, Equatable, Sendable, Identifiable {
         case .grok: return "Grok"
         case .apple: return "Apple’s model"
         case .ollama: return "Ollama"
-        case .key: return provider == .compatible ? (address.flatMap { URL(string: $0)?.host } ?? "Your server") : provider?.name ?? "API key"
+        case .key: return provider == .compatible ? (address.flatMap(URL.init(string:)).flatMap { u in u.host.map { h in u.port.map { "\(h):\($0)" } ?? h } } ?? "Your server") : provider?.name ?? "API key"
         }
+    }
+
+    /// The model in words, once it is known.
+    public var modelText: String? { modelName ?? model }
+    /// Apple has one model, and Grok Build is asked with a fixed one.
+    public var canPickModel: Bool { kind != .apple && kind != .grok }
+
+    public func with(_ m: AIEngine.Model) -> AIAccount {
+        var a = self
+        a.model = m.id
+        a.modelName = m.name == m.id ? nil : m.name
+        return a
     }
 
     /// The question never leaves this computer.
     public var isLocal: Bool { kind == .apple || kind == .ollama }
 
-    /// A key only travels encrypted, or to this computer.
+    /// What was typed as a whole address: "192.168.1.50:1234" is enough for
+    /// a server on your own network, which seldom has encryption.
+    public static func address(_ typed: String) -> String {
+        var s = typed.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !s.isEmpty else { return s }
+        if !s.contains("://") {
+            let host = URL(string: "http://" + s)?.host ?? ""
+            s = (isNearby(host) ? "http://" : "https://") + s
+        }
+        while s.hasSuffix("/") { s.removeLast() }
+        // Every server of this kind answers under /v1, unless it says otherwise.
+        if let u = URL(string: s), u.host != nil, u.path.isEmpty { s += "/v1" }
+        return s
+    }
+
+    /// This computer, or one on a private network: 10.x, 172.16-31.x,
+    /// 192.168.x, 169.254.x, 100.64-127.x (Tailscale), or a name.local.
+    static func isNearby(_ host: String) -> Bool {
+        let h = host.lowercased()
+        if Wording.isLoopback(h) || (h.hasSuffix(".local") && h.count > 6) { return true }
+        let parts = h.split(separator: ".", omittingEmptySubsequences: false)
+        let n = parts.compactMap { p in p.count <= 3 && p.allSatisfy { ("0"..."9").contains($0) } ? Int(p) : nil }
+        guard parts.count == 4, n.count == 4, n.allSatisfy({ $0 < 256 }) else { return false }
+        return n[0] == 10 || n[0] == 127 || (n[0] == 172 && (16...31).contains(n[1])) || (n[0] == 192 && n[1] == 168)
+            || (n[0] == 169 && n[1] == 254) || (n[0] == 100 && (64...127).contains(n[1]))
+    }
+
+    /// Others on the same network could read what is sent.
+    public var isReadable: Bool {
+        guard provider == .compatible, let u = base, u.scheme == "http", let h = u.host else { return false }
+        return !Wording.isLoopback(h)
+    }
+
+    /// Without encryption only to this computer or your own network.
     public static func problem(address: String) -> String? {
         guard let u = URL(string: address), let host = u.host, !host.isEmpty, u.user == nil, u.password == nil,
               u.scheme == "https" || u.scheme == "http" else { return Wording.AI.badAddress }
-        if u.scheme == "http", !Wording.isLoopback(host) { return Wording.AI.plainAddress }
+        if u.scheme == "http", !isNearby(host) { return Wording.AI.plainAddress }
         return nil
     }
 

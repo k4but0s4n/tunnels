@@ -19,7 +19,7 @@ final class AI {
     final class Talk {
         enum State { case asking, answer, problem(AIProblem) }
         var state = State.asking
-        let account: AIAccount
+        var account: AIAccount
         var explain: AIExplain
         var answer: AIAnswer?
         var more: [(question: String, answer: AIAnswer?)] = []
@@ -48,9 +48,31 @@ final class AI {
         background({ do { return Result<T, AIProblem>.success(try f()) } catch { return .failure(error as? AIProblem ?? .unclear) } }, then: then)
     }
 
+    // MARK: Models
+
+    /// The models each connected AI offers, once they were asked for.
+    private(set) var offered: [String: [AIEngine.Model]] = [:]
+    private var looked = Set<String>()
+
+    func lookForModels(_ a: AIAccount, _ then: @escaping () -> Void) {
+        guard a.canPickModel, looked.insert(a.id).inserted else { return }
+        work({ [engine] in try engine.offered(a) }) { [self] r in
+            guard let m = try? r.get(), !m.isEmpty else { looked.remove(a.id); return }
+            offered[a.id] = m
+            then()
+        }
+    }
+
+    /// The model that answers from now on.
+    func use(_ m: AIEngine.Model, for a: AIAccount) {
+        change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = s.accounts[i].with(m) } }
+    }
+
     // MARK: Connecting
 
     func add(_ a: AIAccount) {
+        offered[a.id] = nil
+        looked.remove(a.id)
         change { s in
             s.accounts.removeAll { $0.id == a.id || ($0.kind == a.kind && $0.kind != .key) }
             s.accounts.append(a)
@@ -100,8 +122,9 @@ final class AI {
     /// The AI that was picked comes first the next time.
     func send(_ id: UUID, _ r: AIReport, _ a: AIAccount) {
         change { s in
-            guard let i = s.accounts.firstIndex(where: { $0.id == a.id }), i > 0 else { return }
-            s.accounts.insert(s.accounts.remove(at: i), at: 0)
+            guard let i = s.accounts.firstIndex(where: { $0.id == a.id }) else { return }
+            s.accounts.remove(at: i)
+            s.accounts.insert(a, at: 0)
         }
         begin(id, r, a)
     }
@@ -124,17 +147,19 @@ final class AI {
 
     private func run(_ id: UUID, _ question: String?) {
         guard let t = talks[id] else { return }
-        let cancel = t.cancel, before = t.explain
+        let cancel = t.cancel, before = t.explain, account = t.account
         changed()
-        work({ [engine] () -> (AIExplain, AIAnswer) in
+        work({ [engine] () -> (AIAccount, AIExplain, AIAnswer) in
             var e = before
-            let a = try e.ask(engine, t.account, followUp: question, cancel: cancel)
-            return (e, a)
+            let who = try engine.ready(account)
+            let a = try e.ask(engine, who, followUp: question, cancel: cancel)
+            return (who, e, a)
         }) { [self] r in
             // Closed, stopped, or asked again meanwhile.
             guard talks[id] === t, t.cancel === cancel else { return }
             switch r {
-            case .success(let (e, a)):
+            case .success(let (who, e, a)):
+                t.account = who
                 t.explain = e
                 if question == nil { t.answer = a } else { t.more[t.more.count - 1].answer = a; t.moved = true }
                 t.state = .answer
@@ -182,8 +207,20 @@ func tile(_ a: AIAccount, _ s: Int = 34) -> W {
     case .chatgpt: return tile(nil, "Ch", s)
     case .grok: return tile(nil, "Gr", s)
     case .apple, .ollama: return tile(.laptop, "", s)
-    case .key: return tile(.key, "", s)
+    case .key: return tile(a.provider == .compatible ? .server : .key, "", s)
     }
+}
+
+/// The model that answers, and the others that the same AI offers. Only its
+/// name until they are known; `again` builds the place once they are.
+func modelMenu(_ a: AIAccount, again: @escaping () -> Void, _ pick: @escaping (AIEngine.Model) -> Void) -> W? {
+    guard a.canPickModel else { return nil }
+    guard let list = AI.shared.offered[a.id] else {
+        AI.shared.lookForModels(a, again)
+        return a.modelText.map { text($0, "dim s") }
+    }
+    let c = AIEngine.choices(a, list)
+    return named(choice(c.all.map(\.name), at: c.at) { i in onMain { if i != c.at { pick(c.all[i]) } } }, Wording.AI.model)
 }
 
 /// Words that a server or a program wrote.
@@ -217,9 +254,12 @@ private func sendSheet(_ id: UUID, _ report: AIReport, _ first: AIAccount) {
     let send = button("Send", .up, .primary) { d.quiet(); ai.send(id, r, a) }
     var edit: W!
     edit = button(Wording.AI.editText, nil, .link) { visible(shown, false); visible(area.box, true); visible(edit, false); gtk_widget_grab_focus(area.view) }
-    let pick = accounts.count > 1 ? choice(accounts.map(\.name), at: accounts.firstIndex(of: a) ?? 0) { a = accounts[$0]; say() } : nil
+    let models = hbox(0)
+    func showModels() { let id = a.id; fill(models, [modelMenu(a, again: { if d.showing, a.id == id { showModels() } }) { a = a.with($0); showModels() }].compactMap { $0 }) }
+    showModels()
+    let pick = accounts.count > 1 ? choice(accounts.map(\.name), at: accounts.firstIndex { $0.id == a.id } ?? 0) { a = accounts[$0]; say(); showModels() } : nil
     d.add(words, shown, area.box, css("dim s", hbox(8, drawn(.lock, 15), wide(para(Wording.AI.sendNever)))))
-    d.foot(hbox(8, edit, pick), button("Cancel") { d.close() }, send)
+    d.foot(hbox(8, edit, pick, models), button("Cancel") { d.close() }, send)
     d.open(focus: send)
 }
 
@@ -315,19 +355,26 @@ extension AI {
             first = button("Try again", .retry, .primary) { [self] in again(t.id) }
         }
         var rows: [W] = []
-        if let l = local, l.kind != k.account.kind { rows.append(line(Wording.AI.localInstead.0, Wording.AI.localInstead.1, button("Use", small: true) { [self] in again(t.id, with: l) })) }
+        for a in settings.accounts where a.id != k.account.id {
+            let w = Wording.AI.instead(a)
+            rows.append(line(w.0, w.1, button("Use", small: true) { [self] in again(t.id, with: a) }))
+        }
+        if let l = local, !(settings.accounts + [k.account]).contains(where: { $0.kind == l.kind }) { rows.append(line(Wording.AI.localInstead.0, Wording.AI.localInstead.1, button("Use", small: true) { [self] in again(t.id, with: l) })) }
         let g = k.explain.report.facts.isServiceDown ? Wording.AI.guide : Wording.AI.guideStopped
         rows.append(line(g.0, g.1, button("Open", small: true) { openLink(Wording.AI.guideAddress) }))
         return [words(Wording.AI.problem(p, k.account)), start(first), rule(), text("Without \(k.account.name)", "sb"), card(rows)]
     }
 
     private func foot(_ k: Talk, _ id: UUID) -> [W] {
-        func usage(_ s: String, _ link: Bool) -> W {
-            hbox(6, css("dim", drawn(.spark, 13)), wide(text(s, "dim s")), link ? button(Wording.AI.manageUsage, nil, .link) { openLink(ChatGPTSignIn.usage) } : nil)
+        let a = k.account
+        /// Whose plan or key it was, and which model.
+        func usage(_ s: String?, _ link: Bool) -> W {
+            let menu = s == nil ? modelMenu(a, again: { [self] in changed() }) { [self] m in use(m, for: a); again(id, with: a.with(m)) } : nil
+            return hbox(6, css("dim", drawn(.spark, 13)), wide(text(s ?? (a.canPickModel ? Wording.AI.usage(a) : Wording.AI.usageAndModel(a)), "dim s")), menu.map(middle), link ? button(Wording.AI.manageUsage, nil, .link) { openLink(ChatGPTSignIn.usage) } : nil)
         }
         let gpt = k.account.kind == .chatgpt
-        if case .problem(let p) = k.state, k.answer == nil { return [usage(p == .limitReached && gpt ? Wording.AI.usageLimit : Wording.AI.usage(k.account), false)] }
-        guard k.answer != nil else { return [usage(Wording.AI.usage(k.account), gpt)] }
+        if case .problem(let p) = k.state, k.answer == nil { return [usage(p == .limitReached && gpt ? Wording.AI.usageLimit : nil, false)] }
+        guard k.answer != nil else { return [usage(nil, gpt)] }
         let send = iconButton(.up, "Send", .primary, small: true) { [self] in followUp(id) }
         let can = { enabled(send, !k.asks && !k.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
         let e = entry(k.draft, hint: Wording.AI.followUp) { k.draft = $0; can() }
@@ -335,7 +382,7 @@ extension AI {
         gtk_widget_set_name(e, "ask:" + id.uuidString)
         on(e, "activate") { [self] in followUp(id) }
         can()
-        return [para(Wording.AI.canBeWrong, "dim s"), css("askbox", hbox(6, e, send)), usage(Wording.AI.usage(k.account), gpt)]
+        return [para(Wording.AI.canBeWrong, "dim s"), css("askbox", hbox(6, e, send)), usage(nil, gpt)]
     }
 }
 
@@ -370,9 +417,10 @@ private func connected() -> [W?] {
     let ai = AI.shared
     func set(_ w: (String, String), _ k: WritableKeyPath<AISettings, Bool>) -> W { line(w.0, w.1, toggle(ai.settings[keyPath: k], w.0) { v in onMain { ai.change { $0[keyPath: k] = v } } }) }
     return [heading(Wording.AI.yourAI),
-            card(ai.settings.accounts.map { a in
-                line(a.name, Wording.AI.account(a), left: middle(tile(a)), a.kind == .chatgpt ? button(Wording.AI.manageUsage, .open) { openLink(ChatGPTSignIn.usage) } : nil,
-                     named(button("Disconnect") { ai.disconnect(a) }, "Disconnect \(a.name)"))
+            card(ai.settings.accounts.flatMap { a -> [W] in
+                let m = modelMenu(a, again: { MainWindow.shared.refresh() }) { ai.use($0, for: a) }
+                return [line(a.name, Wording.AI.account(a), left: middle(tile(a)), a.kind == .chatgpt ? button(Wording.AI.manageUsage, .open) { openLink(ChatGPTSignIn.usage) } : nil,
+                     named(button("Disconnect") { ai.disconnect(a) }, "Disconnect \(a.name)"))] + (m.map { [line(Wording.AI.modelFor(a).0, Wording.AI.modelFor(a).1, $0)] } ?? [])
             } + [line(Wording.AI.another.0, Wording.AI.another.1, button("Add…") { chooseAI() })]),
             heading(Wording.AI.mayInclude), card([set(Wording.AI.showFirst, \.showFirst), set(Wording.AI.replaceNames, \.replaceNames)]),
             heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, ""), \.explain)])]
@@ -434,6 +482,7 @@ private func chooseAI() {
                 d.quiet()
             }
         }),
+        option(tile(.server, "", 36), Wording.AI.own, Wording.AI.ownText, Wording.AI.free, button("Add…") { d.quiet(); addKey(own: true) }),
         option(tile(.key, "", 36), "API key", Wording.AI.key, Wording.AI.paid, button("Add a key…") { d.quiet(); addKey() }),
     ]), said)
     d.closing { cancel.cancel() }
@@ -459,21 +508,25 @@ private func grokPlan(_ a: AIAccount) {
     d.open()
 }
 
-private func addKey() {
-    let ai = AI.shared, all = AIAccount.Provider.allCases
-    var provider = AIAccount.Provider.claude, models: [AIEngine.Model] = [], model = 0, asked = 0
-    let d = Dialog("Add an API key", width: 460)
-    let key = css("field", wide(tg_password_entry()!)), where_ = entry("", hint: "https://ai.example.com/v1")
-    let place = field("Address", where_), pick = vbox(0), said = vbox(0)
+/// An API key, or the address of a server of your own, with or without a key.
+private func addKey(own: Bool = false) {
+    let ai = AI.shared, all = AIAccount.Provider.allCases.filter { $0 != .compatible }
+    var provider = own ? AIAccount.Provider.compatible : .claude, models: [AIEngine.Model] = [], model = 0, asked = 0
+    let d = Dialog(own ? Wording.AI.own : "Add an API key", width: 460)
+    let key = css("field", wide(tg_password_entry()!)), where_ = entry("", hint: Wording.AI.ownHint)
+    let check = own ? "Check the server" : "Check the key"
+    let pick = vbox(0), said = vbox(0)
     var go = {}
-    let ok = button("Check the key", nil, .primary) { go() }
-    visible(place, false)
+    let ok = button(check, nil, .primary) { go() }
     func trimmed(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
-    func ready() { enabled(ok, provider == .compatible ? !trimmed(value(where_)).isEmpty : !trimmed(value(key)).isEmpty) }
-    func label() { if let l = gtk_widget_get_first_child(gtk_widget_get_first_child(ok)) { setText(l, models.isEmpty ? "Check the key" : "Connect") } }
-    func reset() { asked += 1; models = []; tg_clear(pick); fill(said, [note(Wording.AI.keyNote)]); label(); ready() }
+    func ready() { enabled(ok, own ? !trimmed(value(where_)).isEmpty : !trimmed(value(key)).isEmpty) }
+    func label() { if let l = gtk_widget_get_first_child(gtk_widget_get_first_child(ok)) { setText(l, models.isEmpty ? check : "Connect") } }
+    func reset() { asked += 1; models = []; tg_clear(pick); fill(said, [own && account().isReadable ? note(Wording.AI.ownReadable, .warn) : note(own ? Wording.AI.ownNote : Wording.AI.keyNote)]); label(); ready() }
     func bad(_ s: String) { fill(said, [note(s, .warn)]) }
-    func account() -> AIAccount { AIAccount(kind: .key, provider: provider, address: provider == .compatible ? trimmed(value(where_)) : nil, model: models.isEmpty ? nil : models[model].id) }
+    func account() -> AIAccount {
+        let a = AIAccount(kind: .key, provider: provider, address: own ? AIAccount.address(value(where_)) : nil)
+        return models.isEmpty ? a : a.with(models[model])
+    }
     /// The list of its models shows that the key works, and costs nothing.
     func next() {
         let a = account(), k = trimmed(value(key))
@@ -487,7 +540,7 @@ private func addKey() {
             }
             return
         }
-        if provider == .compatible, let p = AIAccount.problem(address: a.address ?? "") { ready(); return bad(p) }
+        if own, let p = AIAccount.problem(address: a.address ?? "") { ready(); return bad(p) }
         asked += 1
         let mine = asked
         ai.work({ try ai.engine.models(a, key: k) }) { r in
@@ -508,8 +561,10 @@ private func addKey() {
     on(key, "changed") { reset() }
     on(where_, "changed") { reset() }
     on(key, "activate") { if gtk_widget_get_sensitive(ok) != 0 { next() } }
-    d.add(field("Provider", choice(all.map(\.name), at: 0) { provider = all[$0]; visible(place, provider == .compatible); reset() }), place, field("Key", key), pick, said)
+    on(where_, "activate") { if gtk_widget_get_sensitive(ok) != 0 { next() } }
+    d.add(own ? field("Address", where_) : field("Provider", choice(all.map(\.name), at: 0) { provider = all[$0]; reset() }),
+          field(own ? "API key (optional)" : "API key", key), pick, said)
     d.foot(button("Cancel") { d.close() }, ok)
     reset()
-    d.open(focus: key)
+    d.open(focus: own ? where_ : key)
 }

@@ -17,14 +17,36 @@ Looking for the other way round, an agent that uses Tunnels? See
 | **ChatGPT** | A ChatGPT Plus or Pro plan. **Continue with ChatGPT** opens OpenAI's page in your browser, and you sign in there. | Nothing extra: it counts toward your plan's limits. **Manage usage** shows them. |
 | **Grok** | SuperGrok or X Premium, and xAI's Grok Build app on this computer, signed in. | Nothing extra: it counts toward your plan's limits. |
 | **On this Mac** or **On this computer** | On a Mac with Apple Intelligence, Apple's built-in model. Otherwise [Ollama](https://ollama.com) with a model. | Free. Nothing leaves your computer. The answers are simpler. |
-| **API key** | A key for Claude, Gemini, OpenAI or xAI, or the address of a server that speaks the same language as OpenAI's. | The provider bills you for each question. |
+| **Your own server** | The IP and port of a server that speaks the same language as OpenAI's, such as LM Studio, Ollama, llama.cpp or vLLM. An API key if it wants one. | Free, on your own hardware. |
+| **API key** | A key for Claude, Gemini, OpenAI or xAI. | The provider bills you for each question. |
+
+For your own server, `192.168.1.50:1234` is enough: Tunnels adds `http://` and
+`/v1`. Without encryption it only connects to this computer and to private
+networks (10.x, 172.16 to 172.31, 192.168.x, 169.254.x, Tailscale's 100.64 to
+100.127, and names that end in `.local`), and it says that others on that
+network could read your questions and the key. Any other address needs `https`.
 
 A Claude or Google AI plan can't be used inside other apps this way. With one
 of those, connect Tunnels to [Claude Code or Antigravity](agents.md) instead.
 
-You can connect more than one and choose for each question. **Disconnect**
+You can connect more than one and choose for each question. The one you used
+last is chosen the next time, and when one gives no answer, the others are
+offered. **Disconnect**
 removes the sign-in or the key from your computer, and tells OpenAI to end the
 sign-in.
+
+## Choose the model
+
+ChatGPT, Ollama, your own server and an API key can offer several models. Until
+you choose one, the first that they offer answers. Choose another:
+
+- in the sheet that shows what is sent, before you press **Send**;
+- under an answer, where the name of the model that gave it is. Another one
+  gets the same question again;
+- in **Settings › AI**.
+
+Tunnels asks for the list of models with your sign-in or key, and sends nothing
+else for it. Apple's model and Grok Build have no choice.
 
 ## Explain a problem
 

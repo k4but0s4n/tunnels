@@ -254,6 +254,19 @@ final class AITests: XCTestCase {
     func testAKeyOnlyTravelsEncrypted() {
         XCTAssertNil(AIAccount.problem(address: "https://ai.example.com/v1"))
         XCTAssertNil(AIAccount.problem(address: "http://localhost:1234/v1"))
+        // A server on your own network, by IP and port.
+        for (typed, whole) in [("192.168.1.50:1234", "http://192.168.1.50:1234/v1"), ("10.0.0.7:8000/", "http://10.0.0.7:8000/v1"), ("studio.local:1234", "http://studio.local:1234/v1"),
+                               ("127.0.0.1:11434", "http://127.0.0.1:11434/v1"), ("100.101.2.3:80/api", "http://100.101.2.3:80/api"), ("ai.example.com", "https://ai.example.com/v1"),
+                               ("8.8.8.8:1234", "https://8.8.8.8:1234/v1"), ("http://192.168.1.50:1234/v1/", "http://192.168.1.50:1234/v1")] {
+            XCTAssertEqual(AIAccount.address(typed), whole)
+            XCTAssertNil(AIAccount.problem(address: whole), whole)
+        }
+        for s in ["http://192.168.1.50.evil.com/v1", "http://172.32.0.1/v1", "http://8.8.8.8/v1", "http://192.168.1/v1", "http://.local/v1"] { XCTAssertEqual(AIAccount.problem(address: s), Wording.AI.plainAddress, s) }
+        func own(_ s: String) -> AIAccount { AIAccount(kind: .key, provider: .compatible, address: s) }
+        XCTAssertTrue(own("http://192.168.1.50:1234/v1").isReadable)
+        XCTAssertFalse(own("http://127.0.0.1:1234/v1").isReadable)
+        XCTAssertFalse(own("https://ai.example.com/v1").isReadable)
+        XCTAssertEqual(own("http://192.168.1.50:1234/v1").name, "192.168.1.50:1234")
         for s in ["http://ai.example.com/v1", "ai.example.com", "file:///etc/passwd", "https://u:p@ai.example.com", ""] { XCTAssertNotNil(AIAccount.problem(address: s), s) }
     }
 
@@ -282,6 +295,26 @@ final class AITests: XCTestCase {
         var o: [String: Any] = ["access_token": access, "refresh_token": refresh, "expires_in": 3600, "scope": scope, "token_type": "Bearer"]
         o["id_token"] = id
         return .init(lines: [FakeWeb.json(o)])
+    }
+
+    func testTheModelIsKnownAndChosen() throws {
+        let s = AISecretsInMemory(["k": "key-1"])
+        let a = AIAccount(id: "k", kind: .key, provider: .compatible, address: "http://192.168.1.50:1234/v1", model: "small")
+        let web = FakeWeb { _, _ in .init(lines: [#"{"data":[{"id":"big"},{"id":"small"}]}"#]) }
+        let list = try AIEngine(web: web, secrets: s).offered(a)
+        XCTAssertEqual(list.map(\.id), ["big", "small"])
+        XCTAssertEqual(web.asked.last?.headers["Authorization"], "Bearer key-1")
+        XCTAssertEqual(AIEngine.choices(a, list).at, 1)
+        // One that is gone stays in the menu while it is chosen; none chosen is the first.
+        let gone = a.with(.init(id: "old", name: "Old one"))
+        XCTAssertEqual(AIEngine.choices(gone, list).all.map(\.name), ["Old one", "big", "small"])
+        XCTAssertEqual(AIEngine.choices(gone, list).at, 0)
+        XCTAssertEqual(AIEngine.choices(AIAccount(kind: .chatgpt), list).at, 0)
+        XCTAssertEqual(Wording.AI.usageAndModel(AIAccount(kind: .chatgpt).with(.init(id: "gpt-a", name: "GPT-A"))), "Using ChatGPT plan · GPT-A")
+        XCTAssertEqual(try AIEngine(web: web, secrets: s).ready(AIAccount(kind: .grok)).model, GrokBuild().model)
+        XCTAssertTrue(try AIEngine(web: web, secrets: s).offered(AIAccount(kind: .grok)).isEmpty)
+        // Settings of before still open.
+        XCTAssertNil(try JSONDecoder().decode(AIAccount.self, from: Data(#"{"id":"1","kind":"chatgpt"}"#.utf8)).modelName)
     }
 
     func testThePageThatIsOpened() throws {

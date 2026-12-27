@@ -901,7 +901,14 @@ extension Wording {
         public static let here = "On this computer"
         public static let local = "Ollama. Nothing leaves this computer. Simpler answers."
         #endif
-        public static let key = "Claude, Gemini, OpenAI, xAI, or a compatible server. The provider bills you for use."
+        public static let key = "Claude, Gemini, OpenAI or xAI. The provider bills you for use."
+        public static let own = "Your own server"
+        public static let ownText = "A model on your network, by IP and port: LM Studio, Ollama, llama.cpp, vLLM or another."
+        public static let ownHint = "192.168.1.50:1234"
+        public static let ownNote = "The key can stay empty. It is kept in your \(on == "this Mac" ? "Keychain" : "keyring") and goes only to this server."
+        public static let ownReadable = "This address has no encryption: others on the same network could read your questions and the key."
+        /// Another connected AI, when one gave no answer.
+        public static func instead(_ a: AIAccount) -> (String, String) { ("Ask \(a.name)", a.isLocal ? localInstead.1 : "It is connected too.") }
         public static let noExtra = "No extra cost"
         public static let free = "Free"
         public static let paid = "Paid per use"
@@ -926,8 +933,8 @@ extension Wording {
         public static let keyNote = "The key is kept in your \(on == "this Mac" ? "Keychain" : "keyring"). It goes only to this provider."
         static let noKeyring = "no keyring answers on this desktop. Install GNOME Keyring or KWallet, or use the model on this computer."
         static let keyringLocked = "it stayed locked."
-        static let badAddress = "Enter an address such as https://ai.example.com/v1."
-        static let plainAddress = "Use https. Without it, your key could be read on the way."
+        static let badAddress = "Enter an address such as 192.168.1.50:1234 or https://ai.example.com/v1."
+        static let plainAddress = "Use https for a server outside your own network. Without it, your question and key could be read on the way."
 
         /// "Use your ChatGPT plan. Signed in as sam@example.com."
         public static func account(_ a: AIAccount) -> String {
@@ -935,9 +942,9 @@ extension Wording {
             case .chatgpt: return "Use your ChatGPT plan." + (a.email.map { " Signed in as \($0)." } ?? "")
             case .grok: return grokKeeps
             case .apple: return "Built into this Mac. Nothing leaves it."
-            case .ollama: return "On \(on), with \(a.model ?? "its model"). Nothing leaves it."
-            case .key where a.provider == .compatible: return "A server you chose, with \(a.model ?? "its usual model")."
-            case .key: return "Your API key, with \(a.model ?? "its usual model"). You pay for use."
+            case .ollama: return "On \(on), with \(a.modelText ?? "its model"). Nothing leaves it."
+            case .key where a.provider == .compatible: return "A server you chose, with \(a.modelText ?? "its usual model")."
+            case .key: return "Your API key, with \(a.modelText ?? "its usual model"). You pay for use."
             }
         }
 
@@ -984,6 +991,11 @@ extension Wording {
             case .key: return a.provider == .compatible ? "Using \(a.name)" : "Using your \(a.name) key"
             }
         }
+        /// Also which model it is.
+        public static func usageAndModel(_ a: AIAccount) -> String { usage(a) + (a.kind == .apple ? "" : a.modelText.map { " · " + $0 } ?? "") }
+        public static let model = "Model"
+        public static let askAgainWith = "Ask again with"
+        public static func modelFor(_ a: AIAccount) -> (String, String) { ("Model for \(a.name)", "It answers when you press Explain this.") }
         public static func button(_ a: AIAnswer.Action) -> String {
             switch a {
             case .ports: return "Server’s ports"
@@ -1068,7 +1080,7 @@ extension Wording {
             case .busy: return "\(a.name) is busy or has a problem. Try again in a few minutes."
             case .declined: return "\(a.name) declined to answer this."
             case .unclear: return "\(a.name) answered, but not in a way that Tunnels can show safely. Try again."
-            case .noModel: return "The model that was chosen isn’t there any more. Connect it again in Settings, AI."
+            case .noModel: return "The model that was chosen isn’t offered any more. Choose another one in Settings, AI."
             case .toolsLeft: return "Grok Build could still run commands or read files, so Tunnels stopped it and used nothing it said. A newer version of Tunnels may fix this."
             case .notInstalled: return a.kind == .ollama ? ollamaInstall : a.kind == .grok ? grokInstall : "This model isn’t available on \(on)."
             case .keyring(let why): return "The place where keys are kept did not open: \(why)"

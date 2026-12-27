@@ -84,6 +84,10 @@ struct AIPage: View {
                     }
                     Button("Disconnect") { ai.disconnect(a) }.buttonStyle(.pill())
                 }
+                if a.canPickModel {
+                    let w = Wording.AI.modelFor(a)
+                    SetRow(w.0, w.1) { ModelMenu(account: a) { ai.use($0, for: a) } }
+                }
             }
             SetRow(Wording.AI.another.0, Wording.AI.another.1, last: true) { Button("Add…") { choosing = true }.buttonStyle(.pill()) }
         }
@@ -133,7 +137,7 @@ private struct ChooseAI: View {
     let agents: () -> Void
     let close: () -> Void
     @State private var step: Step = .list
-    private enum Step { case list, grok(AIAccount), key }
+    private enum Step { case list, grok(AIAccount), key, own }
 
     var body: some View {
         Group {
@@ -141,6 +145,7 @@ private struct ChooseAI: View {
             case .list: list
             case .grok(let a): GrokPlan(account: a, close: end)
             case .key: AddKey(close: end)
+            case .own: AddKey(own: true, close: end)
             }
         }
         .onAppear { ai.connectProblem = nil }
@@ -167,6 +172,8 @@ private struct ChooseAI: View {
                 option(Tile(.laptop, 36), Wording.AI.here, Wording.AI.local, Wording.AI.free) {
                     Button("Use") { ai.lookForLocal { if let a = $0 { ai.use(a); close() } } }.buttonStyle(.pill())
                 }
+                Rule()
+                option(Tile(.host, 36), Wording.AI.own, Wording.AI.ownText, Wording.AI.free) { Button("Add…") { step = .own }.buttonStyle(.pill()) }
                 Rule()
                 option(Tile(.key, 36), "API key", Wording.AI.key, Wording.AI.paid) { Button("Add a key…") { step = .key }.buttonStyle(.pill()) }
             }
@@ -262,7 +269,9 @@ private struct GrokPlan: View {
     }
 }
 
+/// An API key, or the address of a server of your own, with or without a key.
 private struct AddKey: View {
+    var own = false
     let close: () -> Void
     @State private var provider = AIAccount.Provider.claude
     @State private var key = ""
@@ -273,33 +282,35 @@ private struct AddKey: View {
     @State private var busy = false
 
     private var account: AIAccount {
-        AIAccount(kind: .key, provider: provider, address: provider == .compatible ? address.trimmingCharacters(in: .whitespaces) : nil, model: model.isEmpty ? nil : model)
+        let a = AIAccount(kind: .key, provider: own ? .compatible : provider, address: own ? AIAccount.address(address) : nil)
+        return models.first { $0.id == model }.map(a.with) ?? a
     }
     private var clean: String { key.trimmingCharacters(in: .whitespacesAndNewlines) }
 
     var body: some View {
-        ModalCard(title: "Add an API key", width: 460, close: close) {
+        ModalCard(title: own ? Wording.AI.own : "Add an API key", width: 460, close: close) {
             VStack(alignment: .leading, spacing: 10) {
-                line("Provider") {
-                    PickMenu(provider.name) { ForEach(AIAccount.Provider.allCases, id: \.self) { p in Button(p.name) { provider = p } } }
+                if own {
+                    line("Address") { TextField("", text: $address, prompt: Text(Wording.AI.ownHint)).textFieldStyle(.roundedBorder).accessibilityLabel("Address").onSubmit(next) }
+                } else {
+                    line("Provider") {
+                        PickMenu(provider.name) { ForEach(AIAccount.Provider.allCases.filter { $0 != .compatible }, id: \.self) { p in Button(p.name) { provider = p } } }
+                    }
                 }
-                if provider == .compatible {
-                    line("Address") { TextField("", text: $address, prompt: Text("https://ai.example.com/v1")).textFieldStyle(.roundedBorder).accessibilityLabel("Address") }
-                }
-                line("Key") { SecureField("", text: $key).textFieldStyle(.roundedBorder).accessibilityLabel("API key").onSubmit(next) }
+                line("API key") { SecureField("", text: $key, prompt: own ? Text("Optional") : nil).textFieldStyle(.roundedBorder).accessibilityLabel("API key").onSubmit(next) }
                 if !models.isEmpty {
                     line("Model") {
                         PickMenu(models.first { $0.id == model }?.name ?? model) { ForEach(models) { m in Button(m.name) { model = m.id } } }
                     }
                 }
             }
-            if let problem { InfoNote(.warning, problem, amber: true) } else { InfoNote(.lock, Wording.AI.keyNote) }
+            if let problem { InfoNote(.warning, problem, amber: true) } else if own, account.isReadable { InfoNote(.info, Wording.AI.ownReadable, amber: true) } else { InfoNote(.lock, own ? Wording.AI.ownNote : Wording.AI.keyNote) }
         } foot: {
             Spacer()
             if busy { ProgressView().controlSize(.small) }
             Button("Cancel", action: close).buttonStyle(.pill())
-            Button(models.isEmpty ? "Check the key" : "Connect", action: next).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction)
-                .disabled(busy || (clean.isEmpty && provider != .compatible) || (provider == .compatible && address.isEmpty))
+            Button(models.isEmpty ? (own ? "Check the server" : "Check the key") : "Connect", action: next).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction)
+                .disabled(busy || (own ? address.isEmpty : clean.isEmpty))
         }
         .onChange(of: provider) { reset() }
         .onChange(of: key) { reset() }
@@ -324,14 +335,14 @@ private struct AddKey: View {
             if problem == nil { close() }
             return
         }
-        if provider == .compatible, let p = AIAccount.problem(address: account.address ?? "") { problem = p; return }
+        if own, let p = AIAccount.problem(address: account.address ?? "") { problem = p; return }
         busy = true
         problem = nil
         let a = account, k = clean
         Task {
             let r = await AIModel.shared.models(a, key: k)
             busy = false
-            guard a.provider == provider, k == clean else { return }
+            guard a.provider == account.provider, a.address == account.address, k == clean else { return }
             switch r {
             case .success(let m) where !m.isEmpty: models = m; model = m[0].id
             case .success: problem = Wording.AI.problem(.noModel, a)

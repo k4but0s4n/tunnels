@@ -87,10 +87,37 @@ public final class AIEngine: @unchecked Sendable {
     /// used unless one was chosen.
     private func withModel(_ a: AIAccount, _ token: String) throws -> AIAccount {
         guard a.model == nil else { return a }
-        var b = a
         guard let first = try chatGPTModels(token).first else { throw AIProblem.noModel }
-        b.model = first.id
-        return b
+        return a.with(first)
+    }
+
+    /// The account with the model that will answer, so that it can be shown.
+    public func ready(_ a: AIAccount) throws -> AIAccount {
+        var b = a
+        if a.kind == .grok { b.model = grok.model }
+        guard a.kind == .chatgpt, a.model == nil else { return b }
+        guard let first = try offered(a).first else { throw AIProblem.noModel }
+        return a.with(first)
+    }
+
+    /// What a connected AI offers to choose from, the usual one first. Sends
+    /// nothing but the sign-in or the key.
+    public func offered(_ a: AIAccount) throws -> [Model] {
+        switch a.kind {
+        case .apple, .grok: return []
+        case .ollama: return try models(a)
+        case .key: return try models(a, key: secrets.load(a.id) ?? "")
+        case .chatgpt:
+            do { return try chatGPTModels(signIn.accessToken(a.id)) } catch AIProblem.signInAgain { return try chatGPTModels(signIn.accessToken(a.id, renew: true)) }
+        }
+    }
+
+    /// The menu of models, and which one is in use. One that isn't offered
+    /// any more stays in it while it is chosen.
+    public static func choices(_ a: AIAccount, _ list: [Model]) -> (all: [Model], at: Int) {
+        guard let id = a.model else { return (list, 0) }
+        if let i = list.firstIndex(where: { $0.id == id }) { return (list, i) }
+        return ([Model(id: id, name: a.modelText ?? id)] + list, 0)
     }
 
     private func stream(_ wire: AIWire, _ q: AIQuestion, _ a: AIAccount, _ headers: [String: String], _ cancel: AICancel?) throws -> String {

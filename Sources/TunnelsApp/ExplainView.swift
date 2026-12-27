@@ -19,7 +19,7 @@ struct Tile: View {
         case .chatgpt: letters = "Ch"
         case .grok: letters = "Gr"
         case .apple, .ollama: glyph = .laptop
-        case .key: glyph = .key
+        case .key: glyph = a.provider == .compatible ? .host : .key
         }
     }
 
@@ -119,6 +119,45 @@ struct ServiceBox: View {
     }
 }
 
+/// The model that answers, and the others that the same AI offers.
+struct ModelMenu: View {
+    @ObservedObject private var ai = AIModel.shared
+    let account: AIAccount
+    /// In a line of small text, without a button around it.
+    var small = false
+    /// Said over the list.
+    var title: String?
+    let pick: (AIEngine.Model) -> Void
+
+    var body: some View {
+        let c = AIEngine.choices(account, ai.offered[account.id] ?? [])
+        let now = c.all.indices.contains(c.at) ? c.all[c.at] : nil
+        Group {
+            if small {
+                Menu { list(c.all, now) } label: {
+                    HStack(spacing: 3) { Text(now?.name ?? Wording.AI.model).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle); Icon(.down, 12) }
+                        .foregroundStyle(Tint.text).contentShape(Rectangle())
+                }
+                .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
+            } else {
+                PickMenu(now?.name ?? Wording.AI.model) { list(c.all, now) }
+            }
+        }
+        .accessibilityLabel(Wording.AI.model + ": " + (now?.name ?? "not known yet"))
+        .help(Wording.AI.model)
+        .onAppear { ai.lookForModels(account) }
+        .onChange(of: account.id) { ai.lookForModels(account) }
+    }
+
+    @ViewBuilder private func list(_ all: [AIEngine.Model], _ now: AIEngine.Model?) -> some View {
+        Section(title ?? Wording.AI.model) {
+            ForEach(all) { m in
+                Button { if m != now { pick(m) } } label: { if m == now { Label(m.name, systemImage: "checkmark") } else { Text(m.name) } }
+            }
+        }
+    }
+}
+
 // MARK: - Before it is sent
 
 struct SendSheet: View {
@@ -162,6 +201,7 @@ struct SendSheet: View {
                     ForEach(ai.settings.accounts) { x in Button(x.name) { draft.account = x } }
                 }
             }
+            if a.canPickModel { ModelMenu(account: a) { draft.account = a.with($0) } }
             Spacer(minLength: 8)
             Button("Cancel", action: close).buttonStyle(.pill())
             Button { ai.send(draft) } label: { Tag(a.isLocal ? "Ask" : "Send", .up) }
@@ -334,7 +374,11 @@ struct ExplainPanel: View {
         Rule()
         heading("Without \(talk.account.name)")
         VStack(spacing: 0) {
-            if let l = ai.local, l.kind != talk.account.kind {
+            ForEach(ai.settings.accounts.filter { $0.id != talk.account.id }) { a in
+                other(Wording.AI.instead(a), "Use") { ai.again(tunnel.id, with: a) }
+                Rule()
+            }
+            if let l = ai.local, !(ai.settings.accounts + [talk.account]).contains(where: { $0.kind == l.kind }) {
                 other(Wording.AI.localInstead, "Use") { ai.again(tunnel.id, with: l) }
                 Rule()
             }
@@ -359,7 +403,8 @@ struct ExplainPanel: View {
 
     @ViewBuilder private var foot: some View {
         if case .problem(let p) = talk.state, talk.answer == nil {
-            usage(p == .limitReached && talk.account.kind == .chatgpt ? Wording.AI.usageLimit : Wording.AI.usage(talk.account), link: false)
+            let limit = p == .limitReached && talk.account.kind == .chatgpt
+            usage(limit ? Wording.AI.usageLimit : nil, link: false)
         } else {
             if talk.answer != nil {
                 VStack(alignment: .leading, spacing: 12) {
@@ -370,14 +415,22 @@ struct ExplainPanel: View {
                     }
                 }
             }
-            usage(Wording.AI.usage(talk.account), link: talk.account.kind == .chatgpt)
+            usage(nil, link: talk.account.kind == .chatgpt)
         }
     }
 
-    private func usage(_ s: String, link: Bool) -> some View {
-        HStack(spacing: 6) {
+    /// Whose plan or key it was, and which model.
+    private func usage(_ s: String?, link: Bool) -> some View {
+        let a = talk.account
+        return HStack(spacing: 6) {
             Icon(.spark, 13)
-            Text(s).font(.system(size: 12))
+            Text(s ?? (a.canPickModel ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))).font(.system(size: 12)).lineLimit(1)
+            if s == nil, a.canPickModel {
+                ModelMenu(account: a, small: true, title: Wording.AI.askAgainWith) { m in
+                    ai.use(m, for: a)
+                    ai.again(tunnel.id, with: a.with(m))
+                }
+            }
             Spacer(minLength: 4)
             if link { LinkButton(Wording.AI.manageUsage, size: 12) { open(ChatGPTSignIn.usage) }.padding(.trailing, -4) }
         }
