@@ -223,7 +223,7 @@ struct SharePortView: View {
     }
 
     @ViewBuilder private func mark(_ f: AIShareDraft.Field) -> some View {
-        if let d = described, shared == nil {
+        if let d = described, shared == nil, ai.settings.canDescribe {
             if f == .port || f == .through { Spacer(minLength: 0) }
             FilledMark(filled: isFilled(f), choose: f == .through && !d.filled.contains(f))
         }

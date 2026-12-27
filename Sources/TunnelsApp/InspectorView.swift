@@ -166,22 +166,16 @@ struct InspectorView: View {
         // Beside an explanation there is less room: one under the other.
         let sides = explained ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
         return VStack(spacing: 0) {
-            HStack(spacing: 8) {
-                Text("\(e.method) \(e.path)").fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
-                StatusText(status: e.status, long: true)
-                Text("\(Int((e.duration * 1000).rounded())) ms").foregroundStyle(.secondary).fixedSize()
-                Spacer()
-                if explains {
-                    Button { explain(e) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary)).fixedSize()
+            Group {
+                if explained { under(e, explains: false) } else {
+                    // In a small window the buttons go under the title.
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { title(e); buttons(e, explains) }
+                        under(e, explains: explains)
+                    }
                 }
-                if !explained { actions(e, first: !explains) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
-            if explained {
-                HStack(spacing: 8) { actions(e, first: false); Spacer(minLength: 0) }
-                    .controlSize(.small)
-                    .padding(.horizontal, 16).padding(.bottom, 10)
-            }
             Divider()
             sides {
                 side(title: "REQUEST", headers: e.requestHeaders, body: e.requestBody, size: e.requestSize, tint: nil)
@@ -192,6 +186,27 @@ struct InspectorView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder private func title(_ e: ShareInspector.Exchange) -> some View {
+        Text("\(e.method) \(e.path)").fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
+            .frame(minWidth: 90, idealWidth: 90, maxWidth: .infinity, alignment: .leading)
+        StatusText(status: e.status, long: true)
+        Text("\(Int((e.duration * 1000).rounded())) ms").foregroundStyle(.secondary).fixedSize()
+    }
+
+    private func under(_ e: ShareInspector.Exchange, explains: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 8) { title(e) }
+            HStack(spacing: 8) { buttons(e, explains); Spacer(minLength: 0) }.controlSize(talk == nil ? .regular : .small)
+        }
+    }
+
+    @ViewBuilder private func buttons(_ e: ShareInspector.Exchange, _ explains: Bool) -> some View {
+        if explains {
+            Button { explain(e) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary)).fixedSize()
+        }
+        actions(e, first: talk == nil && !explains)
     }
 
     /// `first`: nothing else is more likely to be pressed.
