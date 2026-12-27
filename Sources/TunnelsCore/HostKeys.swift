@@ -99,7 +99,26 @@ public enum HostKeys {
             return ScannedHostKey(line: line, type: String(parts[1]), fingerprint: fp)
         }
         let order = ["ED25519": 0, "ECDSA": 1, "RSA": 2]
-        return keys.sorted { (order[$0.shortType] ?? 9) < (order[$1.shortType] ?? 9) }
+        let sorted = keys.sorted { (order[$0.shortType] ?? 9) < (order[$1.shortType] ?? 9) }
+        remember(sorted, host: host, port: port)
+        return sorted
+    }
+
+    private static let readLock = NSLock()
+    nonisolated(unsafe) private static var read: [String: (keys: [ScannedHostKey], at: Date)] = [:]
+
+    static func remember(_ keys: [ScannedHostKey], host: String, port: Int, at: Date = Date()) {
+        guard !keys.isEmpty else { return }
+        readLock.lock(); defer { readLock.unlock() }
+        read[knownHostsName(host: host, port: port)] = (keys, at)
+    }
+
+    /// The keys a new server showed in the last 10 minutes, for when the login
+    /// limit doesn't allow asking again. ssh still checks the key itself.
+    public static func lastRead(host: String, port: Int, now: Date = Date()) -> [ScannedHostKey] {
+        readLock.lock(); defer { readLock.unlock() }
+        guard let r = read[knownHostsName(host: host, port: port)], now.timeIntervalSince(r.at) < 600 else { return [] }
+        return r.keys
     }
 
     public enum TrustError: Error, CustomStringConvertible {

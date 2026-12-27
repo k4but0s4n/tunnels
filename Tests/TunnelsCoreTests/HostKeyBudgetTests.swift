@@ -5,6 +5,17 @@ import XCTest
 /// Reading a server's host key (ssh-keyscan) counts against the same
 /// 3-in-10-minutes budget as a login.
 final class HostKeyBudgetTests: XCTestCase {
+    /// When the login limit doesn't allow asking again, a key that was just
+    /// read can still be shown.
+    func testAKeyIsKeptForTenMinutes() {
+        let key = ScannedHostKey(line: "kept.example ssh-ed25519 AAAA", type: "ssh-ed25519", fingerprint: "SHA256:abc"), t = Date()
+        HostKeys.remember([key], host: "kept.example", port: 22, at: t)
+        HostKeys.remember([], host: "kept.example", port: 22, at: t)
+        XCTAssertEqual(HostKeys.lastRead(host: "kept.example", port: 22, now: t.addingTimeInterval(599)).map(\.fingerprint), ["SHA256:abc"])
+        XCTAssertTrue(HostKeys.lastRead(host: "kept.example", port: 22, now: t.addingTimeInterval(600)).isEmpty)
+        XCTAssertTrue(HostKeys.lastRead(host: "kept.example", port: 2222, now: t).isEmpty)
+    }
+
     /// A Pi-hole answers 0.0.0.0 for a name it blocks.
     func testANameThatTheNetworkBlocks() {
         for a in [["0.0.0.0"], ["::", "0.0.0.0"]] { XCTAssertTrue(TunnelValidator.leadNowhere(a)) }

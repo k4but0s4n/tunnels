@@ -181,6 +181,8 @@ struct TrustView: View {
         }
         if behindJump { return }
         if let wait = model.supervisor.reserveConnection(to: [ServerKey(host: host, port: port)]) {
+            let read = target.kind == .unknown ? HostKeys.lastRead(host: host, port: port) : []
+            if !read.isEmpty { scanned = read; return }
             scanProblem = "Not asking now: \(name) has had \(model.supervisor.loginLimit(for: ServerKey(host: host, port: port))) logins in the last 10 minutes. Try again after \(wait.formatted(date: .omitted, time: .shortened))."
             scanned = []
             return
