@@ -199,7 +199,7 @@ linux/install.sh
 
 ### The window
 
-<a href="media/tunnels-4.0-omarchy.mp4"><img src="media/tunnels-4.0-omarchy.gif" width="820" alt="Demo of Tunnels 4.0 on Linux, recorded on Omarchy: the window with your tunnels, your hosts in the desktop's theme, Connect or find, and pairing two computers. Click for the video."></a>
+<img src="images/linux-window.png" width="820" alt="The Tunnels window on Omarchy: the Terminal page, with hosts in groups and the selected host's details">
 
 Close it whenever you like: the service keeps your tunnels up. Only your open
 terminal sessions need it, so it asks first when there are any.

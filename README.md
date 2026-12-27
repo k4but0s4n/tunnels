@@ -36,16 +36,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-4.0-mac.mp4"><img src="docs/media/tunnels-4.0-mac.gif" width="100%" alt="Demo of Tunnels 4.0 on the Mac: a new port on the server is forwarded with one click, a locked key is unlocked in Terminal and its tunnel starts, four terminal sessions share the window, Connect lists the SSH, database and dev server of a paired laptop, a local server gets a public link and a QR code, and the menu bar switches a tunnel on. Click for the video."></a>
-</p>
-
-<p align="center">
-  <a href="docs/media/tunnels-4.0-omarchy.mp4"><img src="docs/media/tunnels-4.0-omarchy.gif" width="100%" alt="Demo of Tunnels 4.0 on Linux, recorded on Omarchy: the window with your tunnels, your hosts in the desktop's theme, Connect or find, and pairing two computers. Click for the video."></a>
-</p>
-
-<p>
-<img src="docs/images/linux-panel.png" width="320" alt="Tunnels on Linux: the panel in the Omarchy bar, with five tunnels, their state and route">
-<img src="docs/images/linux-log-history.png" width="320" alt="Tunnels on Linux: a tunnel's last 24 hours, what happened, and ssh's output">
+  <a href="docs/media/tunnels-4.0.mp4"><img src="docs/media/tunnels-4.0.gif" width="100%" alt="Demo of Tunnels 4.0. On the Mac, a new port on the server is forwarded with one click, a locked key is unlocked in Terminal and its tunnel starts, four terminal sessions share the window, Connect lists the SSH, database and dev server of a paired laptop, a local server gets a public link and a QR code, and the menu bar switches a tunnel on. On Linux, recorded on Omarchy, the window shows tunnels, hosts, Connect or find, and pairing two computers. Click for the video."></a>
 </p>
 
 ## What it does
