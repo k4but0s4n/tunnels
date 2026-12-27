@@ -55,13 +55,14 @@ public final class AIEngine: @unchecked Sendable {
                 return try stream(.responses, q, try withModel(a, fresh), ["Authorization": "Bearer \(fresh)"], cancel)
             }
         case .key:
-            guard let key = try secrets.load(a.id) else { throw AIProblem.signInAgain }
+            // A server of your own may need no key.
+            guard let key = try secrets.load(a.id) ?? (a.provider == .compatible ? "" : nil) else { throw AIProblem.signInAgain }
             return try stream(Self.wire(a), q, a, Self.headers(a, key), cancel)
         }
     }
 
     /// Keeps an API key for an account.
-    public func keep(_ key: String, for a: AIAccount) throws { try secrets.save(key, a.id) }
+    public func keep(_ key: String, for a: AIAccount) throws { if !key.isEmpty { try secrets.save(key, a.id) } }
 
     /// Signs out and takes away what was kept. False: OpenAI wasn't told.
     public func forget(_ a: AIAccount) throws -> Bool {
