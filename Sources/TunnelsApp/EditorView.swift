@@ -180,6 +180,8 @@ final class EditorState: ObservableObject {
 
     /// What AI made of a sentence, until something else fills in the form.
     @Published var described: AIDraft?
+    /// The sentence is being typed: Return belongs to it.
+    @Published var isDescribing = false
 
     /// AI filled in this field, and nobody changed it since.
     func isFilled(_ f: AIDraft.Field) -> Bool {
@@ -388,6 +390,9 @@ struct EditorView: View {
     @State private var loaded = false
     @State private var testing: Tunnel?
     @State private var pasting = false
+    /// The command is folded away while "Describe it" needs the room.
+    @State private var showsCommand = false
+    private var describes: Bool { s.isNew && target.id == nil && ai.settings.canDescribe }
     private let aliases = SSHConfig.load().hostAliases
 
     var body: some View {
@@ -456,7 +461,6 @@ struct EditorView: View {
                 .softButton()
                 .help("Fill this form from an ssh command you already use")
             }
-            if s.isNew, target.id == nil, ai.settings.canDescribe { DescribeBox(s: s) }
             Picker("Kind", selection: Binding(get: { s.mainKind }, set: { s.mainKind = $0 })) {
                 Text("Forward").tag(ForwardKind.local)
                 Text("Reverse").tag(ForwardKind.remote)
@@ -916,29 +920,60 @@ struct EditorView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 14) {
-            if let d = s.described {
-                ScrollView { Understood(draft: d).frame(maxWidth: .infinity, alignment: .leading) }.layoutPriority(1)
-            } else { templates }
-
-            Spacer(minLength: 8)
-
-            SectionTitle("The command Tunnels runs")
-            ScrollView {
-                Text(model.supervisor.builder.commandLine(for: s.tunnel))
-                    .font(.system(.caption, design: .monospaced))
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            if describes {
+                DescribeBox(s: s)
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 10) { if let d = s.described { Understood(draft: d) } else { templates } }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                foldedCommand
+            } else {
+                templates
+                Spacer(minLength: 8)
+                SectionTitle("The command Tunnels runs")
+                command(150)
+                Button("Copy command", action: copyCommand)
+                    .softButton()
+                    .controlSize(.small)
             }
-            .frame(height: 150)
-            .padding(8)
-            .card(cornerRadius: 10)
-            Button("Copy command") { model.copy(model.supervisor.builder.commandLine(for: s.tunnel)) }
-                .softButton()
-                .controlSize(.small)
         }
-        .padding(18)
+        .padding(describes ? 16 : 18)
         .frame(maxHeight: .infinity, alignment: .top)
     }
+
+    private var foldedCommand: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Rule()
+            HStack(spacing: 6) {
+                Button { withAnimation { showsCommand.toggle() } } label: {
+                    HStack(spacing: 6) {
+                        Icon(.down, 13).rotationEffect(.degrees(showsCommand ? 0 : -90)).foregroundStyle(Tint.dim)
+                        Text("The command Tunnels runs").font(.system(size: 12.5, weight: .semibold))
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityValue(showsCommand ? "Shown" : "Hidden")
+                Spacer(minLength: 0)
+                Button("Copy", action: copyCommand).softButton().controlSize(.small).accessibilityLabel("Copy command")
+            }
+            if showsCommand { command(110) }
+        }
+    }
+
+    private func command(_ height: CGFloat) -> some View {
+        ScrollView {
+            Text(model.supervisor.builder.commandLine(for: s.tunnel))
+                .font(.system(.caption, design: .monospaced))
+                .textSelection(.enabled)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: height)
+        .padding(8)
+        .card(cornerRadius: 10)
+    }
+
+    private func copyCommand() { model.copy(model.supervisor.builder.commandLine(for: s.tunnel)) }
 
     @ViewBuilder
     private var templates: some View {
@@ -979,7 +1014,7 @@ struct EditorView: View {
                 .keyboardShortcut(.cancelAction)
             Button(s.isNew ? "Save and start" : "Save") { save() }
                 .prominentButton()
-                .keyboardShortcut(.defaultAction)
+                .keyboardShortcut(s.isDescribing ? nil : .defaultAction)
                 .disabled(s.busy)
         }
         .padding(.horizontal, 18)

@@ -76,7 +76,9 @@ final class Editor {
         port = "\(tunnel.port)"
         drafts = tunnel.forwards.isEmpty ? [ForwardDraft(.local)] : tunnel.forwards.map(ForwardDraft.init)
         checkPort = tunnel.healthCheck.map { "\($0.port)" } ?? ""
-        dialog = Dialog(isNew ? "New tunnel" : "Edit tunnel", width: 860, height: 720)
+        let wider = isNew && AI.shared.settings.canDescribe && !isNarrow
+        dialog = Dialog(isNew ? "New tunnel" : "Edit tunnel", width: wider ? 900 : 860, height: 720)
+        if wider { size(side, 290) }
         // The form is laid out again after a paste, and these are put back in
         // it: taking them out must not free them.
         for w in kept { g_object_ref_sink(UnsafeMutableRawPointer(w)) }
@@ -84,12 +86,17 @@ final class Editor {
 
     deinit { for w in kept { g_object_unref(UnsafeMutableRawPointer(w)) } }
 
+    /// "Describe it" is on top of the right side. In a narrow window that side
+    /// is under the form, so it goes before the form.
+    private var describes: Bool { isNew && AI.shared.settings.canDescribe }
+    private let isNarrow = MainWindow.shared.room != .wide
+    private var showsCommand = false
+
     private var kept: [W] { [problems, picture, forwardList, extras, command, ask] }
 
     func open() {
         build()
-        let narrow = MainWindow.shared.room != .wide
-        dialog.add(narrow ? vbox(16, form, isNew ? side : nil) : hbox(20, form, side))
+        dialog.add(isNarrow ? vbox(16, form, isNew ? side : nil) : hbox(20, form, side))
         save = button(isNew ? "Add tunnel" : "Save", nil, .primary) { [self] in commit() }
         dialog.foot(button("Test connection") { [self] in
             guard check() else { return }
@@ -156,10 +163,9 @@ final class Editor {
                 clear()
             }
         }
-        let describes = isNew && AI.shared.settings.canDescribe
         if describes { buildAsk() }
         fill(form, [
-            describes ? css("card ask", ask) : nil,
+            describes && isNarrow ? css("card ask", ask) : nil,
             hbox(8, kind, spacer(), button("Paste ssh command…", .copy) { [self] in
                 pasteCommand { [self] got, n in take(got, n) }
             }),
@@ -185,7 +191,12 @@ final class Editor {
         for l in [host, user, nameEntry, group] { tg_enter_presses_default(l) }
         buildKey(); buildExtras(); changed(); look()
 
-        copyCommand = button("Copy command", .copy) { [self] in copy(SSHCommandBuilder().commandLine(for: tunnel), toast: "Copied the ssh command") }
+        buildSide()
+    }
+
+    /// Beside the form: a sentence or a template to start from, and the command.
+    private func buildSide() {
+        copyCommand = button(describes ? "Copy" : "Copy command", .copy, small: describes) { [self] in copy(SSHCommandBuilder().commandLine(for: tunnel), toast: "Copied the ssh command") }
         showCommand()
         let templates: [(Glyph, String, String, ForwardDraft)] = [
             (.globe, "Web app on my server", "Forward 8080", ForwardDraft(.local, 8080, 8080)),
@@ -194,7 +205,8 @@ final class Editor {
             (.laptop, "Show my dev server", "Reverse to port 3000", ForwardDraft(.remote, 8080, 3000))]
         // Still in the box it was in the last time round.
         if let p = gtk_widget_get_parent(command) { tg_remove(p, command) }
-        fill(side, described.map(understood) ?? [
+        let top = describes && !isNarrow ? css("card ask", ask) : nil
+        fill(side, [top] + (described.map(understood) ?? [
             isNew ? text("Start from a template", "b") : nil,
             isNew ? card(templates.map { g, a, b, d in
                 pressable(hbox(11, css("acc", drawn(g, 18)), wide(vbox(1, text(a, "sb s"), text(b, "dim xs")))), "row", name: a) { [self] in
@@ -203,8 +215,16 @@ final class Editor {
                     changed()
                 }
             }) : nil,
-        ])
-        for w in [isNew ? size(hbox(0), -1, 4) : nil, text("The command Tunnels runs", "b"), css("card row", vbox(0, command)), start(copyCommand)] { if let w { tg_append(side, w) } }
+        ]))
+        let box = css("card row", vbox(0, command)), title = "The command Tunnels runs"
+        if describes {
+            visible(box, showsCommand)
+            var fold: W!
+            fold = pressable(hbox(6, drawn(showsCommand ? .down : .right, 13), text(title, "sb s")), name: title) { [self] in showsCommand.toggle(); onMain { [self] in buildSide() } }
+            for w in [rule(), hbox(6, wide(fold), copyCommand), box] as [W] { tg_append(side, w) }
+        } else {
+            for w in [isNew ? size(hbox(0), -1, 4) : nil, text(title, "b"), box, start(copyCommand)] { if let w { tg_append(side, w) } }
+        }
     }
 
     /// Fills the form from ~/.ssh/config or a pasted command, keeping what
@@ -229,17 +249,25 @@ final class Editor {
     private func buildAsk() {
         let ai = AI.shared, all = ai.settings.accounts
         guard let a = all.first else { return }
-        let e = entry(sentence, hint: Wording.AI.describeHint) { [self] in
-            sentence = $0
+        let hint = pad(top(para(Wording.AI.describeHint, "dim")), 8, 11, 0, 11)
+        gtk_widget_set_can_target(hint, 0)
+        visible(hint, sentence.isEmpty)
+        let area = textArea(sentence, height: 74, mono: false) { [self] in
+            // Return asks, as in any other field. Pasted lines are one sentence.
+            let isReturn = $0.count == sentence.count + 1 && $0.filter(\.isNewline).count == sentence.filter(\.isNewline).count + 1
+            if !isReturn { sentence = $0 }
+            visible(hint, $0.isEmpty)
+            if isReturn { return onMain { [self] in buildAsk(); describe() } }
             if described != nil, !changing { changing = true; onMain { [self] in showAsk() } }
         }
+        let e = area.view, field = tg_overlay(area.box)!
+        tg_overlay_add(field, hint)
         named(e, Wording.AI.describe)
-        on(e, "activate") { [self] in describe() }
         let who = all.count > 1 ? menuButton(.down, "Choose the AI", .soft) { all.map { x in .item(x.name) { [self] in ai.prefer(x); buildAsk() } } } : nil
         let model = modelMenu(a, again: { [self] in if dialog.showing { buildAsk() } }) { [self] in ai.use($0, for: a); buildAsk() }
-        let pick = hbox(8, who, model), go = hbox(0), said = para("", "s")
+        let pick = hbox(6, wide(text(Wording.AI.reader(a), "dim s", middle: true)), who, model), go = hbox(0), said = para("", "s")
         askParts = (e, pick, go, said)
-        fill(ask, [hbox(8, css("acc", drawn(.spark, 16)), wide(text(Wording.AI.describe, "b")), text(Wording.AI.uses(a), "dim s"), pick), hbox(8, e, go), said])
+        fill(ask, [hbox(8, css("acc", drawn(.spark, 16)), text(Wording.AI.describe, "b")), field, pick, go])
         showAsk()
     }
 
@@ -248,15 +276,20 @@ final class Editor {
         guard let (e, pick, go, said) = askParts else { return }
         let isDone = described != nil && !changing
         enabled(e, asking == nil); enabled(pick, asking == nil)
-        fill(go, [asking != nil ? button("Stop") { [self] in asking?.cancel(); asking = nil; onMain { [self] in showAsk() } }
-            : isDone ? button(Wording.AI.change) { [self] in changing = true; onMain { [self] in showAsk(); gtk_widget_grab_focus(e) } }
-            : button(Wording.AI.fillIn, nil, .primary) { [self] in describe() }])
         css(said, "warn", askProblem != nil); css(said, "dim", askProblem == nil)
         setText(said, asking != nil ? Wording.AI.asking : askProblem ?? (isDone ? Wording.AI.describeDone : Wording.AI.describeText))
+        let act = asking != nil ? button("Stop") { [self] in asking?.cancel(); asking = nil; onMain { [self] in showAsk() } }
+            : isDone ? button(Wording.AI.change) { [self] in changing = true; onMain { [self] in showAsk(); gtk_widget_grab_focus(e) } }
+            : wide(button(Wording.AI.fillIn, nil, .primary) { [self] in describe() })
+        // Beside its button once it is short, and under it before.
+        g_object_ref(UnsafeMutableRawPointer(said))
+        if let p = gtk_widget_get_parent(said) { tg_remove(p, said) }
+        fill(go, asking != nil || isDone ? [hbox(8, middle(wide(said)), middle(act))] : [vbox(8, act, said)])
+        g_object_unref(UnsafeMutableRawPointer(said))
     }
 
     private func describe() {
-        let q = sentence.trimmingCharacters(in: .whitespaces), ai = AI.shared
+        let q = sentence.trimmingCharacters(in: .whitespacesAndNewlines), ai = AI.shared
         guard asking == nil, !q.isEmpty, let a = ai.settings.accounts.first else { return }
         let cancel = AICancel(), tunnels = Service.shared.tunnels
         asking = cancel

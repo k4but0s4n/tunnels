@@ -1015,8 +1015,8 @@ extension Wording {
         // New tunnel: describe it
         public static let describe = "Describe it"
         public static let describeHint = "Such as: the Postgres on db-staging, on port 5433 here"
-        public static let describeText = "AI fills in the form below. You check it and save. It gets your sentence and the names in your ssh config."
-        public static let describeDone = "Check each field. Nothing is saved or started until you say so."
+        public static let describeText = "AI fills in the form. It gets your sentence and the names in your ssh config."
+        public static let describeDone = "Nothing is saved or started until you say so."
         public static let fillIn = "Fill in"
         public static let change = "Change"
         public static let filledIn = "Filled in"
@@ -1024,13 +1024,14 @@ extension Wording {
         public static let understoodTitle = "How it understood you"
         public static let chooseTitle = "You still choose"
         public static let plainTitle = "In plain words"
-        public static func uses(_ a: AIAccount) -> String {
+        /// Which AI reads it, beside its model.
+        public static func reader(_ a: AIAccount) -> String {
             switch a.kind {
-            case .chatgpt: return "Uses your ChatGPT plan"
-            case .grok: return "Uses your Grok plan"
-            case .apple: return "Uses Apple’s model"
-            case .ollama: return "Uses Ollama on \(on)"
-            case .key: return a.provider == .compatible ? "Uses \(a.name)" : "Uses your \(a.name) key"
+            case .chatgpt: return "Your ChatGPT plan"
+            case .grok: return "Your Grok plan"
+            case .apple: return "Apple’s model"
+            case .ollama: return "Ollama on \(on)"
+            case .key: return a.provider == .compatible ? a.name : "Your \(a.name) key"
             }
         }
         private static func quoted(_ n: [String]) -> String { n.map { "“\($0)”" }.joined(separator: " and ") + (n.count == 1 ? " is" : " are") }

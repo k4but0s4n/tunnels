@@ -44,7 +44,7 @@ you choose one, the first that they offer answers. Choose another:
 - in the sheet that shows what is sent, before you press **Send**;
 - under an answer, where the name of the model that gave it is. Another one
   gets the same question again;
-- in **New tunnel**, beside **Describe it**;
+- in **New tunnel**, under **Describe it**;
 - in **Settings › AI**.
 
 Tunnels asks for the list of models with your sign-in or key, and sends nothing
@@ -85,8 +85,8 @@ In a terminal, `tunnels explain NAME` does the same, and `tunnels explain NAME
 
 In **New tunnel**, write what you want in **Describe it**, such as "the Postgres
 on db-staging, through the bastion, on port 5433 here", and press **Fill in**.
-Fields that the AI filled in are marked until you change them. Beside the form
-you see how it understood you, what you still choose, and the tunnel in plain
+Fields that the AI filled in are marked until you change them. Under your
+sentence you see how it understood you, what you still choose, and the tunnel in plain
 words. Nothing is saved or started until you press **Save and start**.
 
 The AI only takes the sentence apart. Tunnels fills in the form, by its own

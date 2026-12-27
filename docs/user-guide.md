@@ -170,8 +170,8 @@ On the right is **Start from a template**:
 | Show my local dev server | A reverse forward from the server's port 8080 to port 3000 on this Mac |
 
 **Rather say it in a sentence?** Once an AI is connected in **Settings › AI**,
-**Describe it** is at the top of a new tunnel: write what you want, and the AI
-fills in the form for you to check. See [Describe a tunnel](ai.md#describe-a-tunnel).
+**Describe it** is at the top of the right side: write what you want, and the AI
+fills in the form for you to check. The templates are under it. See [Describe a tunnel](ai.md#describe-a-tunnel).
 
 **Already have an ssh command?** Click **Paste ssh command…** at the top of
 the editor and paste it, for example:
@@ -189,7 +189,8 @@ holds an ssh command, it is already in the box. **File › New Tunnel from an
 ssh Command…** (⇧⌘N) opens it directly.
 
 Below the templates is **the exact command Tunnels will run**, which updates
-as you type. You can copy it.
+as you type. You can copy it. With **Describe it** on, it is folded: click its
+name to see it.
 
 Fill in:
 

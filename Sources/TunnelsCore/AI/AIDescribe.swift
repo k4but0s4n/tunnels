@@ -53,6 +53,7 @@ public enum AIDescribe {
     /// model that answered.
     public static func ask(_ sentence: String, _ engine: AIEngine, _ account: AIAccount, tunnels: [Tunnel], config: SSHConfig = .load(), cancel: AICancel? = nil) throws -> (AIDraft, AIAccount) {
         let a = try engine.ready(account)
+        let sentence = sentence.split(whereSeparator: \.isNewline).joined(separator: " ")
         var q = question(sentence, aliases: config.hostAliases)
         func once() throws -> AIDraft { try read(engine.ask(q, a, cancel: cancel), sentence, tunnels: tunnels, config: config) }
         do { return (try once(), a) } catch AIProblem.unclear where a.isLocal {
