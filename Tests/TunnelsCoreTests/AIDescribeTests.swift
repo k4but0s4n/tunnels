@@ -171,4 +171,21 @@ final class AIDescribeTests: XCTestCase {
         XCTAssertFalse(s.canDescribe)
         XCTAssertFalse(AISettings().canDescribe)
     }
+
+    func testAnotherAICanGetTheSameQuestion() {
+        let gpt = AIAccount(id: "g", kind: .chatgpt).with(AIEngine.Model(id: "gpt-x", name: "GPT-X")), apple = AIAccount(id: "a", kind: .apple)
+        let mine = AIAccount(id: "m", kind: .key, provider: .compatible, address: "http://10.0.0.5:4000/v1", model: "small")
+        var s = AISettings()
+        s.accounts = [mine, gpt, apple]
+        // Another model of the same AI is still the same AI.
+        XCTAssertEqual(s.others(than: mine.with(AIEngine.Model(id: "big", name: "big"))).map(\.id), ["g", "a"])
+        XCTAssertEqual(s.accounts.map(Wording.AI.nameAndModel), ["10.0.0.5:4000 · small", "ChatGPT · GPT-X", "Apple’s model"])
+        XCTAssertEqual(Wording.AI.nameAndModel(AIAccount(kind: .chatgpt)), "ChatGPT")
+        // What stayed on this computer is shown before it leaves it.
+        XCTAssertTrue(s.showsAgain(apple, gpt))
+        XCTAssertFalse(s.showsAgain(mine, gpt))
+        XCTAssertFalse(s.showsAgain(gpt, apple))
+        s.showFirst = false
+        XCTAssertFalse(s.showsAgain(apple, gpt))
+    }
 }

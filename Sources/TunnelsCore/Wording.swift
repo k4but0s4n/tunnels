@@ -993,9 +993,13 @@ extension Wording {
             }
         }
         /// Also which model it is.
-        public static func usageAndModel(_ a: AIAccount) -> String { usage(a) + (a.kind == .apple ? "" : a.modelText.map { " · " + $0 } ?? "") }
+        public static func usageAndModel(_ a: AIAccount) -> String { withModel(usage(a), a) }
         public static let model = "Model"
         public static let askAgainWith = "Ask again with"
+        public static let anotherAI = "Another AI"
+        /// One of several AIs, with the model it uses.
+        public static func nameAndModel(_ a: AIAccount) -> String { withModel(a.name, a) }
+        private static func withModel(_ s: String, _ a: AIAccount) -> String { s + (a.kind == .apple ? "" : a.modelText.map { " · " + $0 } ?? "") }
         public static func modelFor(_ a: AIAccount) -> (String, String) { ("Model for \(a.name)", "It answers what you ask in Tunnels.") }
         public static func button(_ a: AIAnswer.Action) -> String {
             switch a {

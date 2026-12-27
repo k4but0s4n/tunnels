@@ -137,7 +137,10 @@ final class AI {
 
     func again(_ id: UUID, with a: AIAccount? = nil) {
         guard let t = talks[id] else { return }
-        begin(id, t.explain.report, a ?? t.account)
+        let a = a ?? t.account
+        if settings.showsAgain(t.account, a) { return sendSheet(id, t.explain.report, a) }
+        prefer(a)
+        begin(id, t.explain.report, a)
     }
 
     func followUp(_ id: UUID) {
@@ -217,16 +220,19 @@ func tile(_ a: AIAccount, _ s: Int = 34) -> W {
     }
 }
 
-/// The model that answers, and the others that the same AI offers. Only its
-/// name until they are known; `again` builds the place once they are.
-func modelMenu(_ a: AIAccount, again: @escaping () -> Void, _ pick: @escaping (AIEngine.Model) -> Void) -> W? {
-    guard a.canPickModel else { return nil }
-    guard let list = AI.shared.offered[a.id] else {
-        AI.shared.lookForModels(a, again)
-        return a.modelText.map { text($0, "dim s") }
-    }
-    let c = AIEngine.choices(a, list)
-    return named(choice(c.all.map(\.name), at: c.at) { i in onMain { if i != c.at { pick(c.all[i]) } } }, Wording.AI.model)
+/// The model that answers, the others that the same AI offers, and other AIs.
+/// Only its name until they are known; `again` builds the place once they are.
+func modelMenu(_ a: AIAccount, others: [AIAccount] = [], other: @escaping (AIAccount) -> Void = { _ in }, again: @escaping () -> Void, _ pick: @escaping (AIEngine.Model) -> Void) -> W? {
+    guard a.canPickModel || !others.isEmpty else { return nil }
+    let list = AI.shared.offered[a.id]
+    if list == nil { AI.shared.lookForModels(a, again) }
+    guard list != nil || !others.isEmpty else { return a.modelText.map { text($0, "dim s") } }
+    let c = AIEngine.choices(a, list ?? [])
+    // The one that answered is always there, to have something selected.
+    let own = c.all.isEmpty ? [a.name] : c.all.map(\.name)
+    return named(choice(own + others.map { Wording.AI.nameAndModel($0) }, at: c.at) { i in
+        onMain { if i >= own.count { other(others[i - own.count]) } else if i != c.at { pick(c.all[i]) } }
+    }, Wording.AI.model)
 }
 
 /// Words that a server or a program wrote.
@@ -375,8 +381,8 @@ extension AI {
         let a = k.account
         /// Whose plan or key it was, and which model.
         func usage(_ s: String?, _ link: Bool) -> W {
-            let menu = s == nil ? modelMenu(a, again: { [self] in changed() }) { [self] m in use(m, for: a); again(id, with: a.with(m)) } : nil
-            return hbox(6, css("dim", drawn(.spark, 13)), wide(text(s ?? (a.canPickModel ? Wording.AI.usage(a) : Wording.AI.usageAndModel(a)), "dim s")), menu.map(middle), link ? button(Wording.AI.manageUsage, nil, .link) { openLink(ChatGPTSignIn.usage) } : nil)
+            let menu = s == nil ? modelMenu(a, others: settings.others(than: a), other: { [self] in again(id, with: $0) }, again: { [self] in changed() }) { [self] m in use(m, for: a); again(id, with: a.with(m)) } : nil
+            return hbox(6, css("dim", drawn(.spark, 13)), wide(text(s ?? (menu != nil ? Wording.AI.usage(a) : Wording.AI.usageAndModel(a)), "dim s")), menu.map(middle), link ? button(Wording.AI.manageUsage, nil, .link) { openLink(ChatGPTSignIn.usage) } : nil)
         }
         let gpt = k.account.kind == .chatgpt
         if case .problem(let p) = k.state, k.answer == nil { return [usage(p == .limitReached && gpt ? Wording.AI.usageLimit : nil, false)] }

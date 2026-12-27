@@ -201,6 +201,13 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var canExplain: Bool { explain && !accounts.isEmpty }
     public var canDescribe: Bool { describe && !accounts.isEmpty }
 
+    /// The other AIs that can be asked the same question.
+    public func others(than a: AIAccount) -> [AIAccount] { accounts.filter { $0.id != a.id } }
+
+    /// Whether a question that `old` was asked is shown before `new` gets it.
+    /// One that stayed on this computer may never have been shown.
+    public func showsAgain(_ old: AIAccount, _ new: AIAccount) -> Bool { showFirst && old.isLocal && !new.isLocal }
+
     public static var defaultFile: URL { AppPaths.directory.appendingPathComponent("ai.json") }
 
     public static func load(_ file: URL = AISettings.defaultFile) -> AISettings {

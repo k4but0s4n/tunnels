@@ -231,7 +231,13 @@ final class AIModel: ObservableObject {
     /// The same question again, also to another AI.
     func again(_ id: UUID, with a: AIAccount? = nil) {
         guard let t = talks[id] else { return }
-        start(id, t.explain.report, a ?? t.account)
+        let a = a ?? t.account
+        if settings.showsAgain(t.account, a), let tunnel = AppModel.shared.tunnels.first(where: { $0.id == id }) {
+            draft = Draft(tunnel: tunnel, report: t.explain.report, account: a)
+            return
+        }
+        prefer(a)
+        start(id, t.explain.report, a)
     }
 
     func followUp(_ id: UUID, _ question: String) {

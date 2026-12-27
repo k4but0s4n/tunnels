@@ -119,7 +119,7 @@ struct ServiceBox: View {
     }
 }
 
-/// The model that answers, and the others that the same AI offers.
+/// The model that answers, the others that the same AI offers, and other AIs.
 struct ModelMenu: View {
     @ObservedObject private var ai = AIModel.shared
     let account: AIAccount
@@ -127,6 +127,8 @@ struct ModelMenu: View {
     var small = false
     /// Said over the list.
     var title: String?
+    var others: [AIAccount] = []
+    var other: (AIAccount) -> Void = { _ in }
     let pick: (AIEngine.Model) -> Void
 
     var body: some View {
@@ -135,7 +137,7 @@ struct ModelMenu: View {
         Group {
             if small {
                 Menu { list(c.all, now) } label: {
-                    HStack(spacing: 3) { Text(now?.name ?? Wording.AI.model).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle); Icon(.down, 12) }
+                    HStack(spacing: 3) { Text(now?.name ?? (account.canPickModel ? Wording.AI.model : Wording.AI.change)).font(.system(size: 12, weight: .medium)).lineLimit(1).truncationMode(.middle); Icon(.down, 12) }
                         .foregroundStyle(Tint.text).contentShape(Rectangle())
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
@@ -150,9 +152,16 @@ struct ModelMenu: View {
     }
 
     @ViewBuilder private func list(_ all: [AIEngine.Model], _ now: AIEngine.Model?) -> some View {
-        Section(title ?? Wording.AI.model) {
-            ForEach(all) { m in
-                Button { if m != now { pick(m) } } label: { if m == now { Label(m.name, systemImage: "checkmark") } else { Text(m.name) } }
+        if !all.isEmpty {
+            Section(title ?? Wording.AI.model) {
+                ForEach(all) { m in
+                    Button { if m != now { pick(m) } } label: { if m == now { Label(m.name, systemImage: "checkmark") } else { Text(m.name) } }
+                }
+            }
+        }
+        if !others.isEmpty {
+            Section(all.isEmpty ? title ?? Wording.AI.anotherAI : Wording.AI.anotherAI) {
+                ForEach(others) { x in Button(Wording.AI.nameAndModel(x)) { other(x) } }
             }
         }
     }
@@ -421,12 +430,12 @@ struct ExplainPanel: View {
 
     /// Whose plan or key it was, and which model.
     private func usage(_ s: String?, link: Bool) -> some View {
-        let a = talk.account
+        let a = talk.account, others = ai.settings.others(than: a), picks = s == nil && (a.canPickModel || !others.isEmpty)
         return HStack(spacing: 6) {
             Icon(.spark, 13)
-            Text(s ?? (a.canPickModel ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
-            if s == nil, a.canPickModel {
-                ModelMenu(account: a, small: true, title: Wording.AI.askAgainWith) { m in
+            Text(s ?? (picks ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
+            if picks {
+                ModelMenu(account: a, small: true, title: Wording.AI.askAgainWith, others: others, other: { ai.again(tunnel.id, with: $0) }) { m in
                     ai.use(m, for: a)
                     ai.again(tunnel.id, with: a.with(m))
                 }

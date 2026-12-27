@@ -43,7 +43,7 @@ you choose one, the first that they offer answers. Choose another:
 
 - in the sheet that shows what is sent, before you press **Send**;
 - under an answer, where the name of the model that gave it is. Another one
-  gets the same question again;
+  gets the same question again, and so does another AI from the same list;
 - in **New tunnel**, under **Describe it**;
 - in **Settings › AI**.
 
@@ -113,7 +113,7 @@ The switch **New tunnel from a sentence** in **Settings › AI** hides it.
 
 This is about explaining a problem; what **Describe it** sends is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
 (You can turn that off in Settings. A model on your own computer is asked at
-once.) It has:
+once, and you see the text if you then ask another AI.) It has:
 
 - the versions of Tunnels, your system and ssh;
 - the tunnel's state, its forwards, and how many logins were used;
