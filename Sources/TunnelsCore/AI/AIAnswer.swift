@@ -168,24 +168,46 @@ public struct AICommand: Equatable, Sendable {
 
     public var canBeTyped: Bool { risk != .careful }
 
-    private static let looks: Set<String> = ["ls", "cat", "head", "tail", "grep", "ss", "netstat", "lsof", "ps", "df", "du", "free", "uptime", "id", "whoami", "groups", "hostname",
-                                            "uname", "stat", "wc", "sort", "uniq", "cut", "pgrep", "dig", "host", "getent", "last", "date", "printenv", "file", "readlink", "nproc", "vmstat", "sshd"]
+    /// One of the known ways to delete something. False says nothing: then
+    /// `risk` decides.
+    public var deletes: Bool {
+        let words = Self.unquoted(text).lowercased().split { " |;&()".contains($0) }.map { $0.split(separator: "/").last.map(String.init) ?? String($0) }
+        let known: Set<String> = ["rm", "rmdir", "rmi", "unlink", "shred", "truncate", "dd", "wipefs", "prune", "purge", "drop", "remove", "autoremove", "erase", "uninstall", "delete", "-delete", "--delete", "dropdb", "userdel", "groupdel"]
+        return words.contains { known.contains($0) || $0.hasPrefix("mkfs") || $0.hasPrefix("--vacuum") }
+    }
+
+    private static let looks: Set<String> = ["ls", "cat", "head", "tail", "grep", "ss", "netstat", "lsof", "ps", "df", "du", "free", "uptime", "id", "whoami", "groups",
+                                            "uname", "stat", "wc", "cut", "pgrep", "dig", "host", "getent", "last", "printenv", "readlink", "nproc", "vmstat",
+                                            "cd", "pwd", "which", "echo", "zcat", "zgrep", "tac", "w", "who", "lsblk", "lscpu", "lspci", "lsusb", "findmnt", "pidof", "tr"]
     private static let systemctl: [String: Risk] = ["status": .looks, "is-active": .looks, "is-enabled": .looks, "is-failed": .looks, "list-units": .looks, "list-unit-files": .looks, "list-timers": .looks,
                                                     "show": .looks, "cat": .looks, "start": .changes, "restart": .changes, "reload": .changes]
     private static let docker: [String: Risk] = ["ps": .looks, "logs": .looks, "port": .looks, "inspect": .looks, "stats": .looks, "images": .looks, "top": .looks, "version": .looks, "info": .looks,
                                                  "start": .changes, "restart": .changes]
 
-    static func risk(_ t: String) -> Risk {
-        var s = t
-        for harmless in ["2>&1", "2>/dev/null", "2> /dev/null", ">/dev/null", "> /dev/null"] { s = s.replacingOccurrences(of: harmless, with: " ") }
-        // Quotes, substitutions, files written, or something in the background:
-        // not worth guessing at.
-        if s.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) {
-            // Plain quoted words, such as grep 'refused', are fine.
-            let bare = s.replacingOccurrences(of: #"'[A-Za-z0-9 _.:/@%|-]*'|"[A-Za-z0-9 _.:/@%|-]*""#, with: "q", options: .regularExpression)
-            if bare.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) { return .careful }
-            s = bare
+    /// Quoted words as the shell will read them, with what is special only
+    /// outside quotes taken away. What a quoted word says still counts:
+    /// '--vacuum-size=1M' does the same with and without its quotes.
+    static func unquoted(_ t: String) -> String {
+        var out = "", quote: Character?, held = ""
+        for c in t {
+            if let q = quote {
+                if c == q {
+                    out += String(held.map { " |;&<>*?~!#()[]{}'\"".contains($0) ? "_" : $0 })
+                    (quote, held) = (nil, "")
+                } else if q == "\"", "$`\\!".contains(c) { return t } else { held.append(c) }
+            } else if c == "'" || c == "\"" { quote = c } else { out.append(c) }
         }
+        return quote == nil ? out : t
+    }
+
+    static func risk(_ t: String) -> Risk {
+        var s = unquoted(t)
+        for harmless in ["2>&1", "2>/dev/null", "2> /dev/null", ">/dev/null", "> /dev/null"] { s = s.replacingOccurrences(of: harmless, with: " ") }
+        // The home folder.
+        s = s.replacingOccurrences(of: #"(?<=\s)~(?=/|\s|$)"#, with: "/home", options: .regularExpression)
+        // Substitutions, files written, or something in the background: not
+        // worth guessing at.
+        if s.contains(where: { "`$<>\\\"'{}*?~!#()[]".contains($0) }) { return .careful }
         var worst = Risk.looks
         let parts = s.replacingOccurrences(of: "&&", with: ";").replacingOccurrences(of: "||", with: ";").split(whereSeparator: { "|;".contains($0) })
         for p in parts {
@@ -220,7 +242,18 @@ public struct AICommand: Equatable, Sendable {
             let flags = rest.filter { $0.hasPrefix("-") }
             let near = words.allSatisfy { w in ["localhost", "127.0.0.1", "http://localhost", "http://127.0.0.1", "https://localhost", "https://127.0.0.1"].contains { w == $0 || w.hasPrefix($0 + ":") || w.hasPrefix($0 + "/") } }
             return near && !words.isEmpty && !words.contains { $0.contains("@") } && flags.allSatisfy { ["-s", "-S", "-sS", "-I", "-sI", "-v", "-i", "-k", "-f", "-fsS", "--head", "--silent"].contains($0) } ? .looks : .careful
-        case "hostname", "date": return words.isEmpty ? .looks : .careful
+        case "hostname": return rest.allSatisfy { ["-f", "-i", "-I", "-s", "-d", "-A"].contains($0) } ? .looks : .careful
+        case "date": return rest.allSatisfy { ["-u", "-R", "-I", "--utc"].contains($0) } ? .looks : .careful
+        case "uniq": return words.count <= 1 ? .looks : .careful
+        case "find": return rest.contains { r in ["-delete", "-exec", "-ok", "-fprint", "-fls"].contains { r.hasPrefix($0) } } ? .careful : .looks
+        case "dmesg": return rest.allSatisfy { ["-T", "-H", "-x", "-w", "-k", "-e", "-L"].contains($0) || $0.hasPrefix("--level=") } ? .looks : .careful
+        case "ping": return rest.contains("-c") && !rest.contains { $0.hasPrefix("-f") || $0 == "-i" } ? .looks : .careful
+        case "crontab": return rest == ["-l"] ? .looks : .careful
+        case "env": return rest.isEmpty ? .looks : .careful
+        case "git": return ["status", "log"].contains(rest.first ?? "") && !rest.contains { $0.hasPrefix("--out") || $0.hasPrefix("--ext") } ? .looks : .careful
+        case "dpkg": return ["-l", "-L", "-S", "-s"].contains(rest.first ?? "") ? .looks : .careful
+        case "apt": return rest.first == "list" ? .looks : .careful
+        case "apt-cache": return ["policy", "show", "search"].contains(rest.first ?? "") ? .looks : .careful
         case "sort": return rest.contains { $0.hasPrefix("-o") || $0.hasPrefix("--output") || $0.hasPrefix("--compress") } ? .careful : .looks
         case "file": return rest.contains { $0.hasPrefix("-C") || $0.hasPrefix("--compile") } ? .careful : .looks
         case "ss": return rest.contains { $0 == "--kill" || ($0.hasPrefix("-") && !$0.hasPrefix("--") && ($0.contains("K") || $0.contains("D"))) } ? .careful : .looks

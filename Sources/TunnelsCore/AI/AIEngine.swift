@@ -14,10 +14,17 @@ public struct AIQuestion: Sendable {
     /// The first answer could not be read: a model on this computer that is
     /// asked the same in the same way gives the same answer.
     public var again = false
-    /// Which answer it is: an explanation, or the parts of a tunnel.
-    public enum Wants: Sendable { case answer, draft }
+    /// Which answer it is: an explanation, the parts of a tunnel, or commands
+    /// for a session.
+    public enum Wants: Sendable { case answer, draft, shell }
     public var wants = Wants.answer
-    var schema: [String: Any] { wants == .draft ? AIDescribe.schema : AIAnswer.schema }
+    var schema: [String: Any] {
+        switch wants {
+        case .answer: return AIAnswer.schema
+        case .draft: return AIDescribe.schema
+        case .shell: return AITerminal.schema
+        }
+    }
     public init(instructions: String, messages: [AIMessage]) { self.instructions = instructions; self.messages = messages }
 }
 

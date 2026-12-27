@@ -9,6 +9,7 @@ enum Glyph: String {
     case globe = "M3 12a9 9 0 1 0 18 0a9 9 0 1 0 -18 0zM3 12h18M12 3c3 3 3 15 0 18M12 3c-3 3-3 15 0 18"
     case folder = "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"
     case key = "M4 15a4 4 0 1 0 8 0a4 4 0 1 0 -8 0zM11 12l8-8M16 7l3 3"
+    case enter = "M20 6v6a2 2 0 0 1-2 2H5M9 10l-4 4 4 4"
     case code = "M8 7l-5 5 5 5M16 7l5 5-5 5"
     case shield = "M12 3 4 6v6c0 5 4 8 8 9 4-1 8-4 8-9V6zM9 12l2 2 4-4"
     case gear = "M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0zM12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3"

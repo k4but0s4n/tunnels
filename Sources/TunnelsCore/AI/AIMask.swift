@@ -72,6 +72,22 @@ public struct AIMask: Sendable {
         return ["service", "socket", "conf", "pub", "sock", "log", "toml", "json", "yml", "yaml", "target", "timer", "txt", "pem"].contains(String(end))
     }
 
+    /// "ops@metrics-1" in a prompt: names that only the server knows itself by.
+    public mutating func learnLogins(_ text: String) {
+        guard on, let re = try? NSRegularExpression(pattern: #"(?<![\w.@/-])([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9-]{0,62})(?=[:\s~\]]|$)"#, options: .anchorsMatchLines) else { return }
+        for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
+            for (i, kind) in [(1, "user"), (2, "server")] {
+                guard let r = Range(m.range(at: i), in: text) else { continue }
+                let real = String(text[r])
+                guard real.count >= 2, !Self.plain.contains(real.lowercased()), back[real] == nil, !pairs.contains(where: { $0.real == real }) else { continue }
+                let n = back.keys.filter { $0.hasPrefix(kind + "-") }.count + 1
+                back["\(kind)-\(n)"] = real
+                pairs.append((real, "\(kind)-\(n)"))
+            }
+        }
+        pairs.sort { $0.real.count > $1.real.count }
+    }
+
     /// The text as it is sent. Addresses that nobody named before get a
     /// stand-in as they come, so this changes the table.
     public mutating func hide(_ text: String) -> String {
@@ -123,6 +139,10 @@ public struct AIMask: Sendable {
         let rules = [(#"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)"#, "(a key, left out)"),
                      (#"SHA256:[A-Za-z0-9+/=]{20,}"#, "SHA256:…"),
                      (#"(?i)\b(pass(?:word|phrase|wd)?|secret|token|api[_-]?key)(\s*[=:]\s*)\S+"#, "$1$2…"),
+                     (#"(?i)(\s--?pass(?:word|wd|phrase)?\s+)[^\s-]\S*"#, "$1…"),
+                     (#"(?i)(\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\b[^\n|;&]*?\s-p)[^\s]+"#, "$1…"),
+                     (#"(\bcurl\b[^\n|;&]*?\s(?:-u|--user)[ =]?[^\s:]+:)\S+"#, "$1…"),
+                     (#"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"#, "(a token, left out)"),
                      (#"(?i)\b(bearer\s+)[A-Za-z0-9._~+/-]{8,}=*"#, "$1…"),
                      (#"\b(sk-|xai-|ghp_|gho_|github_pat_|AKIA|AIza)[A-Za-z0-9_-]{8,}"#, "$1…"),
                      (#"(://[^\s/:@]+:)[^\s/@]+@"#, "$1…@")]

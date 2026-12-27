@@ -428,38 +428,59 @@ struct ExplainPanel: View {
         }
     }
 
-    /// Whose plan or key it was, and which model. The model's name is what
-    /// matters: "Using" goes when there is no room for all of it.
     private func usage(_ s: String?, link: Bool) -> some View {
-        let a = talk.account, others = ai.settings.others(than: a), picks = s == nil && (a.canPickModel || !others.isEmpty)
-        let all = s ?? (picks ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))
-        let short = all.hasPrefix("Using ") ? all.dropFirst(6) : all[...]
-        return ViewThatFits(in: .horizontal) {
-            usageLine(all, others, picks, link)
-            usageLine(short.prefix(1).uppercased() + short.dropFirst(), others, picks, link)
-        }
-        .foregroundStyle(Tint.dim).frame(height: 20)
-    }
-
-    private func usageLine(_ words: String, _ others: [AIAccount], _ picks: Bool, _ link: Bool) -> some View {
         let a = talk.account
-        return HStack(spacing: 6) {
-            Icon(.spark, 13)
-            Text(words).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
-            if picks {
-                ModelMenu(account: a, small: true, title: Wording.AI.askAgainWith, others: others, other: { ai.again(tunnel.id, with: $0) }) { m in
-                    ai.use(m, for: a)
-                    ai.again(tunnel.id, with: a.with(m))
-                }
-                // Before the empty space beside it.
-                .layoutPriority(0.5)
-            }
-            Spacer(minLength: 4)
-            if link { LinkButton(Wording.AI.manageUsage, size: 12) { open(ChatGPTSignIn.usage) }.padding(.trailing, -4).layoutPriority(1) }
+        return UsageLine(account: a, words: s, link: link, title: Wording.AI.askAgainWith, other: { ai.again(tunnel.id, with: $0) }) { m in
+            ai.use(m, for: a)
+            ai.again(tunnel.id, with: a.with(m))
         }
     }
 
     private func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+}
+
+/// Whose plan or key it is, and which model. The model's name is what
+/// matters: "Using" goes when there is no room for all of it.
+struct UsageLine: View {
+    @ObservedObject private var ai = AIModel.shared
+    let account: AIAccount
+    /// In place of all that, with nothing to choose.
+    var words: String?
+    /// Always without "Using".
+    var short = false
+    let link: Bool
+    /// Said over the models.
+    var title: String?
+    let other: (AIAccount) -> Void
+    let pick: (AIEngine.Model) -> Void
+
+    var body: some View {
+        let others = ai.settings.others(than: account), picks = words == nil && (account.canPickModel || !others.isEmpty)
+        let all = words ?? (picks ? Wording.AI.usage(account) + " ·" : Wording.AI.usageAndModel(account))
+        let less = all.hasPrefix("Using ") ? all.dropFirst(6) : all[...]
+        let brief = less.prefix(1).uppercased() + less.dropFirst()
+        ViewThatFits(in: .horizontal) {
+            if !short { line(all, others, picks) }
+            line(brief, others, picks)
+        }
+        .foregroundStyle(Tint.dim).frame(height: 20)
+    }
+
+    private func line(_ words: String, _ others: [AIAccount], _ picks: Bool) -> some View {
+        HStack(spacing: 6) {
+            Icon(.spark, 13)
+            Text(words).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
+            if picks {
+                // Before the empty space beside it.
+                ModelMenu(account: account, small: true, title: title, others: others, other: other, pick: pick).layoutPriority(0.5)
+            }
+            Spacer(minLength: 4)
+            if link {
+                LinkButton(Wording.AI.manageUsage, size: 12) { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } }
+                    .padding(.trailing, -4).layoutPriority(1)
+            }
+        }
+    }
 }
 
 /// A field with a round Send button in it.

@@ -72,6 +72,10 @@ final class Session {
     var sharesLogin = false
     var fromSplit = false
     var typing: String?
+    /// "Ask" or an explanation, under its terminal.
+    var ai: SessionAI?
+    /// "Ubuntu 24.04", once "Ask" looked.
+    var serverKind: String?
     var everConnected = false
     /// Why ssh gave up before the shell: only its own words, never a server's.
     var stopped: ExitReason?
@@ -405,7 +409,8 @@ final class Sessions {
         t.onPaste = { [weak self, weak s] x in s.flatMap { self?.paste(x, $0) } ?? false }
         t.onMenu = { [weak self, weak s, weak t] x, y in
             guard let self, let s, let t else { return }
-            openMenu(t.vte, [.item("Copy", hint: "Ctrl Shift C") { _ = t.copySelection() }, .item("Paste", hint: "Ctrl Shift V") { t.pasteFromClipboard() },
+            let picked = AI.shared.settings.canUseTerminal ? t.selection : nil
+            openMenu(t.vte, [.item("Copy", hint: "Ctrl Shift C") { _ = t.copySelection() }] + (picked.map { p in [.item(Wording.AI.explainLines) { SessionAI.explain(p, s) }] } ?? []) + [.item("Paste", hint: "Ctrl Shift V") { t.pasteFromClipboard() },
                              .item("Select all") { tg_terminal_select_all(t.vte) }, .item("Find…", hint: "Ctrl Shift F") { SessionPage.current?.startFinding() }, .line] + menu(s.id), at: (x, y))
         }
         t.onHeard = { [weak self] in self?.changed() }
@@ -440,6 +445,17 @@ final class Sessions {
         }
         guard s.phase == .connected, let id = s.host.saved?.startupSnippet, let n = SnippetStore().load().first(where: { $0.id == id }) else { return }
         send(n, to: s)
+    }
+
+    /// Puts a command that an AI suggested at the prompt of this session
+    /// alone, and never runs it. False when there is no prompt to put it at.
+    func put(_ c: AICommand, _ s: Session) -> Bool {
+        guard c.canBeTyped, s.phase == .connected, let t = s.term else { return false }
+        if t.stream.alternate { MainWindow.shared.toast(Wording.AI.noPrompt); return false }
+        if asksForPassword(s) { MainWindow.shared.toast(Wording.AI.passwordAsked); return false }
+        t.sendAlone(c.text)
+        t.focus()
+        return true
     }
 
     /// Runs a snippet; a risky one, or one from a project, is shown first.
@@ -599,6 +615,7 @@ final class Sessions {
         waiting.removeAll { $0 == s.id }
         s.files?.session.close()
         s.files = nil
+        s.ai?.close()
         let v = view(s.id)?.id
         leave(s.id)
         all.removeAll { $0 === s }

@@ -60,6 +60,7 @@ private struct SessionPage: View {
 
     private var title: some View {
         PageBar(tab.title, tab.hostname) {
+            AskButton(tab: tab)
             if let v = tab.pane { JumpPill(tab: tab, marks: v.marks) }
             if layout.isSplit || model.together?.layout == layout.id { TogetherButton(layout: layout) }
             tools

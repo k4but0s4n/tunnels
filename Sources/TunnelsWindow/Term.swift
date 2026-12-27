@@ -270,12 +270,16 @@ final class Term {
     }
     func pasteFromClipboard() { pasted { [weak self] s in if let s, !s.isEmpty { self?.paste(s) } } }
 
-    func copySelection() -> Bool {
-        guard let p = tg_terminal_selected(vte) else { return false }
+    /// The selected text, or nil for none.
+    var selection: String? {
+        guard let p = tg_terminal_selected(vte) else { return nil }
         defer { g_free(p) }
         let s = String(cString: p)
-        guard !s.isEmpty else { return false }
-        copy(ServerSays.copied(s))
+        return s.isEmpty ? nil : ServerSays.copied(s)
+    }
+    func copySelection() -> Bool {
+        guard let s = selection else { return false }
+        copy(s)
         return true
     }
 

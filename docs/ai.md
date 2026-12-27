@@ -1,7 +1,8 @@
 # AI in Tunnels
 
-Tunnels can ask an AI that you already use why a tunnel doesn't work, and let
-it fill in a new tunnel that you describe in a sentence. It is
+Tunnels can ask an AI that you already use why a tunnel doesn't work, let it
+fill in a new tunnel that you describe in a sentence, and get a command from it
+in a terminal session. It is
 off until you connect one, in **Settings › AI**, and Tunnels does everything
 else without it.
 
@@ -109,9 +110,42 @@ your tunnels. Something that looks like a password in the sentence is taken out.
 
 The switch **New tunnel from a sentence** in **Settings › AI** hides it.
 
+## In a terminal session
+
+**Ask**, above a session, turns a sentence into one command: write "show the
+last 30 lines Prometheus logged" and press **Ask**. You see the command, what it
+does, and whether it only reads. **Put at the prompt** writes it in that session and
+doesn't press Return, so it runs only when you do. **Save as a snippet** keeps
+it.
+
+The AI gets your sentence and the kind of server, such as "Ubuntu 24.04", and
+nothing from the screen. Tunnels reads the kind of server over the session's
+own connection, without a new login. Something that looks like a password in the
+sentence is taken out, but names are sent as you wrote them.
+
+**Explain these lines…** is in the right-click menu when you have selected
+something. You see what is sent first, and can edit it: only the lines you
+selected, at most the last 200, with names, addresses and anything that looks
+like a password replaced. The answer says what they mean and what to try, and
+you can ask a follow-up.
+
+Tunnels checks each command itself and doesn't take the AI's word for it:
+
+- one that only looks at something, or restarts a service, can be put at the
+  prompt;
+- one that deletes, or that Tunnels doesn't know, can only be copied, with a
+  note to read it first;
+- one with hidden characters or a line break is left out.
+
+Nothing is put at the prompt while a password is being asked or a program such
+as `vim` fills the window.
+
+The switch **Terminal** in **Settings › AI** hides both.
+
 ## What is sent
 
-This is about explaining a problem; what **Describe it** sends is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
+This is about explaining a problem; what **Describe it** and a terminal session
+send is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
 (You can turn that off in Settings. A model on your own computer is asked at
 once, and you see the text if you then ask another AI.) It has:
 

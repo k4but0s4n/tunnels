@@ -558,6 +558,8 @@ filled in.
 
 Above a session:
 
+- **Ask** gets you a command from a sentence, once you connected an AI. See
+  [AI in Tunnels](ai.md#in-a-terminal-session).
 - **Files** (⌘4) shows the server's folders beside the terminal. See
   [Files](#files).
 - **Ports** lists what's listening on a tunnel's server.
