@@ -619,7 +619,7 @@ key for both.
 
 ### Split view
 
-![Four sessions in one view](images/terminal.png)
+![Four sessions in one view, with Ask above them because an AI is connected](images/terminal.png)
 
 Up to four sessions fit in one view, on the same server or on different ones.
 Drag a session from the sidebar onto the one that's open: the half it will

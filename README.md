@@ -38,7 +38,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-4.0.mp4"><img src="docs/media/tunnels-4.0.gif" width="100%" alt="Demo of Tunnels 4.0. On the Mac, a new port on the server is forwarded with one click, a locked key is unlocked in Terminal and its tunnel starts, four terminal sessions share the window, Connect lists the SSH, database and dev server of a paired laptop, a local server gets a public link and a QR code, and the menu bar switches a tunnel on. On Linux, recorded on Omarchy, the window shows tunnels, hosts, Connect or find, and pairing two computers. Click for the video."></a>
+  <a href="docs/media/tunnels-4.1.mp4"><img src="docs/media/tunnels-4.1.gif" width="100%" alt="Tour of Tunnels 4.1. An AI you connected explains why the service behind a tunnel does not answer, after showing exactly what is sent. It fills in a new tunnel from one sentence, writes a command that waits at the terminal prompt, and explains a failed webhook. Then a new port is forwarded in one click, four sessions share one window, one computer uses another through Connect, a local server is shared with a QR code, and Tunnels runs from the menu bar and on Linux. Click for the video."></a>
 </p>
 
 ## Ask your own AI
