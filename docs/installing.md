@@ -40,6 +40,9 @@ The output should say `accepted` and `source=Notarized Developer ID`.
 On the first run, if `~/.ssh/config` lists servers, Tunnels offers to make
 tunnels for them. See [First run](user-guide.md#first-run).
 
+To let an AI you already use explain problems, connect it in **Settings › AI**.
+It is optional: see [AI in Tunnels](ai.md).
+
 The first time Tunnels starts, macOS asks whether it may send notifications.
 See [Notifications](user-guide.md#notifications) for what it sends.
 

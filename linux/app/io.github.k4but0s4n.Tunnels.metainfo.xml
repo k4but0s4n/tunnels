@@ -14,6 +14,7 @@
       <li>See every tunnel, its traffic and its last 24 hours. Closing the window keeps them running.</li>
       <li>At most 3 logins per server in 10 minutes, shared by tunnels and sessions, and a stop after 2 refused logins.</li>
       <li>Sessions go over a tunnel that is already up, so they cost no login.</li>
+      <li>Optional: ask an AI you already use why a tunnel fails, or describe a new one in a sentence. Off until you connect one, and you see what is sent first.</li>
       <li>Split view, find, themes, and marks that show which commands worked and how long they took.</li>
     </ul>
     <p>No account, no tracking, no telemetry.</p>
