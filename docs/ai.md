@@ -47,6 +47,11 @@ that only for commands it knows: ones that look at something, and ones that
 restart a service. Any other command can only be copied, with a note to read
 it first.
 
+When a server shows a new or changed identity, the steps are always Tunnels' own:
+ask whoever runs the server, and compare. An AI's steps are not shown there, and
+a command that starts another `ssh`, or restarts the one you came in with, is
+dropped from any answer.
+
 An AI can be wrong. Nothing changes until you press something.
 
 In a terminal, `tunnels explain NAME` does the same, and `tunnels explain NAME
