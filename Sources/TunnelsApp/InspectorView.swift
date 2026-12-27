@@ -26,6 +26,9 @@ struct InspectorView: View {
     @State private var paused = false
     @State private var editing: ShareInspector.Request?
     @State private var sending = false
+    @ObservedObject private var ai = AIModel.shared
+    /// The explanations that were asked for, by request.
+    @State private var asked: [Int: UUID] = [:]
     private let tick = Timer.publish(every: 0.5, on: .main, in: .common).autoconnect()
 
     private var source: (inspector: ShareInspector, port: Int)? { model.supervisor.inspector(tunnel.id) }
@@ -35,12 +38,14 @@ struct InspectorView: View {
         list.first { $0.id == selected } ?? shown.first
     }
 
+    private var talk: AIModel.Talk? { current.flatMap { asked[$0.id] }.flatMap { ai.talks[$0] } }
+
     var body: some View {
         VStack(spacing: 0) {
             toolbar
             Divider()
             HStack(spacing: 0) {
-                requestList.frame(width: 420)
+                requestList.frame(width: talk == nil ? 420 : 300)
                 Divider()
                 if let e = current {
                     detail(e)
@@ -53,14 +58,34 @@ struct InspectorView: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity).padding(30)
                 }
+                if let e = current, let k = talk {
+                    Divider()
+                    ExplainPanel(tunnel: k.explain.report.facts.tunnel, talk: k) { asIs in if asIs { send(.init(e)) } else { editing = .init(e) } }
+                        .id(asked[e.id])
+                }
             }
         }
         .frame(minWidth: 1000, minHeight: 600)
         .onAppear(perform: reload)
         .onReceive(tick) { _ in reload() }
+        .onDisappear(perform: forget)
+        .sheet(item: ai.sheet { d in asked.values.contains(d.tunnel.id) }) { SendSheet(draft: $0) }
         .sheet(item: $editing) { req in
             ResendSheet(request: req) { r in editing = nil; send(r) } cancel: { editing = nil }
         }
+    }
+
+    private func explain(_ e: ShareInspector.Exchange) {
+        let id = UUID()
+        asked[e.id] = id
+        // It stays the one that is shown when others come in.
+        selected = e.id
+        ai.explain(e, share: tunnel, as: id)
+    }
+
+    private func forget() {
+        for id in asked.values { ai.close(id) }
+        asked = [:]
     }
 
     private func reload() {
@@ -81,7 +106,7 @@ struct InspectorView: View {
             }
             .disabled(source == nil)
             .help(paused ? "Record requests again" : "Stop recording; requests still go through")
-            Button("Clear") { source?.inspector.clear(); selected = nil; reload() }
+            Button("Clear") { source?.inspector.clear(); selected = nil; forget(); reload() }
                 .disabled(source == nil || list.isEmpty)
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -137,25 +162,28 @@ struct InspectorView: View {
     }
 
     private func detail(_ e: ShareInspector.Exchange) -> some View {
-        VStack(spacing: 0) {
+        let explained = talk != nil, explains = !explained && ai.settings.canExplainRequests && AIReport.hasProblem(e.status, refused: e.refused)
+        // Beside an explanation there is less room: one under the other.
+        let sides = explained ? AnyLayout(VStackLayout(alignment: .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .top, spacing: 0))
+        return VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Text("\(e.method) \(e.path)").fontWeight(.semibold).lineLimit(1).truncationMode(.middle)
                 StatusText(status: e.status, long: true)
                 Text("\(Int((e.duration * 1000).rounded())) ms").foregroundStyle(.secondary).fixedSize()
                 Spacer()
-                Button("Replay") { send(.init(e)) }
-                    .buttonStyle(.pill(.primary))
-                    .disabled(source == nil || sending)
-                Button("Edit & resend") { editing = .init(e) }.disabled(source == nil || sending).fixedSize()
-                Button("Copy curl") {
-                    NSPasteboard.general.clearContents()
-                    NSPasteboard.general.setString(ShareInspector.Request(e).curl(port: port), forType: .string)
+                if explains {
+                    Button { explain(e) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary)).fixedSize()
                 }
-                .fixedSize()
+                if !explained { actions(e, first: !explains) }
             }
             .padding(.horizontal, 16).padding(.vertical, 10)
+            if explained {
+                HStack(spacing: 8) { actions(e, first: false); Spacer(minLength: 0) }
+                    .controlSize(.small)
+                    .padding(.horizontal, 16).padding(.bottom, 10)
+            }
             Divider()
-            HStack(alignment: .top, spacing: 0) {
+            sides {
                 side(title: "REQUEST", headers: e.requestHeaders, body: e.requestBody, size: e.requestSize, tint: nil)
                 Divider()
                 side(title: e.refused ? "NOT PASSED ON: NO OR WRONG PASSWORD" : "RESPONSE FROM LOCALHOST:\(port)",
@@ -164,6 +192,19 @@ struct InspectorView: View {
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+    }
+
+    /// `first`: nothing else is more likely to be pressed.
+    @ViewBuilder private func actions(_ e: ShareInspector.Exchange, first: Bool) -> some View {
+        Button("Replay") { send(.init(e)) }
+            .buttonStyle(.pill(first ? .primary : .soft, talk == nil ? 30 : 26))
+            .disabled(source == nil || sending).fixedSize()
+        Button("Edit & resend") { editing = .init(e) }.disabled(source == nil || sending).fixedSize()
+        Button("Copy curl") {
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(ShareInspector.Request(e).curl(port: port), forType: .string)
+        }
+        .fixedSize()
     }
 
     private var port: Int { source?.port ?? tunnel.forwards.first { $0.kind == .remote }?.targetPort ?? 0 }

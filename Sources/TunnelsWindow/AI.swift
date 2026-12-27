@@ -401,9 +401,10 @@ extension AI {
             rows.append(line(w.0, w.1, button("Use", small: true) { [self] in again(t.id, with: a) }))
         }
         if let l = local, !(settings.accounts + [k.account]).contains(where: { $0.kind == l.kind }) { rows.append(line(Wording.AI.localInstead.0, Wording.AI.localInstead.1, button("Use", small: true) { [self] in again(t.id, with: l) })) }
+        let isRequest = k.explain.report.facts.request != nil
         let g = k.explain.report.facts.isServiceDown ? Wording.AI.guide : Wording.AI.guideStopped
-        rows.append(line(g.0, g.1, button("Open", small: true) { openLink(Wording.AI.guideAddress) }))
-        return [words(Wording.AI.problem(p, k.account)), start(first), rule(), text("Without \(k.account.name)", "sb"), card(rows)]
+        if !isRequest { rows.append(line(g.0, g.1, button("Open", small: true) { openLink(Wording.AI.guideAddress) })) }
+        return [words(Wording.AI.problem(p, k.account)), start(first)] + (rows.isEmpty ? [] : [rule(), text("Without \(k.account.name)", "sb"), card(rows)])
     }
 
     private func foot(_ k: Talk, _ id: UUID) -> [W] {

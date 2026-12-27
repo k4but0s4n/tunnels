@@ -98,7 +98,8 @@ struct AIPage: View {
         SetGroup(Wording.AI.helps) {
             SetSwitch(Wording.AI.explainProblem, Wording.AI.explainWhere, on: ai.setting(\.explain))
             SetSwitch(Wording.AI.fromSentence, on: ai.setting(\.describe))
-            SetSwitch(Wording.AI.terminalHelp.0, Wording.AI.terminalHelp.1, last: true, on: ai.setting(\.terminal))
+            SetSwitch(Wording.AI.terminalHelp.0, Wording.AI.terminalHelp.1, on: ai.setting(\.terminal))
+            SetSwitch(Wording.AI.requestsHelp.0, Wording.AI.requestsHelp.1, last: true, on: ai.setting(\.requests))
         }
     }
 }

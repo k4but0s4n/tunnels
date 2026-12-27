@@ -599,15 +599,7 @@ struct EditorView: View {
     @ViewBuilder
     private func mark(_ f: AIDraft.Field) -> some View {
         if s.described != nil {
-            HStack(spacing: 4) {
-                if s.isFilled(f) {
-                    Icon(.spark, 12)
-                    Text(Wording.AI.filledIn)
-                } else if f == .key { Text(Wording.AI.yourChoice) }
-            }
-            .font(.system(size: 11.5, weight: .semibold))
-            .foregroundStyle(s.isFilled(f) ? Tint.blueText : Tint.amber)
-            .frame(width: 74, alignment: .leading)
+            FilledMark(filled: s.isFilled(f), choose: f == .key).frame(width: 74, alignment: .leading)
         }
     }
 
@@ -923,9 +915,11 @@ struct EditorView: View {
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 14) {
             if describes {
-                DescribeBox(s: s)
+                DescribeBox(filled: s.described != nil, isDescribing: $s.isDescribing) { q, a, cancel in
+                    await ai.describe(q, a, cancel).map { d in { s.fill(fromDescription: d) } }
+                }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) { if let d = s.described { Understood(draft: d) } else { templates } }
+                    VStack(alignment: .leading, spacing: 10) { if let d = s.described { Understood(understood: d.understood, choose: d.choose, plain: d.plain) } else { templates } }
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 foldedCommand

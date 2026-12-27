@@ -51,7 +51,7 @@ struct ConnectPage: View {
         }
         .onAppear { outgoing.look() }
         .sheet(isPresented: Binding(get: { model.sheet != nil }, set: { if !$0 { model.sheet = nil } })) { IncomingSheet() }
-        .sheet(item: $ai.draft) { SendSheet(draft: $0) }
+        .sheet(item: ai.sheet { !$0.isRequest }) { SendSheet(draft: $0) }
     }
 
     @ViewBuilder private var notes: some View {

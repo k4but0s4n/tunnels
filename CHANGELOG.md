@@ -36,6 +36,13 @@ Tunnels and how a release is made.
 - **Explain this under Connect**, for a computer that can't connect and for a
   pairing that failed. The invitation is never sent to an AI. After a pairing
   that reached nobody, the invitation stays in its field, because it still works.
+- **Describe a shared link in a sentence.** **Share a port** has **Describe it**
+  too: your AI fills in the port, the time and whether to ask for a password.
+  The free relay is chosen only when you ask for it, and nothing is shared until
+  you press **Share**.
+- **Explain this for a request to a shared link** that failed. The AI gets that
+  one request with every value replaced by its kind, no header but the content
+  type, and your app's response.
 - **Agents: one-click setup** for Claude Code, Codex and Grok Build in
   **Settings › AI**, with what they may do and what they did lately.
 - **Agents can explain a tunnel and suggest a new one.** A suggestion opens as a

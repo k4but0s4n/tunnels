@@ -177,7 +177,7 @@ struct SendSheet: View {
     var body: some View {
         let a = draft.account
         ModalCard(title: a.isLocal ? Wording.AI.askTitle(a) : Wording.AI.sendTitle(a.name), width: 640, close: close) {
-            Text(a.isLocal ? Wording.AI.askText : Wording.AI.sendText(names: ai.settings.replaceNames))
+            Text(draft.isRequest ? Wording.AI.requestText : a.isLocal ? Wording.AI.askText : Wording.AI.sendText(names: ai.settings.replaceNames))
                 .font(.system(size: 13)).lineSpacing(3).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
             let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
             Group {
@@ -200,7 +200,7 @@ struct SendSheet: View {
             .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line))
             HStack(spacing: 8) {
                 Icon(.lock, 15)
-                Text(Wording.AI.sendNever).font(.system(size: 12.5))
+                Text(draft.isRequest ? Wording.AI.requestNever : Wording.AI.sendNever).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
             }
             .foregroundStyle(Tint.dim)
         } foot: {
@@ -229,9 +229,20 @@ struct ExplainPanel: View {
     @ObservedObject private var ai = AIModel.shared
     let tunnel: Tunnel
     let talk: AIModel.Talk
+    /// About one request: sends it again as it is, or lets it be changed.
+    var resend: ((_ asIs: Bool) -> Void)?
     @State private var question = ""
 
     var body: some View {
+        Group {
+            if resend == nil { all.detailsPanel(width: 372) } else {
+                all.padding(18).frame(width: 372).frame(maxHeight: .infinity, alignment: .top).background(Tint.side)
+            }
+        }
+        .environment(\.aiScreen, true)
+    }
+
+    private var all: some View {
         VStack(alignment: .leading, spacing: 12) {
             head
             ScrollViewReader { at in
@@ -248,8 +259,6 @@ struct ExplainPanel: View {
             }
             foot
         }
-        .detailsPanel(width: 372)
-        .environment(\.aiScreen, true)
     }
 
     private var title: String {
@@ -358,6 +367,8 @@ struct ExplainPanel: View {
             }
             case .reconnect: act(x, .retry) { model.reconnect(id) }
             case .test: act(x, .check) { model.show(.test(id)) }
+            case .replay: act(x, .retry) { resend?(true) }
+            case .resend: act(x, .edit) { resend?(false) }
             case .command:
                 // Tunnels never presses Return for it.
                 if s.risk == .careful {
@@ -383,7 +394,7 @@ struct ExplainPanel: View {
             if p == .limitReached, talk.account.kind == .chatgpt {
                 Button { open(ChatGPTSignIn.usage) } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
             } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
-                Button("Open Settings") { MainNav.shared.go(.settings(.agents)) }.buttonStyle(.pill(.primary))
+                Button("Open Settings") { model.show(.main(.settings(.agents))) }.buttonStyle(.pill(.primary))
             } else {
                 Button { ai.again(tunnel.id) } label: { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
             }
@@ -399,7 +410,7 @@ struct ExplainPanel: View {
                 other(Wording.AI.localInstead, "Use") { ai.again(tunnel.id, with: l) }
                 Rule()
             }
-            other(talk.explain.report.facts.isServiceDown ? Wording.AI.guide : Wording.AI.guideStopped, "Open") { open(Wording.AI.guideAddress) }
+            if resend == nil { other(talk.explain.report.facts.isServiceDown ? Wording.AI.guide : Wording.AI.guideStopped, "Open") { open(Wording.AI.guideAddress) } }
         }
         .whiteCard()
     }

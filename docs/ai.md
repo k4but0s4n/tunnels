@@ -1,9 +1,9 @@
 # AI in Tunnels
 
 Tunnels can ask an AI that you already use why a tunnel doesn't work, let it
-fill in a new tunnel that you describe in a sentence, and get a command from it
-in a terminal session. It is
-off until you connect one, in **Settings › AI**, and Tunnels does everything
+fill in a new tunnel or a shared link that you describe in a sentence, get a
+command from it in a terminal session, and see why a request to a shared link
+failed. It is off until you connect one, in **Settings › AI**, and Tunnels does everything
 else without it.
 
 There is no AI service of Tunnels' own. Your question goes straight from your
@@ -45,7 +45,7 @@ you choose one, the first that they offer answers. Choose another:
 - in the sheet that shows what is sent, before you press **Send**;
 - under an answer, where the name of the model that gave it is. Another one
   gets the same question again, and so does another AI from the same list;
-- in **New tunnel**, under **Describe it**;
+- in **New tunnel** and **Share a port**, under **Describe it**;
 - in **Settings › AI**.
 
 Tunnels asks for the list of models with your sign-in or key, and sends nothing
@@ -122,7 +122,52 @@ It gets your sentence and the names of the hosts in your ssh config, as they
 are, and nothing else: no addresses, users or keys from that file, and none of
 your tunnels. Something that looks like a password in the sentence is taken out.
 
-The switch **New tunnel from a sentence** in **Settings › AI** hides it.
+The switch **New tunnel or shared link from a sentence** in **Settings › AI**
+hides it.
+
+## Describe a shared link
+
+**Share a port** has **Describe it** too: write "my Vite dev server for 8 hours,
+with a password" and press **Fill in**. Nothing is shared until you press
+**Share**. Under **In plain words** you read who can open what, and for how long.
+
+Tunnels fills in the form by its own rules here as well:
+
+- **The port** is one that you wrote, or one that something answers on now.
+- **The free relay** is chosen only when your sentence has the word "relay",
+  because its owner could see the traffic. Otherwise that stays your choice.
+- **Your server** is filled in only when its name is in your sentence and it is
+  in the form.
+- **The time** is one from the list, and never longer than you asked for, unless
+  you asked for less than the shortest.
+- **The password** is made by Tunnels. AI never sees it.
+
+The AI gets your sentence, and the names and ports of the web servers that run
+on this computer. It doesn't get their folders, the names of your servers, or
+your links. Something that looks like a password in the sentence is taken out.
+
+## Explain a request to a shared link
+
+A request that failed (a status of 400 or more, or no answer) has **Explain
+this** where you see the request. The answer says what went wrong in your app,
+shows the words of the response it comes from, and lists what to try. Its only
+buttons are **Replay** and **Edit & resend**. A request that was turned away for a missing
+password has no **Explain this**: it never reached your app.
+
+The AI gets one request, the one you pick, and nothing of the others:
+
+- the method, the path, the status, the time it took and the content type;
+- the names of the fields in the body. Each value is replaced by its kind:
+  `text`, `number`, `true or false`. Parts of the path that don't look like a
+  plain word, and values after the `?`, are replaced as well;
+- the response of your app as it is, up to 4,000 characters, without what looks
+  like a password. An app can repeat in its response what a visitor sent, so
+  read it before you send it.
+
+It never gets cookies, an authorization or a signature, or a visitor's address:
+no header but the content type is sent.
+
+The switch **Requests to a shared link** in **Settings › AI** hides it.
 
 ## In a terminal session
 
@@ -158,8 +203,8 @@ The switch **Terminal** in **Settings › AI** hides both.
 
 ## What is sent
 
-This is about explaining a problem with a tunnel; what **Describe it**, a terminal session
-and Connect send is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
+This is about explaining a problem with a tunnel; what **Describe it**, a terminal session,
+Connect and a request to a shared link send is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
 (You can turn that off in Settings. A model on your own computer is asked at
 once, and you see the text if you then ask another AI.) It has:
 
