@@ -245,12 +245,17 @@ terminal sessions need it, so it asks first when there are any.
 - When an [AI agent](agents.md) wants to start a tunnel, share a port or suggest a
   new tunnel, the window asks you. Enter alone never says yes, so what you type in a terminal
   can't answer it. **Settings → AI** has what you always allowed.
-- **Explain this** asks an [AI you connected](ai.md) why a tunnel doesn't work.
-  A key or sign-in for it is kept in your desktop's keyring.
+- **An AI you connect** in **Settings → AI** helps in the same places as on the
+  Mac: **Explain this** for a tunnel, a computer under **Connect** or a request to
+  a shared link that failed, **Describe it** in **New tunnel** and **Share a
+  port**, and **Ask** in a session. A key or sign-in for it is kept in your
+  desktop's keyring. See [AI in Tunnels](ai.md).
 - **Connect** uses one computer from another when it can't be reached, in both
   directions. See [Connect](#connect) below.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
   a snippet, a setting. The other shortcuts are in **Settings → Shortcuts**.
+
+<img src="images/linux-ai.png" width="820" alt="The Linux window: a tunnel that is up while nothing answers behind it, and the AI's answer on the right with the log line, the ports button and a command to put in a terminal">
 
 It follows your desktop's light or dark look and, on Omarchy, its theme. Its
 text grows with the desktop's large text setting. It also opens `tunnels://`
@@ -353,6 +358,8 @@ tunnels pause-all             Pause every tunnel (resume-all)
 tunnels ssh NAME [--tmux]     A shell on its server: over the tunnel's own
                               login when it's up, else one login (--zellij too)
 tunnels test NAME             One test login, within the login limit
+tunnels explain NAME          Why it doesn't work, from the AI you connected
+                              (--show: only print what would be sent)
 tunnels trust NAME            Check and trust a server's identity, once
 tunnels edit NAME             Edit a tunnel as JSON in $EDITOR
 tunnels log NAME [-f]         Its history and ssh's own output

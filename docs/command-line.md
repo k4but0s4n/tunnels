@@ -106,6 +106,18 @@ Home NAS   Paused
            me@nas.local: SOCKS proxy on local port 1080, through the server
 ```
 
+### `tunnels explain`
+
+Asks the AI you connected in **Settings › AI** why a tunnel doesn't work, and
+prints the cause, the log line that shows it and what to try. It changes
+nothing. To see what would be sent, without sending it:
+
+```bash
+tunnels explain "Cloud web" --show
+```
+
+See [AI in Tunnels](ai.md#explain-a-problem).
+
 ### When the app is not running
 
 The command talks to the running app over a local socket. When the app is

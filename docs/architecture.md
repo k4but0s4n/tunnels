@@ -125,7 +125,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `LogView.swift` | Log and history. |
 | `ServerPortsView.swift`, `ForwardEditorView.swift`, `OpenWithMac.swift` | What's on this server, editing one forward, and opening one in its app. |
 | `SharePortView.swift`, `QuickShareView.swift`, `ShareView.swift`, `InspectorView.swift` | Sharing a port, and the requests to it. |
-| `AIModel.swift`, `AISettingsView.swift`, `ExplainView.swift` | AI in Tunnels: the Keychain and Apple's model, connecting an AI, what is sent, and the answer. |
+| `AIModel.swift`, `AISettingsView.swift`, `ExplainView.swift`, `DescribeView.swift`, `SessionAIView.swift`, `PairingAIView.swift` | AI in Tunnels: the Keychain and Apple's model, connecting an AI, what is sent, the answer, and the box that turns a sentence into a filled-in form. |
 | `AgentApprovalView.swift` | An AI agent's question, and its half of Settings › AI. |
 | `Intents.swift`, `Hotkey.swift`, `WidgetBridge.swift` | Shortcuts actions, the hotkeys and `tunnels://` links, and the file the widgets (`Widgets/`) read. |
 | `WidgetRestart.swift` | Ends the widget helper on quit and after an update, so macOS starts the new version's. The rules are `WidgetHelper` in TunnelsCore. |

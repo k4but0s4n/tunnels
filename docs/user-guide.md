@@ -29,6 +29,7 @@
   - [Themes](#themes)
 - [Connect](#connect)
 - [Sharing a port](#sharing-a-port)
+- [Asking an AI](#asking-an-ai)
 - [Shortcuts and widgets](#shortcuts-and-widgets)
 - [What each status means](#what-each-status-means)
 - [Log and history](#log-and-history)
@@ -94,7 +95,8 @@ off, it is paused. Click a row to see it on the right:
 
 A tunnel that stopped says why there, with the one button that fixes it:
 **Choose a key**, **Unlock key…**, **Check its identity** or **Edit tunnel**,
-then **Try again** and **See the log**.
+then **Try again** and **See the log**. With an AI connected, **Explain this**
+says what the log means and what to try: see [Asking an AI](#asking-an-ai).
 
 **Groups.** Give tunnels a **Group** in the editor (Work, Home lab…), or
 right-click a row → **Group**. Each group shows how many of it are up, with
@@ -126,7 +128,7 @@ The menu is for a glance and a quick switch: how many tunnels are up,
 **Pause all**, the way into the window and into Terminal, and a row with a
 switch for each tunnel. Click a row for **Open**, **Terminal** and **Copy
 address**. Click a group's name to fold it to one line. A tunnel that stopped
-is at the top, with what to do. Servers with a session open are at the
+is at the top, with what to do, and **Explain this** if you connected an AI. Servers with a session open are at the
 bottom; point at **Connected** there and it turns into **Disconnect**.
 
 The gear has **Settings…**, **Check for Updates…**, **Open at login**,
@@ -558,7 +560,9 @@ filled in.
 
 Above a session:
 
-- **Ask** gets you a command from a sentence, once you connected an AI. See
+- **Ask** gets you a command from a sentence, once you connected an AI. You see
+  it first, and it runs only when you press Return. To understand some output,
+  select it, right-click and choose **Explain these lines…**. See
   [AI in Tunnels](ai.md#in-a-terminal-session).
 - **Files** (⌘4) shows the server's folders beside the terminal. See
   [Files](#files).
@@ -796,6 +800,9 @@ then `ssh -p 2223 you@127.0.0.1`.
   Sharing. Tunnels says so when it is off, and never turns it on.
 - A port that leads to one computer can't be offered to another: only its owner
   can let others use it.
+- **When a computer can't connect, or pairing fails**, and you connected an AI,
+  **Explain this** says why. The invitation is never sent to it. See
+  [Explain a computer](ai.md#explain-a-computer-under-connect).
 
 ## Sharing a port
 
@@ -805,6 +812,43 @@ that tunnel's server: your own, so no account and no one else's relay. The
 share shows under **Shared links** with the address, a Copy button, a QR code
 and when it stops. Without a server of your own, a free relay works too. See
 [Sharing](sharing.md).
+
+**Requests** in a share's details lists what reached it and what your app
+answered. With an AI connected, you can share a port from a sentence
+(**Describe it**), and a request that failed has **Explain this**.
+
+## Asking an AI
+
+Tunnels can ask an AI that you already use: your ChatGPT plan, Grok, a model
+on this Mac or on your own server, or one with an API key. Connect it in
+**Settings › AI**. Until then nothing in Tunnels asks an AI, and these buttons
+stay out of the way.
+
+![A tunnel that is up while nothing answers behind it, and the answer on the right](images/ai-explain.png)
+
+| Where | What it does |
+| --- | --- |
+| A tunnel that stopped, or is up without an answer | **Explain this**: why, the log line that shows it, and what to try |
+| **New tunnel** | **Describe it**: a sentence fills in the form |
+| Above a session | **Ask**: a command from a sentence, put at the prompt and not run |
+| Lines you selected in a session | Right-click › **Explain these lines…** |
+| **Connect** | **Explain this**, for a computer that can't connect and a pairing that failed |
+| **Share a port** | **Describe it**: the port, the time and a password from a sentence |
+| A request that failed, under **Requests** | **Explain this**: what went wrong in your app |
+
+For your first question:
+
+1. Select a tunnel that stopped and press **Explain this**.
+2. Read what is sent. Names and addresses are replaced, and **Edit the text…**
+   lets you change it. Below, choose which AI and which model gets it.
+3. Press **Send**. (A model on this Mac is asked at once, because nothing leaves
+   it.) The answer opens beside the list, with a button for each
+   thing to try. You can ask a follow-up, or have another model answer.
+
+An AI can be wrong, and it can't do anything by itself: nothing changes until
+you press something, and every login still counts toward the
+[limit](staying-unbanned.md). [AI in Tunnels](ai.md) says exactly what each
+question sends, and what is never sent.
 
 ## Shortcuts and widgets
 
@@ -904,7 +948,7 @@ settings on it, and ⌘K finds a single setting.
 | **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
 | **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |
 | **Keys and logins** | Every key your tunnels use, and whether each is ready, has a passphrase that is unlocked, or still needs unlocking. Agent keys show whether the agent offers them right now. |
-| **AI** | **AI in Tunnels**: connect ChatGPT, Grok, a model on this Mac or an API key, and choose what a question may include. See [AI in Tunnels](ai.md). **Agents that use Tunnels**: connect Claude Code, Codex or Grok Build with one click, see what they may do and what they did lately. See [AI agents](agents.md). |
+| **AI** | **AI in Tunnels**: connect ChatGPT, Grok, a model on this Mac or on your own server, or an API key; choose the model, where AI may help, and what a question may include. See [AI in Tunnels](ai.md). **Agents that use Tunnels**: connect Claude Code, Codex or Grok Build with one click, see what they may do and what they did lately. See [AI agents](agents.md). |
 | **Advanced** | **Keep the Mac awake while sharing**. **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
 | **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 

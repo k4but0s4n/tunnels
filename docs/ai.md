@@ -6,6 +6,17 @@ command from it in a terminal session, and see why a request to a shared link
 failed. It is off until you connect one, in **Settings › AI**, and Tunnels does everything
 else without it.
 
+![A tunnel that is up while nothing answers behind it, and the answer on the right: why, the log line that shows it, and what to try](images/ai-explain.png)
+
+| You want to | Where | Read |
+| --- | --- | --- |
+| Know why a tunnel fails | **Explain this**, in its details or in the menu | [Explain a problem](#explain-a-problem) |
+| Add a tunnel without the form | **New tunnel › Describe it** | [Describe a tunnel](#describe-a-tunnel) |
+| Get a command, or understand some output | **Ask** above a session, or right-click lines you selected | [In a terminal session](#in-a-terminal-session) |
+| Know why a computer can't connect or pair | **Explain this** under **Connect** | [Explain a computer](#explain-a-computer-under-connect) |
+| Share a port from a sentence | **Share a port › Describe it** | [Describe a shared link](#describe-a-shared-link) |
+| Know why a request to your app failed | **Shared links › Requests › Explain this** | [Explain a request](#explain-a-request-to-a-shared-link) |
+
 There is no AI service of Tunnels' own. Your question goes straight from your
 computer to the AI you choose.
 
@@ -19,8 +30,19 @@ Looking for the other way round, an agent that uses Tunnels? See
 | **ChatGPT** | A ChatGPT Plus or Pro plan. **Continue with ChatGPT** opens OpenAI's page in your browser, and you sign in there. | Nothing extra: it counts toward your plan's limits. **Manage usage** shows them. |
 | **Grok** | SuperGrok or X Premium, and xAI's Grok Build app on this computer, signed in. | Nothing extra: it counts toward your plan's limits. |
 | **On this Mac** or **On this computer** | On a Mac with Apple Intelligence, Apple's built-in model. Otherwise [Ollama](https://ollama.com) with a model. | Free. Nothing leaves your computer. The answers are simpler. |
-| **Your own server** | The IP and port of a server that speaks the same language as OpenAI's, such as LM Studio, Ollama, llama.cpp or vLLM. An API key if it wants one. | Free, on your own hardware. |
+| **Your own server** | The IP and port of a server that speaks the same language as OpenAI's, such as LM Studio, Ollama, llama.cpp, vLLM or a LiteLLM gateway. An API key if it wants one. | Free, on your own hardware. |
 | **API key** | A key for Claude, Gemini, OpenAI or xAI. | The provider bills you for each question. |
+
+![Settings › AI with two AIs connected, and what may be sent](images/ai-settings.png)
+
+To connect one:
+
+1. Open **Settings › AI** and press the button beside the AI you use.
+2. Sign in, or give the address and the key. For ChatGPT your browser opens;
+   come back to Tunnels when it says you can.
+3. Try it: select a tunnel that stopped and press **Explain this**. You see what
+   is sent, and nothing goes out before you press **Send**. (A model on this
+   computer is asked at once, because nothing leaves it.)
 
 For your own server, `192.168.1.50:1234` is enough: Tunnels adds `http://` and
 `/v1`. Without encryption it only connects to this computer and to private
@@ -84,6 +106,8 @@ In a terminal, `tunnels explain NAME` does the same, and `tunnels explain NAME
 
 ## Explain a computer under Connect
 
+![A computer that can't connect, and why](images/ai-connect.png)
+
 A computer that uses this one, and can't connect, has **Explain this** next to
 its problem under **Connect**. So has **Pair** when it fails, and the answer
 stays in the same window.
@@ -97,6 +121,8 @@ or connected until you press one.
 When something answers there with another key, the steps are Tunnels' own.
 
 ## Describe a tunnel
+
+![New tunnel, filled in from a sentence](images/ai-describe.png)
 
 In **New tunnel**, write what you want in **Describe it**, such as "the Postgres
 on db-staging, through the bastion, on port 5433 here", and press **Fill in**.
@@ -148,6 +174,8 @@ your links. Something that looks like a password in the sentence is taken out.
 
 ## Explain a request to a shared link
 
+![A failed request to a shared link, and why it failed](images/ai-request.png)
+
 A request that failed (a status of 400 or more, or no answer) has **Explain
 this** where you see the request. The answer says what went wrong in your app,
 shows the words of the response it comes from, and lists what to try. Its only
@@ -170,6 +198,8 @@ no header but the content type is sent.
 The switch **Requests to a shared link** in **Settings › AI** hides it.
 
 ## In a terminal session
+
+![Ask in a session, with a command ready for the prompt](images/ai-terminal.png)
 
 **Ask**, above a session, turns a sentence into one command: write "show the
 last 30 lines Prometheus logged" and press **Ask**. You see the command, what it
@@ -204,7 +234,11 @@ The switch **Terminal** in **Settings › AI** hides both.
 ## What is sent
 
 This is about explaining a problem with a tunnel; what **Describe it**, a terminal session,
-Connect and a request to a shared link send is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
+Connect and a request to a shared link send is above.
+
+![What is sent, with names replaced, before you press Send](images/ai-send.png)
+
+Before a question goes out, Tunnels shows all of it, and you can edit it.
 (You can turn that off in Settings. A model on your own computer is asked at
 once, and you see the text if you then ask another AI.) It has:
 

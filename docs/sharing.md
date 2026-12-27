@@ -204,7 +204,7 @@ that share without restarting it.
   instead of passing them on to your terminal.
 
 With an AI connected, a request that failed has **Explain this**. What people sent
-you is replaced before anything goes to the AI. See
+you is replaced by its kind, such as `text` or `number`, before anything goes to the AI. See
 [Explain a request](ai.md#explain-a-request-to-a-shared-link).
 
 ## Quick share (⌃⌥S)

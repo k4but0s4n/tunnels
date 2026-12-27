@@ -17,6 +17,8 @@ Your servers, one click away. Tunnels keeps SSH tunnels up, opens terminals
 on the same servers, and gives a local port a public link, all in one app for
 macOS and Linux. Everything reconnects by itself after sleep or a network
 change, and it **cannot get your address banned** by the server's fail2ban.
+New in 4.1: when something fails, [ask the AI you already use](#ask-your-own-ai)
+why, right where it happened.
 
 - **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
   tunnels, a terminal with split view, files, Connect, shared links and keys in
@@ -29,7 +31,7 @@ change, and it **cannot get your address banned** by the server's fail2ban.
   Ubuntu 24.04, Debian 13 and newer there is also the full window, with
   tunnels, terminal, files, Connect, shared links and keys.
 
-No account and no telemetry. Both systems share one core, so the rules that
+No account and no telemetry, and the AI is off until you connect one. Both systems share one core, so the rules that
 keep you unbanned are the same code on each. The Mac app uses two open-source
 libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) for the terminal. See
@@ -38,6 +40,39 @@ what's new in the [changelog](CHANGELOG.md).
 <p align="center">
   <a href="docs/media/tunnels-4.0.mp4"><img src="docs/media/tunnels-4.0.gif" width="100%" alt="Demo of Tunnels 4.0. On the Mac, a new port on the server is forwarded with one click, a locked key is unlocked in Terminal and its tunnel starts, four terminal sessions share the window, Connect lists the SSH, database and dev server of a paired laptop, a local server gets a public link and a QR code, and the menu bar switches a tunnel on. On Linux, recorded on Omarchy, the window shows tunnels, hosts, Connect or find, and pairing two computers. Click for the video."></a>
 </p>
+
+## Ask your own AI
+
+New in 4.1. Connect the AI you already have, and it helps in every part of
+Tunnels: with your **ChatGPT** Plus or Pro plan, with **Grok** through xAI's
+Grok Build, with a model **on your computer** (Apple's, or Ollama) or **on your
+own server** (LM Studio, vLLM, LiteLLM…), or with an **API key** for Claude,
+Gemini, OpenAI or xAI.
+
+<p align="center">
+  <img src="docs/images/ai-explain.png" width="820" alt="A tunnel is up but nothing answers behind it. On the right, the answer says why, shows the log line it comes from, and lists what to try, each with a button.">
+</p>
+
+| Where | What you get |
+| --- | --- |
+| **A tunnel that fails** | **Explain this** says why, shows the line of the log it comes from, and lists what to try. |
+| **A new tunnel** | **Describe it** in a sentence, "the Postgres on db-staging, on port 5433 here", and the form is filled in for you to check. |
+| **Terminal** | **Ask** turns plain words into one command. **Explain these lines…** says what the output you selected means. |
+| **Connect** | Why another computer can't connect, or why pairing failed. |
+| **Shared links** | A port shared from a sentence, and why a request to it failed. |
+
+**It suggests, you decide:**
+
+- **You see what is sent first**, and can edit it. Names and addresses are
+  replaced where it explains a problem. Never a key, a passphrase or a password.
+- **It can't do anything by itself.** Its buttons come from a fixed list. A
+  command is put at the prompt and runs only when you press Return; one that
+  deletes can only be copied.
+- **No service in between.** Your question goes straight from your computer to
+  the AI you chose.
+
+[AI in Tunnels](docs/ai.md) has the details. Working in Claude Code, Codex or
+Cursor? [They can use your tunnels](docs/agents.md) too, and have to ask you first.
 
 ## What it does
 
@@ -57,6 +92,8 @@ what's new in the [changelog](CHANGELOG.md).
   Login or opening it to anyone else. See [Connect](docs/user-guide.md#connect).
 - **Shares a port** at a public address, through your own server or a free
   relay, with a QR code, a password and a list of the requests that came in.
+- **Explains what went wrong**, with the AI you connect: see
+  [above](#ask-your-own-ai).
 - **Works with the rest:** the `tunnels` command, `.tunnels.toml` for a
   project's tunnels, Shortcuts, widgets, Raycast, VS Code, and AI agents that
   have to ask you first.
@@ -150,6 +187,9 @@ netlink and the boot clock on Linux).
 - **Keys with a passphrase:** run `ssh-add --apple-use-keychain ~/.ssh/key`
   once on the Mac, or `ssh-add ~/.ssh/key` once per login on Linux. Tunnels
   never asks for a passphrase or password.
+- **Ask an AI:** connect one in **Settings › AI**, then press **Explain this**
+  beside a problem, or **Describe it** in a new tunnel. See
+  [AI in Tunnels](docs/ai.md).
 - **From a terminal:** `tunnels list | pause NAME | resume NAME | reconnect
   NAME | --version`. See [Command line](docs/command-line.md).
 - **Something wrong?** Every message is explained in
@@ -165,8 +205,9 @@ netlink and the boot clock on Linux).
 | [How it keeps you from being banned](docs/staying-unbanned.md) | [Versioning](docs/versioning.md) |
 | [Command line](docs/command-line.md) | [Releasing](docs/releasing.md) |
 | [Sharing a port](docs/sharing.md) | |
+| [AI in Tunnels](docs/ai.md) | |
+| [AI agents](docs/agents.md) | |
 | [Project tunnels](docs/projects.md) | |
-| [AI agents](docs/agents.md) | [AI in Tunnels](docs/ai.md) |
 | [Files and settings](docs/files.md) | [Contributing](CONTRIBUTING.md) |
 | [Troubleshooting](docs/troubleshooting.md) | [Roadmap](ROADMAP.md) |
 | [Privacy and security](docs/privacy-and-security.md) | [Security policy](SECURITY.md) |

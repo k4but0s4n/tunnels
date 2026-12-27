@@ -3,7 +3,8 @@
 Tunnels is an app for macOS (a window, a built-in terminal and a menu
 bar icon) and Linux (a window, a background service, `tunnels ui`, and a panel
 in the Omarchy bar). It keeps your SSH tunnels up without ever getting your address
-banned by a server.
+banned by a server, and with an AI that you already use it explains what went
+wrong.
 
 ## For people who use Tunnels
 
@@ -11,12 +12,12 @@ banned by a server.
 | --- | --- |
 | [Installing](installing.md) | On the Mac: system requirements, installing, the `tunnels` command, updating and removing |
 | [Tunnels on Linux](linux.md) | On Linux: the downloads, the window, the Omarchy bar panel, `tunnels ui`, the service and the ssh agent |
-| [User guide](user-guide.md) | The window and the menu, creating tunnels, the terminal and its split view, files, themes, sharing, keys, the log, notifications and settings |
+| [User guide](user-guide.md) | The window and the menu, creating tunnels, the terminal and its split view, files, themes, sharing, asking an AI, keys, the log, notifications and settings |
 | [How Tunnels keeps you from being banned](staying-unbanned.md) | The exact ssh command, the login limits, reconnect timing and host keys |
 | [Command line](command-line.md) | The `tunnels` command, on both systems |
 | [Sharing](sharing.md) | A public address for a port on your computer, through your own server or a free relay |
 | [Project tunnels](projects.md) | `.tunnels.toml`: the tunnels a repository needs, and `tunnels run` |
-| [AI in Tunnels](ai.md) | Asking ChatGPT, Grok or another AI you use why a tunnel fails, and what it is sent |
+| [AI in Tunnels](ai.md) | Connecting ChatGPT, Grok, a model of your own or an API key; what it can do for tunnels, the terminal, Connect and shared links; and what it is sent |
 | [AI agents](agents.md) | Letting Claude Code or another agent see your tunnels and ask to start one |
 | [Files and settings](files.md) | Where Tunnels keeps its files, the `tunnels.json` format, import and export |
 | [Troubleshooting](troubleshooting.md) | Every message Tunnels can show, what it means, and what to do |
