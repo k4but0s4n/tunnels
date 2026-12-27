@@ -38,7 +38,7 @@ public struct LocalServer: Equatable, Sendable, Identifiable {
         ("vite", "vite"), ("astro dev", "astro dev"), ("nuxt", "nuxt dev"), ("remix", "remix dev"),
         ("svelte-kit", "sveltekit"), ("webpack", "webpack"), ("react-scripts start", "react-scripts"),
         ("ng serve", "ng serve"), ("parcel", "parcel"), ("storybook", "storybook"),
-        ("http.server", "python -m http.server"), ("manage.py runserver", "django runserver"),
+        ("-m http.server", "python -m http.server"), ("manage.py runserver", "django runserver"),
         ("uvicorn", "uvicorn"), ("gunicorn", "gunicorn"), ("flask", "flask run"), ("fastapi", "fastapi dev"),
         ("rails server", "rails server"), ("puma", "rails server"), ("hugo server", "hugo server"),
         ("jekyll serve", "jekyll serve"), ("php -S", "php -S"), ("artisan serve", "artisan serve"),
@@ -52,6 +52,8 @@ public struct LocalServer: Equatable, Sendable, Identifiable {
         let words = command.split(separator: " ").map(String.init)
         let interpreters: Set<String> = ["node", "python", "python3", "ruby", "php", "java", "bun", "deno", "npx", "sh", "bash"]
         if let first = words.first, interpreters.contains((first as NSString).lastPathComponent),
+           // Written on the command line: no script to name it after.
+           !["-c", "-e"].contains(words.dropFirst().first),
            let script = words.dropFirst().first(where: { !$0.hasPrefix("-") }) {
             return (script as NSString).lastPathComponent
         }

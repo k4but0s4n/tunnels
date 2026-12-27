@@ -185,8 +185,12 @@ struct TrustView: View {
             scanned = []
             return
         }
-        let keys = await Task.detached { HostKeys.scan(host: host, port: port) }.value
-        if keys.isEmpty { scanProblem = "\(name) did not answer with a key. Check that it is on and reachable, then try again." }
+        let short = name
+        let (keys, problem) = await Task.detached { () -> ([ScannedHostKey], String?) in
+            let k = HostKeys.scan(host: host, port: port)
+            return (k, k.isEmpty ? Wording.noHostKey(short, host: host) : nil)
+        }.value
+        scanProblem = problem
         scanned = keys
     }
 

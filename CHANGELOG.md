@@ -145,6 +145,9 @@ names; the old ones are still attached to this release.
 
 ### Fixed
 
+- **A server that your network's DNS blocks** is named as such when Tunnels asks
+  for its key, for example the free relay behind a Pi-hole. It said only that
+  the server didn't answer, and on the Mac it called the relay "localhost".
 - **Linux**: when `$SSH_AUTH_SOCK` names a socket that isn't there, Tunnels uses the
   agent that is running, in place of "Error connecting to agent".
 - **Linux**: filling New tunnel from a pasted ssh command or an entry of

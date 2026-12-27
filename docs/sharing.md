@@ -133,6 +133,9 @@ relay gives it.
 
 What to know:
 
+- **Some networks block the relay.** When a DNS filter such as Pi-hole answers
+  0.0.0.0 for `localhost.run`, Tunnels says so. Allow the name there, or share
+  through your own server.
 - **Traffic passes through localhost.run's servers**, which Tunnels doesn't
   run. Share a dev server or a demo, nothing private.
 - The address changes after a few hours, and each time you share again.

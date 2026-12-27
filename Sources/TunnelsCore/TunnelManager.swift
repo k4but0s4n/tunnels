@@ -448,7 +448,7 @@ public final class TunnelManager {
         }
         let keys = HostKeys.scan(host: server.host, port: server.port)
         if keys.isEmpty {
-            return ControlResponse(ok: false, message: "\(server.description) did not answer with a key. Check that it is on and reachable, then try again.")
+            return ControlResponse(ok: false, message: Wording.noHostKey(server.description, host: server.host))
         }
         scanLock.lock(); scanned[server.description] = keys; scanLock.unlock()
         return ControlResponse(ok: true, message: server.description,

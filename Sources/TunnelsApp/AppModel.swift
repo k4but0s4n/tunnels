@@ -791,10 +791,7 @@ final class AppModel: ObservableObject {
 
 enum Route {
     /// "cloud-01" from "cloud-01.example.net"; addresses stay whole.
-    static func short(_ host: String) -> String {
-        if host.allSatisfy({ $0.isNumber || $0 == "." || $0 == ":" }) { return host }
-        return String(host.split(separator: ".").first ?? Substring(host))
-    }
+    static func short(_ host: String) -> String { Wording.shortHost(host) }
 
     static func isLoopback(_ h: String) -> Bool {
         ["localhost", "127.0.0.1", "::1", "[::1]"].contains(h.lowercased())

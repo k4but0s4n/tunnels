@@ -21,6 +21,7 @@ final class AIShareTests: XCTestCase {
         XCTAssertEqual(d.understood.count, 3)
         XCTAssertEqual(d.choose, [Wording.AI.chooseThroughWhat])
         XCTAssertTrue(Wording.AI.plainShare(port: 5173, password: true, stops: 8 * 3600).contains("for the next 8 hours."))
+        XCTAssertTrue(Wording.AI.plainShare(port: 1, password: false, stops: 3600).contains("for the next hour."))
     }
 
     func testOnlyTheSentenceAndNamesAreSent() {

@@ -459,6 +459,13 @@ extension Wording {
         return first.lowercased() == "localhost" ? host : first
     }
 
+    /// Why a server's key could not be read. Looks the name up: may take a
+    /// moment.
+    public static func noHostKey(_ name: String, host: String) -> String {
+        TunnelValidator.isBlockedByDNS(host) ? "The DNS on your network blocks \(host): it answers 0.0.0.0, which leads nowhere. Allow the name there, then try again."
+            : "\(name) did not answer with a key. Check that it is on and reachable, then try again."
+    }
+
     static func isLoopbackHost(_ h: String) -> Bool {
         ["localhost", "127.0.0.1", "::1", "[::1]"].contains(h.lowercased())
     }
@@ -1100,7 +1107,7 @@ extension Wording {
         static let passwordMade = "Tunnels made the password. AI never sees it."
         /// Before Share is pressed, from what the form has now.
         public static func plainShare(port: Int, password: Bool, stops: TimeInterval?) -> String {
-            "Anyone with the link\(password ? " and the password" : "") can open port \(port) on \(on) " + (stops.map { "for the next \(span($0))." } ?? "until you stop it.")
+            "Anyone with the link\(password ? " and the password" : "") can open port \(port) on \(on) " + (stops.map { "for the next \(span($0).replacingOccurrences(of: "^1 ", with: "", options: .regularExpression))." } ?? "until you stop it.")
         }
 
         // A request to a shared link

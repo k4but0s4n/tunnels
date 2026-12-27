@@ -5,6 +5,14 @@ import XCTest
 /// Reading a server's host key (ssh-keyscan) counts against the same
 /// 3-in-10-minutes budget as a login.
 final class HostKeyBudgetTests: XCTestCase {
+    /// A Pi-hole answers 0.0.0.0 for a name it blocks.
+    func testANameThatTheNetworkBlocks() {
+        for a in [["0.0.0.0"], ["::", "0.0.0.0"]] { XCTAssertTrue(TunnelValidator.leadNowhere(a)) }
+        for a in [[], ["192.0.2.7"], ["::", "192.0.2.7"], ["127.0.0.1"]] { XCTAssertFalse(TunnelValidator.leadNowhere(a)) }
+        for h in ["localhost", "0.0.0.0", "::"] { XCTAssertFalse(TunnelValidator.isBlockedByDNS(h)) }
+        XCTAssertTrue(Wording.noHostKey("nas", host: "localhost").hasPrefix("nas did not answer"))
+    }
+
     func testReserveConnectionSharesTheLoginLimit() {
         var clock = Date(timeIntervalSince1970: 1_000_000)
         let s = Supervisor(now: { clock })
