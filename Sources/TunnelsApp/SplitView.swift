@@ -217,6 +217,7 @@ private struct PaneView: View {
     let size: CGSize
     @ObservedObject private var model = TerminalModel.shared
     @ObservedObject private var drag = PaneDrag.shared
+    @ObservedObject private var ai = AIModel.shared
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
@@ -257,8 +258,9 @@ private struct PaneView: View {
                     }
                 }
                 ForEach(tab.offers, id: \.self) { PortOffer(tab: tab, port: $0) }
+                if let s = ai.shells[tab.id] { SessionAIBox(tab: tab, shell: s, room: size.height * 0.65).id(s.stage == .asks) }
             }
-            .padding(.horizontal, 14).padding(.vertical, split ? 12 : 10)
+            .padding(.horizontal, 14).padding(.top, split ? 12 : 10).padding(.bottom, ai.shells[tab.id] != nil ? 14 : split ? 12 : 10)
         }
         .frame(width: size.width, height: size.height)
         .background(model.background(for: tab.host.saved))

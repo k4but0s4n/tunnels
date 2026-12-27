@@ -182,6 +182,8 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var explain = true
     /// "Describe it" in New tunnel.
     public var describe = true
+    /// "Ask" and "Explain these lines…" in a session.
+    public var terminal = true
     /// The notice about using the ChatGPT plan was shown.
     public var sawPlanNotice = false
 
@@ -195,11 +197,17 @@ public struct AISettings: Codable, Equatable, Sendable {
         replaceNames = get(.replaceNames, d.replaceNames)
         explain = get(.explain, d.explain)
         describe = get(.describe, d.describe)
+        terminal = get(.terminal, d.terminal)
         sawPlanNotice = get(.sawPlanNotice, d.sawPlanNotice)
     }
 
     public var canExplain: Bool { explain && !accounts.isEmpty }
     public var canDescribe: Bool { describe && !accounts.isEmpty }
+    public var canUseTerminal: Bool { terminal && !accounts.isEmpty }
+
+    /// Whether a question is shown before it goes to `a`: not when it stays
+    /// on this computer and there is no other AI to choose.
+    public func showsFirst(_ a: AIAccount) -> Bool { showFirst && (!a.isLocal || accounts.count > 1) }
 
     /// The other AIs that can be asked the same question.
     public func others(than a: AIAccount) -> [AIAccount] { accounts.filter { $0.id != a.id } }

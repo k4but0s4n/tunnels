@@ -87,6 +87,7 @@ final class AI {
 
     func disconnect(_ a: AIAccount) {
         for (id, t) in talks where t.account.id == a.id { close(id) }
+        for s in Sessions.shared.all { s.ai?.left(a) }
         change { $0.accounts.removeAll { $0.id == a.id } }
         work({ [engine] in try engine.forget(a) }) { r in
             if case .success(false) = r { MainWindow.shared.toast(Wording.AI.signedOutHereOnly) }
@@ -108,7 +109,7 @@ final class AI {
     /// the person turned that off.
     func explain(_ id: UUID) {
         guard settings.canExplain, let a = settings.accounts.first else { return }
-        let names = settings.replaceNames, ask = settings.showFirst && (!a.isLocal || settings.accounts.count > 1), all = Service.shared.tunnels
+        let names = settings.replaceNames, ask = settings.showsFirst(a), all = Service.shared.tunnels
         background({ () -> AIReport? in
             guard let d = (try? ControlClient().send(ControlRequest(command: "get", name: id.uuidString)))?.details else { return nil }
             return AIReport(AIReport.Facts(d), tunnels: all, replaceNames: names, environment: .current(appVersion: TunnelsVersion.string))
@@ -236,7 +237,7 @@ func modelMenu(_ a: AIAccount, others: [AIAccount] = [], other: @escaping (AIAcc
 }
 
 /// Words that a server or a program wrote.
-private func codeBox(_ s: String) -> W { css("codebox", para(s, "mono s", selectable: true)) }
+func codeBox(_ s: String) -> W { css("codebox", para(s, "mono s", selectable: true)) }
 
 func explainButtons(_ id: UUID, before: @escaping () -> Void = {}) -> W {
     hbox(7, AI.shared.settings.canExplain ? button(Wording.AI.explain, .spark, .primary, small: true) { before(); AI.shared.explain(id) } : nil,
@@ -435,7 +436,7 @@ private func connected() -> [W?] {
                      named(button("Disconnect") { ai.disconnect(a) }, "Disconnect \(a.name)"))] + (m.map { [line(Wording.AI.modelFor(a).0, Wording.AI.modelFor(a).1, $0)] } ?? [])
             } + [line(Wording.AI.another.0, Wording.AI.another.1, button("Add…") { chooseAI() })]),
             heading(Wording.AI.mayInclude), card([set(Wording.AI.showFirst, \.showFirst), set(Wording.AI.replaceNames, \.replaceNames)]),
-            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, ""), \.explain), set((Wording.AI.fromSentence, ""), \.describe)])]
+            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, ""), \.explain), set((Wording.AI.fromSentence, ""), \.describe), set(Wording.AI.terminalHelp, \.terminal)])]
 }
 
 // MARK: - Connecting one

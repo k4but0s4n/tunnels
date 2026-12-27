@@ -188,6 +188,7 @@ final class Style {
         button.mi { padding: 7px 14px; font-size: 10.125pt; font-weight: 500; min-width: 200px; } button.mi:hover, button.mi:focus { background: \(p.sel); } button.mi.red { color: \(p.bad); }
         .menu .rule { margin: 4px 0; }
         .tile { background: \(p.sel); color: \(p.acc); border-radius: 10px; } .tile.ink { background: \(p.ink); color: \(p.bg); }
+        .aibox { background: \(p.bg); border: 1px solid \(p.line); border-radius: 14px; padding: 14px 16px; margin: 0 14px 14px 14px; box-shadow: 0 4px 14px rgba(0,0,0,.14); }
         .codebox { background: \(p.card); border: 1px solid \(p.line); border-radius: 8px; padding: 8px 10px; }
         .num { background: \(p.sel); color: \(p.acc); border-radius: 99px; }
         .me { background: \(p.sel); border-radius: 12px 12px 4px 12px; padding: 9px 12px; margin-left: 46px; }

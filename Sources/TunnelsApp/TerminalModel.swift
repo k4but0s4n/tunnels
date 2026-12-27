@@ -37,6 +37,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     var fromSplit = false
     /// A command an AI suggested: put at the first prompt, never run.
     var typed: String?
+    /// "Ubuntu 24.04", once "Ask" looked.
+    var serverKind: String?
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
@@ -670,6 +672,7 @@ final class TerminalModel: ObservableObject {
         guard tabs.contains(where: { $0 === tab }) else { return }
         retries.forget(tab: tab.id)
         letGo(tab)
+        AIModel.shared.closeShell(tab)
         waiting.removeAll { $0 == tab.id }
         filesModels.removeValue(forKey: tab.id)?.session.close()
         filesOpen.remove(tab.id)
@@ -753,6 +756,17 @@ final class TerminalModel: ObservableObject {
         }
         pane.sendAlone(snippet.typed)
         pane.window?.makeFirstResponder(pane)
+    }
+
+    /// Puts a command that an AI suggested at the prompt of this session
+    /// alone, and never runs it. False when there is no prompt to put it at.
+    func put(_ c: AICommand, in tab: TerminalTab) -> Bool {
+        guard c.canBeTyped, tab.phase == .connected, let pane = tab.pane else { return false }
+        if pane.getTerminal().isCurrentBufferAlternate { AppModel.shared.showToast(Wording.AI.noPrompt); return false }
+        if asksForPassword(tab) { AppModel.shared.showToast(Wording.AI.passwordAsked); return false }
+        pane.sendAlone(c.text)
+        pane.window?.makeFirstResponder(pane)
+        return true
     }
 
     // MARK: Typing in several sessions
@@ -1168,6 +1182,46 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         alone = true
         defer { alone = was }
         super.paste(sender)
+    }
+
+    /// The right-click menu: the usual ones, and what AI can do with the
+    /// selected lines.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let m = NSMenu(), picked = getSelection().map(ServerSays.copied) ?? ""
+        let text = picked.trimmingCharacters(in: .whitespacesAndNewlines)
+        func add(_ title: String, _ key: String = "", _ on: Bool = true, _ run: @escaping @MainActor (TunnelsTerminalView) -> Void) {
+            let i = NSMenuItem(title: title, action: #selector(Pick.fire), keyEquivalent: key)
+            let p = Pick { [weak self] in if let self { run(self) } }
+            i.target = p
+            i.representedObject = p
+            i.isEnabled = on
+            m.addItem(i)
+        }
+        m.autoenablesItems = false
+        add("Copy", "c", !text.isEmpty) { $0.copy(self) }
+        if !text.isEmpty {
+            if AIModel.shared.settings.canUseTerminal, let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }) {
+                add(Wording.AI.explainLines) { _ in AIModel.shared.explainLines(picked, in: tab) }
+                m.items.last?.image = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
+            }
+            let first = String(text.prefix { !$0.isNewline })
+            add("Find “\(first.count > 14 ? first.prefix(12) + "…" : first)”") { v in
+                let i = NSMenuItem()
+                i.tag = NSTextFinder.Action.setSearchString.rawValue
+                // Opens the find bar too.
+                v.performTextFinderAction(i)
+            }
+        }
+        m.addItem(.separator())
+        add("Paste", "v", NSPasteboard.general.string(forType: .string) != nil) { $0.paste(self) }
+        add("Select All", "a") { $0.selectAll(nil) }
+        return m
+    }
+
+    private final class Pick: NSObject {
+        let run: @MainActor () -> Void
+        init(_ f: @escaping @MainActor () -> Void) { run = f }
+        @MainActor @objc func fire() { run() }
     }
 
     /// The first lines there are, each whole even when it took several rows.

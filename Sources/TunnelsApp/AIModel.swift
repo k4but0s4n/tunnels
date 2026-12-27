@@ -22,6 +22,8 @@ final class AIModel: ObservableObject {
     @Published var draft: Draft?
     /// What is open in place of a tunnel's details.
     @Published private(set) var talks: [UUID: Talk] = [:]
+    /// "Ask" and "Explain these lines…", by session.
+    @Published private(set) var shells: [UUID: Shell] = [:]
     /// A model on this Mac that can answer, whether it was connected or not.
     @Published private(set) var local: AIAccount?
 
@@ -42,6 +44,25 @@ final class AIModel: ObservableObject {
         var answer: AIAnswer?
         var more: [(question: String, answer: AIAnswer?)] = []
         var date = Date()
+        var cancel = AICancel()
+    }
+
+    /// What is open under a session's terminal.
+    struct Shell {
+        /// The sentence is being written, the lines are shown before they are
+        /// sent, or it was asked.
+        enum Stage { case asks, shows, answer }
+        var stage: Stage
+        var account: AIAccount
+        var sentence = ""
+        /// "Ubuntu 24.04", once it is known.
+        var server: String?
+        /// Nil: a command from a sentence.
+        var lines: AILines?
+        var answer: AIShellAnswer?
+        var more: [(question: String, answer: AIShellAnswer?)] = []
+        var busy = false
+        var problem: AIProblem?
         var cancel = AICancel()
     }
 
@@ -167,6 +188,7 @@ final class AIModel: ObservableObject {
     func disconnect(_ a: AIAccount) {
         change { $0.accounts.removeAll { $0.id == a.id } }
         for (id, t) in talks where t.account.id == a.id { close(id) }
+        for (id, s) in shells where s.account.id == a.id { s.cancel.cancel(); shells[id] = nil }
         let engine = self.engine
         Task {
             let r = await work { try engine.forget(a) }
@@ -202,7 +224,7 @@ final class AIModel: ObservableObject {
         guard canExplain, let a = settings.accounts.first else { return }
         MainNav.shared.tunnel = t.id
         AppModel.shared.show(.main(.tunnels))
-        let names = settings.replaceNames, ask = settings.showFirst && (!a.isLocal || settings.accounts.count > 1)
+        let names = settings.replaceNames, ask = settings.showsFirst(a)
         let facts = self.facts(t), all = AppModel.shared.tunnels
         Task {
             // Reads the versions of macOS and ssh, which starts a program.
@@ -290,6 +312,120 @@ final class AIModel: ObservableObject {
         talks[id] = nil
     }
 
+    // MARK: In a session
+
+    /// "Ask": opens the box for a sentence.
+    func openShell(_ tab: TerminalTab) {
+        guard settings.canUseTerminal, let a = settings.accounts.first else { return }
+        shells[tab.id]?.cancel.cancel()
+        let s = Shell(stage: .asks, account: a, server: tab.serverKind)
+        shells[tab.id] = s
+        guard tab.serverKind == nil, let cp = tab.controlPath else { return }
+        // Over the session's own connection: no login.
+        let r = RemoteScript(tunnel: tab.host.server, controlPath: cp, builder: SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory))
+        Task {
+            guard let kind = await Task.detached(operation: { AITerminal.kind(r.run(AITerminal.kindScript)) }).value else { return }
+            tab.serverKind = kind
+            if case .asks? = shells[tab.id]?.stage { shells[tab.id]?.server = kind }
+        }
+    }
+
+    func closeShell(_ tab: TerminalTab) {
+        guard let s = shells.removeValue(forKey: tab.id) else { return }
+        s.cancel.cancel()
+        // The keyboard goes back to where the box took it from.
+        if let v = tab.pane, let w = v.window, w.isKeyWindow { DispatchQueue.main.async { w.makeFirstResponder(v) } }
+    }
+
+    /// Another AI or model, before it is asked.
+    func setShell(_ tab: TerminalTab, _ a: AIAccount) {
+        shells[tab.id]?.account = a
+        change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = a } }
+        prefer(a)
+    }
+
+    func editLines(_ tab: TerminalTab, _ text: String) { shells[tab.id]?.lines?.text = text }
+
+    func askShell(_ tab: TerminalTab, _ sentence: String) {
+        let q = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, shells[tab.id] != nil else { return }
+        shells[tab.id]?.sentence = q
+        runShell(tab.id)
+    }
+
+    /// "Explain these lines…": they are shown first, by the same rule as a
+    /// report about a tunnel.
+    func explainLines(_ selected: String, in tab: TerminalTab) {
+        guard settings.canUseTerminal, let a = settings.accounts.first else { return }
+        let lines = AILines(ServerSays.copied(selected), on: tab.host, tunnels: AppModel.shared.tunnels, prompt: tab.pane?.lineToCursor ?? "", replaceNames: settings.replaceNames)
+        guard !lines.isEmpty else { return }
+        shells[tab.id]?.cancel.cancel()
+        shells[tab.id] = Shell(stage: .shows, account: a, lines: lines)
+        if !settings.showsFirst(a) { runShell(tab.id) }
+    }
+
+    func sendLines(_ tab: TerminalTab) { if shells[tab.id]?.lines?.isEmpty == false { runShell(tab.id) } }
+
+    /// The same question again, also to another AI.
+    func againShell(_ tab: TerminalTab, with a: AIAccount? = nil) {
+        guard let s = shells[tab.id] else { return }
+        let a = a ?? s.account
+        s.cancel.cancel()
+        var new = Shell(stage: .answer, account: a, sentence: s.sentence, server: s.server)
+        new.lines = s.lines?.fresh
+        if s.lines != nil, settings.showsAgain(s.account, a) { new.stage = .shows }
+        prefer(a)
+        shells[tab.id] = new
+        if new.stage == .answer { runShell(tab.id) }
+    }
+
+    func followUpShell(_ tab: TerminalTab, _ question: String) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, let s = shells[tab.id], s.answer != nil, !s.busy else { return }
+        shells[tab.id]?.more.append((q, nil))
+        runShell(tab.id, q)
+    }
+
+    private func runShell(_ id: UUID, _ followUp: String? = nil) {
+        guard var s = shells[id], !s.busy else { return }
+        (s.stage, s.busy, s.problem, s.cancel) = (.answer, true, nil, AICancel())
+        shells[id] = s
+        let engine = self.engine, asked = s
+        Task {
+            let r = await work { () -> (AIAccount, AILines?, AIShellAnswer) in
+                guard var lines = asked.lines else {
+                    let (a, who) = try AITerminal.ask(asked.sentence, server: asked.server, engine, asked.account, cancel: asked.cancel)
+                    return (who, nil, a)
+                }
+                let who = try engine.ready(asked.account)
+                let a = try lines.ask(engine, who, followUp: followUp, cancel: asked.cancel)
+                return (who, lines, a)
+            }
+            // Closed, stopped, or asked again meanwhile.
+            guard let now = shells[id], now.cancel === asked.cancel else { return }
+            shells[id]?.busy = false
+            switch r {
+            case .success(let (who, lines, a)):
+                shells[id]?.account = who
+                shells[id]?.lines = lines
+                if followUp == nil { shells[id]?.answer = a } else { shells[id]?.more[now.more.count - 1].answer = a }
+                AccessibilityNotification.Announcement(a.title.isEmpty ? a.text : a.title).post()
+            case .failure(let p):
+                if followUp != nil { shells[id]?.more.removeLast() }
+                shells[id]?.problem = p
+            }
+        }
+    }
+
+    /// Stops a question. What was answered before stays.
+    func stopShell(_ tab: TerminalTab) {
+        guard let s = shells[tab.id] else { return }
+        s.cancel.cancel()
+        shells[tab.id]?.busy = false
+        shells[tab.id]?.cancel = AICancel()
+        if s.answer != nil { shells[tab.id]?.more.removeAll { $0.answer == nil } } else { shells[tab.id]?.stage = s.lines == nil ? .asks : .shows }
+    }
+
     /// `tunnels explain`, which asks this app. On the socket's own thread.
     nonisolated static func command(_ r: ControlRequest, _ manager: TunnelManager, _ engine: AIEngine) -> ControlResponse {
         let g = manager.handle(ControlRequest(command: "get", name: r.name))
@@ -374,6 +510,7 @@ enum AppleModel {
                     switch q.wants {
                     case .answer: out.set(.success(try await s.respond(to: text, generating: Explained.self, options: options).content.json))
                     case .draft: out.set(.success(try await s.respond(to: text, generating: Described.self, options: options).content.json))
+                    case .shell: out.set(.success(try await s.respond(to: text, generating: Commands.self, options: options).content.json))
                     }
                 } catch let e as LanguageModelSession.GenerationError {
                     switch e {
@@ -427,6 +564,30 @@ private struct Explained {
 
     var json: String {
         let o: [String: Any] = ["title": title, "cause": cause, "evidence": evidence, "steps": steps.map { ["text": $0.text, "button": $0.button, "command": $0.command] }]
+        return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+}
+
+/// Words, and commands for a session.
+@available(macOS 26.0, *)
+@Generable
+private struct Commands {
+    @Generable
+    struct One {
+        @Guide(description: "one plain line for a shell on the server, without variables or placeholders")
+        var command: String
+        @Guide(description: "at most 8 words that say what the command does or shows")
+        var does: String
+    }
+    @Guide(description: "a short title, as the instructions say")
+    var title: String
+    @Guide(description: "one to three short, plain sentences, or empty where the instructions say so")
+    var text: String
+    @Guide(description: "the commands, the one that only looks first", .maximumCount(3))
+    var commands: [One]
+
+    var json: String {
+        let o: [String: Any] = ["title": title, "text": text, "commands": commands.map { ["command": $0.command, "does": $0.does] }]
         return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }

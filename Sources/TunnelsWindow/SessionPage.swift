@@ -10,8 +10,8 @@ final class SessionPage: Pane {
     /// come, go and move.
     private final class Box {
         let session: Session
-        let root = vbox(0), head = css("panehead", hbox(8)), body = tall(wide(vbox(0))), more = vbox(8), zone: W
-        var signature = ""
+        let root = vbox(0), head = css("panehead", hbox(8)), body = tall(wide(vbox(0))), more = vbox(8), ai = vbox(0), zone: W
+        var signature = "", aiSignature = ""
         init(_ s: Session) { session = s; zone = css("drophere", hbox(0)) }
     }
     private var boxes: [UUID: Box] = [:]
@@ -106,16 +106,18 @@ final class SessionPage: Pane {
         let w = MainWindow.shared
         let heard = s.term?.heard == true, up = s.phase == .connected
         let marks = heard || up && s.controlPath != nil && !WindowSettings.shared.noMarks.contains(s.host.id)
-        let sig = "\(s.id) \(s.host.name) \(up) \(marks) \(w.room) \(w.sideHidden) \(v.isFull) \(v.isSplit) \(s.showsFiles) \(s.remoteFiles != nil)"
+        // "Ask" would leave no room for the name.
+        let asks = AI.shared.settings.canUseTerminal, short = asks && gtk_widget_get_width(w.window) < 1400
+        let sig = "\(s.id) \(s.host.name) \(up) \(marks) \(w.room) \(w.sideHidden) \(v.isFull) \(v.isSplit) \(s.showsFiles) \(s.remoteFiles != nil) \(asks) \(short) \(s.ai != nil)"
         guard sig != barSignature else { return }
         barSignature = sig
         let jump = { (up: Bool) in { if s.term?.heard == true { s.term?.jump(up: up); s.term?.focus() } else { askMarks(s) } } }
         let arrows: W? = marks ? hbox(4, iconButton(.up, "The command before (Ctrl Shift ↑)", .soft, jump(true)), iconButton(.fall, "The command after (Ctrl Shift ↓)", .soft, jump(false))) : nil
         let tight = w.room != .wide || v.isSplit && gtk_widget_get_width(w.window) < 1360
-        func tool(_ n: String, _ g: Glyph, _ tip: String, _ look: Look = .soft, _ f: @escaping () -> Void) -> W { tight ? iconButton(g, n + " " + tip, look, f) : help(button(n, g, look, f), n + " " + tip) }
+        func tool(_ n: String, _ g: Glyph, _ tip: String, _ look: Look = .soft, small: Bool = false, _ f: @escaping () -> Void) -> W { tight || small ? iconButton(g, n + " " + tip, look, f) : help(button(n, g, look, f), n + " " + tip) }
         var snip: W!
         snip = tool("Snippets", .code, "(Ctrl Shift S)") { [self] in snippets(from: snip) }
-        let sp = tool("Split", .split, "(Ctrl Shift D)") { [self] in if let s = sessions.current { sessions.split(s) } }
+        let sp = tool("Split", .split, "(Ctrl Shift D)", small: short) { [self] in if let s = sessions.current { sessions.split(s) } }
         enabled(sp, up && !v.isFull)
         let tunnel = s.host.tunnel(in: Service.shared.tunnels)
         let ports = tunnel.map { t in tool("Ports", .ports, "on the server") { showPorts(t) } }
@@ -124,6 +126,8 @@ final class SessionPage: Pane {
         css(files, "on", s.showsFiles)
         enabled(files, canFiles)
         let several = v.isSplit ? tool("Type in several", .keyboard, "sessions at once") { [self] in chooseTogether() } : nil
+        let ask = asks ? tool(Wording.AI.ask, .spark, "for a command", s.ai == nil ? .soft : .primary) { if let a = s.ai { a.close() } else { SessionAI.ask(s) } } : nil
+        ask.map { enabled($0, up || s.ai != nil) }
         if w.room == .slim {
             // One menu instead of a row of buttons.
             var more: W!
@@ -133,10 +137,10 @@ final class SessionPage: Pane {
                        .item("Find", hint: "Ctrl Shift F") { [self] in startFinding() }]
                     + (tunnel.map { t in [.item("Server's ports") { showPorts(t) }] } ?? []) + (v.isSplit ? [.item("Type in several sessions…") { [self] in chooseTogether() }] : [])
             }
-            return fill(bar, [w.bar(s.host.name, find: false, files, more, iconButton(.plus, "New session (Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
+            return fill(bar, [w.bar(s.host.name, find: false, ask, files, more, iconButton(.plus, "New session (Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
         }
-        fill(bar, [w.bar(s.host.name, find: false, arrows, files, w.room == .slim ? nil : ports, several, snip, sp,
-                         tool("Find", .search, "(Ctrl Shift F)") { [self] in startFinding() },
+        fill(bar, [w.bar(s.host.name, find: false, ask, arrows, files, w.room == .slim ? nil : ports, several, snip, sp,
+                         tool("Find", .search, "(Ctrl Shift F)", small: short) { [self] in startFinding() },
                          tool("New session", .plus, "(Ctrl Shift T)", .primary) { MainWindow.shared.show(.terminal) })])
     }
 
@@ -163,7 +167,7 @@ final class SessionPage: Pane {
             boxes[s.id] = b
             gtk_widget_set_overflow(b.root, GTK_OVERFLOW_HIDDEN)
             css(b.root, "pane")
-            let o = tall(tg_overlay(vbox(0, b.head, b.body, b.more))!)
+            let o = tall(tg_overlay(vbox(0, b.head, b.body, b.more, b.ai))!)
             visible(b.zone, false)
             tg_overlay_add(o, b.zone)
             gtk_widget_set_can_target(b.zone, 0)
@@ -182,6 +186,7 @@ final class SessionPage: Pane {
             } left: { visible(b.zone, false) }
             tg_fixed_put(fixed, b.root, 0, 0)
         }
+        showAI(b)
         let t = sessions.together.flatMap { $0.layout == v.id ? $0 : nil }
         let gets = t?.receiving.contains(s.id) == true, out = t?.leftOut.contains(s.id) == true
         let focused = v.focus == s.id
@@ -231,6 +236,15 @@ final class SessionPage: Pane {
         } else {
             fill(b.more, s.phase == .connecting && !s.note.isEmpty && s.asking == false && s.term?.running == false ? [pad(note(s.note), 0, 8, 8, 8)] : [])
         }
+    }
+
+    /// Built again only when it changed: someone may be typing in it.
+    private func showAI(_ b: Box) {
+        let sig = b.session.ai.map { "\(ObjectIdentifier($0).hashValue) \($0.version)" } ?? ""
+        guard sig != b.aiSignature else { return }
+        b.aiSignature = sig
+        let had = gtk_widget_get_state_flags(b.ai).rawValue & GTK_STATE_FLAG_FOCUS_WITHIN.rawValue != 0
+        fill(b.ai, [b.session.ai?.box(Int(Double(gtk_widget_get_height(b.root)) * 0.65), had: had)])
     }
 
     private func edge(_ b: Box, _ x: Double, _ y: Double) -> PaneLayout.Edge {

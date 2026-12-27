@@ -28,6 +28,11 @@ Tunnels and how a release is made.
   form. You see how it understood you and what you still choose, and nothing is
   saved until you do. A server is filled in only when it is in your ssh config,
   in a tunnel you have, or in your sentence, and AI never picks a key.
+- **AI in a terminal session.** **Ask** turns a sentence into one command, and
+  **Explain these lines…** in the right-click menu says what the lines you
+  selected mean and what to try. A command is put at the prompt and runs only
+  when you press Return. One that deletes something, or that Tunnels doesn't
+  know, can only be copied.
 - **Agents: one-click setup** for Claude Code, Codex and Grok Build in
   **Settings › AI**, with what they may do and what they did lately.
 - **Agents can explain a tunnel and suggest a new one.** A suggestion opens as a

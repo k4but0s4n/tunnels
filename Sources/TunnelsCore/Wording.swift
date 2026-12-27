@@ -952,11 +952,43 @@ extension Wording {
         public static let yourAI = "Your AI"
         public static let another = ("Another AI", "Add a second one and choose it for each question.")
         public static let mayInclude = "What a question may include"
-        public static let showFirst = ("Show me what is sent first", "For a problem or a question about your tunnels.")
+        public static let showFirst = ("Show me what is sent first", "For a problem, and for lines from a terminal.")
         public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
         public static let helps = "Where it helps"
         public static let explainProblem = "Explain a problem"
         public static let fromSentence = "New tunnel from a sentence"
+        public static let terminalHelp = ("Terminal", "Commands from a sentence, and lines you select.")
+
+        // In a session
+        public static let ask = "Ask"
+        public static let askHelp = "Say what you want to do, and get a command for it"
+        public static func askWhat(_ host: String) -> String { "What do you want to do on \(host)?" }
+        public static let askHint = "Such as: show the last 30 lines Prometheus logged"
+        public static func askGets(_ server: String?) -> String { "It gets this sentence" + (server.map { " and the kind of server (\($0))" } ?? "") + ". Nothing from the screen." }
+        public static let explainLines = "Explain these lines…"
+        public static func sendLines(_ n: Int, _ a: AIAccount) -> String {
+            let what = n == 1 ? "this line" : "these \(n) lines"
+            return a.isLocal ? "Ask \(a.name) about \(what)?" : "Send \(what) to \(a.name)?"
+        }
+        public static func linesNote(names: Bool) -> String { "Only what you selected, with " + (names ? "names, addresses and " : "") + "anything that looks like a password replaced." }
+        static let linesTitle = "What these lines say"
+        public static let putAtPrompt = "Put at the prompt"
+        public static let saveSnippet = "Save as a snippet"
+        public static let snippetSaved = "Saved in Snippets"
+        public static let notRun = "Not run until you press Return"
+        /// Below a suggested command: what the AI says it does, and what
+        /// Tunnels knows about it.
+        public static func does(_ c: AIShellAnswer.Command) -> String {
+            var s = c.does
+            if let l = s.last, !".!?…".contains(l) { s += "." }
+            return s + (s.isEmpty ? "" : " ") + (c.command.risk == .looks ? "It changes nothing on the server." : "It changes something on the server.")
+        }
+        public static func carefulTitle(_ c: AICommand) -> String { c.deletes ? "This one deletes data" : "Read this one first" }
+        public static func carefulText(_ c: AICommand) -> String {
+            c.deletes ? "Tunnels never puts a command like this at the prompt. You can only copy it." : "Tunnels can’t tell what this one changes, so you can only copy it."
+        }
+        public static let noPrompt = "A program is open in this session. Leave it first, or copy the command."
+        public static let passwordAsked = "This session asks for a password now. Nothing was typed."
 
         // Before it is sent
         public static let explain = "Explain this"
