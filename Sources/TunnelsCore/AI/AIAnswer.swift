@@ -96,13 +96,15 @@ public struct AIAnswer: Codable, Equatable, Sendable {
             // The key was never tried.
             case .unreachable, .closedBeforeLogin, .localPortInUse: break
             // The login worked.
-            case .remotePortBusy, .dropped: loggedIn = true
+            case .remotePortBusy: loggedIn = true; all.remove(.test)
+            case .dropped: loggedIn = true
             default: all.insert(.key)
             }
             if f.state == .failed(message: Wording.refusedStop) { all.insert(.key) }
         }
         if f.tunnel.shareRelay == nil {
-            if f.state.isUp { all.insert(.ports) }
+            // Open ports say nothing about a forward that ssh itself refuses.
+            if f.state.isUp, !(f.isServiceDown && f.log.last { $0.contains("open failed") }?.contains("administratively prohibited") == true) { all.insert(.ports) }
             // A command needs a login that works.
             if loggedIn { all.insert(.command) }
         }

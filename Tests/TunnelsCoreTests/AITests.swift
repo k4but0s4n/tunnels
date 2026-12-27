@@ -91,6 +91,8 @@ final class AITests: XCTestCase {
         XCTAssertFalse(AIAnswer.possible(case_("no way there").facts).contains(.key))
         XCTAssertFalse(AIAnswer.possible(case_("no way there").facts).contains(.command))
         XCTAssertFalse(AIAnswer.possible(case_("key refused").facts).contains(.command))
+        XCTAssertFalse(AIAnswer.possible(case_("forwarding not allowed").facts).contains(.ports))
+        XCTAssertFalse(AIAnswer.possible(case_("port in use there").facts).contains(.test))
         XCTAssertTrue(case_("forwarding not allowed").text.contains("Problem: The server's ssh settings do not allow this forward"))
         XCTAssertTrue(case_("target name unknown there").text.contains("Problem: The server can't find the name"))
         XCTAssertTrue(case_("wrong ssh port").text.contains("nothing accepts SSH connections on port 2222"))

@@ -158,13 +158,21 @@ private struct OwnTitle: NSViewRepresentable {
 
     final class Look: NSView {
         private weak var changed: NSWindow?
+        private var title: NSKeyValueObservation?
         var found: (CGFloat) -> Void = { _ in }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             // Only the agents' window: in Settings the card is a sheet.
-            guard let window, window.sheetParent == nil, window.identifier?.rawValue.contains("agent-approval") == true else { return changed.map { set($0, false) } ?? () }
+            guard let window, window.sheetParent == nil, window.identifier?.rawValue.contains("agent-approval") == true else {
+                title = nil
+                return changed.map { set($0, false) } ?? ()
+            }
             changed = window
             set(window, true)
+            // SwiftUI shows the title again each time it draws the bar.
+            title = window.observe(\.titleVisibility) { w, _ in
+                if w.titleVisibility != .hidden { w.titleVisibility = .hidden }
+            }
             let bar = window.frame.height - window.contentLayoutRect.height
             // Not while SwiftUI is still laying the view out.
             DispatchQueue.main.async { [weak self] in self?.found(bar) }
