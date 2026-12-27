@@ -56,6 +56,34 @@ final class AITests: XCTestCase {
                              "steps": [["text": "See which ports the server has open.", "button": "ports", "command": ""],
                                        ["text": "Check if Prometheus is running.", "button": "command", "command": "systemctl status prometheus"]]])
 
+    // MARK: What a small model gets wrong
+
+    func testAClosedPortIsNotAboutSSH() throws {
+        let asked = AIExplain(report()).question().instructions
+        XCTAssertTrue(asked.contains("Make the first step the button \"ports\", to see whether port 9090"), asked)
+        let a = try AIAnswer.read(FakeWeb.json(["title": "Service", "cause": "It is stopped.", "evidence": "Connection refused",
+                                                "steps": [["text": "Look at the service.", "button": "command", "command": "sudo systemctl status ssh"],
+                                                          ["text": "See what listens.", "button": "command", "command": "ss -ltn"]]]), report: report())
+        XCTAssertNil(a.steps[0].command)
+        XCTAssertNil(a.steps[0].action)
+        XCTAssertEqual(a.steps[1].command, "ss -ltn")
+        // A few words of a line stand for the line.
+        XCTAssertEqual(a.evidence, "channel 2: open failed: connect failed: Connection refused")
+    }
+
+    func testEachFailureCarriesWhatShowsIt() {
+        XCTAssertEqual(AIFailures.all.count, 12)
+        for c in AIFailures.all {
+            let r = c.report
+            var mask = r.mask
+            XCTAssertTrue(r.text.contains(mask.hide(c.shows)) || r.text.contains(c.shows), "\(c.name): \(r.text)")
+            XCTAssertFalse(r.text.contains("example.com"), c.name)
+            XCTAssertTrue(AIAnswer.possible(r.facts).contains(c.button), c.name)
+        }
+        XCTAssertEqual(AIReport.system("Version 27.2 (Build 26B123)"), "macOS 27.2")
+        XCTAssertEqual(AIReport.system("Ubuntu 24.04.5 LTS"), "Ubuntu 24.04.5 LTS")
+    }
+
     // MARK: What is sent
 
     func testTheReportNamesNobody() {

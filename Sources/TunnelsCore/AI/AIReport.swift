@@ -33,6 +33,8 @@ public struct AIReport: Sendable {
 
         /// The tunnel is up and only what is behind it fails.
         public var isServiceDown: Bool { state.isUp && service != nil }
+        /// The server says that nothing listens there: ssh itself is fine.
+        var isPortClosed: Bool { state.isUp && log.contains { $0.contains("open failed: connect failed: Connection refused") } }
 
         /// Something is wrong that can be explained.
         public var hasProblem: Bool {
@@ -57,7 +59,7 @@ public struct AIReport: Sendable {
         facts = f
         let t = f.tunnel
         var mask = AIMask(tunnels.contains { $0.id == t.id } ? tunnels : [t] + tunnels, first: t.id, on: replaceNames, home: home)
-        var out = [Wording.AI.need(f), "", "Tunnels \(e.appVersion) · \(e.macOS) · \(Self.shortSSH(e.ssh))", "Tunnel: \(t.name)"]
+        var out = [Wording.AI.need(f), "", "Tunnels \(e.appVersion) · \(Self.system(e.macOS)) · \(Self.shortSSH(e.ssh))", "Tunnel: \(t.name)"]
         var state = Wording.AI.state(f.state, now: now)
         if f.isServiceDown { state += ", service check failing" }
         out.append("State: " + state)
@@ -75,6 +77,12 @@ public struct AIReport: Sendable {
         out.append(contentsOf: log.isEmpty ? ["No output from ssh yet."] : log)
         text = mask.hide(out.map { SafeText.line($0, limit: 400) }.joined(separator: "\n"))
         self.mask = mask
+    }
+
+    /// "Version 27.2 (Build 26B123)", as a Mac says it → "macOS 27.2"
+    static func system(_ v: String) -> String {
+        guard v.hasPrefix("Version ") else { return v }
+        return "macOS " + v.dropFirst(8).prefix { $0 != " " }
     }
 
     /// "OpenSSH_9.6p1 Ubuntu-3ubuntu13, OpenSSL 3.0.13" → "OpenSSH 9.6"

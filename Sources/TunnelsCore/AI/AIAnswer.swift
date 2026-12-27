@@ -60,15 +60,17 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         if out.title.isEmpty { out.title = followUp ? "" : Wording.AI.need(report.facts) }
         if !followUp, let e = evidence(o["evidence"] as? String ?? "", report, time) { (out.evidence, out.evidenceNote, out.evidenceCount) = e }
         let can = possible(report.facts)
+        // Nothing listens there, so ssh works: looking at it leads nowhere.
+        func helps(_ c: AICommand) -> Bool { !report.facts.isPortClosed || c.text.range(of: #"\bsshd?\b"#, options: .regularExpression) == nil }
         for s in (o["steps"] as? [[String: Any]] ?? []).prefix(5) {
             let text = words(s["text"], 300)
             guard !text.isEmpty else { continue }
             var step = Step(id: out.steps.count + 1, text: text)
             if let x = (s["button"] as? String).flatMap(Action.init(rawValue:)), can.contains(x) {
-                if x != .command { step.action = x } else if let c = AICommand(report.mask.restore(s["command"] as? String ?? "")) {
+                if x != .command { step.action = x } else if let c = AICommand(report.mask.restore(s["command"] as? String ?? "")), helps(c) {
                     (step.action, step.command, step.risk) = (.command, c.text, c.risk)
                 }
-            } else if let c = AICommand(report.mask.restore(s["command"] as? String ?? "")), s["button"] as? String == "none", can.contains(.command) {
+            } else if let c = AICommand(report.mask.restore(s["command"] as? String ?? "")), s["button"] as? String == "none", can.contains(.command), helps(c) {
                 (step.action, step.command, step.risk) = (.command, c.text, c.risk)
             }
             out.steps.append(step)
@@ -101,7 +103,8 @@ public struct AIAnswer: Codable, Equatable, Sendable {
             if mask.hide(p.text).contains(want) || p.text.contains(want) { hits.append(p) }
         }
         guard let first = hits.first else { return nil }
-        let line = SafeText.line(r.mask.restore(want), limit: 300)
+        // A few words of it say little: then the whole line, once.
+        let line = SafeText.line(want.count * 2 < first.text.count ? first.text : r.mask.restore(want), limit: 300)
         guard hits.count > 1 else { return (line, first.time.isEmpty ? "" : Wording.AI.once(at: clock(first.time, time)), 1) }
         return (line, Wording.AI.times(hits.count, since: clock(first.time, time)), hits.count)
     }

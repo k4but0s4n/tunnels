@@ -936,6 +936,7 @@ extension Wording {
             case .grok: return grokKeeps
             case .apple: return "Built into this Mac. Nothing leaves it."
             case .ollama: return "On \(on), with \(a.model ?? "its model"). Nothing leaves it."
+            case .key where a.provider == .compatible: return "A server you chose, with \(a.model ?? "its usual model")."
             case .key: return "Your API key, with \(a.model ?? "its usual model"). You pay for use."
             }
         }
@@ -980,7 +981,7 @@ extension Wording {
             case .grok: return "Using your Grok plan"
             case .apple: return "Apple’s model · nothing leaves this Mac"
             case .ollama: return "Ollama on \(on) · nothing leaves it"
-            case .key: return "Using your \(a.name) key"
+            case .key: return a.provider == .compatible ? "Using \(a.name)" : "Using your \(a.name) key"
             }
         }
         public static func button(_ a: AIAnswer.Action) -> String {
@@ -1001,7 +1002,8 @@ extension Wording {
         // When there is no answer
         public static let limitTitle = "Usage limit reached"
         public static let limit = "Your ChatGPT plan has no usage left for now, or you set a limit for Tunnels in ChatGPT. Your tunnels are not affected."
-        public static let nothingSent = "nothing was sent"
+        /// The question did go out, so not "nothing was sent".
+        public static let noAnswer = "no answer"
         public static let localInstead = ("Ask the model on \(on)", "Free and private, with simpler answers.")
         public static let guide = ("Read the guide", "“Nothing answers” in Troubleshooting.")
         public static let guideStopped = ("Read the guide", "“The tunnel stopped” in Troubleshooting.")

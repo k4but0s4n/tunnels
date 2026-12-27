@@ -91,6 +91,11 @@ static inline void tg_scroll_into(TW *s, TW *w) {
     double top = r.origin.y - 24, end = r.origin.y + r.size.height + 12, at = gtk_adjustment_get_value(a), page = gtk_adjustment_get_page_size(a);
     if (top < at) gtk_adjustment_set_value(a, top); else if (end > at + page) gtk_adjustment_set_value(a, end - page);
 }
+/// A row of what `s` scrolls, at its top.
+static inline void tg_scroll_top(TW *s, TW *w) {
+    graphene_rect_t r;
+    if (gtk_widget_compute_bounds(w, gtk_widget_get_parent(w), &r)) tg_scroll_to(s, r.origin.y);
+}
 static inline void tg_label_ellipsis_off(TW *l) { gtk_label_set_ellipsize(GTK_LABEL(l), PANGO_ELLIPSIZE_NONE); }
 static inline void tg_label_wrap(TW *l, int most) {
     gtk_label_set_wrap(GTK_LABEL(l), TRUE);
@@ -121,6 +126,8 @@ static inline TW *tg_entry(const char *text, const char *hint) {
     if (hint && *hint) gtk_entry_set_placeholder_text(GTK_ENTRY(e), hint);
     return e;
 }
+/// The keyboard to a widget; in a field, after its words and not over them.
+static inline void tg_focus_on(TW *w) { gtk_widget_grab_focus(w); if (GTK_IS_EDITABLE(w)) gtk_editable_set_position(GTK_EDITABLE(w), -1); }
 static inline TW *tg_password_entry(void) { TW *e = gtk_password_entry_new(); gtk_password_entry_set_show_peek_icon(GTK_PASSWORD_ENTRY(e), TRUE); return e; }
 static inline const char *tg_text(TW *e) { return gtk_editable_get_text(GTK_EDITABLE(e)); }
 static inline void tg_text_set(TW *e, const char *s) { gtk_editable_set_text(GTK_EDITABLE(e), s); gtk_editable_set_position(GTK_EDITABLE(e), -1); }

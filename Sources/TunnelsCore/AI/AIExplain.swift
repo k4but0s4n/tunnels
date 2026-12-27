@@ -31,16 +31,22 @@ public struct AIExplain: Sendable {
 
         Answer with one JSON object and nothing else:
         {"title": "...", "cause": "...", "evidence": "...", "steps": [{"text": "...", "button": "...", "command": "..."}]}
-        title: at most 8 words that say what is wrong.
+        title: at most 8 words that say what is wrong, such as "\(f.isPortClosed ? "The tunnel works. The service doesn't." : "The server refuses this key.")"
         cause: one to three short, plain sentences.
         evidence: the one log line that shows it, copied exactly, without its time. "" if there is none.
         steps: one to three things to try, the most useful first, each one short sentence.
         button: one of these, or "none":
         \(meaning.filter { can.contains($0.0) }.map { "- \($0.0.rawValue): \($0.1)" }.joined(separator: "\n"))
-        command: only with the button "command": one short line for the server that looks at something. Otherwise "".
+        command: only with the button "command": one short line for the server that looks at something. Otherwise "".\(f.isPortClosed ? "\n\nThis tunnel is up, so ssh works on both sides. Make the first step the button \"ports\", to see whether port \(port(f)) is open on the server. A command must look at the service on port \(port(f)), such as ss -ltn, and never at ssh." : "")
 
         Never ask for a password, a passphrase or a key. Never suggest turning off the identity check, or trying many logins: servers block an address that does. Tunnels allows 3 logins in 10 minutes.
         """
+    }
+
+    /// The port on the server that should answer.
+    private static func port(_ f: AIReport.Facts) -> Int {
+        let l = f.tunnel.forwards
+        return (l.first { $0.listenPort == f.tunnel.healthCheck?.port } ?? l.first)?.targetPort ?? 0
     }
 
     public func question() -> AIQuestion {

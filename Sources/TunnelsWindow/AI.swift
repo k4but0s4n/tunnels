@@ -27,6 +27,8 @@ final class AI {
         var cancel = AICancel()
         /// What is being written, kept when the page is built again.
         var draft = ""
+        /// Something was added at its end.
+        var moved = false
         init(_ a: AIAccount, _ r: AIReport) { account = a; explain = AIExplain(r) }
         var asks: Bool { if case .asking = state { return true }; return false }
     }
@@ -115,6 +117,7 @@ final class AI {
         guard !q.isEmpty else { return }
         t.draft = ""
         t.more.append((q, nil))
+        t.moved = true
         t.state = .asking
         run(id, q)
     }
@@ -133,7 +136,7 @@ final class AI {
             switch r {
             case .success(let (e, a)):
                 t.explain = e
-                if question == nil { t.answer = a } else { t.more[t.more.count - 1].answer = a }
+                if question == nil { t.answer = a } else { t.more[t.more.count - 1].answer = a; t.moved = true }
                 t.state = .answer
                 t.date = Date()
             case .failure(let p):
@@ -199,10 +202,11 @@ func serviceNote(_ t: Tunnel) -> W { css("note warn", vbox(10, para(Wording.serv
 private func sendSheet(_ id: UUID, _ report: AIReport, _ first: AIAccount) {
     var r = report, a = first
     let ai = AI.shared, accounts = ai.settings.accounts
-    let d = Dialog(Wording.AI.explain, width: 640)
-    let title = para("", "b l"), words = para("", "dim")
+    func title() -> String { a.isLocal ? Wording.AI.askTitle(a) : Wording.AI.sendTitle(a.name) }
+    let d = Dialog(title(), width: 640)
+    let words = para("", "dim")
     func say() {
-        setText(title, a.isLocal ? Wording.AI.askTitle(a) : Wording.AI.sendTitle(a.name))
+        setText(d.heading, title())
         setText(words, a.isLocal ? Wording.AI.askText : Wording.AI.sendText(names: ai.settings.replaceNames))
     }
     say()
@@ -214,7 +218,7 @@ private func sendSheet(_ id: UUID, _ report: AIReport, _ first: AIAccount) {
     var edit: W!
     edit = button(Wording.AI.editText, nil, .link) { visible(shown, false); visible(area.box, true); visible(edit, false); gtk_widget_grab_focus(area.view) }
     let pick = accounts.count > 1 ? choice(accounts.map(\.name), at: accounts.firstIndex(of: a) ?? 0) { a = accounts[$0]; say() } : nil
-    d.add(title, words, shown, area.box, css("dim s", hbox(8, drawn(.lock, 15), wide(para(Wording.AI.sendNever)))))
+    d.add(words, shown, area.box, css("dim s", hbox(8, drawn(.lock, 15), wide(para(Wording.AI.sendNever)))))
     d.foot(hbox(8, edit, pick), button("Cancel") { d.close() }, send)
     d.open(focus: send)
 }
@@ -231,7 +235,7 @@ extension AI {
             detail = t.name + " · " + (ago < 60 ? "just now" : Wording.duration(ago) + " ago")
         } else if case .problem(let p) = k.state {
             title = Wording.AI.title(p)
-            detail = t.name + (p == .limitReached ? " · " + Wording.AI.nothingSent : "")
+            detail = t.name + (p == .limitReached ? " · " + Wording.AI.noAnswer : "")
         }
         let head = hbox(11, top(tile(.spark)), wide(vbox(1, para(title, "b m", selectable: true), text(detail, "dim s"))),
                         top(iconButton(.close, "Close the explanation", .flat, small: true) { [self] in close(id) }))
@@ -240,7 +244,17 @@ extension AI {
         let out = vbox(14, head)
         tg_append(out, bare ? inner : keptAnswer(inner))
         for w in foot(k, id) { tg_append(out, w) }
+        // A new question, or its answer: that is what is read now.
+        if k.moved {
+            k.moved = false
+            after(0.15) { [self] in if let s = tg_find(out, "answer"), let q = last(inner, "asked") { tg_scroll_top(s, q) } }
+        }
         return out
+    }
+    private func last(_ box: W, _ name: String) -> W? {
+        var w = gtk_widget_get_last_child(box)
+        while let x = w, String(cString: gtk_widget_get_name(x)) != name { w = gtk_widget_get_prev_sibling(x) }
+        return w
     }
     private func keptAnswer(_ w: W) -> W { let s = scroll(w); gtk_widget_set_name(s, "answer"); return s }
 
@@ -256,7 +270,9 @@ extension AI {
             }
             if !a.steps.isEmpty { out += [rule(), text(Wording.AI.tryThis, "sb")] + a.steps.map { step(t, $0) } }
             for m in k.more {
-                out.append(end(css("me", para(m.question, selectable: true))))
+                let q = end(css("me", para(m.question, selectable: true)))
+                gtk_widget_set_name(q, "asked")
+                out.append(q)
                 if let x = m.answer { out.append(words(x.cause)); out += x.steps.map { step(t, $0) } }
             }
         }
@@ -331,6 +347,13 @@ var showsAgents = false
 func aiSettings() -> [W?] {
     let seg = segments([Wording.AI.inTunnels, Wording.AI.agents], at: showsAgents ? 1 : 0) { i in onMain { showsAgents = i == 1; MainWindow.shared.refresh() } }
     css(seg, "pick")
+    size(seg, 440)
+    gtk_box_set_homogeneous(tg_box(seg), 1)
+    for b in [gtk_widget_get_first_child(seg), gtk_widget_get_last_child(seg)] {
+        guard let b else { continue }
+        wide(b)
+        if let l = gtk_widget_get_first_child(b) { center(l) }
+    }
     let rows = showsAgents ? agentSettings() : AI.shared.settings.accounts.isEmpty ? offer() : connected()
     return [seg] + rows
 }

@@ -136,6 +136,32 @@ struct SuggestionCard: View {
             }
             Text("With no answer in 2 min, nothing is added.").font(.system(size: 12)).foregroundStyle(Tint.dim).frame(maxWidth: .infinity)
         }
+        .background(OwnTitle())
+    }
+}
+
+/// The card has a title and a close button of its own, so the window shows none.
+private struct OwnTitle: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSView { Look() }
+    func updateNSView(_ v: NSView, context: Context) {}
+
+    final class Look: NSView {
+        private weak var changed: NSWindow?
+        override func viewDidMoveToWindow() {
+            super.viewDidMoveToWindow()
+            // Only the agents' window: in Settings the card is a sheet.
+            guard let window, window.sheetParent == nil, window.identifier?.rawValue.contains("agent-approval") == true else { return changed.map { set($0, false) } ?? () }
+            changed = window
+            set(window, true)
+        }
+        /// The window is used again for other questions, which have no title.
+        private func set(_ w: NSWindow, _ own: Bool) {
+            if own { w.styleMask.insert(.fullSizeContentView) } else { w.styleMask.remove(.fullSizeContentView) }
+            w.titlebarAppearsTransparent = own
+            w.titleVisibility = own ? .hidden : .visible
+            w.isMovableByWindowBackground = own
+            for b in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { w.standardWindowButton(b)?.isHidden = own }
+        }
     }
 }
 

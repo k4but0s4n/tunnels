@@ -54,7 +54,7 @@ struct ModalCard<Content: View, Foot: View>: View {
                 .padding(EdgeInsets(top: 6, leading: 22, bottom: 18, trailing: 22))
             if Foot.self != EmptyView.self {
                 Rule()
-                HStack(spacing: 8) { foot }.padding(EdgeInsets(top: 14, leading: 22, bottom: 16, trailing: 18))
+                HStack(spacing: 8) { foot }.padding(EdgeInsets(top: 14, leading: 18, bottom: 16, trailing: 22))
             }
         }
         .frame(width: width)
@@ -74,10 +74,12 @@ extension ModalCard where Foot == EmptyView {
 struct CodeBox: View {
     let text: String
     var padding = EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+    var wide = false
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
         Text(verbatim: text).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3)
             .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: wide ? .infinity : nil, alignment: .leading)
             .padding(padding)
             .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line))
     }
@@ -187,7 +189,9 @@ struct ExplainPanel: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .scrollIndicators(.never)
+                // The new question at the top, with the room under it for its answer.
                 .onChange(of: talk.more.count) { at.scrollTo("end", anchor: .bottom) }
+                .onChange(of: talk.date) { if !talk.more.isEmpty { withAnimation { at.scrollTo(talk.more.count - 1, anchor: .top) } } }
             }
             foot
         }
@@ -201,7 +205,7 @@ struct ExplainPanel: View {
     }
     private var detail: String {
         if case .problem(let p) = talk.state, talk.answer == nil {
-            return tunnel.name + (p == .limitReached ? " · " + Wording.AI.nothingSent : "")
+            return tunnel.name + (p == .limitReached ? " · " + Wording.AI.noAnswer : "")
         }
         if talk.answer == nil { return tunnel.name + " · " + talk.account.name }
         let ago = model.now.timeIntervalSince(talk.date)
@@ -227,7 +231,7 @@ struct ExplainPanel: View {
             words(a.cause)
             if let e = a.evidence {
                 heading(Wording.AI.shows)
-                CodeBox(text: e)
+                CodeBox(text: e, wide: true)
                 if let n = a.evidenceNote, !n.isEmpty { Text(n).font(.system(size: 12)).foregroundStyle(Tint.dim) }
             }
             if !a.steps.isEmpty {
@@ -240,6 +244,7 @@ struct ExplainPanel: View {
                     .padding(.horizontal, 12).padding(.vertical, 9)
                     .background(Tint.blueBack, in: UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 4, topTrailingRadius: 12))
                     .padding(.leading, 46).frame(maxWidth: .infinity, alignment: .trailing)
+                    .id(i)
                 if let m = talk.more[i].answer {
                     words(m.cause)
                     steps(m.steps)
