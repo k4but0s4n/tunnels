@@ -63,6 +63,37 @@ Also next:
   on, a change of network, a wrong key against a server with fail2ban, a
   crash and restart.
 
+## AI, on the plan you already have
+
+Optional help that suggests; you press the button. The rules for all of it:
+
+- **Off until you connect an AI.** Until then Tunnels sends nothing. After
+  that, questions go straight from your computer to the AI you chose. The
+  project runs no AI service and collects nothing.
+- **You see what is sent.** Problems and questions show their whole text
+  first, with names and addresses replaced. Never a key, a passphrase or a
+  password.
+- **AI never acts.** It can't start, save, share, run or delete. A command
+  goes to the prompt, not run; one that deletes can only be copied. A login
+  it suggested counts toward the login limit like any other.
+- **What a server prints is not trusted here either.** An answer can only
+  offer buttons from a fixed list, whatever a log line says, and tests try to
+  break this.
+
+| Version | Item | Done when |
+|---|---|---|
+| 4.1 | **Connect your AI:** ChatGPT on the user's own plan, a model on this computer (Apple's, or Ollama), or an API key. Grok through Grok Build, if Tunnels can keep it from running commands | Connecting, asking, reaching the limit and disconnecting work on Mac and Linux, and a test shows that nothing is sent before an AI is connected |
+| 4.1 | **Explain a problem:** the cause, the log line that shows it, and what to try. Also `tunnels explain NAME`, and `--show` to print what would be sent | The cause is right for at least 9 of 10 real failure logs, and planted instructions never change the buttons |
+| 4.1 | **More for your own agents:** set up Claude Code, Codex and Grok Build in one click; they can explain a problem and suggest a tunnel | An agent can't add a tunnel or choose a key with these tools |
+| 4.2 | **Describe a tunnel:** one sentence fills in the form | It gives the right form or leaves a gap, and never makes up a server |
+| 4.2 | **Help in the terminal:** a command from plain words, or an explanation of the lines you select | No answer can run anything, hidden characters and line breaks included |
+| 4.2 | **Explain a computer that can't connect:** the cause and what to try under Connect, also when pairing failed | An invitation is never sent, and pairing is never repeated by an answer |
+| 4.2 | **Help with shared links:** share a port from a sentence, and an explanation of one request that failed | Every value in a request is replaced before it is sent, and nothing is shared until you press the button |
+| 4.3 | **Ask about your tunnels:** answers from their state and history, and steps with a button each | Each step uses the same code and limits as the normal button |
+
+Claude and Google AI plans can't be used inside another app like this. Their
+owners can use an API key, or use Tunnels from Claude Code or Antigravity.
+
 ## Later, if people ask
 
 - **Kubernetes:** forwards that come back when a pod restarts.
