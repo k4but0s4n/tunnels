@@ -897,7 +897,7 @@ settings on it, and ⌘K finds a single setting.
 | **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
 | **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |
 | **Keys and logins** | Every key your tunnels use, and whether each is ready, has a passphrase that is unlocked, or still needs unlocking. Agent keys show whether the agent offers them right now. |
-| **AI agents** | The command that connects Claude Code or another agent, and an example of the question you'll get. See [AI agents](agents.md). |
+| **AI** | **AI in Tunnels**: connect ChatGPT, Grok, a model on this Mac or an API key, and choose what a question may include. See [AI in Tunnels](ai.md). **Agents that use Tunnels**: connect Claude Code, Codex or Grok Build with one click, see what they may do and what they did lately. See [AI agents](agents.md). |
 | **Advanced** | **Keep the Mac awake while sharing**. **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
 | **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 

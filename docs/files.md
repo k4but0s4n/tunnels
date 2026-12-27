@@ -19,6 +19,8 @@ The folder can be read only by you (mode 700), and so can each file in it
 | `open-with.json` | Which app opens each service, and your own rules. |
 | `projects.json` | The `.tunnels.toml` files you approved, and which version of each. |
 | `agents.json` | The projects where an AI agent may always start a tunnel. |
+| `agents-lately.json` | The last things AI agents asked or did, and when each was last used, for **Settings › AI**. |
+| `ai.json` | The AIs you connected (which kind, the account's address, the model) and what a question may include. Never a key or a sign-in: those are in the Keychain or the keyring. |
 | `agent-keys/` | The public halves of keys that live in an ssh agent. |
 | `relay_ed25519` | A key made only for sharing through a free relay. |
 | `widget.json` | Mac only: what the desktop widgets show. |

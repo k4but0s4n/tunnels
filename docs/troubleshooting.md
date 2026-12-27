@@ -28,6 +28,36 @@ These fix themselves. Tunnels waits, then tries again.
 | The server's port 8080 is already in use, often by an old connection that has not closed yet. … | A reverse forward cannot listen yet, usually because the server still holds the old connection. It is freed within a few minutes. If it never is, find what holds the port on the server. |
 | The server closed the connection before login. … | The server may be busy, or it may be limiting connections from your address. Tunnels retries slowly. If it lasts, ask the server's admin whether your address is blocked. |
 
+## Nothing answers
+
+The tunnel says **Up, but no answer**, or an app says that the connection was
+closed at once. The tunnel works; the service behind it doesn't reply.
+
+1. Open **Server's ports** in the tunnel's details. If the port isn't in the
+   list, the service isn't running, or it runs on another port.
+2. On the server, look at the service, for example with `systemctl status
+   postgresql` or `docker ps`, and start it.
+3. If the port is listed with another address than `localhost`, put that
+   address in the forward: **Edit…**, then the forward's pencil.
+4. Open the [log](user-guide.md#log-and-history):
+
+| ssh says | What it means |
+| --- | --- |
+| open failed: connect failed: Connection refused | Nothing listens on that port there. See 1 and 2. |
+| open failed: administratively prohibited | The server doesn't allow forwards. Its `sshd_config` needs `AllowTcpForwarding yes`, and `PermitOpen` must not leave this port out. |
+| open failed: connect failed: Name or service not known | The server can't find the forward's address. Check its spelling, as seen from the server. |
+
+If you connected an [AI](ai.md), **Explain this** reads the log for you.
+
+## AI
+
+| Message | What to do |
+| --- | --- |
+| Usage limit reached | Your plan has no usage left for now. Wait, see **Manage usage**, or use the model on your own computer. |
+| Sign in again | Open **Settings › AI** and connect it again. |
+| Grok Build is here, but nobody is signed in to it. … | Run `grok login` in a terminal, then **Set up…** again. |
+| … no keyring answers on this desktop. … | Install GNOME Keyring or KWallet and log in again. Ollama needs no keyring. |
+
 ## When saving a tunnel
 
 | Message | What to do |

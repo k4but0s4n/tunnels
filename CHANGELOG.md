@@ -9,6 +9,30 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **AI in Tunnels.** Connect an AI you already use in **Settings › AI**, and
+  **Explain this** says why a tunnel fails and what to try: with your ChatGPT
+  plan, with your Grok plan through Grok Build, with a model on your own
+  computer (Apple's on the Mac, or Ollama), or with an API key for Claude,
+  Gemini, OpenAI, xAI or a compatible server. It is off until you connect one.
+  Tunnels shows you what is sent first, with names replaced, and never sends a
+  key, a passphrase or a password. The AI only suggests: you press the button,
+  and a command for the server is put at a prompt and never run. See
+  [AI in Tunnels](docs/ai.md).
+- `tunnels explain NAME` does the same in a terminal; with `--show` it prints
+  what would be sent and sends nothing.
+- **Agents: one-click setup** for Claude Code, Codex and Grok Build in
+  **Settings › AI**, with what they may do and what they did lately.
+- **Agents can explain a tunnel and suggest a new one.** A suggestion opens as a
+  filled-in form: you check the server and choose the key, or say no.
+
+### Changed
+
+- A tunnel that is up with nothing answering behind it now says **Up, but no
+  answer** in amber, with what that means and a button for the log.
+- **Settings › AI agents** is now a half of **Settings › AI**.
+
 ## [4.0.0] - 2026-12-26
 
 For the Mac and Linux. The Linux window can now do nearly all that the Mac app

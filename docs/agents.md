@@ -4,24 +4,33 @@
 server, so an AI coding agent such as Claude Code or Cursor can see your
 tunnels and ask to start one when it needs the staging database.
 
+On the Mac and in the Linux window, **Settings › AI › Agents that use
+Tunnels** lists the agents it found on your computer: Claude Code, Codex and
+Grok Build. **Connect…** runs the agent's own command that adds Tunnels to its
+list, and **Remove** takes it out again. For Cursor, VS Code, Antigravity or
+another agent, **Copy** gives you the settings to paste where it keeps its MCP
+servers.
+
+By hand it is:
+
 ```sh
-claude mcp add tunnels -- tunnels mcp
+claude mcp add --scope user tunnels -- tunnels mcp
+codex mcp add tunnels -- tunnels mcp
+grok mcp add tunnels -- tunnels mcp
 ```
 
-For Cursor or VS Code, add a server with the command `tunnels` and the argument
-`mcp` in their MCP settings.
-
-On the Mac and in the Linux window, **Settings › AI agents** has the command with a **Copy** button,
-and **Show an example** shows what you'll see when an agent asks, such as
-Claude Code asking to start "Staging DB".
+This works with every plan, because the agent stays in its own app. For an AI
+inside Tunnels, see [AI in Tunnels](ai.md).
 
 ## What an agent can do
 
 | Tool | Asks you? |
 |---|---|
 | `list_tunnels`: names, states, routes and addresses | No |
+| `explain_tunnel`: why one doesn't work: its state, its problem and the end of its log, with names left in. The agent draws its own conclusion; no other AI is asked | No |
 | `stop_tunnel`: pause one | No |
 | `start_tunnel`: resume one | **Yes**, unless you chose *Always allow in this project* |
+| `suggest_tunnel`: a new tunnel, with a reason. You get the filled-in form, check the server and choose the key | **Yes, every time** |
 | `share_port`: a public HTTPS address for a local port, for 1 hour, through the free relay | **Yes, every time** |
 | `list_requests`: the webhook inspector's list for a share | No |
 
@@ -31,16 +40,21 @@ brings you to it when it is closed. In a terminal on Linux, `tunnels agents`
 lists the questions and `tunnels agents allow|always|deny ID` answers, and asks
 you to type yes. On the Mac the command can only say no: yes comes from the
 window. A question nobody answers in 2
-minutes is dropped, and nothing starts.
+minutes is dropped, and nothing starts or is added.
+
+Under **Lately**, the same page shows what agents asked and did, and how each
+was allowed.
 
 `tunnels agents forget` takes back every *always allow*. In the Linux window,
-**Settings → AI agents** takes them back one folder at a time.
+**Settings → AI**, **Asks you** beside **Start a tunnel** takes them back one
+folder at a time, also on the Mac.
 
 ## What an agent can't do with these tools
 
 - See or choose a key, a password, or a server's address beyond the tunnel's
   name and route.
-- Add, edit or remove tunnels.
+- Add, edit or remove tunnels. A suggestion adds nothing until you save the
+  form.
 - Get around the login limit or host-key checks: an allowed start is the same
   as you pressing Resume.
 

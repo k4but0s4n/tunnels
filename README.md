@@ -166,7 +166,7 @@ netlink and the boot clock on Linux).
 | [Command line](docs/command-line.md) | [Releasing](docs/releasing.md) |
 | [Sharing a port](docs/sharing.md) | |
 | [Project tunnels](docs/projects.md) | |
-| [AI agents](docs/agents.md) | |
+| [AI agents](docs/agents.md) | [AI in Tunnels](docs/ai.md) |
 | [Files and settings](docs/files.md) | [Contributing](CONTRIBUTING.md) |
 | [Troubleshooting](docs/troubleshooting.md) | [Roadmap](ROADMAP.md) |
 | [Privacy and security](docs/privacy-and-security.md) | [Security policy](SECURITY.md) |

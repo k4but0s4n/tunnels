@@ -242,9 +242,11 @@ terminal sessions need it, so it asks first when there are any.
 - **Tunnels from a project**, in the menu, shows what a project's
   [`.tunnels.toml`](projects.md) asks for and adds its tunnels once you approve
   it. If the file changes, its group says so and shows what is different.
-- When an [AI agent](agents.md) wants to start a tunnel or share a port, the
-  window asks you. Enter alone never says yes, so what you type in a terminal
-  can't answer it. **Settings → AI agents** has what you always allowed.
+- When an [AI agent](agents.md) wants to start a tunnel, share a port or suggest a
+  new tunnel, the window asks you. Enter alone never says yes, so what you type in a terminal
+  can't answer it. **Settings → AI** has what you always allowed.
+- **Explain this** asks an [AI you connected](ai.md) why a tunnel doesn't work.
+  A key or sign-in for it is kept in your desktop's keyring.
 - **Connect** uses one computer from another when it can't be reached, in both
   directions. See [Connect](#connect) below.
 - **Connect or find** (Ctrl Shift K) opens anything by name: a host, a tunnel,
