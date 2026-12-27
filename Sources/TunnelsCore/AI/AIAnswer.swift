@@ -32,6 +32,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
     public var evidence: String?
     /// "14 times in the log since 9:58 AM"
     public var evidenceNote: String?
+    public var evidenceCount: Int?
     public var steps: [Step]
 
     static let schema: [String: Any] = [
@@ -57,7 +58,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         guard !cause.isEmpty else { throw AIProblem.unclear }
         var out = AIAnswer(title: words(o["title"], 90), cause: cause, steps: [])
         if out.title.isEmpty { out.title = followUp ? "" : Wording.AI.need(report.facts) }
-        if !followUp, let (line, note) = evidence(o["evidence"] as? String ?? "", report, time) { (out.evidence, out.evidenceNote) = (line, note) }
+        if !followUp, let e = evidence(o["evidence"] as? String ?? "", report, time) { (out.evidence, out.evidenceNote, out.evidenceCount) = e }
         let can = possible(report.facts)
         for s in (o["steps"] as? [[String: Any]] ?? []).prefix(5) {
             let text = words(s["text"], 300)
@@ -90,7 +91,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
     }
 
     /// The log line an AI pointed at. One that isn't in the log is left out.
-    static func evidence(_ said: String, _ r: AIReport, _ time: (Date) -> String) -> (String, String)? {
+    static func evidence(_ said: String, _ r: AIReport, _ time: (Date) -> String) -> (String, String, Int)? {
         let want = AIReport.split(said.trimmingCharacters(in: .whitespacesAndNewlines)).text.trimmingCharacters(in: .whitespaces)
         guard want.count >= 8 else { return nil }
         var mask = r.mask
@@ -101,8 +102,8 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         }
         guard let first = hits.first else { return nil }
         let line = SafeText.line(r.mask.restore(want), limit: 300)
-        guard hits.count > 1 else { return (line, first.time.isEmpty ? "" : Wording.AI.once(at: clock(first.time, time))) }
-        return (line, Wording.AI.times(hits.count, since: clock(first.time, time)))
+        guard hits.count > 1 else { return (line, first.time.isEmpty ? "" : Wording.AI.once(at: clock(first.time, time)), 1) }
+        return (line, Wording.AI.times(hits.count, since: clock(first.time, time)), hits.count)
     }
 
     /// "09:58:04" as the person's clock shows it.

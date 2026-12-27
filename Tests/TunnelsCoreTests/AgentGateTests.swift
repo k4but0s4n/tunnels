@@ -10,7 +10,10 @@ final class AgentGateTests: XCTestCase {
         file = FileManager.default.temporaryDirectory.appendingPathComponent("agents-\(UUID().uuidString).json")
         done = []
     }
-    override func tearDown() { try? FileManager.default.removeItem(at: file) }
+    override func tearDown() {
+        try? FileManager.default.removeItem(at: file)
+        try? FileManager.default.removeItem(atPath: file.deletingPathExtension().path + "-lately.json")
+    }
 
     func gate() -> AgentGate {
         let g = AgentGate(file: file, now: { [unowned self] in self.t })
@@ -81,7 +84,7 @@ final class AgentGateTests: XCTestCase {
         g.onChange = { told += 1 }
         for d in ["/one", "/two"] { g.answer(g.ask(client: "x", action: .start("A"), directory: d), .always) }
         XCTAssertEqual(told, 4, "each question, and each answer")
-        XCTAssertEqual(g.state, AgentGate.State(waiting: [], allowed: ["/one": ["A"], "/two": ["A"]]))
+        XCTAssertEqual(g.state, AgentGate.State(waiting: [], allowed: ["/one": ["A"], "/two": ["A"]], log: g.currentLog))
         g.forgetAllowances(in: "/one")
         XCTAssertEqual(told, 5)
         XCTAssertEqual(g.state.allowed, ["/two": ["A"]])
@@ -137,5 +140,63 @@ final class AgentGateTests: XCTestCase {
         XCTAssertFalse(m.tunnels[0].paused)
         XCTAssertFalse(m.handle(ControlRequest(command: "agent-ask", name: "nope")).ok)
         m.supervisor.shutdown()
+    }
+
+    // MARK: A suggested tunnel
+
+    let search = AgentGate.Suggestion(name: "Search", host: "search-1.example.com", user: "ops", port: 9200, reason: "The tests need the search index.")
+
+    func testASuggestionAddsNothingByItself() throws {
+        let m = TunnelManager(store: TunnelStore(url: file.deletingPathExtension().appendingPathExtension("list")), supervisor: Supervisor(builder: SSHCommandBuilder(sshPath: "/bin/false", appleKeychain: false)), agents: AgentGate(file: file))
+        var r = ControlRequest(command: "agent-ask", client: "Claude Code", directory: "/code/acme")
+        r.suggestion = search
+        let id = try XCTUnwrap(m.handle(r).agentRequest)
+        let q = try XCTUnwrap(m.agents.waiting.first)
+        XCTAssertFalse(q.canAlwaysAllow)
+        XCTAssertEqual(q.command, "tunnels add Search -- ssh -L 9200:localhost:9200 ops@search-1.example.com")
+        XCTAssertEqual(Wording.agentTitle(q), "Claude Code suggests a new tunnel")
+        XCTAssertEqual(Wording.agentQuestion(q), "“Search”, to reach port 9200 on search-1")
+        // Even "always" is this once.
+        XCTAssertTrue(m.agents.answer(id, .always))
+        XCTAssertTrue(m.agents.currentAllowances.projects.isEmpty)
+        XCTAssertTrue(m.tunnels.isEmpty, "the form adds it, not the agent")
+        XCTAssertEqual(m.agents.currentLog.entries.map(\.outcome), [.once])
+        XCTAssertNotNil(m.handle(r).agentRequest, "it asks again")
+        m.supervisor.shutdown()
+    }
+
+    func testABadSuggestionIsRefusedBeforeAnyoneIsAsked() {
+        XCTAssertNil(search.problem(others: []))
+        XCTAssertEqual(search.tunnel.keyPath, "")
+        XCTAssertTrue(search.tunnel.paused)
+        var s = search; s.host = "-oProxyCommand=x"; XCTAssertNotNil(s.problem(others: []))
+        s = search; s.host = "a\nb"; XCTAssertNotNil(s.problem(others: []))
+        s = search; s.name = "x\u{1B}[2J"; XCTAssertNotNil(s.problem(others: []))
+        s = search; s.user = "-l"; XCTAssertNotNil(s.problem(others: []))
+        s = search; s.port = 70000; XCTAssertNotNil(s.problem(others: []))
+        s = search; s.user = ""; XCTAssertNil(s.problem(others: []), "the person fills it in")
+        XCTAssertNotNil(search.problem(others: [Tunnel(name: "x", host: "h", user: "u", keyPath: "/k", forwards: [.local(9200, 1)])]))
+    }
+
+    func testLately() {
+        let g = gate()
+        g.saw("Claude Code", directory: "/home/me/code/acme")
+        let a = g.ask(client: "Claude Code", action: .start("Staging DB"), directory: "/home/me/code/acme")
+        g.answer(a, .always)
+        t += 60
+        _ = g.ask(client: "Claude Code", action: .start("Staging DB"), directory: "/home/me/code/acme")
+        t += 60
+        g.answer(g.ask(client: "Claude Code", action: .share(3000), directory: "/home/me/code/acme"), .deny)
+        _ = g.ask(client: "Cursor", action: .share(1), directory: "")
+        t += 200
+        _ = g.waiting
+        let words = gate().currentLog.entries.map { Wording.agentDid($0, home: "/home/me") }
+        XCTAssertEqual(words.map(\.title), ["Cursor asked to share port 1", "Claude Code asked to share port 3000", "Claude Code started Staging DB", "Claude Code started Staging DB"], "kept for the next start")
+        XCTAssertEqual(words.map(\.detail), ["Nobody answered in time", "You said no", "Always allowed in ~/code/acme", "Always allowed in ~/code/acme"])
+        XCTAssertEqual(Wording.agentSeen(g.currentLog.seen["Claude Code"], now: t, home: "/home/me"), "Connected. Last used today, in ~/code/acme.")
+        XCTAssertEqual(Wording.agentSeen(nil), "Connected. Not used yet.")
+        XCTAssertEqual(Wording.agentsAllowed(["/home/me/code/acme": ["A", "B"]], home: "/home/me"), "2 tunnels always allowed in ~/code/acme.")
+        for i in 0..<80 { g.answer(g.ask(client: "x", action: .share(i + 1), directory: ""), .deny) }
+        XCTAssertEqual(g.currentLog.entries.count, AgentGate.logLimit)
     }
 }

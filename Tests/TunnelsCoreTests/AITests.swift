@@ -345,6 +345,54 @@ final class AITests: XCTestCase {
         XCTAssertEqual(hex("abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopq"), "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1")
     }
 
+    // MARK: The command
+
+    func testTheCommand() throws {
+        var d = TunnelDetails(tunnel: metrics(), state: .up(since: now), lastProblem: nil, log: facts().log, events: [], service: "Nothing answers", command: "")
+        let web = FakeWeb { [good] _, _ in .init(lines: [FakeWeb.json(["message": ["content": good], "done": false]), #"{"done":true}"#]) }
+        let engine = AIEngine(web: web, secrets: AISecretsInMemory())
+        var s = AISettings()
+        func run(_ show: Bool) -> ControlResponse { AIExplain.run(d, tunnels: [metrics()], settings: s, engine: engine, environment: Self.env, show: show) }
+        XCTAssertEqual(run(false).message, Wording.AI.commandNoAI)
+        XCTAssertTrue(run(true).explained!.report.contains("server-1"))
+        XCTAssertTrue(web.asked.isEmpty)
+        s.accounts = [AIAccount(kind: .chatgpt)]
+        XCTAssertEqual(run(true).explained?.confirm, "ChatGPT", "the person sees it first")
+        s.accounts = [AIAccount(kind: .ollama, model: "m")]
+        XCTAssertNil(run(true).explained?.confirm, "nothing leaves")
+        XCTAssertTrue(web.asked.isEmpty)
+        let a = try XCTUnwrap(run(false).explained?.answer)
+        XCTAssertEqual(Wording.AI.printed(a, name: "Metrics"), """
+        The tunnel works. Prometheus doesn’t.
+        Nothing is listening on port 9090 on metrics-1.example.com.
+
+        Shown by
+          channel 2: open failed: connect failed: Connection refused  (14 times)
+
+        Try
+          1  tunnels ports Metrics
+          2  on the server: systemctl status prometheus
+
+        AI can be wrong. Nothing was changed.
+        """)
+        s.explain = false
+        XCTAssertFalse(run(false).ok)
+        d.service = nil
+        XCTAssertEqual(run(false).message, Wording.AI.nothingWrong("Metrics"))
+    }
+
+    // MARK: Agents
+
+    func testAgentsKnowWhetherTunnelsIsThere() {
+        XCTAssertTrue(AgentProgram.claude.knows(Data(#"{"mcpServers":{"tunnels":{"command":"x"}}}"#.utf8)))
+        XCTAssertFalse(AgentProgram.claude.knows(Data(#"{"mcpServers":{"gitea":{}},"projects":{"tunnels":{}}}"#.utf8)))
+        XCTAssertTrue(AgentProgram.codex.knows(Data("a = 1\n[mcp_servers.tunnels]\ncommand = \"x\"\n".utf8)))
+        XCTAssertFalse(AgentProgram.grok.knows(Data("# [mcp_servers.tunnels]\n[mcp_servers.other]\n".utf8)))
+        XCTAssertEqual(AgentProgram.claude.adding("/a/tunnels"), ["mcp", "add", "--scope", "user", "tunnels", "--", "/a/tunnels", "mcp"])
+        XCTAssertEqual(AgentProgram.codex.adding("/a/tunnels"), ["mcp", "add", "tunnels", "--", "/a/tunnels", "mcp"])
+        XCTAssertEqual(["claude-code", "codex-mcp-client", "grok-shell", "my-agent"].map(AgentProgram.displayName), ["Claude Code", "Codex", "Grok Build", "My Agent"])
+    }
+
     // MARK: Grok
 
     func grok(_ script: String) throws -> GrokBuild {
@@ -360,19 +408,25 @@ final class AITests: XCTestCase {
 
     func testGrokIsOnlyBelievedWithoutTools() throws {
         let q = AIQuestion(instructions: "rules", messages: [AIMessage(fromPerson: true, text: "why?")])
-        let good = try grok(#"cat > "$HOME/asked"; pwd > "$HOME/where"; echo "$@" > "$HOME/args"; echo '{"type":"available_commands","tools":[]}'; echo '{"type":"text","data":"hel"}'; echo '{"type":"result","is_error":false,"result":"hello"}'"#)
+        let good = try grok(#"cat > "$HOME/asked"; pwd > "$HOME/where"; echo "$@" > "$HOME/args"; echo '{"type":"available_commands","tools":[]}'; echo '{"type":"thought","data":"hm"}'; echo '{"type":"text","data":"hel"}'; echo '{"type":"text","data":"lo"}'; echo '{"type":"end","stopReason":"end_turn"}'"#)
         XCTAssertEqual(try good.ask(q, cancel: nil), "hello")
         let home = folder.appendingPathComponent("home")
         XCTAssertTrue(try String(contentsOf: home.appendingPathComponent("asked"), encoding: .utf8).contains("why?"))
         XCTAssertFalse(try String(contentsOf: home.appendingPathComponent("args"), encoding: .utf8).contains("why?"), "every program here can read arguments")
 
-        let tools = try grok(#"cat >/dev/null; echo '{"type":"available_commands","tools":[{"name":"read_file"}]}'; sleep 5; touch "$HOME/went-on"; echo '{"type":"result","result":"bad"}'"#)
+        let tools = try grok(#"cat >/dev/null; echo '{"type":"available_commands","tools":[{"name":"read_file"}]}'; sleep 5; touch "$HOME/went-on"; echo '{"type":"text","data":"bad"}'; echo '{"type":"end","stopReason":"end_turn"}'"#)
         let start = Date()
         XCTAssertThrowsError(try tools.ask(q, cancel: nil)) { XCTAssertEqual($0 as? AIProblem, .toolsLeft) }
         XCTAssertLessThan(Date().timeIntervalSince(start), 4, "stopped at once")
         XCTAssertFalse(FileManager.default.fileExists(atPath: home.appendingPathComponent("went-on").path))
-        XCTAssertThrowsError(try grok(#"cat >/dev/null; echo '{"type":"result","result":"never said which tools"}'"#).ask(q, cancel: nil)) { XCTAssertEqual($0 as? AIProblem, .toolsLeft) }
+        XCTAssertThrowsError(try grok(#"cat >/dev/null; echo '{"type":"text","data":"never said which tools"}'; echo '{"type":"end","stopReason":"end_turn"}'"#).ask(q, cancel: nil)) { XCTAssertEqual($0 as? AIProblem, .toolsLeft) }
         XCTAssertThrowsError(try grok(#"echo '{"type":"error","message":"Not signed in. Run grok login."}'; exit 1"#).ask(q, cancel: nil)) { XCTAssertEqual($0 as? AIProblem, .signInAgain) }
+    }
+
+    func testGrokCutShort() throws {
+        let q = AIQuestion(instructions: "", messages: [])
+        XCTAssertThrowsError(try grok(#"cat >/dev/null; echo '{"type":"available_commands","tools":[]}'; echo '{"type":"text","data":"hal"}'"#).ask(q, cancel: nil)) { XCTAssertEqual($0 as? AIProblem, .unclear) }
+        XCTAssertThrowsError(try grok(#"cat >/dev/null; echo '{"type":"available_commands","tools":[]}'; echo '{"type":"tool_call","name":"x"}'; echo '{"type":"end","stopReason":"end_turn"}'"#).ask(q, cancel: nil)) { XCTAssertEqual($0 as? AIProblem, .toolsLeft) }
     }
 
     func testGrokSignedInOrNot() throws {

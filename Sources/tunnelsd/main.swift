@@ -72,6 +72,7 @@ let updates = Coalescer(delay: 0.15) { server.broadcast() }
 let health = HealthChecker()
 health.onChange = { updates.poke() }
 manager.serviceStatus = { health.status($0) }
+manager.serviceAnswered = { health.answered($0) }
 
 let notifier = Notifier()
 

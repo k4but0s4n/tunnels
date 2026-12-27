@@ -55,7 +55,7 @@ public struct GrokBuild: Sendable {
         private(set) var problem: AIProblem?
         private(set) var checked = false
         private var pieces = ""
-        private var whole: String?
+        private var ended = false
 
         /// False: stop it now.
         mutating func take(_ line: String) -> Bool {
@@ -68,9 +68,8 @@ public struct GrokBuild: Sendable {
             case "tool_call", "tool_call_update", "tool_use":
                 problem = .toolsLeft
                 return false
-            case "text": pieces += o["data"] as? String ?? o["text"] as? String ?? ""
-            case "result":
-                if o["is_error"] as? Bool == true { problem = .busy } else { whole = o["result"] as? String ?? o["text"] as? String }
+            case "text": pieces += o["data"] as? String ?? ""
+            case "end": ended = o["stopReason"] as? String == "end_turn"
             case "error": problem = Self.problem(o["message"] as? String ?? "")
             default: break
             }
@@ -89,9 +88,9 @@ public struct GrokBuild: Sendable {
             if let problem { throw problem }
             // Without that first word about its tools, nothing is believed.
             guard checked else { throw AIProblem.toolsLeft }
-            let t = whole ?? pieces
-            guard !t.isEmpty else { throw AIProblem.unclear }
-            return t
+            // Half an answer is no answer.
+            guard ended, !pieces.isEmpty else { throw AIProblem.unclear }
+            return pieces
         }
     }
 

@@ -65,4 +65,38 @@ public struct AIExplain: Sendable {
         said = next + [AIMessage(fromPerson: false, text: answer.asSaid(report.mask))]
         return answer
     }
+
+    // MARK: For the command
+
+    /// What `tunnels explain` prints.
+    public struct Reply: Codable, Equatable, Sendable {
+        /// "Ollama on this computer · nothing leaves it"
+        public var usage: String?
+        /// Everything that is sent.
+        public var report: String
+        /// Who gets it, when the person wants to see it first.
+        public var confirm: String?
+        public var answer: AIAnswer?
+    }
+
+    /// `show`: sends nothing, and says what would be.
+    public static func run(_ d: TunnelDetails, tunnels: [Tunnel], settings: AISettings, engine: AIEngine, environment: Diagnostics.Environment, show: Bool) -> ControlResponse {
+        let facts = AIReport.Facts(d)
+        let report = AIReport(facts, tunnels: tunnels, replaceNames: settings.replaceNames, environment: environment)
+        var out = ControlResponse(ok: true)
+        out.explained = Reply(report: report.text)
+        if let a = settings.accounts.first, settings.explain { out.explained?.confirm = settings.showFirst && !a.isLocal ? a.name : nil }
+        if show { return out }
+        guard facts.hasProblem else { return ControlResponse(ok: true, message: Wording.AI.nothingWrong(d.tunnel.name)) }
+        guard let a = settings.accounts.first else { return ControlResponse(ok: false, message: Wording.AI.commandNoAI) }
+        guard settings.explain else { return ControlResponse(ok: false, message: Wording.AI.explainOff) }
+        out.explained?.usage = Wording.AI.usage(a)
+        do {
+            var e = AIExplain(report)
+            out.explained?.answer = try e.ask(engine, a)
+            return out
+        } catch {
+            return ControlResponse(ok: false, message: Wording.AI.problem(error as? AIProblem ?? .unclear, a))
+        }
+    }
 }

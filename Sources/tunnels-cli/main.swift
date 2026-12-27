@@ -68,6 +68,8 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels connect invite        Use services of another computer from here (Linux)
       tunnels connect devices       The computers that connect to this one
       tunnels log NAME [-f]         History and ssh output
+      tunnels explain NAME [--show] What is wrong with it, from the AI you connected
+                                    (--show: only print what would be sent)
       tunnels diagnostics [--names] A report for a bug report (names hidden)
       tunnels watch                 One JSON line per change, for scripts
       tunnels app [NAME]            Open the window (Linux, with the tunnels-app package)
@@ -267,9 +269,51 @@ func confirmAgent(_ id: String) {
         return shown.count == 8 && id.lowercased().hasPrefix(shown.prefix(id.count))
     }) else { fail("That request isn't waiting any more.") }
     print(lines[i...].prefix(2).joined(separator: "\n"))
+    // The key is chosen in the form, which this isn't.
+    if lines[i].contains(" wants to add the tunnel ") { fail("Open Tunnels to look at the filled-in form and choose the key. To say no: tunnels agents deny \(id)") }
     print("Allow it? Type yes: ", terminator: "")
     fflush(stdout)
     guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Not allowed."); exit(1) }
+}
+
+/// `tunnels explain NAME`. On a Mac the app asks: it has the Keychain and
+/// Apple's model. On Linux this does, with the desktop's keyring.
+func explain(_ name: String, show: Bool) -> Never {
+    func run(_ show: Bool) -> ControlResponse {
+        #if os(macOS)
+        var q = ControlRequest(command: "explain", name: name)
+        q.show = show
+        // A model on this Mac takes its time.
+        guard let r = try? ControlClient().send(q, timeout: 200) else { requireRunning("this") }
+        return r
+        #else
+        guard let r = ask(ControlRequest(command: "get", name: name)) else { requireRunning("this") }
+        guard let d = r.details else { finish(r) }
+        return AIExplain.run(d, tunnels: TunnelStore().load().tunnels, settings: AISettings.load(), engine: AIEngine(secrets: DesktopKeyring()),
+                             environment: .current(appVersion: TunnelsVersion.string), show: show)
+        #endif
+    }
+    let color = isatty(1) == 1 && ProcessInfo.processInfo.environment["NO_COLOR"] == nil
+    let dim = { (s: String) in color ? "\u{1B}[2m\(s)\u{1B}[0m" : s }
+    let first = run(true)
+    guard first.ok, let e = first.explained else { finish(first) }
+    if show {
+        print(e.report + "\n\n" + dim(Wording.AI.commandShow))
+        exit(0)
+    }
+    if let who = e.confirm {
+        guard isatty(0) == 1, isatty(1) == 1 else { fail(Wording.AI.commandByHand) }
+        print(Wording.AI.sendTitle(who) + "\n\n" + e.report + "\n")
+        print(Wording.AI.commandAsk, terminator: "")
+        fflush(stdout)
+        guard readLine()?.trimmingCharacters(in: .whitespaces).lowercased() == "yes" else { print("Nothing was sent."); exit(1) }
+    }
+    let r = run(false)
+    guard r.ok, let x = r.explained, let a = x.answer else { finish(r) }
+    if let u = x.usage { print(dim(u) + "\n") }
+    let name = ask(ControlRequest(command: "get", name: name))?.details?.tunnel.name ?? name
+    print(Wording.AI.printed(a, name: name, dim: dim, bold: { color ? "\u{1B}[1m\($0)\u{1B}[0m" : $0 }))
+    exit(0)
 }
 
 /// The project file near this folder, approved by the person (asking once,
@@ -820,6 +864,9 @@ case "edit":
     new.id = t.id
     if new == t { print("No changes."); exit(0) }
     upsert(new, adding: false)
+
+case "explain":
+    explain(nameArg(args.filter { $0 != "--show" }), show: args.contains("--show"))
 
 case "log", "logs":
     let follow = args.contains("-f") || args.contains("--follow")

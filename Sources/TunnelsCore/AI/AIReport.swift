@@ -28,7 +28,7 @@ public struct AIReport: Sendable {
         /// From "get", as the Linux window and the command have it.
         public init(_ d: TunnelDetails) {
             self.init(tunnel: d.tunnel, state: d.state, lastProblem: d.lastProblem, log: d.log,
-                      service: d.service.flatMap { ["Service answers", "Checking the service…"].contains($0) ? nil : $0 }, logins: d.logins)
+                      service: d.service.flatMap { ["Service answers", "Checking the service…"].contains($0) ? nil : $0 }, answered: d.answered, logins: d.logins)
         }
 
         /// The tunnel is up and only what is behind it fails.
