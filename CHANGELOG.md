@@ -33,6 +33,9 @@ Tunnels and how a release is made.
   selected mean and what to try. A command is put at the prompt and runs only
   when you press Return. One that deletes something, or that Tunnels doesn't
   know, can only be copied.
+- **Explain this under Connect**, for a computer that can't connect and for a
+  pairing that failed. The invitation is never sent to an AI. After a pairing
+  that reached nobody, the invitation stays in its field, because it still works.
 - **Agents: one-click setup** for Claude Code, Codex and Grok Build in
   **Settings › AI**, with what they may do and what they did lately.
 - **Agents can explain a tunnel and suggest a new one.** A suggestion opens as a

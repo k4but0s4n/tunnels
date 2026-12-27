@@ -19,6 +19,13 @@ final class OutgoingModel: ObservableObject {
     @Published private(set) var problem: String?
     @Published private(set) var answers: [ConnectService: Bool] = [:]
     @Published private(set) var pairing = PairingStep.idle
+    /// A pairing that failed for a reason that can be explained.
+    struct Failed: Equatable {
+        let id = UUID()
+        let problem: Pairing.Problem, invitation: Invitation, said: [String]
+        static func == (a: Failed, b: Failed) -> Bool { a.id == b.id }
+    }
+    @Published private(set) var failed: Failed?
     /// The computer whose details are shown.
     @Published var picked: UUID?
 
@@ -127,6 +134,7 @@ final class OutgoingModel: ObservableObject {
         let c = Pairing.Cancel()
         cancel = c
         pairing = .connecting
+        failed = nil
         IncomingModel.shared.problem = nil
         let host = Host.current().localizedName ?? "Mac", name = ConnectService.isLabel(host, max: 64) ? host : "Mac"
         DispatchQueue.global(qos: .userInitiated).async {
@@ -135,13 +143,13 @@ final class OutgoingModel: ObservableObject {
                     DispatchQueue.main.async { MainActor.assumeIsolated { OutgoingModel.shared.waits(key, c) } }
                 }
             }
-            DispatchQueue.main.async { MainActor.assumeIsolated { OutgoingModel.shared.ended(r, c) } }
+            DispatchQueue.main.async { MainActor.assumeIsolated { OutgoingModel.shared.ended(r, c, i) } }
         }
     }
 
     private func waits(_ key: String, _ c: Pairing.Cancel) { if cancel === c { pairing = .compare(key) } }
 
-    private func ended(_ r: Result<ConnectFile.PairedMac, Error>, _ c: Pairing.Cancel) {
+    private func ended(_ r: Result<ConnectFile.PairedMac, Error>, _ c: Pairing.Cancel, _ i: Invitation) {
         let mine = cancel === c
         if mine {
             cancel = nil
@@ -154,7 +162,10 @@ final class OutgoingModel: ObservableObject {
             AppModel.shared.showToast("Paired with \(m.name)")
             if mine, IncomingModel.shared.sheet == .paste { IncomingModel.shared.sheet = nil }
         case .failure(let e):
-            if mine { IncomingModel.shared.problem = (e as? Pairing.Problem).map(Wording.pairing) ?? Wording.connectSettings(e) }
+            guard mine else { return }
+            let p = e as? Pairing.Problem
+            IncomingModel.shared.problem = p.map(Wording.pairing) ?? Wording.connectSettings(e)
+            if let p, p.canBeExplained { failed = Failed(problem: p, invitation: i, said: c.said) }
         }
     }
 
@@ -162,6 +173,7 @@ final class OutgoingModel: ObservableObject {
         cancel?.cancel()
         cancel = nil
         pairing = .idle
+        failed = nil
     }
 }
 
@@ -186,6 +198,7 @@ struct OutgoingGroup: View {
     let computer: ConnectStatus
     let picked: Bool
     @ObservedObject private var model = OutgoingModel.shared
+    @ObservedObject private var ai = AIModel.shared
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
@@ -214,7 +227,16 @@ struct OutgoingGroup: View {
             }
             .lineLimit(1).padding(.horizontal, 4)
             if let p = m.problem, m.state != "up", m.state != "paused" {
-                Text(p).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(p).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                    if ai.canExplain, model.saved[m.id] != nil {
+                        HStack(spacing: 7) {
+                            Button { ai.explain(m) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary, 26, padding: 11))
+                            Button { ask(.outgoingLog(m)) } label: { Tag(Wording.AI.seeLog, .log) }.buttonStyle(.pill(.soft, 26, padding: 11))
+                        }
+                        .environment(\.aiScreen, true)
+                    }
+                }
                     .padding(.horizontal, 13).padding(.vertical, 11)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(m.state == "failed" ? Tint.redBack : Tint.amberBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
