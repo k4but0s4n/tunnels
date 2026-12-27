@@ -20,15 +20,23 @@ import (
 	"golang.org/x/crypto/ssh"
 )
 
+// freePorts are below the ports the system gives to outgoing connections (from
+// 32768 on Linux, 49152 on a Mac). One of those could go to the test's own ssh
+// connection before the receiver listens on it.
 func freePorts(t *testing.T, n int) []int {
+	t.Helper()
 	var ports []int
-	for range n {
-		l, err := net.Listen("tcp4", "127.0.0.1:0")
+	for try := 0; len(ports) < n; try++ {
+		if try == 1000 {
+			t.Fatal("no free port")
+		}
+		p := 20000 + rand.IntN(12000)
+		l, err := net.Listen("tcp4", fmt.Sprintf("127.0.0.1:%d", p))
 		if err != nil {
-			t.Fatal(err)
+			continue
 		}
 		defer l.Close()
-		ports = append(ports, l.Addr().(*net.TCPAddr).Port)
+		ports = append(ports, p)
 	}
 	return ports
 }
@@ -635,7 +643,7 @@ func TestEndlessChannelRequestsHoldNothingUp(t *testing.T) {
 		p := freePorts(t, 1)[0]
 		a, c, _ := shared(t, quick(), p)
 		if !ask(c, "tcpip-forward", "127.0.0.1", p) {
-			t.Fatal("no port")
+			t.Fatalf("no port %d, mine %v, theirs %v", p, c.LocalAddr(), c.RemoteAddr())
 		}
 		ch, reqs, err := c.OpenChannel("session", nil)
 		if err != nil {
