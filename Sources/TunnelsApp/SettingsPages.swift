@@ -83,7 +83,7 @@ struct SettingsContent: View {
         case .shortcuts: ShortcutsPage()
         case .openWith: OpenWithSettings()
         case .keys: KeysSettings()
-        case .agents: AgentSettings()
+        case .agents: AIPage()
         case .advanced: AdvancedPage()
         case .about: AboutPage()
         }

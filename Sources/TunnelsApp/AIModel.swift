@@ -1,0 +1,393 @@
+import AppKit
+import Security
+import SwiftUI
+import TunnelsCore
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
+
+/// AI in Tunnels: the connected AIs, and the explanations that were asked for.
+/// Nothing here reaches an AI before one is connected and the person asks.
+@MainActor
+final class AIModel: ObservableObject {
+    static let shared = AIModel()
+
+    @Published private(set) var settings = AISettings.load()
+    /// Signing in, or looking for a program: the word to show meanwhile.
+    @Published private(set) var connecting: AIAccount.Kind?
+    @Published var connectProblem: String?
+    /// "You're using your ChatGPT plan", after the first sign-in.
+    @Published var planNotice: AIAccount?
+    /// The question that is shown before it is sent.
+    @Published var draft: Draft?
+    /// What is open in place of a tunnel's details.
+    @Published private(set) var talks: [UUID: Talk] = [:]
+    /// A model on this Mac that can answer, whether it was connected or not.
+    @Published private(set) var local: AIAccount?
+
+    /// A question that waits for "Send".
+    struct Draft: Identifiable {
+        let id = UUID()
+        var tunnel: Tunnel
+        var report: AIReport
+        var account: AIAccount
+    }
+
+    /// One explanation, and the questions after it.
+    struct Talk {
+        enum State { case asking, answer, problem(AIProblem) }
+        var state: State = .asking
+        var account: AIAccount
+        var explain: AIExplain
+        var answer: AIAnswer?
+        var more: [(question: String, answer: AIAnswer?)] = []
+        var date = Date()
+        var cancel = AICancel()
+    }
+
+    nonisolated let engine: AIEngine = {
+        let e = AIEngine(secrets: MacSecrets())
+        e.builtIn = AppleModel.ask
+        return e
+    }()
+
+    private var signIn: AICancel?
+
+    func change(_ f: (inout AISettings) -> Void) {
+        var s = settings
+        f(&s)
+        guard s != settings else { return }
+        settings = s
+        do { try s.save() } catch { AppModel.shared.notice = "The AI settings could not be saved: \(error.localizedDescription)" }
+    }
+
+    func setting(_ k: WritableKeyPath<AISettings, Bool>) -> Binding<Bool> {
+        Binding(get: { self.settings[keyPath: k] }, set: { v in self.change { $0[keyPath: k] = v } })
+    }
+
+    // MARK: Connecting
+
+    private func work<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async -> Result<T, AIProblem> {
+        await Task.detached { do { return .success(try f()) } catch { return .failure(error as? AIProblem ?? .unclear) } }.value
+    }
+
+    private func add(_ a: AIAccount) {
+        change { s in
+            s.accounts.removeAll { $0.id == a.id || ($0.kind == a.kind && $0.kind != .key) }
+            s.accounts.append(a)
+        }
+    }
+
+    /// OpenAI's page opens in the browser, and comes back to this app.
+    func continueWithChatGPT(done: @escaping () -> Void) {
+        guard connecting == nil else { return }
+        let cancel = AICancel(), before = settings.accounts.first { $0.kind == .chatgpt }, engine = self.engine
+        signIn = cancel
+        connecting = .chatgpt
+        connectProblem = nil
+        Task {
+            let r = await work { try engine.chatGPT.signIn(again: before, cancel: cancel) { u in DispatchQueue.main.async { NSWorkspace.shared.open(u) } } }
+            connecting = nil
+            signIn = nil
+            switch r {
+            case .success(let a):
+                add(a)
+                NSApp.activate(ignoringOtherApps: true)
+                if !settings.sawPlanNotice { planNotice = a }
+                done()
+            case .failure(.cancelled): break
+            case .failure(let p): connectProblem = Wording.AI.problem(p, AIAccount(kind: .chatgpt))
+            }
+        }
+    }
+
+    func stopConnecting() { signIn?.cancel() }
+
+    /// Who is signed in to Grok Build here; nothing is connected yet.
+    func findGrok(_ found: @escaping (AIAccount) -> Void) {
+        guard connecting == nil else { return }
+        connecting = .grok
+        connectProblem = nil
+        let engine = self.engine
+        Task {
+            let who = await Task.detached { GrokBuild.find() == nil ? nil : engine.grok.who() }.value
+            connecting = nil
+            guard let who else { connectProblem = Wording.AI.grokInstall; return }
+            guard !who.isEmpty else { connectProblem = Wording.AI.grokSignIn; return }
+            found(AIAccount(kind: .grok, email: who.contains("@") ? who : nil))
+        }
+    }
+
+    func use(_ a: AIAccount) { add(a) }
+
+    /// Apple's model, or the first one Ollama has.
+    func lookForLocal(_ found: ((AIAccount?) -> Void)? = nil) {
+        let engine = self.engine
+        if found != nil { connecting = .apple; connectProblem = nil }
+        Task {
+            var a: AIAccount?
+            if AppleModel.isThere { a = AIAccount(kind: .apple) } else if case .success(let m) = await work({ try engine.models(AIAccount(kind: .ollama)) }), let first = m.first {
+                a = AIAccount(kind: .ollama, model: first.id)
+            }
+            local = a
+            guard let found else { return }
+            connecting = nil
+            if a == nil { connectProblem = AppleModel.why + " " + Wording.AI.ollamaInstall }
+            found(a)
+        }
+    }
+
+    /// Whether a key works, and which models it can use.
+    func models(_ a: AIAccount, key: String) async -> Result<[AIEngine.Model], AIProblem> {
+        let engine = self.engine
+        return await work { try engine.models(a, key: key) }
+    }
+
+    /// Nil when it was kept.
+    func add(_ a: AIAccount, key: String) -> String? {
+        do { try engine.keep(key, for: a) } catch { return Wording.AI.problem(error as? AIProblem ?? .unclear, a) }
+        change { $0.accounts.append(a) }
+        return nil
+    }
+
+    func disconnect(_ a: AIAccount) {
+        change { $0.accounts.removeAll { $0.id == a.id } }
+        for (id, t) in talks where t.account.id == a.id { close(id) }
+        let engine = self.engine
+        Task {
+            let r = await work { try engine.forget(a) }
+            if case .success(false) = r { AppModel.shared.showToast(Wording.AI.signedOutHereOnly) }
+            if case .failure(let p) = r { AppModel.shared.notice = Wording.AI.problem(p, a) }
+        }
+    }
+
+    // MARK: Explain
+
+    var canExplain: Bool { settings.canExplain }
+
+    func facts(_ t: Tunnel) -> AIReport.Facts { AIReport.Facts(AppModel.shared.manager.details(t)) }
+
+    /// "Explain this": what is sent is shown first, unless it stays here or
+    /// the person turned that off.
+    func explain(_ t: Tunnel) {
+        guard canExplain, let a = settings.accounts.first else { return }
+        MainNav.shared.tunnel = t.id
+        AppModel.shared.show(.main(.tunnels))
+        let names = settings.replaceNames, ask = settings.showFirst && (!a.isLocal || settings.accounts.count > 1)
+        let facts = self.facts(t), all = AppModel.shared.tunnels
+        Task {
+            // Reads the versions of macOS and ssh, which starts a program.
+            let report = await Task.detached { AIReport(facts, tunnels: all, replaceNames: names, environment: .current(appVersion: Self.version)) }.value
+            if ask { draft = Draft(tunnel: t, report: report, account: a) } else { start(t.id, report, a) }
+        }
+    }
+
+    nonisolated static var version: String { Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? TunnelsVersion.string }
+
+    /// "Send". The AI that was picked comes first the next time.
+    func send(_ d: Draft) {
+        draft = nil
+        if settings.accounts.first?.id != d.account.id, let i = settings.accounts.firstIndex(where: { $0.id == d.account.id }) {
+            change { s in let a = s.accounts.remove(at: i); s.accounts.insert(a, at: 0) }
+        }
+        start(d.tunnel.id, d.report, d.account)
+    }
+
+    func start(_ id: UUID, _ report: AIReport, _ a: AIAccount) {
+        talks[id]?.cancel.cancel()
+        talks[id] = Talk(account: a, explain: AIExplain(report))
+        run(id, nil)
+    }
+
+    /// The same question again, also to another AI.
+    func again(_ id: UUID, with a: AIAccount? = nil) {
+        guard let t = talks[id] else { return }
+        start(id, t.explain.report, a ?? t.account)
+    }
+
+    func followUp(_ id: UUID, _ question: String) {
+        let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !q.isEmpty, case .answer? = talks[id]?.state else { return }
+        talks[id]?.more.append((q, nil))
+        talks[id]?.state = .asking
+        run(id, q)
+    }
+
+    private func run(_ id: UUID, _ question: String?) {
+        guard let t = talks[id] else { return }
+        let engine = self.engine
+        Task {
+            let r = await work { () -> (AIExplain, AIAnswer) in
+                var e = t.explain
+                let a = try e.ask(engine, t.account, followUp: question, cancel: t.cancel)
+                return (e, a)
+            }
+            // Closed, or asked again meanwhile.
+            guard let now = talks[id], now.cancel === t.cancel else { return }
+            switch r {
+            case .success(let (e, a)):
+                talks[id]?.explain = e
+                if question == nil { talks[id]?.answer = a } else { talks[id]?.more[now.more.count - 1].answer = a }
+                talks[id]?.state = .answer
+                talks[id]?.date = Date()
+                AccessibilityNotification.Announcement(question == nil ? a.title : a.cause).post()
+            case .failure(let p):
+                if case .limitReached = p { lookForLocal() }
+                talks[id]?.state = .problem(p)
+            }
+        }
+    }
+
+    /// Stops a question. What was answered before stays.
+    func stop(_ id: UUID) {
+        guard let t = talks[id] else { return }
+        t.cancel.cancel()
+        guard t.answer != nil else { talks[id] = nil; return }
+        talks[id]?.cancel = AICancel()
+        talks[id]?.more.removeAll { $0.answer == nil }
+        talks[id]?.state = .answer
+    }
+
+    func close(_ id: UUID) {
+        talks[id]?.cancel.cancel()
+        talks[id] = nil
+    }
+
+    /// `tunnels explain`, which asks this app. On the socket's own thread.
+    nonisolated static func command(_ r: ControlRequest, _ manager: TunnelManager, _ engine: AIEngine) -> ControlResponse {
+        let g = manager.handle(ControlRequest(command: "get", name: r.name))
+        guard let d = g.details else { return g }
+        return AIExplain.run(d, tunnels: manager.tunnels, settings: .load(), engine: engine, environment: .current(appVersion: version), show: r.show == true)
+    }
+}
+
+/// Keys and sign-ins, in the Keychain: this Mac only, and only this app.
+struct MacSecrets: AISecrets {
+    static let service = "io.github.k4but0s4n.Tunnels.AI"
+
+    private func query(_ account: String) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: Self.service, kSecAttrAccount as String: account]
+    }
+    private func check(_ s: OSStatus) throws {
+        guard s == errSecSuccess else { throw AIProblem.keyring(SecCopyErrorMessageString(s, nil) as String? ?? "error \(s)") }
+    }
+
+    func load(_ account: String) throws -> String? {
+        var q = query(account)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        let s = SecItemCopyMatching(q as CFDictionary, &out)
+        if s == errSecItemNotFound { return nil }
+        try check(s)
+        return (out as? Data).flatMap { String(data: $0, encoding: .utf8) }
+    }
+
+    func save(_ secret: String, _ account: String) throws {
+        let data = Data(secret.utf8)
+        let s = SecItemUpdate(query(account) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+        guard s == errSecItemNotFound else { return try check(s) }
+        var q = query(account)
+        q[kSecValueData as String] = data
+        q[kSecAttrLabel as String] = "Tunnels: AI"
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        try check(SecItemAdd(q as CFDictionary, nil))
+    }
+
+    func forget(_ account: String) throws {
+        let s = SecItemDelete(query(account) as CFDictionary)
+        if s != errSecItemNotFound { try check(s) }
+    }
+}
+
+/// Apple's model on this Mac (macOS 26 and later, with Apple Intelligence on).
+enum AppleModel {
+    static var isThere: Bool {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) { return SystemLanguageModel.default.availability == .available }
+        #endif
+        return false
+    }
+
+    static var why: String {
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *), case .unavailable(let r) = SystemLanguageModel.default.availability {
+            switch r {
+            case .appleIntelligenceNotEnabled: return "Apple’s model is off: turn on Apple Intelligence in System Settings."
+            case .modelNotReady: return "Apple’s model is still being downloaded."
+            default: return "This Mac doesn’t have Apple’s model."
+            }
+        }
+        #endif
+        return "Apple’s model needs macOS 26 and Apple Intelligence."
+    }
+
+    /// Blocks until it has answered.
+    static let ask: AIBuiltIn = { q, cancel in
+        #if canImport(FoundationModels)
+        if #available(macOS 26.0, *) {
+            guard isThere else { throw AIProblem.notInstalled }
+            let done = DispatchSemaphore(value: 0), out = Result2()
+            let task = Task.detached {
+                do {
+                    let s = LanguageModelSession(instructions: q.instructions)
+                    // What was said before is one text: its window is small.
+                    let text = q.messages.map { ($0.fromPerson ? "" : "Your earlier answer:\n") + $0.text }.joined(separator: "\n\n---\n\n")
+                    let r = try await s.respond(to: text, generating: Explained.self, options: GenerationOptions(temperature: 0))
+                    out.set(.success(r.content.json))
+                } catch let e as LanguageModelSession.GenerationError {
+                    switch e {
+                    case .guardrailViolation, .refusal: out.set(.failure(.declined))
+                    case .rateLimited, .concurrentRequests: out.set(.failure(.busy))
+                    case .assetsUnavailable: out.set(.failure(.notInstalled))
+                    default: out.set(.failure(.unclear))
+                    }
+                } catch { out.set(.failure(.unclear)) }
+                done.signal()
+            }
+            cancel?.onCancel { task.cancel(); out.set(.failure(.cancelled)); done.signal() }
+            guard done.wait(timeout: .now() + 120) == .success else { task.cancel(); throw AIProblem.busy }
+            return try out.get()
+        }
+        #endif
+        throw AIProblem.notInstalled
+    }
+
+    /// The first result counts.
+    private final class Result2: @unchecked Sendable {
+        private let lock = NSLock()
+        private var value: Result<String, AIProblem>?
+        func set(_ r: Result<String, AIProblem>) { lock.lock(); if value == nil { value = r }; lock.unlock() }
+        func get() throws -> String { lock.lock(); defer { lock.unlock() }; return try (value ?? .failure(.unclear)).get() }
+    }
+}
+
+#if canImport(FoundationModels)
+/// The shape of an answer, which this model can't leave.
+@available(macOS 26.0, *)
+@Generable
+private struct Explained {
+    @Generable
+    struct Step {
+        @Guide(description: "one short sentence: what to try")
+        var text: String
+        @Guide(description: "one of the buttons you were given, or none")
+        var button: String
+        @Guide(description: "only with the button command: one short command that looks at something on the server; else empty")
+        var command: String
+    }
+    @Guide(description: "the one log line that shows the cause, copied exactly without its time, or empty")
+    var evidence: String
+    @Guide(description: "one to three short sentences: the most likely cause")
+    var cause: String
+    @Guide(description: "at most 8 words that say what is wrong")
+    var title: String
+    @Guide(description: "what to try, the most useful first", .count(1...3))
+    var steps: [Step]
+
+    var json: String {
+        let o: [String: Any] = ["title": title, "cause": cause, "evidence": evidence, "steps": steps.map { ["text": $0.text, "button": $0.button, "command": $0.command] }]
+        return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+}
+#endif

@@ -7,6 +7,7 @@ import TunnelsCore
 struct TunnelsPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var nav = MainNav.shared
+    @ObservedObject private var ai = AIModel.shared
 
     private var list: [Tunnel] { model.tunnels.filter { !$0.isShare } }
     /// The picked tunnel, else the one that needs you, else the first shown.
@@ -35,11 +36,14 @@ struct TunnelsPage: View {
                         }
                         .padding(EdgeInsets(top: 8, leading: 24, bottom: 20, trailing: 20))
                     }
-                    if let t = picked { TunnelDetails(tunnel: t).id(t.id) }
+                    if let t = picked {
+                        if let k = ai.talks[t.id] { ExplainPanel(tunnel: t, talk: k).id(t.id) } else { TunnelDetails(tunnel: t).id(t.id) }
+                    }
                 }
                 .onMoveCommand(perform: move)
             }
         }
+        .sheet(item: $ai.draft) { SendSheet(draft: $0) }
     }
 
     @ViewBuilder private var banners: some View {
@@ -198,7 +202,7 @@ struct TunnelRow: View {
 
     var body: some View {
         let state = model.state(tunnel.id)
-        let look = Status.of(state, now: model.now)
+        let down = model.serviceDown(tunnel.id), look = down ? .noAnswer : Status.of(state, now: model.now)
         HStack(spacing: 12) {
             Button { MainNav.shared.tunnel = tunnel.id } label: {
                 HStack(spacing: 12) {
@@ -214,11 +218,7 @@ struct TunnelRow: View {
                         Text("New port").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Tint.blueText)
                             .padding(.horizontal, 8).padding(.vertical, 2).background(Tint.blueBack, in: Capsule())
                     }
-                    if state.isUp, case .down? = model.health[tunnel.id] {
-                        Text("Service not answering").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.amber).fixedSize()
-                    } else {
-                        Text(look.words).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(look.color).fixedSize()
-                    }
+                    Text(look.words).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(look.color).fixedSize()
                 }
                 .lineLimit(1)
                 .contentShape(Rectangle())
@@ -272,7 +272,7 @@ struct TunnelDetails: View {
     private var locals: [Forward] { tunnel.forwards.filter { $0.kind == .local } }
 
     var body: some View {
-        let look = Status.of(state, now: model.now)
+        let down = model.serviceDown(tunnel.id), look = down ? .noAnswer : Status.of(state, now: model.now)
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 Badge(status: look, size: 40)
@@ -284,7 +284,8 @@ struct TunnelDetails: View {
                 IconMenu(glyph: .more, label: "More actions", size: 28) { TunnelActions(tunnel: tunnel) }
             }
             VStack(spacing: 8) {
-                primary
+                // Opening it would only show the same.
+                if !down { primary }
                 HStack(spacing: 6) {
                     Button { model.show(.terminal(tunnel.id)) } label: { Tag("Terminal", .terminal) }
                         .help(state.isUp ? "A shell on \(tunnel.host) over this tunnel's connection: no new login"
@@ -300,6 +301,7 @@ struct TunnelDetails: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
                     if case .failed(let m) = state { FailureBox(tunnel: tunnel, message: m) }
+                    if down { ServiceBox(tunnel: tunnel) }
                     if state.isUp { ForEach(model.newPorts(tunnel.id), id: \.port) { NewPortBox(tunnel: tunnel, port: $0) } }
                     facts
                     Rule()
@@ -523,6 +525,7 @@ struct FailureBox: View {
 /// Try again and See the log.
 struct FailureFix: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var ai = AIModel.shared
     let tunnel: Tunnel
 
     var body: some View {
@@ -543,6 +546,7 @@ struct FailureFix: View {
                     .buttonStyle(.pill(.danger, 28))
                 Button("Try again") { model.reconnect(tunnel.id) }
             }
+            if ai.canExplain { Button { ai.explain(tunnel) } label: { Tag(Wording.AI.explain, .spark) } }
             Button("See the log") { model.show(.log(tunnel.id)) }
         }
         .buttonStyle(.pill(.soft, 28))

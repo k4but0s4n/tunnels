@@ -60,6 +60,19 @@ public final class AIEngine: @unchecked Sendable {
         }
     }
 
+    /// Keeps an API key for an account.
+    public func keep(_ key: String, for a: AIAccount) throws { try secrets.save(key, a.id) }
+
+    /// Signs out and takes away what was kept. False: OpenAI wasn't told.
+    public func forget(_ a: AIAccount) throws -> Bool {
+        switch a.kind {
+        case .chatgpt: return try signIn.signOut(a.id)
+        case .key: try secrets.forget(a.id)
+        case .grok, .apple, .ollama: break
+        }
+        return true
+    }
+
     static func wire(_ a: AIAccount) -> AIWire { a.provider == .claude ? .messages : a.provider == .openai ? .responses : .chat }
 
     static func headers(_ a: AIAccount, _ key: String) -> [String: String] {

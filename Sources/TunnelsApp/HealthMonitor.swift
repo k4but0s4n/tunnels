@@ -21,6 +21,8 @@ final class HealthMonitor {
     private var lastRun: [UUID: Date] = [:]
     private var upSince: [UUID: Date] = [:]
     private var running: Set<UUID> = []
+    /// When each answered last, since its tunnel came up.
+    private(set) var answered: [UUID: Date] = [:]
 
     static let interval: TimeInterval = 60
     static let downInterval: TimeInterval = 20
@@ -38,6 +40,7 @@ final class HealthMonitor {
                 if results[t.id] != nil { results[t.id] = nil; changed = true }
                 lastRun[t.id] = nil
                 upSince[t.id] = nil
+                answered[t.id] = nil
                 continue
             }
             if upSince[t.id] != since {
@@ -77,10 +80,32 @@ final class HealthMonitor {
                 }
             } else {
                 results[id] = .ok(at: Date())
+                answered[id] = Date()
             }
             onChange?()
         }
     }
+}
+
+/// The results as words, as Linux has them.
+final class ServiceWords: @unchecked Sendable {
+    private let lock = NSLock()
+    private var said: [UUID: String] = [:]
+    private var last: [UUID: Date] = [:]
+
+    func set(_ r: [UUID: ServiceHealth], answered: [UUID: Date]) {
+        lock.lock(); defer { lock.unlock() }
+        last = answered
+        said = r.mapValues { h in
+            switch h {
+            case .checking: return "Checking the service…"
+            case .ok: return "Service answers"
+            case .down(let m, _): return m
+            }
+        }
+    }
+    func words(_ id: UUID) -> String? { lock.lock(); defer { lock.unlock() }; return said[id] }
+    func answered(_ id: UUID) -> Date? { lock.lock(); defer { lock.unlock() }; return last[id] }
 }
 
 /// The checks themselves. Each returns nil when the service answers, or

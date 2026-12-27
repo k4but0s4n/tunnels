@@ -1,0 +1,399 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+
+// "Explain this": what is sent, the answer in place of a tunnel's details,
+// and what to do when the plan has no usage left.
+
+/// A square with an icon or two letters, before a name.
+struct Tile: View {
+    var glyph: Glyph?
+    var letters = ""
+    var size: CGFloat = 34
+
+    init(_ g: Glyph, _ size: CGFloat = 34) { glyph = g; self.size = size }
+    init(_ letters: String, _ size: CGFloat = 34) { self.letters = letters; self.size = size }
+    init(_ a: AIAccount, _ size: CGFloat = 34) {
+        self.size = size
+        switch a.kind {
+        case .chatgpt: letters = "Ch"
+        case .grok: letters = "Gr"
+        case .apple, .ollama: glyph = .laptop
+        case .key: glyph = .key
+        }
+    }
+
+    var body: some View {
+        Group {
+            if let glyph { Icon(glyph, (size * 0.5).rounded(.down), weight: 2) } else { Text(letters).font(.system(size: (size * 0.36).rounded(.down), weight: .bold)) }
+        }
+        .foregroundStyle(glyph == nil ? Tint.window : Tint.blueText)
+        .frame(width: size, height: size)
+        .background(glyph == nil ? Tint.text : Tint.blueBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityHidden(true)
+    }
+}
+
+/// A question over the window: its title and ✕, its text, and its buttons.
+struct ModalCard<Content: View, Foot: View>: View {
+    let title: String
+    let width: CGFloat
+    let close: () -> Void
+    @ViewBuilder let content: Content
+    @ViewBuilder let foot: Foot
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(title).font(.system(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                Button(action: close) { Icon(.close, 15) }.buttonStyle(.round()).accessibilityLabel("Close").keyboardShortcut(.cancelAction)
+            }
+            .padding(EdgeInsets(top: 16, leading: 22, bottom: 4, trailing: 16))
+            VStack(alignment: .leading, spacing: 14) { content }
+                .padding(EdgeInsets(top: 6, leading: 22, bottom: 18, trailing: 22))
+            if Foot.self != EmptyView.self {
+                Rule()
+                HStack(spacing: 8) { foot }.padding(EdgeInsets(top: 14, leading: 22, bottom: 16, trailing: 18))
+            }
+        }
+        .frame(width: width)
+        .foregroundStyle(Tint.text)
+        .background(Tint.window)
+        .tint(Tint.blue)
+    }
+}
+
+extension ModalCard where Foot == EmptyView {
+    init(title: String, width: CGFloat, close: @escaping () -> Void, @ViewBuilder content: () -> Content) {
+        self.init(title: title, width: width, close: close, content: content) { EmptyView() }
+    }
+}
+
+/// Words that a server or a program wrote.
+struct CodeBox: View {
+    let text: String
+    var padding = EdgeInsets(top: 8, leading: 10, bottom: 8, trailing: 10)
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+        Text(verbatim: text).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .padding(padding)
+            .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line))
+    }
+}
+
+/// The two buttons that go with a problem.
+struct ExplainButtons: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var ai = AIModel.shared
+    let tunnel: Tunnel
+
+    var body: some View {
+        HStack(spacing: 7) {
+            if ai.canExplain {
+                Button { ai.explain(tunnel) } label: { Tag(Wording.AI.explain, .spark) }.buttonStyle(.pill(.primary, 28))
+            }
+            Button { model.show(.log(tunnel.id)) } label: { Tag(Wording.AI.seeLog, .log) }.buttonStyle(.pill(.soft, 28))
+        }
+    }
+}
+
+/// The tunnel is up, and nothing answers behind it.
+struct ServiceBox: View {
+    let tunnel: Tunnel
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(Wording.serviceDown(tunnel)).font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            ExplainButtons(tunnel: tunnel)
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+}
+
+// MARK: - Before it is sent
+
+struct SendSheet: View {
+    @ObservedObject private var ai = AIModel.shared
+    @State var draft: AIModel.Draft
+    @State private var editing = false
+
+    var body: some View {
+        let a = draft.account
+        ModalCard(title: a.isLocal ? Wording.AI.askTitle(a) : Wording.AI.sendTitle(a.name), width: 640, close: close) {
+            Text(a.isLocal ? Wording.AI.askText : Wording.AI.sendText(names: ai.settings.replaceNames))
+                .font(.system(size: 13)).lineSpacing(3).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
+            Group {
+                if editing {
+                    TextEditor(text: $draft.report.text).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3)
+                        .scrollContentBackground(.hidden).padding(EdgeInsets(top: 14, leading: 11, bottom: 14, trailing: 11))
+                        .frame(height: 300)
+                        .accessibilityLabel("What is sent")
+                } else {
+                    ScrollView {
+                        Text(verbatim: draft.report.text).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+                    }
+                    .frame(maxHeight: 380)
+                    .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line))
+            HStack(spacing: 8) {
+                Icon(.lock, 15)
+                Text(Wording.AI.sendNever).font(.system(size: 12.5))
+            }
+            .foregroundStyle(Tint.dim)
+        } foot: {
+            if !editing { LinkButton(Wording.AI.editText) { editing = true } }
+            if ai.settings.accounts.count > 1 {
+                PickMenu(a.name) {
+                    ForEach(ai.settings.accounts) { x in Button(x.name) { draft.account = x } }
+                }
+            }
+            Spacer(minLength: 8)
+            Button("Cancel", action: close).buttonStyle(.pill())
+            Button { ai.send(draft) } label: { Tag(a.isLocal ? "Ask" : "Send", .up) }
+                .buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction)
+                .disabled(draft.report.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+        }
+    }
+
+    private func close() { ai.draft = nil }
+}
+
+// MARK: - The answer
+
+struct ExplainPanel: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var ai = AIModel.shared
+    let tunnel: Tunnel
+    let talk: AIModel.Talk
+    @State private var question = ""
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            head
+            ScrollViewReader { at in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 14) {
+                        if case .problem(let p) = talk.state, talk.answer == nil { problem(p) } else { answer }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .scrollIndicators(.never)
+                .onChange(of: talk.more.count) { at.scrollTo("end", anchor: .bottom) }
+            }
+            foot
+        }
+        .detailsPanel(width: 372)
+    }
+
+    private var title: String {
+        if let a = talk.answer { return a.title }
+        if case .problem(let p) = talk.state { return Wording.AI.title(p) }
+        return Wording.AI.asking
+    }
+    private var detail: String {
+        if case .problem(let p) = talk.state, talk.answer == nil {
+            return tunnel.name + (p == .limitReached ? " · " + Wording.AI.nothingSent : "")
+        }
+        if talk.answer == nil { return tunnel.name + " · " + talk.account.name }
+        let ago = model.now.timeIntervalSince(talk.date)
+        return tunnel.name + " · " + (ago < 60 ? "just now" : Wording.duration(ago) + " ago")
+    }
+
+    private var head: some View {
+        HStack(alignment: .top, spacing: 11) {
+            Tile(.spark, 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 15, weight: .bold)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                Text(detail).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            }
+            Spacer(minLength: 0)
+            Button { ai.close(tunnel.id) } label: { Icon(.close, 15) }.buttonStyle(.round()).accessibilityLabel("Close").help("Back to \(tunnel.name)")
+        }
+    }
+
+    // MARK: What it said
+
+    @ViewBuilder private var answer: some View {
+        if let a = talk.answer {
+            words(a.cause)
+            if let e = a.evidence {
+                heading(Wording.AI.shows)
+                CodeBox(text: e)
+                if let n = a.evidenceNote, !n.isEmpty { Text(n).font(.system(size: 12)).foregroundStyle(Tint.dim) }
+            }
+            if !a.steps.isEmpty {
+                Rule()
+                heading(Wording.AI.tryThis)
+                steps(a.steps)
+            }
+            ForEach(talk.more.indices, id: \.self) { i in
+                Text(talk.more[i].question).font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                    .padding(.horizontal, 12).padding(.vertical, 9)
+                    .background(Tint.blueBack, in: UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 12, bottomTrailingRadius: 4, topTrailingRadius: 12))
+                    .padding(.leading, 46).frame(maxWidth: .infinity, alignment: .trailing)
+                if let m = talk.more[i].answer {
+                    words(m.cause)
+                    steps(m.steps)
+                }
+            }
+        }
+        if case .asking = talk.state {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(Wording.AI.asking).font(.system(size: 13)).foregroundStyle(Tint.dim)
+                LinkButton("Stop") { ai.stop(tunnel.id) }
+            }
+        }
+        if case .problem(let p) = talk.state, talk.answer != nil {
+            words(Wording.AI.problem(p, talk.account)).foregroundStyle(Tint.amber)
+        }
+        Color.clear.frame(height: 1).id("end")
+    }
+
+    private func words(_ s: String) -> some View {
+        Text(s).font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+    private func heading(_ s: String) -> some View { Text(s).font(.system(size: 13, weight: .semibold)).accessibilityAddTraits(.isHeader) }
+
+    private func steps(_ list: [AIAnswer.Step]) -> some View {
+        ForEach(list) { s in
+            HStack(alignment: .top, spacing: 10) {
+                Text("\(s.id)").font(.system(size: 11.5, weight: .bold)).foregroundStyle(Tint.blueText).frame(width: 20, height: 20).background(Tint.blueBack, in: Circle())
+                VStack(alignment: .leading, spacing: 7) {
+                    words(s.text).padding(.top, 1)
+                    if let c = s.command {
+                        CodeBox(text: c)
+                        if s.risk == .careful { Text(Wording.AI.careful).font(.system(size: 12)).foregroundStyle(Tint.amber).fixedSize(horizontal: false, vertical: true) }
+                    }
+                    if let x = s.action { button(x, s) }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func button(_ x: AIAnswer.Action, _ s: AIAnswer.Step) -> some View {
+        let id = tunnel.id
+        Group {
+            switch x {
+            case .ports: act(x, .ports) { model.show(.ports(id)) }
+            case .log: act(x, .log) { model.show(.log(id)) }
+            case .edit: act(x, .edit) { model.show(.editor(EditorTarget(id: id))) }
+            case .key: act(x, .key) { model.show(.editor(EditorTarget(id: id))) }
+            case .identity: act(x, .shield) {
+                model.show(.trust(TrustTarget(kind: model.hostKeyProblem(id) ?? .unknown, host: tunnel.host, port: tunnel.port, tunnelID: id)))
+            }
+            case .reconnect: act(x, .retry) { model.reconnect(id) }
+            case .test: act(x, .check) { model.show(.test(id)) }
+            case .command:
+                // Tunnels never presses Return for it.
+                if s.risk == .careful {
+                    Button { model.copy(s.command ?? "", toast: "Copied") } label: { Tag("Copy", .copy) }
+                } else {
+                    act(x, .terminal) { model.openTyping(s.command ?? "", on: id) }
+                }
+            }
+        }
+        .buttonStyle(.pill(.soft, 26))
+    }
+    private func act(_ x: AIAnswer.Action, _ g: Glyph, _ f: @escaping () -> Void) -> some View {
+        Button(action: f) { Tag(Wording.AI.button(x), g) }
+    }
+
+    // MARK: No answer
+
+    @ViewBuilder private func problem(_ p: AIProblem) -> some View {
+        words(Wording.AI.problem(p, talk.account))
+        HStack(spacing: 6) {
+            if p == .limitReached, talk.account.kind == .chatgpt {
+                Button { open(ChatGPTSignIn.usage) } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
+            } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
+                Button("Open Settings") { MainNav.shared.go(.settings(.agents)) }.buttonStyle(.pill(.primary))
+            } else {
+                Button { ai.again(tunnel.id) } label: { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
+            }
+        }
+        Rule()
+        heading("Without \(talk.account.name)")
+        VStack(spacing: 0) {
+            if let l = ai.local, l.kind != talk.account.kind {
+                other(Wording.AI.localInstead, "Use") { ai.again(tunnel.id, with: l) }
+                Rule()
+            }
+            other(talk.explain.report.facts.isServiceDown ? Wording.AI.guide : Wording.AI.guideStopped, "Open") { open(Wording.AI.guideAddress) }
+        }
+        .whiteCard()
+    }
+
+    private func other(_ w: (String, String), _ button: String, _ f: @escaping () -> Void) -> some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(w.0).font(.system(size: 13.5, weight: .medium))
+                Text(w.1).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            }
+            .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
+            Button(button, action: f).buttonStyle(.pill(.soft, 26))
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+    }
+
+    // MARK: Below
+
+    @ViewBuilder private var foot: some View {
+        if case .problem(let p) = talk.state, talk.answer == nil {
+            usage(p == .limitReached && talk.account.kind == .chatgpt ? Wording.AI.usageLimit : Wording.AI.usage(talk.account), link: false)
+        } else {
+            if talk.answer != nil {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(Wording.AI.canBeWrong).font(.system(size: 12)).foregroundStyle(Tint.dim)
+                    AskField(hint: Wording.AI.followUp, text: $question, busy: { if case .asking = talk.state { return true }; return false }()) {
+                        ai.followUp(tunnel.id, question)
+                        question = ""
+                    }
+                }
+            }
+            usage(Wording.AI.usage(talk.account), link: talk.account.kind == .chatgpt)
+        }
+    }
+
+    private func usage(_ s: String, link: Bool) -> some View {
+        HStack(spacing: 6) {
+            Icon(.spark, 13)
+            Text(s).font(.system(size: 12))
+            Spacer(minLength: 4)
+            if link { LinkButton(Wording.AI.manageUsage) { open(ChatGPTSignIn.usage) } }
+        }
+        .foregroundStyle(Tint.dim).frame(height: 20)
+    }
+
+    private func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
+}
+
+/// A field with a round Send button in it.
+struct AskField: View {
+    let hint: String
+    @Binding var text: String
+    var busy = false
+    let send: () -> Void
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+        HStack(spacing: 8) {
+            TextField("", text: $text, prompt: Text(hint).foregroundColor(Tint.dim), axis: .vertical).lineLimit(1...4)
+                .textFieldStyle(.plain).font(.system(size: 13)).accessibilityLabel(hint)
+                .onSubmit { if ready { send() } }
+            Button(action: send) { Icon(.up, 15) }.buttonStyle(.round(.primary, 28)).accessibilityLabel("Send").disabled(!ready)
+        }
+        .padding(EdgeInsets(top: 6, leading: 12, bottom: 6, trailing: 6))
+        .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.edge))
+    }
+    private var ready: Bool { !busy && !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+}

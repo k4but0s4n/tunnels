@@ -76,6 +76,11 @@ struct Status {
     }
 }
 
+extension Status {
+    /// The tunnel is up, and the service behind it isn't.
+    static var noAnswer: Status { Status(glyph: .warning, color: Tint.amber, back: Tint.amberBack, words: Wording.upNoAnswer) }
+}
+
 struct Badge: View {
     let status: Status
     var size: CGFloat = 30
@@ -274,9 +279,9 @@ extension View {
     }
 
     /// The details panel on the right of a page.
-    func detailsPanel() -> some View {
+    func detailsPanel(width: CGFloat = 316) -> some View {
         padding(18)
-            .frame(width: 316)
+            .frame(width: width)
             .frame(maxHeight: .infinity, alignment: .top)
             .background(Tint.well, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
             .padding(EdgeInsets(top: 8, leading: 0, bottom: 12, trailing: 12))

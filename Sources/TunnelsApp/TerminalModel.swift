@@ -35,6 +35,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// Opened with Split: its shell exiting closes it, as long as it is in a
     /// split, and the host's startup snippet has run already.
     var fromSplit = false
+    /// A command an AI suggested: put at the first prompt, never run.
+    var typed: String?
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
@@ -881,6 +883,11 @@ final class TerminalModel: ObservableObject {
 
     /// A saved host's startup snippet, once its shell is up.
     func startup(_ tab: TerminalTab, pane: TunnelsTerminalView) {
+        defer {
+            // Without Return: the person reads it, and runs it or not.
+            if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful { pane.sendAlone(safe.text) }
+            tab.typed = nil
+        }
         guard let id = tab.host.saved?.startupSnippet, let s = snippets.first(where: { $0.id == id }) else { return }
         if s.asksFirst {
             let alert = NSAlert()

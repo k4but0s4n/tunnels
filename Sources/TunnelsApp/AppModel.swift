@@ -14,6 +14,8 @@ final class AppModel: ObservableObject {
     let manager: TunnelManager
     let history = UptimeHistory()
     let healthMonitor = HealthMonitor()
+    /// The same results for the `tunnels` command, which asks on its own thread.
+    private let services = ServiceWords()
 
     @Published private(set) var tunnels: [Tunnel] = []
     @Published private(set) var info: [UUID: RuntimeInfo] = [:]
@@ -105,6 +107,7 @@ final class AppModel: ObservableObject {
         healthMonitor.onChange = { [weak self] in
             guard let self else { return }
             self.health = self.healthMonitor.results
+            self.services.set(self.healthMonitor.results, answered: self.healthMonitor.answered)
         }
     }
 
@@ -114,6 +117,10 @@ final class AppModel: ObservableObject {
 
         let incoming = IncomingModel.shared.incoming
         manager.extraCommands["connect-devices"] = { incoming.handle($0) }
+        let engine = AIModel.shared.engine
+        manager.extraCommands["explain"] = { [manager] in AIModel.command($0, manager, engine) }
+        manager.serviceStatus = { [services] in services.words($0) }
+        manager.serviceAnswered = { [services] in services.answered($0) }
         // Before the tunnels start: the connections out run next to them.
         OutgoingModel.shared.start(supervisor, manager)
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
@@ -261,6 +268,21 @@ final class AppModel: ObservableObject {
             terminal.reopen(h)
             nav.go(.session)
         }
+    }
+
+    /// The tunnel is up, but nothing answers behind it.
+    func serviceDown(_ id: UUID) -> Bool {
+        if state(id).isUp, case .down? = health[id] { return true }
+        return false
+    }
+
+    /// Opens a new session on the tunnel's server with `command` at its
+    /// prompt. Not in one that is open: something may be running there.
+    func openTyping(_ command: String, on id: UUID) {
+        guard let h = server(id) else { return }
+        show(.main(nil))
+        TerminalModel.shared.open(h).typed = command
+        MainNav.shared.go(.session)
     }
 
     /// The window showing this tunnel, or this share.
@@ -428,6 +450,12 @@ final class AppModel: ObservableObject {
         manager.agents.answer(id, a)
         agentQuestions = manager.agents.waiting
         refresh()
+    }
+
+    /// "Review and add…": the form, filled in, with no key.
+    func review(_ r: AgentGate.Request, _ s: AgentGate.Suggestion) {
+        answerAgent(r.id, .once)
+        show(.editor(EditorTarget(suggested: s)))
     }
 
     func refreshAgentQuestions() { agentQuestions = manager.agents.waiting }

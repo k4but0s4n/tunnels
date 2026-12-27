@@ -243,6 +243,14 @@ final class EditorState: ObservableObject {
         self.notes = notes
     }
 
+    /// Everything but the key, which the person chooses.
+    func fill(fromSuggestion g: AgentGate.Suggestion) {
+        load(g.tunnel)
+        id = UUID()
+        isNew = true
+        paused = false
+    }
+
     func apply(_ template: TunnelTemplate) {
         if forwards.count == 1 && !forwards[0].isComplete || forwards.isEmpty {
             forwards = [template.forward]
@@ -387,6 +395,7 @@ struct EditorView: View {
             if let id = target.id, let t = model.manager.tunnel(id) { s.load(t) }
             if let alias = target.configHost { s.fill(fromConfigHost: alias) }
             if let tpl = target.template { s.apply(tpl) }
+            if let g = target.suggested { s.fill(fromSuggestion: g) }
             if target.pasteCommand == true { pasting = true }
             NSApp.activate(ignoringOtherApps: true)
         }

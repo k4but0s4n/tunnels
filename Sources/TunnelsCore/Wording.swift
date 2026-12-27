@@ -857,14 +857,24 @@ extension EditedQuestion {
 // MARK: AI
 
 extension Wording {
+    /// The tunnel is fine; what it leads to isn't.
+    public static let upNoAnswer = "Up, but no answer"
+    public static func serviceDown(_ t: Tunnel) -> String {
+        "Nothing answers at localhost:\(t.healthCheck?.port ?? t.forwards.first?.listenPort ?? 0). The tunnel is connected, but the service behind it does not reply."
+    }
+    /// After "Its reason:".
+    public static func agentReason(_ s: AgentGate.Suggestion) -> String {
+        "“\(SafeText.line(s.reason, limit: 300))” The agent wrote this, so check the server’s name yourself."
+    }
+
     /// Everything the AI parts say, the same in both windows and the command.
     public enum AI {
         #if os(macOS)
         static let on = "this Mac"
-        static let keptIn = "In your Keychain"
+        public static let kept = "In your Keychain"
         #else
         static let on = "this computer"
-        static let keptIn = "In your keyring"
+        public static let kept = "In your keyring"
         #endif
 
         // Settings
@@ -907,6 +917,11 @@ extension Wording {
         public static let grokInstall = "Install Grok Build and sign in to it, then try again. It keeps its own copy of each question, in its folder on \(on)."
         public static let grokKeeps = "Through Grok Build, with all its tools taken away. It keeps its own copy of each question on \(on)."
         public static let grokSignIn = "Grok Build is here, but nobody is signed in to it. Run “grok login” in \(terminal), then try again."
+        public static let grokTitle = "Use your Grok plan"
+        public static let grokPlan = "When you ask AI something in Tunnels, it starts Grok Build on \(on), and that uses your Grok plan. It counts toward the same limits."
+        public static let grokCanDo = "Only answer. Tunnels takes its tools away."
+        public static let grokCopy = "Grok Build keeps a copy of each question on \(on)."
+        public static func keyRefused(_ name: String) -> String { "\(name) did not accept this key. Check that all of it was copied." }
         public static let ollamaInstall = "Ollama isn’t running, or has no model yet. Start it, get a model with “ollama pull”, then try again."
         public static let keyNote = "The key is kept in your \(on == "this Mac" ? "Keychain" : "keyring"). It goes only to this provider."
         static let noKeyring = "no keyring answers on this desktop. Install GNOME Keyring or KWallet, or use the model on this computer."
@@ -937,7 +952,8 @@ extension Wording {
         // Before it is sent
         public static let explain = "Explain this"
         public static let seeLog = "See the log"
-        /// Only for an AI elsewhere: a local one is asked at once.
+        public static func askTitle(_ a: AIAccount) -> String { "Ask \(a.name)?" }
+        public static let askText = "This is everything it gets, and it stays on \(on)."
         public static func sendTitle(_ name: String) -> String { "Send this to \(name)?" }
         public static func sendText(names: Bool) -> String {
             #if os(macOS)
@@ -988,6 +1004,9 @@ extension Wording {
         public static let nothingSent = "nothing was sent"
         public static let localInstead = ("Ask the model on \(on)", "Free and private, with simpler answers.")
         public static let guide = ("Read the guide", "“Nothing answers” in Troubleshooting.")
+        public static let guideStopped = ("Read the guide", "“The tunnel stopped” in Troubleshooting.")
+        public static let usageLimit = "ChatGPT plan · limit reached"
+        public static let agentsIntro = "Your own agent can see your tunnels and ask for what it needs. This works with every plan, because the agent stays in its own app."
         public static let guideAddress = "https://github.com/k4but0s4n/tunnels/blob/main/docs/troubleshooting.md"
 
         public static func title(_ p: AIProblem) -> String {
