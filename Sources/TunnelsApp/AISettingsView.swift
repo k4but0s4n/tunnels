@@ -96,7 +96,8 @@ struct AIPage: View {
             SetSwitch(Wording.AI.replaceNames.0, Wording.AI.replaceNames.1, last: true, on: ai.setting(\.replaceNames))
         }
         SetGroup(Wording.AI.helps) {
-            SetSwitch(Wording.AI.explainProblem, last: true, on: ai.setting(\.explain))
+            SetSwitch(Wording.AI.explainProblem, on: ai.setting(\.explain))
+            SetSwitch(Wording.AI.fromSentence, last: true, on: ai.setting(\.describe))
         }
     }
 }
@@ -300,7 +301,7 @@ private struct AddKey: View {
                 line("API key") { SecureField("", text: $key, prompt: own ? Text("Optional") : nil).textFieldStyle(.roundedBorder).accessibilityLabel("API key").onSubmit(next) }
                 if !models.isEmpty {
                     line("Model") {
-                        PickMenu(models.first { $0.id == model }?.name ?? model) { ForEach(models) { m in Button(m.name) { model = m.id } } }
+                        PickMenu(models.first { $0.id == model }?.name ?? model, shrinks: true) { ForEach(models) { m in Button(m.name) { model = m.id } } }
                     }
                 }
             }
@@ -322,8 +323,7 @@ private struct AddKey: View {
     private func line<C: View>(_ name: String, @ViewBuilder _ c: () -> C) -> some View {
         HStack(spacing: 8) {
             Text(name).font(.system(size: 13)).foregroundStyle(Tint.dim).frame(width: 80, alignment: .leading)
-            c()
-            Spacer(minLength: 0)
+            c().frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 

@@ -68,6 +68,12 @@ final class AI {
         change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = s.accounts[i].with(m) } }
     }
 
+    /// The AI that answers first from now on.
+    func prefer(_ a: AIAccount) {
+        guard let i = settings.accounts.firstIndex(where: { $0.id == a.id }), i > 0 else { return }
+        change { s in s.accounts.insert(s.accounts.remove(at: i), at: 0) }
+    }
+
     // MARK: Connecting
 
     func add(_ a: AIAccount) {
@@ -423,7 +429,7 @@ private func connected() -> [W?] {
                      named(button("Disconnect") { ai.disconnect(a) }, "Disconnect \(a.name)"))] + (m.map { [line(Wording.AI.modelFor(a).0, Wording.AI.modelFor(a).1, $0)] } ?? [])
             } + [line(Wording.AI.another.0, Wording.AI.another.1, button("Add…") { chooseAI() })]),
             heading(Wording.AI.mayInclude), card([set(Wording.AI.showFirst, \.showFirst), set(Wording.AI.replaceNames, \.replaceNames)]),
-            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, ""), \.explain)])]
+            heading(Wording.AI.helps), card([set((Wording.AI.explainProblem, ""), \.explain), set((Wording.AI.fromSentence, ""), \.describe)])]
 }
 
 // MARK: - Connecting one
@@ -563,7 +569,7 @@ private func addKey(own: Bool = false) {
     on(key, "activate") { if gtk_widget_get_sensitive(ok) != 0 { next() } }
     on(where_, "activate") { if gtk_widget_get_sensitive(ok) != 0 { next() } }
     d.add(own ? field("Address", where_) : field("Provider", choice(all.map(\.name), at: 0) { provider = all[$0]; reset() }),
-          field(own ? "API key (optional)" : "API key", key), pick, said)
+          field("API key", key), pick, said)
     d.foot(button("Cancel") { d.close() }, ok)
     reset()
     d.open(focus: own ? where_ : key)

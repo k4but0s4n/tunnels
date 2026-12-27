@@ -133,6 +133,7 @@ final class Style {
         .head { min-height: 24px; }
         .panel { background-color: \(p.side); border-radius: 14px; padding: 16px; }
         .card { background-color: \(p.card); color: \(p.ink); border: 1px solid \(p.line); border-radius: 12px; }
+        .card.ask { border-color: \(p.acc); padding: 12px 12px 12px 14px; }
         .row { padding: 10px 14px; }
         .row.tight { padding: 7px 12px; }
         .sel { background-color: \(p.sel); }

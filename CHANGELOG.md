@@ -23,6 +23,11 @@ Tunnels and how a release is made.
   [AI in Tunnels](docs/ai.md).
 - `tunnels explain NAME` does the same in a terminal; with `--show` it prints
   what would be sent and sends nothing.
+- **Describe a tunnel in a sentence.** In **New tunnel**, write something like
+  "the Postgres on db-staging, on port 5433 here", and your AI fills in the
+  form. You see how it understood you and what you still choose, and nothing is
+  saved until you do. A server is filled in only when it is in your ssh config,
+  in a tunnel you have, or in your sentence, and AI never picks a key.
 - **Agents: one-click setup** for Claude Code, Codex and Grok Build in
   **Settings › AI**, with what they may do and what they did lately.
 - **Agents can explain a tunnel and suggest a new one.** A suggestion opens as a

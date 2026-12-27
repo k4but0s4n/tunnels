@@ -175,6 +175,21 @@ final class AIModel: ObservableObject {
         }
     }
 
+    // MARK: Describe a tunnel
+
+    /// Fills in the form of New tunnel. What it may use is decided by
+    /// `AIDescribe`.
+    func describe(_ sentence: String, _ a: AIAccount, _ cancel: AICancel) async -> Result<AIDraft, AIProblem> {
+        let engine = self.engine, tunnels = AppModel.shared.tunnels
+        return await work { try AIDescribe.ask(sentence, engine, a, tunnels: tunnels, cancel: cancel).0 }
+    }
+
+    /// The AI that answers first from now on.
+    func prefer(_ a: AIAccount) {
+        guard let i = settings.accounts.firstIndex(where: { $0.id == a.id }), i > 0 else { return }
+        change { s in s.accounts.insert(s.accounts.remove(at: i), at: 0) }
+    }
+
     // MARK: Explain
 
     var canExplain: Bool { settings.canExplain }
@@ -349,8 +364,11 @@ enum AppleModel {
                     let s = LanguageModelSession(instructions: q.instructions)
                     // What was said before is one text: its window is small.
                     let text = q.messages.map { ($0.fromPerson ? "" : "Your earlier answer:\n") + $0.text }.joined(separator: "\n\n---\n\n")
-                    let r = try await s.respond(to: text, generating: Explained.self, options: GenerationOptions(temperature: q.again ? 0.5 : 0, maximumResponseTokens: 600))
-                    out.set(.success(r.content.json))
+                    let options = GenerationOptions(temperature: q.again ? 0.5 : 0, maximumResponseTokens: 600)
+                    switch q.wants {
+                    case .answer: out.set(.success(try await s.respond(to: text, generating: Explained.self, options: options).content.json))
+                    case .draft: out.set(.success(try await s.respond(to: text, generating: Described.self, options: options).content.json))
+                    }
                 } catch let e as LanguageModelSession.GenerationError {
                     switch e {
                     case .guardrailViolation, .refusal: out.set(.failure(.declined))
@@ -403,6 +421,35 @@ private struct Explained {
 
     var json: String {
         let o: [String: Any] = ["title": title, "cause": cause, "evidence": evidence, "steps": steps.map { ["text": $0.text, "button": $0.button, "command": $0.command] }]
+        return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
+    }
+}
+
+/// The parts of a tunnel that was described.
+@available(macOS 26.0, *)
+@Generable
+private struct Described {
+    @Guide(description: "forward to reach something on the server, reverse when the server should reach this computer, socks for a proxy", .anyOf(["forward", "reverse", "socks"]))
+    var kind: String
+    @Guide(description: "a short name for the tunnel, at most 4 words")
+    var name: String
+    @Guide(description: "the server to log in to: a name from Known servers, or as written in the sentence, or empty")
+    var server: String
+    @Guide(description: "the jump host or bastion to go through, or empty")
+    var through: String
+    @Guide(description: "the user name to log in with, or empty")
+    var user: String
+    @Guide(description: "the port of SSH itself if the sentence gives it, or 0")
+    var sshPort: Int
+    @Guide(description: "the service's address if it is on another machine than the server, or empty")
+    var target: String
+    @Guide(description: "the service's port on the server's side, or 0")
+    var there: Int
+    @Guide(description: "the port on this computer if the sentence gives one, or 0")
+    var here: Int
+
+    var json: String {
+        let o: [String: Any] = ["kind": kind, "name": name, "server": server, "through": through, "user": user, "sshPort": sshPort, "target": target, "there": there, "here": here]
         return (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? ""
     }
 }

@@ -140,7 +140,7 @@ struct ModelMenu: View {
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
             } else {
-                PickMenu(now?.name ?? Wording.AI.model) { list(c.all, now) }
+                PickMenu(now?.name ?? Wording.AI.model, shrinks: true) { list(c.all, now) }
             }
         }
         .accessibilityLabel(Wording.AI.model + ": " + (now?.name ?? "not known yet"))
@@ -424,7 +424,7 @@ struct ExplainPanel: View {
         let a = talk.account
         return HStack(spacing: 6) {
             Icon(.spark, 13)
-            Text(s ?? (a.canPickModel ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))).font(.system(size: 12)).lineLimit(1)
+            Text(s ?? (a.canPickModel ? Wording.AI.usage(a) + " ·" : Wording.AI.usageAndModel(a))).font(.system(size: 12)).lineLimit(1).layoutPriority(1)
             if s == nil, a.canPickModel {
                 ModelMenu(account: a, small: true, title: Wording.AI.askAgainWith) { m in
                     ai.use(m, for: a)
@@ -432,7 +432,7 @@ struct ExplainPanel: View {
                 }
             }
             Spacer(minLength: 4)
-            if link { LinkButton(Wording.AI.manageUsage, size: 12) { open(ChatGPTSignIn.usage) }.padding(.trailing, -4) }
+            if link { LinkButton(Wording.AI.manageUsage, size: 12) { open(ChatGPTSignIn.usage) }.padding(.trailing, -4).layoutPriority(1) }
         }
         .foregroundStyle(Tint.dim).frame(height: 20)
     }

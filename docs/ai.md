@@ -1,6 +1,7 @@
 # AI in Tunnels
 
-Tunnels can ask an AI that you already use why a tunnel doesn't work. It is
+Tunnels can ask an AI that you already use why a tunnel doesn't work, and let
+it fill in a new tunnel that you describe in a sentence. It is
 off until you connect one, in **Settings › AI**, and Tunnels does everything
 else without it.
 
@@ -43,6 +44,7 @@ you choose one, the first that they offer answers. Choose another:
 - in the sheet that shows what is sent, before you press **Send**;
 - under an answer, where the name of the model that gave it is. Another one
   gets the same question again;
+- in **New tunnel**, beside **Describe it**;
 - in **Settings › AI**.
 
 Tunnels asks for the list of models with your sign-in or key, and sends nothing
@@ -79,9 +81,37 @@ An AI can be wrong. Nothing changes until you press something.
 In a terminal, `tunnels explain NAME` does the same, and `tunnels explain NAME
 --show` prints what would be sent and sends nothing.
 
+## Describe a tunnel
+
+In **New tunnel**, write what you want in **Describe it**, such as "the Postgres
+on db-staging, through the bastion, on port 5433 here", and press **Fill in**.
+Fields that the AI filled in are marked until you change them. Beside the form
+you see how it understood you, what you still choose, and the tunnel in plain
+words. Nothing is saved or started until you press **Save and start**.
+
+The AI only takes the sentence apart. Tunnels fills in the form, by its own
+rules:
+
+- **A server** has to be in your ssh config, in a tunnel you already have, or
+  in your sentence. Any other is left out, and the field stays empty.
+- **The user, the port and the login** come from your ssh config or that other
+  tunnel when it is there.
+- **The key** is the one that your ssh config or that other tunnel names for the
+  server. Otherwise you choose it. AI never sees or picks one.
+- **The service's port** is the usual one for services Tunnels knows, such as
+  5432 for Postgres, unless you gave another. A port that only the AI came up with
+  is listed under **You still choose**.
+- **The port on this computer** is one that is free.
+
+It gets your sentence and the names of the hosts in your ssh config, as they
+are, and nothing else: no addresses, users or keys from that file, and none of
+your tunnels. Something that looks like a password in the sentence is taken out.
+
+The switch **New tunnel from a sentence** in **Settings › AI** hides it.
+
 ## What is sent
 
-Before a question goes out, Tunnels shows all of it, and you can edit it.
+This is about explaining a problem; what **Describe it** sends is above. Before a question goes out, Tunnels shows all of it, and you can edit it.
 (You can turn that off in Settings. A model on your own computer is asked at
 once.) It has:
 

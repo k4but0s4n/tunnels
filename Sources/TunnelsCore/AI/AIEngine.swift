@@ -14,6 +14,10 @@ public struct AIQuestion: Sendable {
     /// The first answer could not be read: a model on this computer that is
     /// asked the same in the same way gives the same answer.
     public var again = false
+    /// Which answer it is: an explanation, or the parts of a tunnel.
+    public enum Wants: Sendable { case answer, draft }
+    public var wants = Wants.answer
+    var schema: [String: Any] { wants == .draft ? AIDescribe.schema : AIAnswer.schema }
     public init(instructions: String, messages: [AIMessage]) { self.instructions = instructions; self.messages = messages }
 }
 
@@ -182,7 +186,8 @@ public final class AIEngine: @unchecked Sendable {
     static func likely(_ list: [(Model, Double)], _ p: AIAccount.Provider?) -> [Model] {
         let other = ["embed", "image", "tts", "audio", "live", "whisper", "dall-e", "moderation", "realtime", "transcribe", "sora", "veo", "imagen", "aqa", "video", "search", "babbage", "davinci", "instruct"]
         let family = ["claude": "claude-opus", "gemini": "gemini", "openai": "gpt", "xai": "grok"][p?.rawValue ?? ""]
-        let usable = list.filter { m in !other.contains { m.0.id.lowercased().contains($0) } }
+        // On a server of your own, "instruct" is the kind that answers questions.
+        let usable = list.filter { m in !other.contains { !(p == .compatible && $0 == "instruct") && m.0.id.lowercased().contains($0) } }
         // Newest first where the provider says when; else in its own order.
         let sorted = usable.enumerated().sorted { a, b in
             let fa = family.map { a.element.0.id.hasPrefix($0) } ?? false, fb = family.map { b.element.0.id.hasPrefix($0) } ?? false

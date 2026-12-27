@@ -956,6 +956,7 @@ extension Wording {
         public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
         public static let helps = "Where it helps"
         public static let explainProblem = "Explain a problem"
+        public static let fromSentence = "New tunnel from a sentence"
 
         // Before it is sent
         public static let explain = "Explain this"
@@ -995,7 +996,7 @@ extension Wording {
         public static func usageAndModel(_ a: AIAccount) -> String { usage(a) + (a.kind == .apple ? "" : a.modelText.map { " · " + $0 } ?? "") }
         public static let model = "Model"
         public static let askAgainWith = "Ask again with"
-        public static func modelFor(_ a: AIAccount) -> (String, String) { ("Model for \(a.name)", "It answers when you press Explain this.") }
+        public static func modelFor(_ a: AIAccount) -> (String, String) { ("Model for \(a.name)", "It answers what you ask in Tunnels.") }
         public static func button(_ a: AIAnswer.Action) -> String {
             switch a {
             case .ports: return "Server’s ports"
@@ -1010,6 +1011,59 @@ extension Wording {
         }
         static func times(_ n: Int, since: String) -> String { "\(n) times in the log since \(since)" }
         static func once(at: String) -> String { "Once in the log, at \(at)" }
+
+        // New tunnel: describe it
+        public static let describe = "Describe it"
+        public static let describeHint = "Such as: the Postgres on db-staging, on port 5433 here"
+        public static let describeText = "AI fills in the form below. You check it and save. It gets your sentence and the names in your ssh config."
+        public static let describeDone = "Check each field. Nothing is saved or started until you say so."
+        public static let fillIn = "Fill in"
+        public static let change = "Change"
+        public static let filledIn = "Filled in"
+        public static let yourChoice = "Your choice"
+        public static let understoodTitle = "How it understood you"
+        public static let chooseTitle = "You still choose"
+        public static let plainTitle = "In plain words"
+        public static func uses(_ a: AIAccount) -> String {
+            switch a.kind {
+            case .chatgpt: return "Uses your ChatGPT plan"
+            case .grok: return "Uses your Grok plan"
+            case .apple: return "Uses Apple’s model"
+            case .ollama: return "Uses Ollama on \(on)"
+            case .key: return a.provider == .compatible ? "Uses \(a.name)" : "Uses your \(a.name) key"
+            }
+        }
+        private static func quoted(_ n: [String]) -> String { n.map { "“\($0)”" }.joined(separator: " and ") + (n.count == 1 ? " is" : " are") }
+        static func inConfig(_ n: [String]) -> String { quoted(n) + " in your ssh config." }
+        static func inTunnels(_ n: [String]) -> String { quoted(n) + " in a tunnel you already have, so its login is used." }
+        static func asTyped(_ n: [String]) -> String { quoted(n) + " used as you typed it." }
+        static func usualPort(_ service: String, _ port: Int) -> String { "\(service) usually listens on \(port), so that is the server’s port." }
+        static func portFree(_ port: Int) -> String { "You asked for \(port) on \(on). It is free." }
+        static func portTaken(_ port: Int, _ other: Int) -> String { "Port \(port) is in use on \(on), so it is \(other) here." }
+        static let keyFromConfig = "The key is the one your ssh config names for this server."
+        static let keyFromTunnel = "The key is the one your other tunnel uses for this server."
+        public static let chooseKey = "The key. AI never sees your keys and never picks one."
+        static let chooseServer = "The server. No server in your sentence is one that Tunnels can be sure of."
+        static let chooseThrough = "The jump host. None in your sentence is one that Tunnels can be sure of."
+        static func chooseJump(user: Bool, key: Bool) -> String {
+            "The jump host’s " + [user ? "user name" : nil, key ? "key" : nil].compactMap { $0 }.joined(separator: " and ") + ", further down in the form."
+        }
+        static let chooseUser = "The user name for the server."
+        static let choosePort = "The service’s port on the server."
+        static let choosePortHere = "The port on \(on) that the server should reach."
+        static func closest(_ n: String) -> String { "“\(n)” is the closest name in your ssh config. Check that you meant it." }
+        static func checkName(_ n: String) -> String { "“\(n)” isn’t in your ssh config or your tunnels. Check that it is the whole address." }
+        static func checkPort(_ port: Int) -> String { "Port \(port) was not in your sentence. Check it." }
+        static func plain(_ f: Forward, service: String?, server: String, through: String?) -> String {
+            let mine = on.prefix(1).uppercased() + on.dropFirst(), via = through.map { ", through \($0)" } ?? ""
+            switch f.kind {
+            case .local:
+                let place = isLoopback(f.targetHost) ? server : "\(f.targetHost) behind \(server)"
+                return "\(mine)’s port \(f.listenPort) reaches \(service ?? "port \(f.targetPort)") on \(place)\(via)."
+            case .remote: return "Port \(f.listenPort) on \(server) reaches port \(f.targetPort) on \(on)\(via)."
+            case .dynamic: return "Apps that use the proxy on \(on)’s port \(f.listenPort) browse from \(server)\(via)."
+            }
+        }
 
         // When there is no answer
         public static let limitTitle = "Usage limit reached"

@@ -169,6 +169,10 @@ On the right is **Start from a template**:
 | Private browsing proxy | A SOCKS proxy on this Mac's port 1080 |
 | Show my local dev server | A reverse forward from the server's port 8080 to port 3000 on this Mac |
 
+**Rather say it in a sentence?** Once an AI is connected in **Settings › AI**,
+**Describe it** is at the top of a new tunnel: write what you want, and the AI
+fills in the form for you to check. See [Describe a tunnel](ai.md#describe-a-tunnel).
+
 **Already have an ssh command?** Click **Paste ssh command…** at the top of
 the editor and paste it, for example:
 

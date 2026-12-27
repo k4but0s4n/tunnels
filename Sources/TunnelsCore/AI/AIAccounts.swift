@@ -180,6 +180,8 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var showFirst = true
     public var replaceNames = true
     public var explain = true
+    /// "Describe it" in New tunnel.
+    public var describe = true
     /// The notice about using the ChatGPT plan was shown.
     public var sawPlanNotice = false
 
@@ -192,10 +194,12 @@ public struct AISettings: Codable, Equatable, Sendable {
         showFirst = get(.showFirst, d.showFirst)
         replaceNames = get(.replaceNames, d.replaceNames)
         explain = get(.explain, d.explain)
+        describe = get(.describe, d.describe)
         sawPlanNotice = get(.sawPlanNotice, d.sawPlanNotice)
     }
 
     public var canExplain: Bool { explain && !accounts.isEmpty }
+    public var canDescribe: Bool { describe && !accounts.isEmpty }
 
     public static var defaultFile: URL { AppPaths.directory.appendingPathComponent("ai.json") }
 

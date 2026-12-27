@@ -273,6 +273,10 @@ final class AITests: XCTestCase {
     func testTheUsualModelComesFirst() {
         let list = ["text-embedding-3", "o9", "gpt-5", "gpt-6", "gpt-image-3"].enumerated().map { (AIEngine.Model(id: $1, name: $1), Double($0)) }
         XCTAssertEqual(AIEngine.likely(list, .openai).map(\.id), ["gpt-6", "gpt-5", "o9"])
+        // The ones that answer questions on a server of your own have that name.
+        let mine = ["qwen2.5-7b-instruct", "nomic-embed-text"].map { (AIEngine.Model(id: $0, name: $0), 0.0) }
+        XCTAssertEqual(AIEngine.likely(mine, .compatible).map(\.id), ["qwen2.5-7b-instruct"])
+        XCTAssertEqual(AIEngine.likely([(AIEngine.Model(id: "gpt-3.5-turbo-instruct", name: ""), 0)], .openai), [])
     }
 
     // MARK: ChatGPT

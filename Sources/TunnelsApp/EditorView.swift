@@ -178,6 +178,46 @@ final class EditorState: ObservableObject {
     /// Local ports taken by another program: who holds it, and a free one.
     @Published var portIssues: [UUID: (owner: String?, suggestion: Int?)] = [:]
 
+    /// What AI made of a sentence, until something else fills in the form.
+    @Published var described: AIDraft?
+
+    /// AI filled in this field, and nobody changed it since.
+    func isFilled(_ f: AIDraft.Field) -> Bool {
+        guard let d = described, d.filled.contains(f) else { return false }
+        switch f {
+        case .name: return name == d.tunnel.name
+        case .server: return host == d.tunnel.host
+        case .through: return useJump && jumpHost == d.tunnel.jump?.host
+        case .user: return user == d.tunnel.user
+        case .key: return useAgent ? agentPublicKey == d.tunnel.agent?.publicKey : keyPath == d.tunnel.keyPath
+        }
+    }
+
+    /// Fills the form from a sentence. The group stays, and so do a name and
+    /// a key that the person chose.
+    func fill(fromDescription d: AIDraft) {
+        let mine = name.isEmpty || isFilled(.name) ? nil : name
+        let key = (useAgent, keyPath, agentSocket, agentPublicKey)
+        let keep = !d.filled.contains(.key) && !isFilled(.key)
+        var t = d.tunnel
+        t.id = id
+        t.group = Tunnel.cleanGroup(group)
+        load(t)
+        isNew = true
+        useJump = t.jump != nil
+        if t.jump == nil { (jumpHost, jumpPort, jumpUser, jumpKey) = ("", "22", "", "") }
+        // A port that is missing is an empty field, not a 0.
+        for i in forwards.indices {
+            if forwards[i].listenPort == "0" { forwards[i].listenPort = "" }
+            if forwards[i].targetPort == "0" { forwards[i].targetPort = "" }
+        }
+        if let mine { name = mine }
+        if keep { (useAgent, keyPath, agentSocket, agentPublicKey) = key }
+        notes = []
+        problems = []
+        described = d
+    }
+
     var id = UUID()
     var paused = false
     var isNew = true
@@ -241,6 +281,7 @@ final class EditorState: ObservableObject {
         if t.forwards.isEmpty { forwards = keepForwards.isEmpty ? [ForwardDraft()] : keepForwards }
         if t.jump == nil { useJump = false }
         self.notes = notes
+        described = nil
     }
 
     /// Everything but the key, which the person chooses.
@@ -323,6 +364,7 @@ final class EditorState: ObservableObject {
         if forwards.isEmpty { forwards = [ForwardDraft()] }
         useJump = t.jump != nil
         self.notes = notes
+        described = nil
     }
 
     /// Every field a person types in, to clear an error once they change something.
@@ -342,6 +384,7 @@ struct EditorView: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
     @StateObject private var s = EditorState()
+    @ObservedObject private var ai = AIModel.shared
     @State private var loaded = false
     @State private var testing: Tunnel?
     @State private var pasting = false
@@ -413,6 +456,7 @@ struct EditorView: View {
                 .softButton()
                 .help("Fill this form from an ssh command you already use")
             }
+            if s.isNew, target.id == nil, ai.settings.canDescribe { DescribeBox(s: s) }
             Picker("Kind", selection: Binding(get: { s.mainKind }, set: { s.mainKind = $0 })) {
                 Text("Forward").tag(ForwardKind.local)
                 Text("Reverse").tag(ForwardKind.remote)
@@ -454,8 +498,11 @@ struct EditorView: View {
                 }
             }
             Field("Name") {
-                TextField("", text: $s.name, prompt: Text("Cloud web"))
-                    .textFieldStyle(.roundedBorder)
+                HStack(spacing: 12) {
+                    TextField("", text: $s.name, prompt: Text("Cloud web"))
+                        .textFieldStyle(.roundedBorder)
+                    mark(.name)
+                }
             }
             Field("Group") {
                 HStack(spacing: 6) {
@@ -486,6 +533,7 @@ struct EditorView: View {
                     TextField("", text: $s.port)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 60)
+                    mark(.server).padding(.leading, 6)
                 }
             } check: {
                 switch s.hostCheck {
@@ -495,20 +543,38 @@ struct EditorView: View {
                 case .notFound(let h): CheckLine(ok: false, text: "\(h) can't be found. Check the name and your network.")
                 }
             }
+            // The rest of the jump host is further down.
+            if s.described?.filled.contains(.through) == true, s.useJump {
+                Field("Through") {
+                    HStack(spacing: 12) {
+                        TextField("", text: $s.jumpHost, prompt: Text("bastion.example.net"))
+                            .textFieldStyle(.roundedBorder)
+                        mark(.through)
+                    }
+                }
+            }
             Field("User") {
-                TextField("", text: $s.user, prompt: Text("the name before @ in name@server"))
-                    .textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: 300, alignment: .leading)
+                HStack(spacing: 12) {
+                    TextField("", text: $s.user, prompt: Text("the name before @ in name@server"))
+                        .textFieldStyle(.roundedBorder)
+                        .frame(maxWidth: 300, alignment: .leading)
+                    if s.described != nil { Spacer(minLength: 0) }
+                    mark(.user)
+                }
             }
             Field("Key") {
-                Picker("", selection: $s.useAgent.animation()) {
-                    Text("A key file").tag(false)
-                    Text("From an ssh agent").tag(true)
+                HStack(spacing: 12) {
+                    Picker("", selection: $s.useAgent.animation()) {
+                        Text("A key file").tag(false)
+                        Text("From an ssh agent").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(maxWidth: 300, alignment: .leading)
+                    .help("An ssh agent holds keys for you: 1Password, Secretive (Secure Enclave), yubikey-agent…")
+                    if s.described != nil { Spacer(minLength: 0) }
+                    mark(.key)
                 }
-                .pickerStyle(.segmented)
-                .labelsHidden()
-                .frame(maxWidth: 300, alignment: .leading)
-                .help("An ssh agent holds keys for you: 1Password, Secretive (Secure Enclave), yubikey-agent…")
             }
             if s.useAgent {
                 agentFields
@@ -521,6 +587,22 @@ struct EditorView: View {
             }
         }
         .task(id: s.useAgent ? s.agentSocket : "") { await loadAgentKeys() }
+    }
+
+    /// Who fills in a field, once a sentence was read.
+    @ViewBuilder
+    private func mark(_ f: AIDraft.Field) -> some View {
+        if s.described != nil {
+            HStack(spacing: 4) {
+                if s.isFilled(f) {
+                    Icon(.spark, 12)
+                    Text(Wording.AI.filledIn)
+                } else if f == .key { Text(Wording.AI.yourChoice) }
+            }
+            .font(.system(size: 11.5, weight: .semibold))
+            .foregroundStyle(s.isFilled(f) ? Tint.blueText : Tint.amber)
+            .frame(width: 74, alignment: .leading)
+        }
     }
 
     @ViewBuilder
@@ -834,25 +916,7 @@ struct EditorView: View {
 
     private var sidebar: some View {
         VStack(alignment: .leading, spacing: 14) {
-            SectionTitle("Start from a template")
-            ForEach(TunnelTemplate.allCases, id: \.self) { tpl in
-                Button { s.apply(tpl) } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: tpl.symbol)
-                            .frame(width: 22)
-                            .foregroundStyle(Tint.blue)
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text(tpl.title).font(.callout.weight(.medium))
-                            Text(tpl.subtitle).font(.caption).foregroundStyle(.secondary)
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(8)
-                    .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-                .card(cornerRadius: 10)
-            }
+            if let d = s.described { Understood(draft: d) } else { templates }
 
             Spacer(minLength: 8)
 
@@ -872,6 +936,29 @@ struct EditorView: View {
         }
         .padding(18)
         .frame(maxHeight: .infinity, alignment: .top)
+    }
+
+    @ViewBuilder
+    private var templates: some View {
+        SectionTitle("Start from a template")
+        ForEach(TunnelTemplate.allCases, id: \.self) { tpl in
+            Button { s.apply(tpl) } label: {
+                HStack(spacing: 10) {
+                    Image(systemName: tpl.symbol)
+                        .frame(width: 22)
+                        .foregroundStyle(Tint.blue)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(tpl.title).font(.callout.weight(.medium))
+                        Text(tpl.subtitle).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(8)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .card(cornerRadius: 10)
+        }
     }
 
     private var bottomBar: some View {

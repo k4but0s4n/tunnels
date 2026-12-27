@@ -228,17 +228,19 @@ struct SwitchRow: ToggleStyle {
 /// A menu that looks like the mockup's pickers: a capsule with a chevron.
 struct PickMenu<Content: View>: View {
     let title: String
+    /// Cuts a long title in the middle when there is no room for it.
+    let shrinks: Bool
     @ViewBuilder let content: Content
-    init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
+    init(_ title: String, shrinks: Bool = false, @ViewBuilder content: () -> Content) { self.title = title; self.shrinks = shrinks; self.content = content() }
 
     var body: some View {
         Menu { content } label: {
-            HStack(spacing: 7) { Text(title); Icon(.down, 15) }
+            HStack(spacing: 7) { Text(title).lineLimit(1).truncationMode(.middle); Icon(.down, 15) }
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
         .buttonStyle(.pill())
-        .fixedSize()
+        .fixedSize(horizontal: !shrinks, vertical: true)
     }
 }
 
