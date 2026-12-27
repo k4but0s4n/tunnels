@@ -51,7 +51,7 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         guard let a = raw.firstIndex(of: "{"), let b = raw.lastIndex(of: "}"), a < b,
               let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { throw AIProblem.unclear }
         func words(_ v: Any?, _ limit: Int) -> String {
-            let one = (v as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
+            let one = AIAnswer.plain(v as? String ?? "").split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces)
             return SafeText.line(report.mask.restore(one), limit: limit)
         }
         let cause = words(o["cause"], 900)
@@ -83,6 +83,12 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         // An identity can be an attack: what to do then is never an AI's words.
         if report.facts.isIdentity, !followUp { out.steps = Wording.AI.identitySteps(report.facts.tunnel, can: can) }
         return out
+    }
+
+    /// Without the marks some put around code and bold words, which would be
+    /// shown as they are. Commands are never read through this.
+    static func plain(_ s: String) -> String {
+        s.replacingOccurrences(of: "`", with: "").replacingOccurrences(of: "**", with: "")
     }
 
     /// The buttons that do something for this tunnel, in its state.

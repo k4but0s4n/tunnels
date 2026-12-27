@@ -82,10 +82,11 @@ final class AIShareTests: XCTestCase {
     }
 
     func testOnlyTheTwoButtons() throws {
-        let raw = FakeWeb.json(["title": "This order has no address", "cause": "Line 41 reads the city.", "evidence": "Cannot read properties of undefined (reading 'city')",
+        let raw = FakeWeb.json(["title": "This order has no address", "cause": "Line 41 reads `city` from **customer.address**.", "evidence": "Cannot read properties of undefined (reading 'city')",
                                 "steps": ["none", "replay", "resend", "command", "reconnect"].map { ["text": "Do it.", "button": $0, "command": "rm -rf /"] }])
         let r = AIReport(exchange("{}"), share: share), a = try AIAnswer.read(raw, report: r)
         XCTAssertEqual(a.steps.map(\.action), [nil, .replay, .resend, nil, nil])
+        XCTAssertEqual(a.cause, "Line 41 reads city from customer.address.")
         XCTAssertTrue(a.steps.allSatisfy { $0.command == nil })
         XCTAssertTrue(a.evidence?.contains("reading 'city'") == true)
         XCTAssertTrue(AIExplain(r).question().instructions.contains("replay"))

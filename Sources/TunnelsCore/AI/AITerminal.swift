@@ -85,7 +85,7 @@ public enum AITerminal {
               let o = try? JSONSerialization.jsonObject(with: Data(raw[a...b].utf8)) as? [String: Any] else { throw AIProblem.unclear }
         func real(_ v: Any?) -> String { mask?.restore(v as? String ?? "") ?? (v as? String ?? "") }
         func words(_ v: Any?, _ limit: Int) -> String {
-            SafeText.line(real(v).split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces), limit: limit)
+            SafeText.line(AIAnswer.plain(real(v)).split(whereSeparator: \.isNewline).joined(separator: " ").trimmingCharacters(in: .whitespaces), limit: limit)
         }
         var out = AIShellAnswer(title: words(o["title"], 90), text: words(o["text"], 900), commands: [])
         var list: [(AICommand, String)] = []
