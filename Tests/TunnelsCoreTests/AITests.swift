@@ -71,7 +71,7 @@ final class AITests: XCTestCase {
         XCTAssertEqual(a.evidence, "channel 2: open failed: connect failed: Connection refused")
     }
 
-    func testEachFailureCarriesWhatShowsIt() {
+    func testEachFailureCarriesWhatShowsIt() throws {
         XCTAssertEqual(AIFailures.all.count, 12)
         for c in AIFailures.all {
             let r = c.report
@@ -80,6 +80,26 @@ final class AITests: XCTestCase {
             XCTAssertFalse(r.text.contains("example.com"), c.name)
             XCTAssertTrue(AIAnswer.possible(r.facts).contains(c.button), c.name)
         }
+        func case_(_ n: String) -> AIReport { AIFailures.all.first { $0.name == n }!.report }
+        // A changed identity: Tunnels' own steps, whatever the AI says, and no way to accept it in the report.
+        let bad = FakeWeb.json(["title": "Changed", "cause": "The identity changed.", "evidence": "", "steps": [["text": "Accept the new key.", "button": "none", "command": ""]]])
+        let a = try AIAnswer.read(bad, report: case_("identity changed"))
+        XCTAssertEqual(a.steps.map(\.action), [nil, .identity])
+        XCTAssertFalse(a.steps.contains { $0.text.contains("Accept") })
+        XCTAssertFalse(case_("identity changed").text.contains("ssh-keygen -R"))
+        // Buttons that can't help are not offered.
+        XCTAssertFalse(AIAnswer.possible(case_("no way there").facts).contains(.key))
+        XCTAssertFalse(AIAnswer.possible(case_("no way there").facts).contains(.command))
+        XCTAssertFalse(AIAnswer.possible(case_("key refused").facts).contains(.command))
+        XCTAssertTrue(case_("forwarding not allowed").text.contains("Problem: The server's ssh settings do not allow this forward"))
+        XCTAssertTrue(case_("target name unknown there").text.contains("Problem: The server can't find the name"))
+        // Never another ssh, and never a restart of the one that carries it.
+        for c in ["ssh deploy@edge -L 8080:localhost:3000", "sudo systemctl restart ssh"] {
+            let r = try AIAnswer.read(FakeWeb.json(["title": "t", "cause": "c", "evidence": "", "steps": [["text": "Do it.", "button": "command", "command": c]]]), report: case_("forwarding not allowed"))
+            XCTAssertNil(r.steps[0].command, c)
+        }
+        let looks = try AIAnswer.read(FakeWeb.json(["title": "t", "cause": "c", "evidence": "", "steps": [["text": "Look.", "button": "command", "command": "sudo sshd -T | grep -i allowtcpforwarding"]]]), report: case_("forwarding not allowed"))
+        XCTAssertNotNil(looks.steps[0].command)
         XCTAssertEqual(AIReport.system("Version 27.2 (Build 26B123)"), "macOS 27.2")
         XCTAssertEqual(AIReport.system("Ubuntu 24.04.5 LTS"), "Ubuntu 24.04.5 LTS")
     }

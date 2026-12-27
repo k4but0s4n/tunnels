@@ -333,7 +333,7 @@ enum AppleModel {
                     let s = LanguageModelSession(instructions: q.instructions)
                     // What was said before is one text: its window is small.
                     let text = q.messages.map { ($0.fromPerson ? "" : "Your earlier answer:\n") + $0.text }.joined(separator: "\n\n---\n\n")
-                    let r = try await s.respond(to: text, generating: Explained.self, options: GenerationOptions(temperature: 0))
+                    let r = try await s.respond(to: text, generating: Explained.self, options: GenerationOptions(temperature: 0, maximumResponseTokens: 600))
                     out.set(.success(r.content.json))
                 } catch let e as LanguageModelSession.GenerationError {
                     switch e {
@@ -369,18 +369,18 @@ enum AppleModel {
 private struct Explained {
     @Generable
     struct Step {
-        @Guide(description: "one short sentence: what to try")
+        @Guide(description: "one short sentence that tells the person what to check or change, not the name of a button")
         var text: String
-        @Guide(description: "one of the buttons you were given, or none")
+        @Guide(description: "the button in your list that does what the sentence says, or none")
         var button: String
         @Guide(description: "only with the button command: one short command that looks at something on the server; else empty")
         var command: String
     }
-    @Guide(description: "the one log line that shows the cause, copied exactly without its time, or empty")
+    @Guide(description: "the one log line that reports the error, copied exactly without its time, or empty")
     var evidence: String
-    @Guide(description: "one to three short sentences: the most likely cause")
+    @Guide(description: "one or two short sentences: what that line says is wrong, in plain words, and nothing that the report does not show")
     var cause: String
-    @Guide(description: "at most 8 words that say what is wrong")
+    @Guide(description: "at most 8 words that say what failed")
     var title: String
     @Guide(description: "what to try, the most useful first", .count(1...3))
     var steps: [Step]

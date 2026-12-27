@@ -60,8 +60,13 @@ public struct AIAnswer: Codable, Equatable, Sendable {
         if out.title.isEmpty { out.title = followUp ? "" : Wording.AI.need(report.facts) }
         if !followUp, let e = evidence(o["evidence"] as? String ?? "", report, time) { (out.evidence, out.evidenceNote, out.evidenceCount) = e }
         let can = possible(report.facts)
-        // Nothing listens there, so ssh works: looking at it leads nowhere.
-        func helps(_ c: AICommand) -> Bool { !report.facts.isPortClosed || c.text.range(of: #"\bsshd?\b"#, options: .regularExpression) == nil }
+        // The prompt is on the server already, so ssh is never the way there.
+        // Restarting it can lock the person out, and when nothing listens on
+        // the port it works: looking at it leads nowhere.
+        func helps(_ c: AICommand) -> Bool {
+            if c.text.range(of: #"^(sudo\s+)?(ssh|autossh)\s"#, options: .regularExpression) != nil { return false }
+            return (c.risk == .looks && !report.facts.isPortClosed) || c.text.range(of: #"\bsshd?\b"#, options: .regularExpression) == nil
+        }
         for s in (o["steps"] as? [[String: Any]] ?? []).prefix(5) {
             let text = words(s["text"], 300)
             guard !text.isEmpty else { continue }
@@ -75,19 +80,31 @@ public struct AIAnswer: Codable, Equatable, Sendable {
             }
             out.steps.append(step)
         }
+        // An identity can be an attack: what to do then is never an AI's words.
+        if report.facts.isIdentity, !followUp { out.steps = Wording.AI.identitySteps(report.facts.tunnel, can: can) }
         return out
     }
 
     /// The buttons that do something for this tunnel, in its state.
     public static func possible(_ f: AIReport.Facts) -> Set<Action> {
         var all: Set<Action> = [.log, .edit]
-        let failed = { if case .failed = f.state { return true }; return false }()
-        let unknown = f.state == .failed(message: Wording.hostKeyUnknown(f.tunnel)) || f.state == .failed(message: Wording.hostKeyChanged(f.tunnel))
-        if unknown { return f.tunnel.jump == nil ? all.union([.identity]) : all }
-        if failed || !f.state.isUp { all.formUnion([.reconnect, .test, .key]) }
+        if f.isIdentity { return f.tunnel.jump == nil ? all.union([.identity]) : all }
+        var loggedIn = f.state.isUp
+        if !f.state.isUp {
+            all.formUnion([.reconnect, .test])
+            switch f.reason {
+            // The key was never tried.
+            case .unreachable, .closedBeforeLogin, .localPortInUse: break
+            // The login worked.
+            case .remotePortBusy, .dropped: loggedIn = true
+            default: all.insert(.key)
+            }
+            if f.state == .failed(message: Wording.refusedStop) { all.insert(.key) }
+        }
         if f.tunnel.shareRelay == nil {
             if f.state.isUp { all.insert(.ports) }
-            all.insert(.command)
+            // A command needs a login that works.
+            if loggedIn { all.insert(.command) }
         }
         return all
     }

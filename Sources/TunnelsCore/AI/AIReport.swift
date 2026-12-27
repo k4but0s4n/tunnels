@@ -33,6 +33,17 @@ public struct AIReport: Sendable {
 
         /// The tunnel is up and only what is behind it fails.
         public var isServiceDown: Bool { state.isUp && service != nil }
+        /// Why ssh ended, as Tunnels itself reads it. Nil while it is up, or without a log.
+        var reason: ExitReason? {
+            guard !state.isUp, !log.isEmpty else { return nil }
+            let last = log.suffix(8).map { AIReport.split($0).text }
+            return FailureClassifier.classify(lines: last, authenticated: last.contains(where: FailureClassifier.isAuthenticatedLine), exitCode: 255)
+        }
+        /// The identity is new or changed: Tunnels says what to do, not an AI.
+        var isIdentity: Bool {
+            guard case .failed(let m) = state else { return false }
+            return m == Wording.hostKeyUnknown(tunnel) || m == Wording.hostKeyChanged(tunnel)
+        }
         /// The server says that nothing listens there: ssh itself is fine.
         var isPortClosed: Bool { state.isUp && log.contains { $0.contains("open failed: connect failed: Connection refused") } }
 
@@ -63,7 +74,7 @@ public struct AIReport: Sendable {
         var state = Wording.AI.state(f.state, now: now)
         if f.isServiceDown { state += ", service check failing" }
         out.append("State: " + state)
-        if let p = f.lastProblem, !f.state.isUp { out.append("Problem: " + p) } else if case .failed(let m) = f.state { out.append("Problem: " + m) }
+        if let p = Wording.AI.problem(of: f) { out.append("Problem: " + p) }
         out.append("Server: \(t.user.isEmpty ? "" : t.user + "@")\(t.host), port \(t.port)")
         out.append(t.agent.map { "Key: in \($0.agentName)" } ?? "Key: a file" + (TunnelValidator.keyProblem(t.keyPath) == nil ? "" : ", missing or unreadable"))
         for j in t.jumpChain { out.append("Through: \(j.user.isEmpty ? "" : j.user + "@")\(j.host), port \(j.port)") }

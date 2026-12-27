@@ -1011,6 +1011,32 @@ extension Wording {
         public static let agentsIntro = "Your own agent can see your tunnels and ask for what it needs. This works with every plan, because the agent stays in its own app."
         public static let guideAddress = "https://github.com/k4but0s4n/tunnels/blob/main/docs/troubleshooting.md"
 
+        /// What Tunnels itself knows about it, for the report. A changed
+        /// identity is said without how to accept it: an AI repeats that.
+        static func problem(of f: AIReport.Facts) -> String? {
+            if f.isIdentity {
+                return f.state == .failed(message: hostKeyUnknown(f.tunnel)) ? "This computer has not seen this server's identity (host key) before, so nothing was sent."
+                    : "The server shows another identity (host key) than the one this computer knows, so nothing was sent. It was reinstalled, or someone is in between."
+            }
+            if f.state.isUp {
+                guard f.isServiceDown, let last = f.log.last(where: { $0.contains("open failed") }) else { return nil }
+                let to = f.tunnel.forwards.first { $0.listenPort == f.tunnel.healthCheck?.port } ?? f.tunnel.forwards.first
+                let place = to.map { "\($0.targetHost):\($0.targetPort)" } ?? "the service"
+                if last.contains("administratively prohibited") { return "The server's ssh settings do not allow this forward to \(place). The tunnel itself works." }
+                if last.contains("Name or service not known") || last.contains("name resolution") { return "The server can't find the name in the forward's address \(place). The tunnel itself works." }
+                if last.contains("timed out") || last.contains("No route to host") { return "The server can't reach \(place) from where it is. The tunnel itself works." }
+                return nil
+            }
+            if let p = f.lastProblem { return p }
+            if case .failed(let m) = f.state { return m }
+            return nil
+        }
+        /// The first steps for an identity, which are Tunnels' own words.
+        static func identitySteps(_ t: Tunnel, can: Set<AIAnswer.Action>) -> [AIAnswer.Step] {
+            [.init(id: 1, text: "Ask whoever runs \(t.host) for the server’s fingerprint, or whether it was reinstalled."),
+             .init(id: 2, text: "Compare it with the one Tunnels shows. Trust it only if they are the same.", action: can.contains(.identity) ? .identity : nil)]
+        }
+
         public static func title(_ p: AIProblem) -> String {
             switch p {
             case .limitReached: return limitTitle
