@@ -127,7 +127,7 @@ keeps both right. A Linux release becomes the latest and takes the Mac's
 a file or a signature, and `scripts/test-finish-release.sh` tries every case.
 
 After a Mac release, update [Homebrew](#homebrew). After a Linux one, update
-[the AUR package](#the-aur-package).
+[the AUR package](#the-aur-packages).
 
 ## Automatic updates (Sparkle)
 
