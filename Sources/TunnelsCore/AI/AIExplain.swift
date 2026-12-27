@@ -70,11 +70,12 @@ public struct AIExplain: Sendable {
             var m = report.mask
             next.append(AIMessage(fromPerson: true, text: m.hide(SafeText.line(f, limit: 1000)) + "\n\n" + "Answer this in \"cause\", in the same JSON shape. \"title\" and \"evidence\" can be \"\"."))
         }
-        let q = AIQuestion(instructions: Self.instructions(report.facts), messages: next)
+        var q = AIQuestion(instructions: Self.instructions(report.facts), messages: next)
         var answer: AIAnswer
         do {
             answer = try AIAnswer.read(engine.ask(q, account, cancel: cancel), report: report, followUp: followUp != nil)
         } catch AIProblem.unclear where account.isLocal {
+            q.again = true
             answer = try AIAnswer.read(engine.ask(q, account, cancel: cancel), report: report, followUp: followUp != nil)
         }
         said = next + [AIMessage(fromPerson: false, text: answer.asSaid(report.mask))]

@@ -333,7 +333,7 @@ enum AppleModel {
                     let s = LanguageModelSession(instructions: q.instructions)
                     // What was said before is one text: its window is small.
                     let text = q.messages.map { ($0.fromPerson ? "" : "Your earlier answer:\n") + $0.text }.joined(separator: "\n\n---\n\n")
-                    let r = try await s.respond(to: text, generating: Explained.self, options: GenerationOptions(temperature: 0, maximumResponseTokens: 600))
+                    let r = try await s.respond(to: text, generating: Explained.self, options: GenerationOptions(temperature: q.again ? 0.5 : 0, maximumResponseTokens: 600))
                     out.set(.success(r.content.json))
                 } catch let e as LanguageModelSession.GenerationError {
                     switch e {

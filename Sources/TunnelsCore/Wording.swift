@@ -1027,9 +1027,17 @@ extension Wording {
                 if last.contains("timed out") || last.contains("No route to host") { return "The server can't reach \(place) from where it is. The tunnel itself works." }
                 return nil
             }
-            if let p = f.lastProblem { return p }
-            if case .failed(let m) = f.state { return m }
-            return nil
+            var said = f.lastProblem
+            if said == nil, case .failed(let m) = f.state { said = m }
+            // What the person reads has a command in it, which an AI mixes up.
+            if let key = lockedKey(of: f.tunnel, said: said ?? "") {
+                return "The key \((key as NSString).lastPathComponent) has a passphrase, and it is not unlocked on this computer. The person has to unlock it once in \(terminal), or choose another key."
+            }
+            if case .unreachable = f.reason, let last = f.log.last(where: { $0.contains("connect to host") }), last.contains("Connection refused"),
+               let port = FailureClassifier.firstNumber(after: " port ", in: last) {
+                return "The server was reached, but nothing accepts SSH connections on port \(port). That port may be wrong, or the SSH server is not running."
+            }
+            return said
         }
         /// The first steps for an identity, which are Tunnels' own words.
         static func identitySteps(_ t: Tunnel, can: Set<AIAnswer.Action>) -> [AIAnswer.Step] {

@@ -11,6 +11,9 @@ public struct AIQuestion: Sendable {
     /// What Tunnels asks of every AI: the rules and the shape of the answer.
     public var instructions: String
     public var messages: [AIMessage]
+    /// The first answer could not be read: a model on this computer that is
+    /// asked the same in the same way gives the same answer.
+    public var again = false
     public init(instructions: String, messages: [AIMessage]) { self.instructions = instructions; self.messages = messages }
 }
 

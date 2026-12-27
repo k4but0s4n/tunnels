@@ -32,7 +32,7 @@ enum AIWire {
                     "output_config": ["format": ["type": "json_schema", "schema": AIAnswer.schema]]]
         case .ollama:
             return ["model": model, "messages": [["role": "system", "content": q.instructions]] + said, "stream": true,
-                    "format": AIAnswer.schema, "options": ["num_ctx": 8192, "temperature": 0.2]]
+                    "format": AIAnswer.schema, "options": ["num_ctx": 8192, "temperature": q.again ? 0.6 : 0.2]]
         }
     }
 }

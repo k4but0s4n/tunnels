@@ -110,6 +110,8 @@ struct SuggestionCard: View {
     let suggestion: AgentGate.Suggestion
     let review: () -> Void
     let deny: () -> Void
+    /// How tall the window's own title bar is: the card goes over it.
+    @State private var bar: CGFloat = 0
 
     var body: some View {
         let s = suggestion
@@ -136,23 +138,36 @@ struct SuggestionCard: View {
             }
             Text("With no answer in 2 min, nothing is added.").font(.system(size: 12)).foregroundStyle(Tint.dim).frame(maxWidth: .infinity)
         }
-        .background(OwnTitle())
+        .background(OwnTitle(bar: $bar))
+        // SwiftUI draws the bar again after the window is set up.
+        .toolbarBackground(.hidden, for: .windowToolbar)
+        .padding(.top, -bar)
     }
 }
 
 /// The card has a title and a close button of its own, so the window shows none.
 private struct OwnTitle: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSView { Look() }
+    @Binding var bar: CGFloat
+
+    func makeNSView(context: Context) -> NSView {
+        let v = Look()
+        v.found = { bar = $0 }
+        return v
+    }
     func updateNSView(_ v: NSView, context: Context) {}
 
     final class Look: NSView {
         private weak var changed: NSWindow?
+        var found: (CGFloat) -> Void = { _ in }
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             // Only the agents' window: in Settings the card is a sheet.
             guard let window, window.sheetParent == nil, window.identifier?.rawValue.contains("agent-approval") == true else { return changed.map { set($0, false) } ?? () }
             changed = window
             set(window, true)
+            let bar = window.frame.height - window.contentLayoutRect.height
+            // Not while SwiftUI is still laying the view out.
+            DispatchQueue.main.async { [weak self] in self?.found(bar) }
         }
         /// The window is used again for other questions, which have no title.
         private func set(_ w: NSWindow, _ own: Bool) {

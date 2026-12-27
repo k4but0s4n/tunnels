@@ -61,7 +61,7 @@ struct AIFailures {
                   shows: "Could not resolve hostname", button: .edit, right: ["name", "dns", "resolve", "address"]),
             .init(name: "no way there", facts: retrying(db, "The server doesn't answer.", ["09:12:16 ssh: connect to host db-staging.example.com port 22: Operation timed out"]),
                   shows: "Operation timed out", button: .test, right: ["reach", "timed out", "time out", "does not answer", "not respond", "firewall", "network"], wrong: ["the key"]),
-            .init(name: "wrong ssh port", facts: retrying(tunnel("Staging DB", "db-staging.example.com", [.local(5432, 5432)], port: 2222), "The server refused the connection.", ["09:12:01 ssh: connect to host db-staging.example.com port 2222: Connection refused"]),
+            .init(name: "wrong ssh port", facts: retrying(tunnel("Staging DB", "db-staging.example.com", [.local(5432, 5432)], port: 2222), "The server is not accepting SSH connections on this port. Check the port, or whether the server is up.", ["09:12:01 ssh: connect to host db-staging.example.com port 2222: Connection refused"]),
                   shows: "port 2222: Connection refused", button: .edit, right: ["2222", "ssh server", "ssh service", "port"]),
             .init(name: "port in use here", facts: stopped(db, "Local port 5432 is already used by another program. Close that program or pick another port.", ["09:12:01 bind [127.0.0.1]:5432: Address already in use", "09:12:01 channel_setup_fwd_listener_tcpip: cannot listen to port: 5432", "09:12:01 Could not request local forwarding."]),
                   shows: "Address already in use", button: .edit, right: ["in use", "already used", "another program", "another app", "already using"]),

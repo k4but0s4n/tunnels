@@ -93,6 +93,8 @@ final class AITests: XCTestCase {
         XCTAssertFalse(AIAnswer.possible(case_("key refused").facts).contains(.command))
         XCTAssertTrue(case_("forwarding not allowed").text.contains("Problem: The server's ssh settings do not allow this forward"))
         XCTAssertTrue(case_("target name unknown there").text.contains("Problem: The server can't find the name"))
+        XCTAssertTrue(case_("wrong ssh port").text.contains("nothing accepts SSH connections on port 2222"))
+        XCTAssertTrue(case_("key locked").text.contains("is not unlocked on this computer"))
         // Never another ssh, and never a restart of the one that carries it.
         for c in ["ssh deploy@edge -L 8080:localhost:3000", "sudo systemctl restart ssh"] {
             let r = try AIAnswer.read(FakeWeb.json(["title": "t", "cause": "c", "evidence": "", "steps": [["text": "Do it.", "button": "command", "command": c]]]), report: case_("forwarding not allowed"))
