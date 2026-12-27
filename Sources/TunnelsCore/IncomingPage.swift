@@ -114,6 +114,16 @@ public struct LocalNetwork: Hashable, Sendable {
         return [24, 16, 8, 0].map { String(n >> UInt32($0) & 255) }.joined(separator: ".") + "/\(bits)"
     }
 
+    /// Whether an address is on one of these networks. Nil when that can't be
+    /// told: a name, IPv6, or a public address.
+    public static func has(_ host: String, _ all: [LocalNetwork]) -> Bool? {
+        let parts = host.split(separator: ".", omittingEmptySubsequences: false).compactMap { UInt8($0) }
+        guard parts.count == 4, host.split(separator: ".").count == 4 else { return nil }
+        if all.contains(where: { LocalNetwork(interface: "", address: host, bits: $0.bits).range == $0.range }) { return true }
+        let own = parts[0] == 10 || parts[0] == 192 && parts[1] == 168 || parts[0] == 172 && (16...31).contains(parts[1]) || parts[0] == 100 && (64...127).contains(parts[1])
+        return own ? false : nil
+    }
+
     /// The IPv4 addresses that others could reach, without this computer's
     /// own and those that only mean "no network".
     public static func list() -> [LocalNetwork] {

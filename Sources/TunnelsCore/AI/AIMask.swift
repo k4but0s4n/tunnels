@@ -61,7 +61,8 @@ public struct AIMask: Sendable {
     }
 
     /// Words that say nothing about anybody.
-    private static let plain: Set<String> = ["localhost", "127.0.0.1", "::1", "root", "ssh", "server", "tunnel", "user", "port", "web", "http", "https"]
+    private static let plain: Set<String> = ["localhost", "127.0.0.1", "::1", "root", "ssh", "server", "tunnel", "user", "port", "web", "http", "https",
+                                             "connect", "pair"]
 
     /// Names that look like a host's, and are ssh's own.
     private static func isTechnical(_ s: String) -> Bool {

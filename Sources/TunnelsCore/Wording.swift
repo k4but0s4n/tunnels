@@ -1043,7 +1043,16 @@ extension Wording {
             case .reconnect: return "Try again"
             case .test: return "Test connection"
             case .command: return putInTerminal
+            case .pair: return "Paste an invitation…"
             }
+        }
+        /// Under the title of an answer about a computer.
+        public static let pairingNote = "The invitation was not sent. AI got the error, and whether both computers are on the same network."
+        public static func pairingWith(_ host: String) -> String { "Pairing with \(SafeText.line(host))" }
+        public static let followUpLink = "Ask a follow-up…"
+        static func computer(_ c: AIReport.Facts.Computer, _ t: Tunnel) -> [String] {
+            ["It listens at: \(t.host), port \(t.port)",
+             "Same network: " + (c.sameNetwork.map { $0 ? "yes, this computer is on the network of that address" : "no, this computer is on another network now" } ?? "not known")]
         }
         static func times(_ n: Int, since: String) -> String { "\(n) times in the log since \(since)" }
         static func once(at: String) -> String { "Once in the log, at \(at)" }
@@ -1118,6 +1127,7 @@ extension Wording {
         /// What Tunnels itself knows about it, for the report. A changed
         /// identity is said without how to accept it: an AI repeats that.
         static func problem(of f: AIReport.Facts) -> String? {
+            if f.computer != nil { return f.lastProblem }
             if f.isIdentity {
                 return f.state == .failed(message: hostKeyUnknown(f.tunnel)) ? "This computer has not seen this server's identity (host key) before, so nothing was sent."
                     : "The server shows another identity (host key) than the one this computer knows, so nothing was sent. It was reinstalled, or someone is in between."
@@ -1145,7 +1155,11 @@ extension Wording {
         }
         /// The first steps for an identity, which are Tunnels' own words.
         static func identitySteps(_ t: Tunnel, can: Set<AIAnswer.Action>) -> [AIAnswer.Step] {
-            [.init(id: 1, text: "Ask whoever runs \(t.host) for the server’s fingerprint, or whether it was reinstalled."),
+            if can.isDisjoint(with: [.edit, .identity]) {
+                return [.init(id: 1, text: "On the other computer, open Connect and check that its address is \(t.host)."),
+                        .init(id: 2, text: "If it is, make a new invitation there and compare the key in it. Don’t go on if someone else runs that computer.")]
+            }
+            return [.init(id: 1, text: "Ask whoever runs \(t.host) for the server’s fingerprint, or whether it was reinstalled."),
              .init(id: 2, text: "Compare it with the one Tunnels shows. Trust it only if they are the same.", action: can.contains(.identity) ? .identity : nil)]
         }
 
@@ -1187,6 +1201,7 @@ extension Wording {
 
         // The report
         static func need(_ f: AIReport.Facts) -> String {
+            if let c = f.computer { return c.pairing ? "What I need: explain why this computer can't be paired with the other one, and what to try." : "What I need: explain why this computer can't connect to the other one, and what to try." }
             if f.isServiceDown { return "What I need: explain why this tunnel's service does not answer, and what to try." }
             if f.state.isFailed { return "What I need: explain why this tunnel stopped, and what to try." }
             return "What I need: explain why this tunnel does not connect, and what to try."
@@ -1238,7 +1253,7 @@ extension Wording {
             case .reconnect: return "tunnels reconnect \(n)"
             case .test: return "tunnels test \(n)"
             case .command: return "on the server: \(s.command ?? "")" + (s.risk == .careful ? "\n     " + careful : "")
-            case nil: return s.text
+            case .pair, nil: return s.text
             }
         }
         /// The answer in a terminal. `dim` and `bold` colour it.
