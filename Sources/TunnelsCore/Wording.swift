@@ -853,3 +853,211 @@ extension EditedQuestion {
     public var keepTitle: String { "Keep the server’s" }
     public var replaceTitle: String { "Replace it" }
 }
+
+// MARK: AI
+
+extension Wording {
+    /// Everything the AI parts say, the same in both windows and the command.
+    public enum AI {
+        #if os(macOS)
+        static let on = "this Mac"
+        static let keptIn = "In your Keychain"
+        #else
+        static let on = "this computer"
+        static let keptIn = "In your keyring"
+        #endif
+
+        // Settings
+        public static let page = "AI"
+        public static let inTunnels = "AI in Tunnels"
+        public static let agents = "Agents that use Tunnels"
+        public static let offerTitle = "Get help from an AI you already use"
+        public static let offer = "It can explain why a tunnel fails. Off until you connect one."
+        public static let connect = "Connect an AI…"
+        public static let neverTitle = "What AI in Tunnels can never do"
+        public static let never = [("See a key, a passphrase or a password", "Tunnels never puts them in a question."),
+                                   ("Act by itself", "It suggests. You press the button, and the login limit still applies."),
+                                   ("Work in the background", "It answers only when you ask. No AI runs until you connect one.")]
+        public static let noService = "Tunnels has no AI service of its own. Your questions go straight from \(on) to the AI you choose."
+
+        // Connecting
+        public static let connectTitle = "Connect an AI"
+        public static let chatgpt = "Plus or Pro. You sign in with OpenAI in your browser."
+        public static let grok = "SuperGrok or X Premium, through xAI’s Grok Build app on \(on)."
+        #if os(macOS)
+        public static let here = "On this Mac"
+        public static let local = "Apple’s built-in model, or Ollama. Nothing leaves this Mac. Simpler answers."
+        #else
+        public static let here = "On this computer"
+        public static let local = "Ollama. Nothing leaves this computer. Simpler answers."
+        #endif
+        public static let key = "Claude, Gemini, OpenAI, xAI, or a compatible server. The provider bills you for use."
+        public static let noExtra = "No extra cost"
+        public static let free = "Free"
+        public static let paid = "Paid per use"
+        public static let otherPlans = "Have a Claude or Google AI plan? It can’t be used inside other apps this way. Use Tunnels from Claude Code or Antigravity instead."
+        public static let setThatUp = "Set that up"
+        public static let continueWithChatGPT = "Continue with ChatGPT"
+        public static let waitingForBrowser = "Finish signing in in your browser."
+        public static let planTitle = "You’re using your ChatGPT plan"
+        public static let plan = "When you ask AI something in Tunnels, it uses your ChatGPT plan. It counts toward the same limits as ChatGPT. You can see or change this in ChatGPT’s settings."
+        public static let canRead = "Your name and email, not your chats"
+        public static let manageUsage = "Manage usage"
+        public static let signedOutHereOnly = "Disconnected here. OpenAI could not be told, so also remove Tunnels in ChatGPT’s settings."
+        public static let grokInstall = "Install Grok Build and sign in to it, then try again. It keeps its own copy of each question, in its folder on \(on)."
+        public static let grokKeeps = "Through Grok Build, with all its tools taken away. It keeps its own copy of each question on \(on)."
+        public static let grokSignIn = "Grok Build is here, but nobody is signed in to it. Run “grok login” in \(terminal), then try again."
+        public static let ollamaInstall = "Ollama isn’t running, or has no model yet. Start it, get a model with “ollama pull”, then try again."
+        public static let keyNote = "The key is kept in your \(on == "this Mac" ? "Keychain" : "keyring"). It goes only to this provider."
+        static let badAddress = "Enter an address such as https://ai.example.com/v1."
+        static let plainAddress = "Use https. Without it, your key could be read on the way."
+
+        /// "Use your ChatGPT plan. Signed in as sam@example.com."
+        public static func account(_ a: AIAccount) -> String {
+            switch a.kind {
+            case .chatgpt: return "Use your ChatGPT plan." + (a.email.map { " Signed in as \($0)." } ?? "")
+            case .grok: return grokKeeps
+            case .apple: return "Built into this Mac. Nothing leaves it."
+            case .ollama: return "On \(on), with \(a.model ?? "its model"). Nothing leaves it."
+            case .key: return "Your API key, with \(a.model ?? "its usual model"). You pay for use."
+            }
+        }
+
+        // The page, connected
+        public static let yourAI = "Your AI"
+        public static let another = ("Another AI", "Add a second one and choose it for each question.")
+        public static let mayInclude = "What a question may include"
+        public static let showFirst = ("Show me what is sent first", "For a problem or a question about your tunnels.")
+        public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
+        public static let helps = "Where it helps"
+        public static let explainProblem = "Explain a problem"
+
+        // Before it is sent
+        public static let explain = "Explain this"
+        public static let seeLog = "See the log"
+        public static func sendTitle(_ a: AIAccount) -> String { a.isLocal ? "Ask \(a.name)?" : "Send this to \(a.name)?" }
+        public static func sendText(_ a: AIAccount, names: Bool) -> String {
+            let what = "This is everything it gets."
+            let where_ = a.isLocal ? " It stays on \(on)." : ""
+            return what + where_ + (names ? " Names and addresses are replaced, and put back in the answer here on \(on == "this Mac" ? "your Mac" : "your computer")." : " Names and addresses are in it as they are.")
+        }
+        public static let sendNever = "No key, passphrase or password. No traffic from the tunnel."
+        public static let editText = "Edit the text…"
+
+        // The answer
+        public static let asking = "Asking…"
+        public static let shows = "What shows this"
+        public static let tryThis = "Try this"
+        public static let canBeWrong = "AI can be wrong. Nothing was changed."
+        public static let followUp = "Ask a follow-up"
+        public static let careful = "Tunnels can’t tell what this one changes. Read it before you run it."
+        public static let putInTerminal = "Put in a terminal"
+        public static func usage(_ a: AIAccount) -> String {
+            switch a.kind {
+            case .chatgpt: return "Using ChatGPT plan"
+            case .grok: return "Using your Grok plan"
+            case .apple: return "Apple’s model · nothing leaves this Mac"
+            case .ollama: return "Ollama on \(on) · nothing leaves it"
+            case .key: return "Using your \(a.name) key"
+            }
+        }
+        public static func button(_ a: AIAnswer.Action) -> String {
+            switch a {
+            case .ports: return "Server’s ports"
+            case .log: return seeLog
+            case .edit: return "Edit tunnel"
+            case .key: return "Choose a key"
+            case .identity: return "Check its identity"
+            case .reconnect: return "Try again"
+            case .test: return "Test connection"
+            case .command: return putInTerminal
+            }
+        }
+        static func times(_ n: Int, since: String) -> String { "\(n) times in the log since \(since)" }
+        static func once(at: String) -> String { "Once in the log, at \(at)" }
+
+        // When there is no answer
+        public static let limitTitle = "Usage limit reached"
+        public static let limit = "Your ChatGPT plan has no usage left for now, or you set a limit for Tunnels in ChatGPT. Your tunnels are not affected."
+        public static let nothingSent = "nothing was sent"
+        public static let localInstead = ("Ask the model on \(on)", "Free and private, with simpler answers.")
+        public static let guide = ("Read the guide", "“Nothing answers” in Troubleshooting.")
+        public static let guideAddress = "https://github.com/k4but0s4n/tunnels/blob/main/docs/troubleshooting.md"
+
+        public static func title(_ p: AIProblem) -> String {
+            switch p {
+            case .limitReached: return limitTitle
+            case .signInAgain: return "Sign in again"
+            case .cancelled: return "Stopped"
+            case .toolsLeft: return "Grok was stopped"
+            default: return "No answer"
+            }
+        }
+        public static func problem(_ p: AIProblem, _ a: AIAccount) -> String {
+            let fine = " Your tunnels are not affected."
+            switch p {
+            case .cancelled: return "You stopped it."
+            case .limitReached:
+                return a.kind == .chatgpt ? limit : "\(a.name) says that there is no usage left for now, or that too much was asked at once." + fine
+            case .unreachable: return "\(a.name) could not be reached, or took too long. Check your network, then try again."
+            case .noCurl: return "Tunnels uses the curl command to reach an AI, and it isn’t installed."
+            case .signInAgain: return a.kind == .key ? "\(a.name) did not accept your key. Add it again in Settings, AI." : "\(a.name) no longer accepts this sign-in. Connect it again in Settings, AI."
+            case .planNotShared: return "ChatGPT was not allowed to share your plan with Tunnels. Connect it again and allow it, or use another AI."
+            case .notEligible: return "\(a.name) can’t be used here with this account. A company account, or where you are, can be the reason."
+            case .busy: return "\(a.name) is busy or has a problem. Try again in a few minutes."
+            case .declined: return "\(a.name) declined to answer this."
+            case .unclear: return "\(a.name) answered, but not in a way that Tunnels can show safely. Try again."
+            case .noModel: return "The model that was chosen isn’t there any more. Connect it again in Settings, AI."
+            case .toolsLeft: return "Grok Build could still run commands or read files, so Tunnels stopped it and used nothing it said. A newer version of Tunnels may fix this."
+            case .notInstalled: return a.kind == .ollama ? ollamaInstall : a.kind == .grok ? grokInstall : "This model isn’t available on \(on)."
+            case .keyring(let why): return "The place where keys are kept did not open: \(why)"
+            case .refused(let n): return "\(a.name) did not take the question (error \(n))."
+            }
+        }
+
+        // The page the browser shows after signing in
+        static let backToTunnels = "You are signed in. Close this page and go back to Tunnels."
+        static let notShared = "Nothing was shared with Tunnels. Close this page."
+        static let nothingHere = "There is nothing here."
+
+        // The report
+        static func need(_ f: AIReport.Facts) -> String {
+            if f.isServiceDown { return "What I need: explain why this tunnel's service does not answer, and what to try." }
+            if f.state.isFailed { return "What I need: explain why this tunnel stopped, and what to try." }
+            return "What I need: explain why this tunnel does not connect, and what to try."
+        }
+        static func state(_ s: TunnelState, now: Date) -> String {
+            switch s {
+            case .up(let since): return "up for " + duration(now.timeIntervalSince(since))
+            case .failed: return "stopped, and waits for the person"
+            case .connecting: return "connecting"
+            case .waiting(let until, let r): return (r == .loginLimit ? "waiting for the login limit, " : "trying again in ") + duration(max(0, until.timeIntervalSince(now)))
+            case .offline: return "no network on this computer"
+            case .paused: return "paused"
+            case .standby: return "ready, connects when used"
+            }
+        }
+        static func forward(_ f: Forward) -> String {
+            switch f.kind {
+            case .local: return "local port \(f.listenPort) to \(f.targetSocket ?? "\(f.targetHost):\(f.targetPort)") on the server" + (f.container.map { " (the container \($0))" } ?? "")
+            case .remote: return "the server's port \(f.listenPort) back to \(f.targetHost):\(f.targetPort) here"
+            case .dynamic: return "SOCKS proxy on local port \(f.listenPort)"
+            }
+        }
+        /// "9:57 AM", as this computer writes a time.
+        public static func time(_ d: Date) -> String {
+            let f = DateFormatter()
+            f.dateStyle = .none
+            f.timeStyle = .short
+            // The narrow space some systems put before AM breaks in a terminal.
+            return f.string(from: d).replacingOccurrences(of: "\u{202f}", with: " ")
+        }
+
+        // The command
+        public static let commandNoAI = "No AI is connected yet. Connect one in Tunnels: Settings, AI. “tunnels explain NAME --show” prints what would be sent."
+        public static let commandShow = "This is what would be sent. Nothing was."
+        public static func nothingWrong(_ name: String) -> String { "Nothing is wrong with \(name) right now." }
+        public static let shownBy = "Shown by"
+        public static let tryTitle = "Try"
+    }
+}

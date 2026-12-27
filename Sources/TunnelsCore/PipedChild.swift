@@ -23,7 +23,7 @@ final class PipedChild {
     /// `onLine` gets each line, without its end. Nil means that a line was
     /// too long; no more follow. `onExit` is called once, after the last line.
     /// Without `onError`, what it says on stderr is thrown away.
-    static func start(_ path: String, arguments: [String] = [], environment: [String: String] = [:],
+    static func start(_ path: String, arguments: [String] = [], environment: [String: String] = [:], maxLine: Int = PipedChild.usualLine,
                       onLine: @escaping (Data?) -> Void, onError: ((Data?) -> Void)? = nil,
                       onExit: @escaping () -> Void) throws -> PipedChild {
         var toChild: [Int32] = [-1, -1], fromChild: [Int32] = [-1, -1], errors: [Int32] = [-1, -1]
@@ -93,7 +93,7 @@ final class PipedChild {
         let read = DispatchSemaphore(value: 0)
         if let onError {
             let t = Thread {
-                readLines(errors[0], onError)
+                readLines(errors[0], maxLine, onError)
                 close(errors[0])
                 read.signal()
             }
@@ -101,7 +101,7 @@ final class PipedChild {
             t.start()
         }
         let reader = Thread {
-            readLines(fromChild[0], onLine)
+            readLines(fromChild[0], maxLine, onLine)
             close(fromChild[0])
             read.signal()
             // It can't report any more, so it has ended or has no more use.
@@ -122,10 +122,10 @@ final class PipedChild {
         return run
     }
 
-    /// Longer than any line either program writes.
-    static let maxLine = 16 * 1024
+    /// Longer than any line the receiver or ssh writes.
+    static let usualLine = 16 * 1024
 
-    private static func readLines(_ fd: Int32, _ onLine: (Data?) -> Void) {
+    private static func readLines(_ fd: Int32, _ maxLine: Int, _ onLine: (Data?) -> Void) {
         var line = Data(), buf = [UInt8](repeating: 0, count: 4096)
         var tooLong = false
         while true {
