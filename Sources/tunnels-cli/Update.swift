@@ -62,10 +62,8 @@ enum AptRepository {
 /// The release files for a version and install method.
 func updateAssetName(_ version: String, _ method: InstallMethod) -> String? {
     switch method {
-    // The desktop download has the window too.
-    case .release(let dir):
-        let part = access(dir + "/tunnels-app", X_OK) == 0 ? "desktop" : "server"
-        return "Tunnels-\(version)-linux-\(part)-\(Arch.release).tar.gz"
+    // The service and the command, and the window in its own folder.
+    case .release: return "Tunnels-\(version)-linux-desktop-\(Arch.release).tar.gz"
     case .deb: return "tunnels_\(version)-1_\(Arch.deb).deb"
     case .aur, .unknown: return nil
     }
@@ -265,6 +263,8 @@ func performUpdate(current: String, yes: Bool, force: Bool) -> Int32 {
             return problem("Could not unpack \(asset). Nothing changed.")
         }
         let folder = "\(tmp)/" + asset.replacingOccurrences(of: ".tar.gz", with: "")
+        // An update doesn't add the window where it wasn't, such as on a server.
+        if access(bindir + "/tunnels-app", X_OK) != 0 { try? FileManager.default.removeItem(atPath: folder + "/window") }
         setenv("TUNNELS_BINDIR", bindir, 1)
         // Someone who skipped the bar plugin on Omarchy keeps it skipped.
         let onOmarchy = Spawn.which("omarchy-shell") != nil
