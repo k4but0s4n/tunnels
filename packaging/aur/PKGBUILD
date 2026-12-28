@@ -18,14 +18,14 @@ optdepends=('libnotify: desktop notifications outside Omarchy'
             'curl: checks that a forwarded web service answers, and reaches an AI you connect')
 provides=("tunnels=$pkgver")
 conflicts=('tunnels')
-source_x86_64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-x86_64.tar.gz")
-source_aarch64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-aarch64.tar.gz")
-sha256sums_x86_64=('b83a8bf091911b1c985cb6d72babcc879f690a6f1fdd55e289da636845e4e7f8')
-sha256sums_aarch64=('6633809e5cb1cb51fa3c32805f8bf13ff2c8de82c56220d707c9f057aaf34125')
+source_x86_64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-server-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-server-arm64.tar.gz")
+sha256sums_x86_64=('b8e8b868b5f160020cef66789c819ed2a51894e8cbd7b90f319ad8510131e16e')
+sha256sums_aarch64=('c843404ca5d70163e3d82727fd993b2a64a2445c16cb7077a32d263e16e097db')
 install=tunnels-bin.install
 
 package() {
-  cd "tunnels-$pkgver-linux-$CARCH"
+  cd "Tunnels-$pkgver-linux-server-${CARCH/aarch64/arm64}"
   install -Dm755 bin/tunnels "$pkgdir/usr/bin/tunnels"
   install -Dm755 bin/tunnelsd "$pkgdir/usr/bin/tunnelsd"
   # Since 4.0.

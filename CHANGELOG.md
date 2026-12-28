@@ -41,6 +41,14 @@ Tunnels and how a release is made.
   At most two offers are shown at a time now, and on the Mac none for a port that
   the tunnel already forwards.
 
+### Removed
+
+- **The Linux downloads under their old names** (`tunnels-…-linux-…` and
+  `tunnels-app-…-linux-…`), also from the 4.0.0 and 4.1.0 releases. The desktop
+  and server downloads hold the same. A copy of 3.x installed from a `.tar.gz`
+  can't update itself any more: run the
+  [install command](docs/linux.md#install) once.
+
 ## [4.1.0] - 2026-12-27
 
 For the Mac and Linux. The AI you already use can now help in every part of
