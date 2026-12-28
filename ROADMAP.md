@@ -50,9 +50,6 @@ Left out of 4.0 and 4.1:
 - **Still to try by hand:** KDE, a screen reader in the Linux window, Connect
   from Linux to a Mac, and Unlock key on Omarchy, in the Mac's Test connection
   and from the Mac's notification.
-- **Before the release after 4.1:** point the AUR packages and
-  `scripts/update-aur.sh` at the new Linux download names, and stop attaching
-  the old ones ([Releasing](docs/releasing.md#linux)).
 
 Also next:
 

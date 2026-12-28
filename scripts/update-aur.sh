@@ -11,9 +11,9 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 v="${1:?Usage: scripts/update-aur.sh VERSION}"
 base="https://github.com/k4but0s4n/tunnels/releases/download/v$v"
-update() { # update NAME PKGBUILD
+update() { # update server|desktop PKGBUILD
   local sums x86 arm
-  sums=$(for a in x86_64 aarch64; do curl -fsSL "$base/$1-$v-linux-$a.tar.gz.sha256" | cut -d' ' -f1; done)
+  sums=$(for a in x86_64 arm64; do curl -fsSL "$base/Tunnels-$v-linux-$1-$a.tar.gz.sha256" | cut -d' ' -f1; done)
   { read -r x86 && read -r arm; } <<<"$sums"
   sed -i.bak -E "s/^pkgver=.*/pkgver=$v/; s/^pkgrel=.*/pkgrel=1/; \
     s/^sha256sums_x86_64=.*/sha256sums_x86_64=('$x86')/; \
@@ -21,5 +21,5 @@ update() { # update NAME PKGBUILD
   rm -f "$2.bak"
   echo "$2: $v, x86_64 $x86, aarch64 $arm"
 }
-update tunnels packaging/aur/PKGBUILD
-update tunnels-app packaging/aur-app/PKGBUILD
+update server packaging/aur/PKGBUILD
+update desktop packaging/aur-app/PKGBUILD

@@ -18,13 +18,13 @@ optdepends=('gnome-keyring: keeps the password of a terminal host'
             'libnotify: notifications outside Omarchy')
 provides=('tunnels-app')
 conflicts=('tunnels-app')
-source_x86_64=("$url/releases/download/v$pkgver/tunnels-app-$pkgver-linux-x86_64.tar.gz")
-source_aarch64=("$url/releases/download/v$pkgver/tunnels-app-$pkgver-linux-aarch64.tar.gz")
-sha256sums_x86_64=('722a8aab8df2605e13205aab99ca41f2895b544d0789b51b55b933070bef2cb4')
-sha256sums_aarch64=('ff29593c084af0328fafb2dd1541169a30c1e6fd792acb8bdcc7adf064220573')
+source_x86_64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-desktop-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-desktop-arm64.tar.gz")
+sha256sums_x86_64=('ca0416ed881cac828156f739708b3c55ed7d0307dc798602c9c6ad49e7c40c39')
+sha256sums_aarch64=('537f1072dfbbb60731ac5d9ec88ed9de4e4bbd3c1f045efd3de976ba4fbfc1c5')
 
 package() {
-  cd "tunnels-app-$pkgver-linux-$CARCH"
+  cd "Tunnels-$pkgver-linux-desktop-${CARCH/aarch64/arm64}/window"
   install -Dm755 bin/tunnels-app "$pkgdir/usr/bin/tunnels-app"
   cp -R share "$pkgdir/usr/share"
   chmod -R u=rwX,go=rX "$pkgdir/usr/share"
