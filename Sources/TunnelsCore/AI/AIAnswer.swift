@@ -199,15 +199,17 @@ public struct AICommand: Equatable, Sendable {
 
     /// Quoted words as the shell will read them, with what is special only
     /// outside quotes taken away. What a quoted word says still counts:
-    /// '--vacuum-size=1M' does the same with and without its quotes.
+    /// '--vacuum-size=1M' does the same with and without its quotes. A
+    /// backslash is only itself there, as in "%p\n", unless double quotes
+    /// have it before something special.
     static func unquoted(_ t: String) -> String {
         var out = "", quote: Character?, held = ""
-        for c in t {
+        for (c, next) in zip(t, t.dropFirst().map(Optional.some) + [nil]) {
             if let q = quote {
                 if c == q {
-                    out += String(held.map { " |;&<>*?~!#()[]{}'\"".contains($0) ? "_" : $0 })
+                    out += String(held.map { " |;&<>*?~!#()[]{}'\"\\$`".contains($0) ? "_" : $0 })
                     (quote, held) = (nil, "")
-                } else if q == "\"", "$`\\!".contains(c) { return t } else { held.append(c) }
+                } else if q == "\"", "$`!".contains(c) || (c == "\\" && next.map { "$`\\\"!".contains($0) } != false) { return t } else { held.append(c) }
             } else if c == "'" || c == "\"" { quote = c } else { out.append(c) }
         }
         return quote == nil ? out : t
@@ -246,13 +248,14 @@ public struct AICommand: Equatable, Sendable {
         // Only where one more name makes no difference: uniq writes to its second.
         if all.contains(where: { $0.contains(many) }), !looks.contains(name) || name == "ss" { return .careful }
         let rest = Array(w.dropFirst()), words = rest.filter { !$0.hasPrefix("-") }
+        // Long options may be cut short: "--rot" is "--rotate".
         switch name {
         case "systemctl": return words.first.flatMap { systemctl[$0] } ?? (words.isEmpty ? .looks : .careful)
         case "service": return words.count == 2 ? ["status": .looks, "start": .changes, "restart": .changes, "reload": .changes][words[1]] ?? .careful : .careful
         case "docker", "podman":
             if words.first == "compose" { return words.count > 1 ? docker[words[1]] ?? .careful : .careful }
             return words.first.flatMap { docker[$0] } ?? .careful
-        case "journalctl": return rest.contains { $0.hasPrefix("--vacuum") || $0.hasPrefix("--rotate") || $0.hasPrefix("--flush") || $0.hasPrefix("--setup") || $0.hasPrefix("--update") || $0.hasPrefix("--cursor-file") } ? .careful : .looks
+        case "journalctl": return rest.contains { r in ["--va", "--ro", "--rel", "--fl", "--se", "--sm", "--up", "--cursor-"].contains { r.hasPrefix($0) } } ? .careful : .looks
         case "sshd": return rest == ["-T"] || rest == ["-t"] ? .looks : .careful
         case "ip": return rest.contains { ["add", "del", "delete", "set", "flush", "replace", "change", "exec", "-b", "-batch"].contains($0) } ? .careful : .looks
         case "ufw": return words == ["status"] || words == ["status", "verbose"] ? .looks : .careful
@@ -270,12 +273,12 @@ public struct AICommand: Equatable, Sendable {
         case "ping": return rest.contains("-c") && !rest.contains { $0.hasPrefix("-f") || $0 == "-i" } ? .looks : .careful
         case "crontab": return rest == ["-l"] ? .looks : .careful
         case "env": return rest.isEmpty ? .looks : .careful
-        case "git": return ["status", "log"].contains(rest.first ?? "") && !rest.contains { $0.hasPrefix("--out") || $0.hasPrefix("--ext") } ? .looks : .careful
+        case "git": return ["status", "log"].contains(rest.first ?? "") && !rest.contains { $0.hasPrefix("--ou") || $0.hasPrefix("--ex") } ? .looks : .careful
         case "dpkg": return ["-l", "-L", "-S", "-s"].contains(rest.first ?? "") ? .looks : .careful
         case "apt": return rest.first == "list" ? .looks : .careful
         case "apt-cache": return ["policy", "show", "search"].contains(rest.first ?? "") ? .looks : .careful
-        case "sort": return rest.contains { $0.hasPrefix("-o") || $0.hasPrefix("--output") || $0.hasPrefix("--compress") } ? .careful : .looks
-        case "file": return rest.contains { $0.hasPrefix("-C") || $0.hasPrefix("--compile") } ? .careful : .looks
+        case "sort": return rest.contains { ($0.hasPrefix("-") && !$0.hasPrefix("--") && $0.contains("o")) || $0.hasPrefix("--o") || $0.hasPrefix("--c") } ? .careful : .looks
+        case "file": return rest.contains { $0.hasPrefix("-C") || $0.hasPrefix("--c") } ? .careful : .looks
         case "ss": return rest.contains { $0 == "--kill" || ($0.hasPrefix("-") && !$0.hasPrefix("--") && ($0.contains("K") || $0.contains("D"))) } ? .careful : .looks
         default: return looks.contains(name) ? .looks : .careful
         }

@@ -98,14 +98,17 @@ final class AITerminalTests: XCTestCase {
 
     func testQuotesHideNothing() {
         func risk(_ s: String) -> AICommand.Risk? { AICommand(s)?.risk }
-        for s in ["journalctl '--vacuum-size=1M'", "journalctl --vac'uum'-size=1M", "ip link 'del' eth0", "find /srv \"-delete\"", "'rm' -r /srv", "sudo rm -r /srv/*", "uniq /tmp/*", "ls *", "/bin/*", "find /srv/* -delete", "sort /a* -o /b", "grep 'x", "echo \"$(rm x)\"", "echo \"`id`\""] {
+        for s in ["journalctl '--vacuum-size=1M'", "journalctl --vac'uum'-size=1M", "ip link 'del' eth0", "find /srv \"-delete\"", "'rm' -r /srv", "sudo rm -r /srv/*", "uniq /tmp/*", "ls *", "/bin/*", "find /srv/* -delete", "sort /a* -o /b", "grep 'x", "echo \"$(rm x)\"", "echo \"`id`\"",
+                  "sort -ro /etc/passwd x", "echo \"\\$(rm x)\"", "echo \"a\\\" ; rm x\"", "echo \"a\\\\\"; rm x", "echo 'a\\'; rm x", "find / \"-delete\" -printf \"%p\\n\""] {
             XCTAssertEqual(risk(s), .careful, s)
         }
-        for s in ["find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~", "sudo du -sh /var/lib/prometheus/*", "ls /var/log/*.log | wc -l"] { XCTAssertEqual(risk(s), .looks, s) }
+        for s in ["find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~", "sudo du -sh /var/lib/prometheus/*", "ls /var/log/*.log | wc -l",
+                  "sudo find / -xdev -type f -newermt \"10 days ago\" -printf \"%TY-%Tm-%Td %TH:%TM  %p\\n\" 2>/dev/null | sort -r",
+                  "find . -printf '%T@ %p\\n' | sort -rn | head", "grep 'a$' /etc/hosts", "grep 'x\\|y' /etc/hosts"] { XCTAssertEqual(risk(s), .looks, s) }
     }
 
     func testWhatWritesIsNeverTyped() {
-        for s in ["uniq a b", "date --set=tomorrow", "date -s x", "hostname --file=x", "find . -exec rm x", "find . -fprintf f x", "dmesg -c", "git log --output=x", "git push", "env sh", "crontab x", "ping host", "apt install x", "ls > x", "ls *", "cat ~root/x"] {
+        for s in ["uniq a b", "sort --out=x y", "journalctl --rot", "journalctl --flu", "git log --outp=x", "date --set=tomorrow", "date -s x", "hostname --file=x", "find . -exec rm x", "find . -fprintf f x", "dmesg -c", "git log --output=x", "git push", "env sh", "crontab x", "ping host", "apt install x", "ls > x", "ls *", "cat ~root/x"] {
             XCTAssertEqual(AICommand(s)?.risk, .careful, s)
         }
     }
