@@ -264,7 +264,8 @@ struct SessionAIBox: View {
         let watched = shell.watch.flatMap { $0.command == c.text ? $0 : nil }
         VStack(alignment: .leading, spacing: 9) {
             mono(c.text)
-            if shell.ran.contains(c.text) {
+            // The newest can be run again.
+            if !newest, shell.ran.contains(c.text) {
                 HStack(spacing: 6) { Icon(.check, 14); Text(Wording.AI.wasRun).font(.system(size: 12.5)) }.foregroundStyle(Tint.green)
             } else if newest {
                 if watched?.ran == true {

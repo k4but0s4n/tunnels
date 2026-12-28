@@ -116,9 +116,9 @@ final class SessionAI {
 
     /// A command from an answer: its output is read when it ends, if this AI
     /// may read the session.
-    private func suggest(_ c: AICommand, copied: Bool) {
+    private func suggest(_ c: AICommand) {
         guard reads == true, let t = session.term else { return }
-        watch = CommandWatch(c.text, line: t.lineToCursor, copied: copied)
+        watch = CommandWatch(c.text, line: t.lineToCursor)
         changed()
     }
 
@@ -375,7 +375,8 @@ final class SessionAI {
 
     private func command(_ c: AIShellAnswer.Command, _ title: String, _ newest: Bool) -> W {
         let deletes = c.command.deletes, out = css(deletes ? "note warn" : "codebox", vbox(9, para(c.text, "mono s", selectable: true)))
-        if ran.contains(c.text) || !newest {
+        // The newest can be run again.
+        if !newest {
             if ran.contains(c.text) { tg_append(out, css("ok", hbox(6, drawn(.check, 14), text(Wording.AI.wasRun, "s")))) }
             return out
         }
@@ -384,7 +385,7 @@ final class SessionAI {
             tg_append(out, hbox(8, wide(para(Wording.AI.running, "dim s")), button(Wording.AI.readNow, nil, .link) { [self] in result() }))
             return out
         }
-        let copyIt = button("Copy", .copy, c.canBeTyped ? .soft : .primary) { [self] in copy(c.text); suggest(c.command, copied: true) }
+        let copyIt = button("Copy", .copy, c.canBeTyped ? .soft : .primary) { [self] in copy(c.text); suggest(c.command) }
         if c.canBeTyped {
             let put = help(button(Wording.AI.putAtPrompt, .enter, .primary) { [self] in
                 let before = session.term?.lineToCursor ?? ""

@@ -52,29 +52,29 @@ public struct ShellPrompt: Equatable, Sendable {
 /// when the prompt is back its output can be read.
 public struct CommandWatch: Equatable, Sendable {
     public let command: String
-    /// It was copied: then the next Return may be for something else.
-    private let copied: Bool
     private let prompt: ShellPrompt
     public private(set) var ran = false
     private var still = 0
 
     /// `line`: the session's, up to the cursor, before the command is in it.
-    public init?(_ command: String, line: String, copied: Bool = false) {
+    public init?(_ command: String, line: String) {
         guard let p = ShellPrompt(line) else { return nil }
-        (self.command, self.copied, prompt) = (command, copied, p)
+        (self.command, prompt) = (command, p)
     }
 
-    /// Return was pressed with this line at the cursor.
+    /// Return was pressed with this line at the cursor. Only with the command
+    /// in it: what the person ran instead is not read.
     public mutating func pressedReturn(_ line: String) {
-        guard !ran, !prompt.isAlone(line), !copied || line.contains(command) else { return }
+        guard !ran, line.contains(command) else { return }
         ran = true
     }
 
     /// Looked at about twice a second. True once, when it has ended: the
     /// prompt has to be there twice, as output can look like one for a moment.
+    /// The next command may be typed behind it already.
     /// `full`: a program such as vim fills the window.
     public mutating func ended(_ line: String, full: Bool) -> Bool {
-        guard ran, !full, prompt.isAlone(line) else { still = 0; return false }
+        guard ran, !full, prompt.isAlone(line) || prompt.command(in: line).map({ !$0.contains(command) }) == true else { still = 0; return false }
         still += 1
         return still == 2
     }

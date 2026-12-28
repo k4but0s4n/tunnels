@@ -445,7 +445,7 @@ final class AIModel: ObservableObject {
 
     func copyCommand(_ tab: TerminalTab, _ c: AIShellAnswer.Command) {
         AppModel.shared.copy(c.text, toast: "Copied")
-        watch(tab, CommandWatch(c.text, line: tab.pane?.lineToCursor ?? "", copied: true))
+        watch(tab, CommandWatch(c.text, line: tab.pane?.lineToCursor ?? ""))
     }
 
     private func watch(_ tab: TerminalTab, _ w: CommandWatch?) {

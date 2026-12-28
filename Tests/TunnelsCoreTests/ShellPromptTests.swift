@@ -38,11 +38,20 @@ final class ShellPromptTests: XCTestCase {
         XCTAssertTrue(w.ended("ops@box:/etc$ ", full: false))
     }
 
-    func testACopiedOneIsOnlyReadWhenItIsTheOneThatRan() throws {
-        var w = try XCTUnwrap(CommandWatch("docker rm old", line: "ops@box:~$ ", copied: true))
+    func testItIsOnlyReadWhenItIsTheOneThatRan() throws {
+        var w = try XCTUnwrap(CommandWatch("docker rm old", line: "ops@box:~$ "))
         w.pressedReturn("ops@box:~$ ls")
         XCTAssertFalse(w.ran)
         w.pressedReturn("ops@box:~$ sudo docker rm old")
         XCTAssertTrue(w.ran)
+    }
+
+    func testTheNextOneMayBeTypedAlready() throws {
+        var w = try XCTUnwrap(CommandWatch("make", line: "ops@box:~$ "))
+        w.pressedReturn("ops@box:~$ make")
+        XCTAssertFalse(w.ended("ops@box:~$ make", full: false))
+        XCTAssertFalse(w.ended("ops@box:~$ make", full: false), "the server hasn't answered yet")
+        XCTAssertFalse(w.ended("ops@box:~$ ls", full: false))
+        XCTAssertTrue(w.ended("ops@box:~$ ls -l", full: false))
     }
 }
