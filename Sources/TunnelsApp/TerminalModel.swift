@@ -39,6 +39,9 @@ final class TerminalTab: ObservableObject, Identifiable {
     var typed: String?
     /// "Ubuntu 24.04", once "Ask" looked.
     var serverKind: String?
+    /// Whether an AI, by its id, reads this session with each question. Nobody
+    /// was asked about one that isn't here.
+    var aiReads: [String: Bool] = [:]
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
@@ -1256,6 +1259,28 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
             rows += 1
         }
         return text.replacingOccurrences(of: "\0", with: " ")
+    }
+
+    /// The session's last lines, for an AI that may read them. "" while a
+    /// program such as vim fills the window.
+    var recentText: String {
+        let t = getTerminal()
+        guard !t.isCurrentBufferAlternate else { return "" }
+        var low = 0, high = Self.keptLines + 4_096
+        while low < high {
+            let mid = (low + high) / 2
+            if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
+        }
+        let first = max(0, low - t.rows - 600)
+        var text = ""
+        for r in first..<low {
+            guard let l = t.bufferLine(atRow: r) else { break }
+            // A long line goes on in the next row: one line again.
+            if r > first, !l.isWrapped { text += "\n" }
+            let goesOn = r + 1 < low && t.bufferLine(atRow: r + 1)?.isWrapped == true
+            text += l.translateToString(trimRight: !goesOn, skipNullCellsFollowingWide: true) { t.getCharacter(for: $0) }
+        }
+        return ServerSays.copied(text.replacingOccurrences(of: "\0", with: " "))
     }
 
     /// ⌘ and the plus key without ⇧, which the View menu's ⌘+ doesn't catch,

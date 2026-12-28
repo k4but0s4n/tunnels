@@ -55,16 +55,20 @@ final class AIModel: ObservableObject {
 
     /// What is open under a session's terminal.
     struct Shell {
-        /// The sentence is being written, the lines are shown before they are
-        /// sent, or it was asked.
-        enum Stage { case asks, shows, answer }
+        /// The question is being written, the lines are shown before they are
+        /// sent, the person chooses whether it reads the session, or it was asked.
+        enum Stage { case asks, shows, allow, answer }
         var stage: Stage
         var account: AIAccount
         var sentence = ""
         /// "Ubuntu 24.04", once it is known.
         var server: String?
-        /// Nil: a command from a sentence.
+        /// Selected lines, or the session's; nil before a question.
         var lines: AILines?
+        /// A follow-up that waits for that choice.
+        var waiting: String?
+        /// The box was opened with "Ask".
+        var isAsk = true
         var answer: AIShellAnswer?
         var more: [(question: String, answer: AIShellAnswer?)] = []
         var busy = false
@@ -380,6 +384,7 @@ final class AIModel: ObservableObject {
     /// Another AI or model, before it is asked.
     func setShell(_ tab: TerminalTab, _ a: AIAccount) {
         shells[tab.id]?.account = a
+        if let s = shells[tab.id], s.stage == .allow { begin(tab, s.waiting) }
         change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = a } }
         prefer(a)
     }
@@ -390,7 +395,55 @@ final class AIModel: ObservableObject {
         let q = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, shells[tab.id] != nil else { return }
         shells[tab.id]?.sentence = q
-        runShell(tab.id)
+        shells[tab.id]?.lines = nil
+        begin(tab, nil)
+    }
+
+    /// Takes the session as it is now with the question or the follow-up, when
+    /// this AI may read it. The first time the person sees it and chooses.
+    private func begin(_ tab: TerminalTab, _ followUp: String?) {
+        guard let s = shells[tab.id] else { return }
+        let reads = settings.reads(s.account, tab.aiReads), text = tab.pane?.recentText ?? ""
+        attach(tab, reads == false ? "" : text, followUp)
+        guard reads == nil, !text.isEmpty else { return runShell(tab.id, followUp) }
+        shells[tab.id]?.stage = .allow
+        shells[tab.id]?.waiting = followUp
+    }
+
+    private func attach(_ tab: TerminalTab, _ text: String, _ followUp: String?) {
+        guard let s = shells[tab.id] else { return }
+        let prompt = tab.pane?.lineToCursor ?? ""
+        if followUp != nil {
+            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal)
+        } else {
+            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal)
+        }
+    }
+
+    /// The answer to "Let it read this session?". What was shown is what goes.
+    func allowReading(_ tab: TerminalTab, _ yes: Bool) {
+        guard let s = shells[tab.id], s.stage == .allow else { return }
+        tab.aiReads[s.account.id] = yes
+        if !yes { attach(tab, "", s.waiting) }
+        shells[tab.id]?.waiting = nil
+        runShell(tab.id, s.waiting)
+    }
+
+    /// "Stop" and "Let it" beside the question.
+    func setReading(_ tab: TerminalTab, _ yes: Bool) {
+        guard let s = shells[tab.id] else { return }
+        // Let it: the next question shows what goes first.
+        tab.aiReads[s.account.id] = yes ? nil : false
+        objectWillChange.send()
+    }
+
+    /// Back from that choice, with nothing sent.
+    func cancelReading(_ tab: TerminalTab) {
+        guard let s = shells[tab.id], s.stage == .allow else { return }
+        shells[tab.id]?.waiting = nil
+        if s.answer == nil { shells[tab.id]?.stage = .asks; return }
+        shells[tab.id]?.more.removeAll { $0.answer == nil }
+        shells[tab.id]?.stage = .answer
     }
 
     /// "Explain these lines…": they are shown first, by the same rule as a
@@ -400,7 +453,7 @@ final class AIModel: ObservableObject {
         let lines = AILines(ServerSays.copied(selected), on: tab.host, tunnels: AppModel.shared.tunnels, prompt: tab.pane?.lineToCursor ?? "", replaceNames: settings.replaceNames)
         guard !lines.isEmpty else { return }
         shells[tab.id]?.cancel.cancel()
-        shells[tab.id] = Shell(stage: .shows, account: a, lines: lines)
+        shells[tab.id] = Shell(stage: .shows, account: a, lines: lines, isAsk: false)
         if !settings.showsFirst(a) { runShell(tab.id) }
     }
 
@@ -412,18 +465,19 @@ final class AIModel: ObservableObject {
         let a = a ?? s.account
         s.cancel.cancel()
         var new = Shell(stage: .answer, account: a, sentence: s.sentence, server: s.server)
-        new.lines = s.lines?.fresh
-        if s.lines != nil, settings.showsAgain(s.account, a) { new.stage = .shows }
+        new.isAsk = s.isAsk
+        if !s.isAsk { new.lines = s.lines?.fresh }
+        if !s.isAsk, settings.showsAgain(s.account, a) { new.stage = .shows }
         prefer(a)
         shells[tab.id] = new
-        if new.stage == .answer { runShell(tab.id) }
+        if s.isAsk { begin(tab, nil) } else if new.stage == .answer { runShell(tab.id) }
     }
 
     func followUpShell(_ tab: TerminalTab, _ question: String) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, let s = shells[tab.id], s.answer != nil, !s.busy else { return }
         shells[tab.id]?.more.append((q, nil))
-        runShell(tab.id, q)
+        begin(tab, q)
     }
 
     private func runShell(_ id: UUID, _ followUp: String? = nil) {
@@ -433,10 +487,7 @@ final class AIModel: ObservableObject {
         let engine = self.engine, asked = s
         Task {
             let r = await work { () -> (AIAccount, AILines?, AIShellAnswer) in
-                guard var lines = asked.lines else {
-                    let (a, who) = try AITerminal.ask(asked.sentence, server: asked.server, engine, asked.account, cancel: asked.cancel)
-                    return (who, nil, a)
-                }
+                guard var lines = asked.lines else { throw AIProblem.unclear }
                 let who = try engine.ready(asked.account)
                 let a = try lines.ask(engine, who, followUp: followUp, cancel: asked.cancel)
                 return (who, lines, a)
@@ -463,7 +514,7 @@ final class AIModel: ObservableObject {
         s.cancel.cancel()
         shells[tab.id]?.busy = false
         shells[tab.id]?.cancel = AICancel()
-        if s.answer != nil { shells[tab.id]?.more.removeAll { $0.answer == nil } } else { shells[tab.id]?.stage = s.lines == nil ? .asks : .shows }
+        if s.answer != nil { shells[tab.id]?.more.removeAll { $0.answer == nil } } else { shells[tab.id]?.stage = s.isAsk ? .asks : .shows }
     }
 
     /// `tunnels explain`, which asks this app. On the socket's own thread.

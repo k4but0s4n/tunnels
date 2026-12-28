@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-// AI in a session, in a box under its terminal: a command from a sentence,
+// AI in a session, in a box under its terminal: a question about the session,
 // and selected lines explained. Nothing here presses Return.
 
 /// "Ask", first among a session's tools. Only once an AI is connected.
@@ -54,6 +54,7 @@ struct SessionAIBox: View {
             switch shell.stage {
             case .asks: asks
             case .shows: shows
+            case .allow: allow
             case .answer: answer
             }
         }
@@ -78,6 +79,7 @@ struct SessionAIBox: View {
     private var title: String {
         switch shell.stage {
         case .asks: return Wording.AI.askWhat(tab.title)
+        case .allow: return Wording.AI.letItRead(shell.account)
         case .shows: return Wording.AI.sendLines(shell.lines?.count ?? 0, shell.account)
         case .answer:
             if let a = shell.answer { return a.title.isEmpty ? shell.sentence : a.title }
@@ -99,19 +101,43 @@ struct SessionAIBox: View {
         .padding(EdgeInsets(top: 6, leading: 13, bottom: 6, trailing: 6))
         .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.link))
         .onAppear { Task { typing = true } }
-        note(Wording.AI.askGets(shell.server))
+        note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames)) { reading }
         Rule()
         usage(title: nil, other: { ai.setShell(tab, $0) }) { ai.setShell(tab, shell.account.with($0)) }
     }
 
     private func ask() { ai.askShell(tab, sentence) }
 
-    private func note(_ s: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+    private func note(_ s: String) -> some View { note(s) { EmptyView() } }
+    private func note<L: View>(_ s: String, @ViewBuilder _ link: () -> L) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Icon(.lock, 14)
             Text(s).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
+            link()
         }
         .foregroundStyle(Tint.dim)
+    }
+
+    // MARK: Whether it reads the session
+
+    private var reads: Bool? { ai.settings.reads(shell.account, tab.aiReads) }
+    /// Changes it. Before the first question there is nothing to change yet.
+    @ViewBuilder private var reading: some View {
+        if let reads { LinkButton(reads ? Wording.AI.stopReading : Wording.AI.startReading) { ai.setReading(tab, !reads) } }
+    }
+
+    @ViewBuilder private var allow: some View {
+        if let lines = shell.lines { fitted { CodeBox(text: lines.next, wide: true) } }
+        note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 8) { pickers; Spacer(minLength: 8); choices }
+            VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { pickers }; HStack(spacing: 8) { choices } }
+        }
+    }
+    @ViewBuilder private var choices: some View {
+        Button("Cancel") { ai.cancelReading(tab) }.buttonStyle(.pill())
+        Button(Wording.AI.withoutRead) { ai.allowReading(tab, false) }.buttonStyle(.pill())
+        Button { ai.allowReading(tab, true) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
     }
 
     // MARK: What is sent
@@ -130,14 +156,14 @@ struct SessionAIBox: View {
             }
             note(shell.account.isLocal ? Wording.AI.askText : Wording.AI.linesNote(names: ai.settings.replaceNames))
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { edit; Spacer(minLength: 8); who; send }
-                VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { edit; who }; HStack(spacing: 8) { send } }
+                HStack(spacing: 8) { edit; Spacer(minLength: 8); pickers; send }
+                VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { edit; pickers }; HStack(spacing: 8) { send } }
             }
         }
     }
 
     @ViewBuilder private var edit: some View { if !editing { LinkButton(Wording.AI.editText, size: 13) { editing = true } } }
-    @ViewBuilder private var who: some View {
+    @ViewBuilder private var pickers: some View {
         let a = shell.account
         if ai.settings.accounts.count > 1 { PickMenu(a.name) { ForEach(ai.settings.accounts) { x in Button(x.name) { ai.setShell(tab, x) } } } }
         if a.canPickModel { ModelMenu(account: a) { ai.setShell(tab, a.with($0)) } }
@@ -158,7 +184,7 @@ struct SessionAIBox: View {
 
     @ViewBuilder private var answer: some View {
         if let a = shell.answer {
-            let one = shell.lines == nil
+            let one = shell.isAsk && a.commands.count == 1
             ScrollViewReader { at in
                 fitted {
                     VStack(alignment: .leading, spacing: 11) {
@@ -184,8 +210,14 @@ struct SessionAIBox: View {
             }
             if shell.busy { waiting }
             if let p = shell.problem { words(Wording.AI.problem(p, shell.account)).foregroundStyle(Tint.amber) }
-            if one { Rule() } else {
-                AskField(hint: Wording.AI.followUp, text: $question, busy: shell.busy) { ai.followUpShell(tab, question); question = "" }
+            AskField(hint: Wording.AI.followUp, text: $question, busy: shell.busy) { ai.followUpShell(tab, question); question = "" }
+            if let reads {
+                HStack(spacing: 4) {
+                    Icon(.lock, 13)
+                    Text(reads ? Wording.AI.readsNow : Wording.AI.readsNot).font(.system(size: 12))
+                    reading
+                }
+                .foregroundStyle(Tint.dim)
             }
             usage(title: Wording.AI.askAgainWith, other: { ai.againShell(tab, with: $0) }) { m in
                 ai.use(m, for: shell.account)
@@ -245,14 +277,14 @@ struct SessionAIBox: View {
             CodeBox(text: c.text, wide: true)
             Text(Wording.AI.does(c)).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { put(c, closes: true); copy(c); snippet(c); Spacer(minLength: 8); notRun }
-                VStack(alignment: .leading, spacing: 8) { put(c, closes: true); HStack(spacing: 8) { copy(c); snippet(c) }; notRun }
+                HStack(spacing: 8) { put(c); copy(c); snippet(c); Spacer(minLength: 8); notRun }
+                VStack(alignment: .leading, spacing: 8) { put(c); HStack(spacing: 8) { copy(c); snippet(c) }; notRun }
             }
         } else {
             VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
                     CodeBox(text: c.text, wide: true)
-                    put(c, closes: false)
+                    put(c)
                 }
                 Text(Wording.AI.does(c)).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
             }
@@ -260,8 +292,9 @@ struct SessionAIBox: View {
     }
 
     private var notRun: some View { Text(Wording.AI.notRun).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize() }
-    private func put(_ c: AIShellAnswer.Command, closes: Bool) -> some View {
-        Button { if TerminalModel.shared.put(c.command, in: tab), closes { ai.closeShell(tab) } } label: { Tag(Wording.AI.putAtPrompt, .enter) }
+    /// The box stays: what the command prints goes with the next question.
+    private func put(_ c: AIShellAnswer.Command) -> some View {
+        Button { _ = TerminalModel.shared.put(c.command, in: tab) } label: { Tag(Wording.AI.putAtPrompt, .enter) }
             .buttonStyle(.pill(.primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
     }
     private func copy(_ c: AIShellAnswer.Command) -> some View {

@@ -20,23 +20,34 @@ final class AITerminalTests: XCTestCase {
         return (AIEngine(web: web, secrets: AISecretsInMemory(["k": "sk-test"])), web)
     }
 
-    // MARK: A command from a sentence
+    // MARK: Without the session
 
-    func testASentenceGivesOneCommand() throws {
-        let (e, web) = engine(json("Show the log", "", [("journalctl -u prometheus -n 30 --no-pager", "Reads the log"), ("ls", "more")]))
-        let (a, _) = try AITerminal.ask("show the log\nof prometheus, password=abc123", server: "Ubuntu 24.04", e, key)
+    func testAQuestionAlone() throws {
+        let (e, web) = engine(json("Show the log", "", [("journalctl -u prometheus -n 30 --no-pager", "Reads the log")]))
+        var l = AILines(session: "", asked: "show the log\nof prometheus, password=abc123", server: "Ubuntu 24.04", on: host(), tunnels: [])
+        let a = try l.ask(e, key)
         XCTAssertEqual(a.commands.map(\.text), ["journalctl -u prometheus -n 30 --no-pager"])
-        XCTAssertTrue(a.commands[0].canBeTyped)
         XCTAssertEqual(Wording.AI.does(a.commands[0]), "Reads the log. It changes nothing on the server.")
         let sent = try XCTUnwrap(web.asked.first?.object["input"] as? [[String: Any]])
-        XCTAssertEqual(sent.map { $0["content"] as? String }, ["Sentence: show the log of prometheus, password=…\nServer: Ubuntu 24.04"])
+        XCTAssertEqual(sent.map { $0["content"] as? String }, ["Question: show the log of prometheus, password=…\nServer: Ubuntu 24.04"])
     }
 
     func testNoCommandSaysWhy() throws {
-        let (e, _) = engine(json("", "One command can’t do that.", []))
-        XCTAssertEqual(try AITerminal.ask("make coffee", server: nil, e, key).0.text, "One command can’t do that.")
-        let (bad, _) = engine(json("Two lines", "", [("ls\nrm -r /srv", "x")]))
-        XCTAssertThrowsError(try AITerminal.ask("x", server: nil, bad, key)) { XCTAssertEqual($0 as? AIProblem, .unclear) }
+        var l = AILines(session: "", asked: "make coffee", server: nil, on: host(), tunnels: [])
+        XCTAssertEqual(try l.ask(engine(json("", "One command can’t do that.", [])).0, key).text, "One command can’t do that.")
+        XCTAssertThrowsError(try l.fresh.asking(engine(json("Two lines", "", [("ls\nrm -r /srv", "x")])).0, key)) { XCTAssertEqual($0 as? AIProblem, .unclear) }
+    }
+
+    func testWhoReadsTheSession() {
+        var s = AISettings()
+        s.accounts = [key]
+        XCTAssertNil(s.reads(key, [:]), "asked first")
+        XCTAssertEqual(s.reads(key, ["k": true]), true)
+        XCTAssertEqual(s.reads(key, ["k": false]), false)
+        XCTAssertNil(s.reads(AIAccount(id: "other", kind: .chatgpt), ["k": true]), "another AI is asked about again")
+        s.showFirst = false
+        XCTAssertEqual(s.reads(key, [:]), true)
+        XCTAssertEqual(s.reads(key, ["k": false]), false)
     }
 
     func testTheKindOfServerIsAPlainName() {
@@ -172,4 +183,8 @@ final class AITerminalTests: XCTestCase {
         s.accounts = [AIAccount(kind: .ollama)]
         XCTAssertFalse(s.showsFirst(s.accounts[0]))
     }
+}
+
+private extension AILines {
+    func asking(_ e: AIEngine, _ a: AIAccount) throws -> AIShellAnswer { var l = self; return try l.ask(e, a) }
 }

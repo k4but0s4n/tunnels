@@ -965,14 +965,31 @@ extension Wording {
         public static let explainProblem = "Explain a problem"
         public static let explainWhere = "Tunnels, and computers under Connect."
         public static let fromSentence = "New tunnel or shared link from a sentence"
-        public static let terminalHelp = ("Terminal", "Commands from a sentence, and lines you select.")
+        public static let terminalHelp = ("Terminal", "Questions about a session, and lines you select.")
 
         // In a session
         public static let ask = "Ask"
-        public static let askHelp = "Say what you want to do, and get a command for it"
+        public static let askHelp = "Ask about this session, or say what you want to do"
         public static func askWhat(_ host: String) -> String { "What do you want to do on \(host)?" }
-        public static let askHint = "Such as: show the last 30 lines Prometheus logged"
-        public static func askGets(_ server: String?) -> String { "It gets this sentence" + (server.map { " and the kind of server (\($0))" } ?? "") + ". Nothing from the screen." }
+        public static let askHint = "Such as: why is this log empty? Or: show the last 30 lines Prometheus logged"
+        /// `reads`: whether it gets the session's lines; nil: not asked yet.
+        public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {
+            let kind = server.map { " and the kind of server (\($0))" } ?? ""
+            switch reads {
+            case true?: return "It gets your question\(kind), and the last lines of this session, with \(hidden(names))."
+            case false?: return "It gets your question\(kind). Nothing from the screen."
+            case nil: return "It gets your question\(kind). You choose whether it also reads this session."
+            }
+        }
+        private static func hidden(_ names: Bool) -> String { (names ? "names, addresses and " : "") + "anything that looks like a password replaced" }
+        public static func letItRead(_ a: AIAccount) -> String { "Let \(a.name) read this session?" }
+        public static func readNote(_ a: AIAccount, names: Bool) -> String {
+            "This goes with your question, with \(hidden(names)). Each question you ask in this session then also sends its newest lines. Between questions it sees nothing."
+                + (a.isLocal ? " It stays on \(on)." : "")
+        }
+        public static let allowRead = "Allow and ask", withoutRead = "Ask without it"
+        public static let readsNow = "Reads this session", readsNot = "Doesn’t read this session"
+        public static let stopReading = "Stop", startReading = "Let it"
         public static let explainLines = "Explain these lines…"
         public static func sendLines(_ n: Int, _ a: AIAccount) -> String {
             let what = n == 1 ? "this line" : "these \(n) lines"
