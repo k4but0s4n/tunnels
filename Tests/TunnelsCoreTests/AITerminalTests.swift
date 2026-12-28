@@ -51,7 +51,8 @@ final class AITerminalTests: XCTestCase {
         XCTAssertNil(s.reads(local, [:]), "asked first on this computer too")
         s.accounts = [key]
         s.showFirst = false
-        XCTAssertEqual(s.reads(key, [:]), true)
+        XCTAssertNil(s.reads(key, [:]), "asked also when a question isn't shown first")
+        XCTAssertEqual(s.reads(key, ["k": true], never: true), false, "not on a host that is never read")
         XCTAssertEqual(s.reads(key, ["k": false]), false)
     }
 
@@ -89,6 +90,26 @@ final class AITerminalTests: XCTestCase {
         for s in ["the LiteLLM logs", "litellm_db postgres:16.16", "ghcr.io", "qwen3:32b on server-1, nginx.conf.bak", "ops@qwen3:"] { XCTAssertTrue(sent.contains(s), "\(s) in \(sent)") }
         XCTAssertFalse(sent.contains("qwen3.example.com"), sent)
         XCTAssertFalse(sent.contains("tunnel-1"), sent)
+    }
+
+    func testACommandThatShowsSecretsIsNeverSuggested() throws {
+        let a = try AITerminal.read(json("", "", [("cat .env", "Shows it"), ("docker ps", "Lists them")]))
+        XCTAssertEqual(a.commands.map(\.text), ["docker ps"])
+        XCTAssertEqual(try AITerminal.read(json("", "", [("sudo cat /etc/shadow", "Shows it")])).text, Wording.AI.secretCommand)
+        XCTAssertEqual(AICommand("cat .env")?.canBeTyped, false)
+    }
+
+    /// The command that says so may be above what fits.
+    func testSecretsAreTakenOutBeforeTheTextIsCut() {
+        let p = "ops@web-1:~$ ", s = p + "cat .env\n" + (1...400).map { "sunflower \($0)" }.joined(separator: "\n") + "\n" + p + "ls\nmoonlight Sunflower77!"
+        let l = AILines(session: s, asked: "is my password moonlight?", server: nil, on: host(), tunnels: [], prompt: p, known: ["moonlight"])
+        XCTAssertFalse(l.text.contains("sunflower"), l.text)
+        XCTAssertFalse(l.text.contains("moonlight"), l.text)
+        XCTAssertFalse(l.question!.contains("moonlight"), l.question!)
+        XCTAssertEqual(l.hidden, 2)
+        XCTAssertEqual(l.doubts, ["Sunflower77!"])
+        XCTAssertEqual(AILines(session: s, asked: "x", server: nil, on: host(), tunnels: [], prompt: p, known: ["Sunflower77!"]).doubts, [])
+        XCTAssertEqual(AILines(session: s, asked: "x", server: nil, on: host(), tunnels: [], prompt: p, fine: ["Sunflower77!"]).doubts, [])
     }
 
     func testSecretsInCommands() {

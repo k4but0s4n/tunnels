@@ -42,6 +42,10 @@ public struct HostList: Equatable, Sendable {
         static let configPrefix = "config:"
         public static func savedID(_ id: UUID) -> String { "saved:" + id.uuidString }
 
+        /// No AI gets anything from its sessions, as it is set now: also in a
+        /// session that was open before.
+        public func neverAI(_ now: [SavedHost]) -> Bool { (now.first { $0.id == saved?.id } ?? saved)?.neverAI == true }
+
         /// It is only in ~/.ssh/config.
         public var isFromConfig: Bool { id.hasPrefix(Self.configPrefix) }
 

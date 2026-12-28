@@ -79,6 +79,10 @@ final class Session {
     /// Whether an AI, by its id, reads this session with each question. Nobody
     /// was asked about one that isn't here.
     var aiReads: [String: Bool] = [:]
+    /// Words that looked like a password: those to hide, and those that aren't.
+    var aiHides: [String] = [], aiFine: Set<String> = []
+    /// No AI reads this host.
+    var neverAI: Bool { host.neverAI(Hosts.shared.saved) }
     var everConnected = false
     /// Why ssh gave up before the shell: only its own words, never a server's.
     var stopped: ExitReason?
@@ -413,7 +417,7 @@ final class Sessions {
         t.onMenu = { [weak self, weak s, weak t] x, y in
             guard let self, let s, let t else { return }
             let picked = AI.shared.settings.canUseTerminal ? t.selection : nil
-            openMenu(t.vte, [.item("Copy", hint: "Ctrl Shift C") { _ = t.copySelection() }] + (picked.map { p in [.item(Wording.AI.explainLines) { SessionAI.explain(p, s) }] } ?? []) + [.item("Paste", hint: "Ctrl Shift V") { t.pasteFromClipboard() },
+            openMenu(t.vte, [.item("Copy", hint: "Ctrl Shift C") { _ = t.copySelection() }] + ((s.neverAI ? nil : picked).map { p in [.item(Wording.AI.explainLines) { SessionAI.explain(p, s) }] } ?? []) + [.item("Paste", hint: "Ctrl Shift V") { t.pasteFromClipboard() },
                              .item("Select all") { tg_terminal_select_all(t.vte) }, .item("Find…", hint: "Ctrl Shift F") { SessionPage.current?.startFinding() }, .line] + menu(s.id), at: (x, y))
         }
         t.onHeard = { [weak self] in self?.changed() }

@@ -170,6 +170,8 @@ public struct AICommand: Equatable, Sendable {
 
     public let text: String
     public let risk: Risk
+    /// What it prints can have passwords or keys in it.
+    public let showsSecrets: Bool
 
     /// Nil when it isn't one plain line.
     public init?(_ raw: String) {
@@ -177,9 +179,10 @@ public struct AICommand: Equatable, Sendable {
         guard !t.isEmpty, t.count <= 300, !SafeText.hasInvisible(t) else { return nil }
         text = t
         risk = Self.risk(t)
+        showsSecrets = SecretFilter.showsSecrets(t)
     }
 
-    public var canBeTyped: Bool { risk != .careful }
+    public var canBeTyped: Bool { risk != .careful && !showsSecrets }
 
     /// One of the known ways to delete something. False says nothing: then
     /// `risk` decides.

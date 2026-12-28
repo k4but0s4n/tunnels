@@ -997,6 +997,16 @@ extension Wording {
         public static func readsNow(_ last: String?) -> String { last == nil ? "Sees this session" : "Sees this session, up to" }
         public static let readsNot = "Doesn’t see this session"
         public static let seeText = "See the exact text", hideText = "Hide the text"
+        /// Under an answer: what was taken out of the session before it went.
+        public static func secretsHidden(_ n: Int) -> String { n == 0 ? "No secrets found" : n == 1 ? "1 secret hidden" : "\(n) secrets hidden" }
+        public static let secretCommand = "The command it suggested can show passwords, so Tunnels left it out."
+        public static func doubtTitle(_ n: Int) -> String { n == 1 ? "Is this a password?" : "Is one of these a password?" }
+        public static let doubtText = "It looks like it could be one. Nothing was sent yet."
+        public static func hideIt(_ n: Int) -> String { n == 1 ? "Hide it" : "Hide them" }
+        public static let sendAnyway = "Not a password"
+        public static let neverHost = "Never let AI read this host"
+        public static let neverHostText = "Ask gets only your question here, never what is on the screen"
+        public static let readsNever = "This host is never read"
         /// Below a suggested command that was put at the prompt.
         public static let whenRun = "Press Return to run it. The result is read when it ends."
         public static let running = "Running. The result is read when it ends.", readNow = "Read it now"
@@ -1025,7 +1035,7 @@ extension Wording {
             return s + (s.isEmpty ? "" : " ") + (c.command.risk == .looks ? "It changes nothing on the server." : "It changes something on the server.")
         }
         public static func carefulText(_ c: AICommand) -> String {
-            c.deletes ? "Tunnels never puts a command like this at the prompt. You can only copy it." : "Tunnels can’t tell what this one changes, so you can only copy it."
+            c.showsSecrets ? "What this one prints can have passwords in it, so you can only copy it." : c.deletes ? "Tunnels never puts a command like this at the prompt. You can only copy it." : "Tunnels can’t tell what this one changes, so you can only copy it."
         }
         public static let noPrompt = "A program is open in this session. Leave it first, or copy the command."
         public static let passwordAsked = "This session asks for a password now. Nothing was typed."

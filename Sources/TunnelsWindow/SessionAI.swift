@@ -9,8 +9,9 @@ import TunnelsCore
 /// What is open for a session.
 final class SessionAI {
     /// The question is being written, the lines are shown before they are
-    /// sent, the person chooses whether it reads the session, or it was asked.
-    enum Stage { case asks, shows, allow, answer }
+    /// sent, the person says whether something is a password, or chooses
+    /// whether it reads the session, or it was asked.
+    enum Stage { case asks, shows, doubt, allow, answer }
     unowned let session: Session
     private(set) var stage: Stage
     private var account: AIAccount
@@ -34,6 +35,10 @@ final class SessionAI {
     /// A suggested command that may run, and those that did.
     private var watch: CommandWatch?
     private var ran: Set<String> = []
+    /// The selected lines as they are, while something in them may be a password.
+    private var picked: String?
+    /// The saved hosts' passwords, which never go; nil until they are read.
+    private var known: [String]?
     /// The last command that can be seen.
     private var last: String?
     /// Counts what changed, so that it is only built again for that.
@@ -54,6 +59,7 @@ final class SessionAI {
         let me = SessionAI(s, .asks, a)
         s.ai = me
         me.follow()
+        me.learn {}
         me.changed()
         guard s.serverKind == nil, let cp = s.controlPath else { return }
         // Over the session's own connection: no login.
@@ -69,14 +75,30 @@ final class SessionAI {
     /// report about a tunnel.
     static func explain(_ selected: String, _ s: Session) {
         let set = AI.shared.settings
-        guard set.canUseTerminal, let a = set.accounts.first else { return }
-        let l = AILines(ServerSays.copied(selected), on: s.host, tunnels: Service.shared.tunnels, prompt: s.term?.lineToCursor ?? "", replaceNames: set.replaceNames)
-        guard !l.isEmpty else { return }
-        s.ai?.cancel.cancel()
-        let me = SessionAI(s, .shows, a, l)
-        s.ai = me
-        me.follow()
-        if set.showsFirst(a) { me.changed() } else { me.run() }
+        guard set.canUseTerminal, !s.neverAI, let a = set.accounts.first else { return }
+        let prompt = s.term?.lineToCursor ?? ""
+        background(passwords) { [weak s] known in
+            guard let s else { return }
+            let l = AILines(ServerSays.copied(selected), on: s.host, tunnels: Service.shared.tunnels, prompt: prompt, replaceNames: set.replaceNames, known: known + s.aiHides, fine: s.aiFine)
+            guard !l.isEmpty else { return }
+            s.ai?.cancel.cancel()
+            let me = SessionAI(s, l.doubts.isEmpty ? .shows : .doubt, a, l)
+            me.known = known
+            if !l.doubts.isEmpty { me.picked = selected }
+            s.ai = me
+            me.follow()
+            if set.showsFirst(a) || !l.doubts.isEmpty { me.changed() } else { me.run() }
+        }
+    }
+
+    private static func passwords() -> [String] { SavedHostStore().passwordAccounts().compactMap(Keyring.load) }
+    private func learn(_ then: @escaping () -> Void) {
+        if known != nil { return then() }
+        background(Self.passwords) { [weak self] k in
+            guard let self, session.ai === self else { return }
+            known = k
+            then()
+        }
     }
 
     func close() {
@@ -138,7 +160,7 @@ final class SessionAI {
         account = a
         ai.change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = a } }
         ai.prefer(a)
-        if stage == .allow { begin(pending) } else { changed() }
+        if [.allow, .doubt].contains(stage) { begin(pending) } else { changed() }
     }
 
     private func ask() {
@@ -148,14 +170,19 @@ final class SessionAI {
 
     // MARK: Whether it reads the session
 
-    private var reads: Bool? { ai.settings.reads(account, session.aiReads) }
+    private var reads: Bool? { ai.settings.reads(account, session.aiReads, never: session.neverAI) }
     private var getsText: String { Wording.AI.askGets(session.serverKind, reads: reads, names: ai.settings.replaceNames) }
 
     /// Takes the session as it is now with the question or the follow-up, when
     /// this AI may read it. The first time the person sees it and chooses.
     private func begin(_ question: String?) {
+        guard known != nil else { return learn { [self] in begin(question) } }
         let may = reads, now = session.term?.recentText ?? ""
         attach(may == false ? "" : now, question)
+        if may != false, lines?.doubts.isEmpty == false {
+            (stage, pending) = (.doubt, question)
+            return changed()
+        }
         guard may == nil, !now.isEmpty else { return run(question) }
         (stage, pending) = (.allow, question)
         changed()
@@ -163,8 +190,17 @@ final class SessionAI {
 
     private func attach(_ now: String, _ question: String?) {
         let prompt = session.term?.lineToCursor ?? ""
-        if question != nil { return lines?.look(now, prompt: prompt, small: account.isLocal) ?? () }
-        lines = AILines(session: now, asked: sentence, server: session.serverKind, on: session.host, tunnels: Service.shared.tunnels, prompt: prompt, replaceNames: ai.settings.replaceNames, small: account.isLocal)
+        let known = (known ?? []) + session.aiHides
+        if question != nil { return lines?.look(now, prompt: prompt, small: account.isLocal, known: known, fine: session.aiFine) ?? () }
+        lines = AILines(session: now, asked: sentence, server: session.serverKind, on: session.host, tunnels: Service.shared.tunnels, prompt: prompt, replaceNames: ai.settings.replaceNames, small: account.isLocal, known: known, fine: session.aiFine)
+    }
+
+    /// Whether what looked like a password is one. Then it goes on.
+    private func settle(hide: Bool) {
+        guard stage == .doubt, let d = lines?.doubts else { return }
+        if hide { session.aiHides += d } else { session.aiFine.formUnion(d) }
+        if let picked { return Self.explain(picked, session) }
+        begin(pending)
     }
 
     /// The person's choice. What was shown is what goes.
@@ -180,6 +216,7 @@ final class SessionAI {
 
     /// Back from that choice, with nothing sent.
     private func back() {
+        if !isAsk, answer == nil { return close() }
         (pending, exact) = (nil, false)
         more.removeAll { $0.answer == nil }
         stage = answer == nil ? .asks : .answer
@@ -188,7 +225,7 @@ final class SessionAI {
 
     /// Changes it. Let it: the next question shows what goes first.
     private func reading() -> W? {
-        guard let r = reads else { return nil }
+        guard let r = reads, !session.neverAI else { return nil }
         return button(r ? Wording.AI.stopReading : Wording.AI.startReading, nil, .link) { [self] in session.aiReads[account.id] = r ? false : nil; watch = nil; changed() }
     }
 
@@ -261,6 +298,7 @@ final class SessionAI {
         switch stage {
         case .asks: asks(inner, foot, had)
         case .shows: shows(inner)
+        case .doubt: doubts(inner)
         case .allow: allows(inner)
         case .answer: answered(inner, foot, had)
         }
@@ -269,8 +307,8 @@ final class SessionAI {
         tg_append(out, s)
         if gtk_widget_get_first_child(foot) != nil { tg_append(out, foot) }
         // The newest is at the end.
-        if earlier { after(0.1) { [weak self] in if let self, session.ai === self { tg_scroll_to(s, 1e9) } } }
-        if stage == .allow || stage == .answer && had && (busy || answer == nil) { gtk_widget_set_focusable(out, 1); keyboard(out) }
+        if earlier || exact && stage == .answer { after(0.1) { [weak self] in if let self, session.ai === self { tg_scroll_to(s, 1e9) } } }
+        if [.allow, .doubt].contains(stage) || stage == .answer && had && (busy || answer == nil) { gtk_widget_set_focusable(out, 1); keyboard(out) }
         onKey(out, first: true) { [weak self] k, _ in if k == Key.escape { self?.close(); return true }; return false }
         return out
     }
@@ -298,9 +336,10 @@ final class SessionAI {
     /// The question, and what it can see now.
     private func field(_ foot: W, _ had: Bool) {
         let first = stage == .asks
+        if !first, reads == true, let l = lines, !l.next.isEmpty { tg_append(foot, taken(l)) }
         if let reads {
             let link = reading()
-            tg_append(foot, css("dim", hbox(6, drawn(.eye, 14), css("s", css("dim", tg_label(reads ? Wording.AI.readsNow(last) : Wording.AI.readsNot)!)), wide(text(reads ? last ?? "" : "", "mono s")), link)))
+            tg_append(foot, css("dim", hbox(6, drawn(.eye, 14), css("s", css("dim", tg_label(reads ? Wording.AI.readsNow(last) : session.neverAI ? Wording.AI.readsNever : Wording.AI.readsNot)!)), wide(text(reads ? last ?? "" : "", "mono s")), link)))
         }
         let send = iconButton(.up, "Send", .primary, small: true) { [self] in first ? ask() : followUp() }
         let can = { [self] in enabled(send, !busy && !(first ? sentence : draft).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
@@ -311,6 +350,21 @@ final class SessionAI {
         can()
         if first && !opened || had && !busy { keyboard(e) { [self] in opened = true } }
         tg_append(foot, css("askbox", hbox(6, wide(e), send)))
+    }
+
+    /// What was taken out, and the text as it goes.
+    private func taken(_ l: AILines) -> W {
+        css("dim", hbox(6, drawn(.lock, 14), wide(text(Wording.AI.secretsHidden(l.hidden), "dim s")), button(exact ? Wording.AI.hideText : Wording.AI.seeText, nil, .link) { [self] in exact.toggle(); changed() }))
+    }
+
+    private func doubts(_ inner: W) {
+        guard let l = lines else { return }
+        tg_append(inner, me(!isAsk && pending == nil ? Wording.AI.explain(lines: l.count) : pending.map { q in more.last?.question ?? q } ?? sentence))
+        tg_append(inner, para(Wording.AI.doubtTitle(l.doubts.count), "sb"))
+        tg_append(inner, codeBox(l.doubts.joined(separator: "\n")))
+        tg_append(inner, lock(Wording.AI.doubtText))
+        tg_append(inner, hbox(8, button(Wording.AI.hideIt(l.doubts.count), .lock, .primary) { [self] in settle(hide: true) }, button(Wording.AI.sendAnyway) { [self] in settle(hide: false) }))
+        tg_append(inner, start(button("Cancel", nil, .link) { [self] in back() }))
     }
 
     private func asks(_ inner: W, _ foot: W, _ had: Bool) {
@@ -331,7 +385,7 @@ final class SessionAI {
         tg_append(inner, me(pending.map { q in more.last?.question ?? q } ?? sentence))
         tg_append(inner, para(Wording.AI.letItRead(account), "sb"))
         tg_append(inner, lock(Wording.AI.readNote(account, names: ai.settings.replaceNames)))
-        tg_append(inner, start(button(exact ? Wording.AI.hideText : Wording.AI.seeText, nil, .link) { [self] in exact.toggle(); changed() }))
+        tg_append(inner, taken(l))
         if exact { tg_append(inner, codeBox(l.next)) }
         let yes = button(Wording.AI.allowRead, .up, .primary) { [self] in allow(true) }
         tg_append(inner, hbox(8, yes, button(Wording.AI.withoutRead) { [self] in allow(false) }))
@@ -370,6 +424,7 @@ final class SessionAI {
                 tg_append(inner, start(button("Open Settings", nil, .primary) { MainWindow.shared.show(.settings(.agents)) }))
             } else if answer == nil { tg_append(inner, start(button("Try again", .retry, .primary) { [self] in again() })) }
         }
+        if exact, reads == true, let l = lines { tg_append(inner, codeBox(l.next)) }
         if answer != nil { field(foot, had) }
     }
 

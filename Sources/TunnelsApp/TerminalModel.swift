@@ -42,6 +42,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     /// Whether an AI, by its id, reads this session with each question. Nobody
     /// was asked about one that isn't here.
     var aiReads: [String: Bool] = [:]
+    /// Words that looked like a password: those to hide, and those that aren't.
+    var aiHides: [String] = [], aiFine: Set<String> = []
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
@@ -1208,7 +1210,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         m.autoenablesItems = false
         add("Copy", "c", !text.isEmpty) { $0.copy(self) }
         if !text.isEmpty {
-            if AIModel.shared.settings.canUseTerminal, let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }) {
+            if AIModel.shared.settings.canUseTerminal, let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }), !AIModel.never(tab) {
                 add(Wording.AI.explainLines) { _ in AIModel.shared.explainLines(picked, in: tab) }
                 m.items.last?.image = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
             }

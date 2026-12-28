@@ -58,8 +58,9 @@ final class AIModel: ObservableObject {
     /// What is open beside a session's terminal.
     struct Shell {
         /// The question is being written, the lines are shown before they are
-        /// sent, the person chooses whether it reads the session, or it was asked.
-        enum Stage { case asks, shows, allow, answer }
+        /// sent, the person says whether something is a password, or chooses
+        /// whether it reads the session, or it was asked.
+        enum Stage { case asks, shows, doubt, allow, answer }
         var stage: Stage
         var account: AIAccount
         var sentence = ""
@@ -69,6 +70,10 @@ final class AIModel: ObservableObject {
         var lines: AILines?
         /// A follow-up that waits for that choice.
         var waiting: String?
+        /// The saved hosts' passwords, which never go; nil until they are read.
+        var known: [String]?
+        /// The selected lines as they are, while something in them may be a password.
+        var picked: String?
         /// Opened with "Ask", not for selected lines.
         var isAsk = true
         var answer: AIShellAnswer?
@@ -373,6 +378,7 @@ final class AIModel: ObservableObject {
         shells[tab.id]?.cancel.cancel()
         shells[tab.id] = Shell(stage: .asks, account: a, server: tab.serverKind)
         follow(tab)
+        learn(tab) {}
         guard tab.serverKind == nil, let cp = tab.controlPath else { return }
         // Over the session's own connection: no login.
         let r = RemoteScript(tunnel: tab.host.server, controlPath: cp, builder: SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory))
@@ -393,7 +399,7 @@ final class AIModel: ObservableObject {
     /// Another AI or model, before it is asked.
     func setShell(_ tab: TerminalTab, _ a: AIAccount) {
         shells[tab.id]?.account = a
-        if let s = shells[tab.id], s.stage == .allow { begin(tab, s.waiting) }
+        if let s = shells[tab.id], [.allow, .doubt].contains(s.stage), s.picked == nil { begin(tab, s.waiting) }
         change { s in if let i = s.accounts.firstIndex(where: { $0.id == a.id }) { s.accounts[i] = a } }
         prefer(a)
     }
@@ -449,13 +455,13 @@ final class AIModel: ObservableObject {
     }
 
     private func watch(_ tab: TerminalTab, _ w: CommandWatch?) {
-        guard let s = shells[tab.id], settings.reads(s.account, tab.aiReads) == true else { return }
+        guard let s = shells[tab.id], reads(tab, s.account) == true else { return }
         shells[tab.id]?.watch = w
     }
 
     /// Goes on with what it printed.
     func readResult(_ tab: TerminalTab) {
-        guard let s = shells[tab.id], let w = s.watch, settings.reads(s.account, tab.aiReads) == true, !s.busy, s.answer != nil else { return }
+        guard let s = shells[tab.id], let w = s.watch, reads(tab, s.account) == true, !s.busy, s.answer != nil else { return }
         shells[tab.id]?.watch = nil
         shells[tab.id]?.ran.insert(w.command)
         shells[tab.id]?.more.append((Wording.AI.after(w.command), nil))
@@ -474,12 +480,39 @@ final class AIModel: ObservableObject {
         begin(tab, nil)
     }
 
+    /// Whether this AI reads the session; nil: not asked yet.
+    func reads(_ tab: TerminalTab, _ a: AIAccount) -> Bool? { settings.reads(a, tab.aiReads, never: Self.never(tab)) }
+    /// No AI reads this host.
+    static func never(_ tab: TerminalTab) -> Bool { tab.host.neverAI(HostsModel.shared.hosts) }
+
+    /// The saved hosts' passwords, read once, away from the window.
+    private func learn(_ tab: TerminalTab, _ then: @escaping () -> Void) {
+        guard let s = shells[tab.id] else { return }
+        if s.known != nil { return then() }
+        Task {
+            let k = await Self.passwords()
+            // Closed, or asked otherwise meanwhile.
+            guard shells[tab.id]?.cancel === s.cancel else { return }
+            shells[tab.id]?.known = k
+            then()
+        }
+    }
+    private static func passwords() async -> [String] {
+        await Task.detached { SavedHostStore().passwordAccounts().compactMap(TerminalKeychain.read) }.value
+    }
+
     /// Takes the session as it is now with the question or the follow-up, when
     /// this AI may read it. The first time the person sees it and chooses.
     private func begin(_ tab: TerminalTab, _ followUp: String?) {
         guard let s = shells[tab.id] else { return }
-        let reads = settings.reads(s.account, tab.aiReads), text = tab.pane?.recentText ?? ""
+        guard s.known != nil else { return learn(tab) { [self] in begin(tab, followUp) } }
+        let reads = reads(tab, s.account), text = tab.pane?.recentText ?? ""
         attach(tab, reads == false ? "" : text, followUp)
+        if reads != false, shells[tab.id]?.lines?.doubts.isEmpty == false {
+            shells[tab.id]?.stage = .doubt
+            shells[tab.id]?.waiting = followUp
+            return
+        }
         guard reads == nil, !text.isEmpty else { return runShell(tab.id, followUp) }
         shells[tab.id]?.stage = .allow
         shells[tab.id]?.waiting = followUp
@@ -487,12 +520,20 @@ final class AIModel: ObservableObject {
 
     private func attach(_ tab: TerminalTab, _ text: String, _ followUp: String?) {
         guard let s = shells[tab.id] else { return }
-        let prompt = tab.pane?.lineToCursor ?? ""
+        let prompt = tab.pane?.lineToCursor ?? "", known = (s.known ?? []) + tab.aiHides
         if followUp != nil {
-            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal)
+            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal, known: known, fine: tab.aiFine)
         } else {
-            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal)
+            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal, known: known, fine: tab.aiFine)
         }
+    }
+
+    /// Whether what looked like a password is one. Then it goes on.
+    func settle(_ tab: TerminalTab, hide: Bool) {
+        guard let s = shells[tab.id], s.stage == .doubt, let d = s.lines?.doubts else { return }
+        if hide { tab.aiHides += d } else { tab.aiFine.formUnion(d) }
+        if let p = s.picked { return explainLines(p, in: tab) }
+        begin(tab, s.waiting)
     }
 
     /// The answer to "Let it read this session?". What was shown is what goes.
@@ -516,7 +557,8 @@ final class AIModel: ObservableObject {
 
     /// Back from that choice, with nothing sent.
     func cancelReading(_ tab: TerminalTab) {
-        guard let s = shells[tab.id], s.stage == .allow else { return }
+        guard let s = shells[tab.id], s.stage == .allow || s.stage == .doubt else { return }
+        if !s.isAsk, s.answer == nil { return closeShell(tab) }
         shells[tab.id]?.waiting = nil
         shells[tab.id]?.exact = false
         if s.answer == nil { shells[tab.id]?.stage = .asks; return }
@@ -527,13 +569,18 @@ final class AIModel: ObservableObject {
     /// "Explain these lines…": they are shown first, by the same rule as a
     /// report about a tunnel.
     func explainLines(_ selected: String, in tab: TerminalTab) {
-        guard settings.canUseTerminal, let a = settings.accounts.first else { return }
-        let lines = AILines(ServerSays.copied(selected), on: tab.host, tunnels: AppModel.shared.tunnels, prompt: tab.pane?.lineToCursor ?? "", replaceNames: settings.replaceNames)
-        guard !lines.isEmpty else { return }
-        shells[tab.id]?.cancel.cancel()
-        shells[tab.id] = Shell(stage: .shows, account: a, lines: lines, isAsk: false)
-        follow(tab)
-        if !settings.showsFirst(a) { runShell(tab.id) }
+        guard settings.canUseTerminal, !Self.never(tab), let a = settings.accounts.first else { return }
+        let prompt = tab.pane?.lineToCursor ?? ""
+        Task {
+            let known = await Self.passwords()
+            let lines = AILines(ServerSays.copied(selected), on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, known: known + tab.aiHides, fine: tab.aiFine)
+            guard !lines.isEmpty, TerminalModel.shared.tabs.contains(where: { $0 === tab }) else { return }
+            let sure = lines.doubts.isEmpty
+            shells[tab.id]?.cancel.cancel()
+            shells[tab.id] = Shell(stage: sure ? .shows : .doubt, account: a, lines: lines, known: known, picked: sure ? nil : selected, isAsk: false)
+            follow(tab)
+            if sure, !settings.showsFirst(a) { runShell(tab.id) }
+        }
     }
 
     func sendLines(_ tab: TerminalTab) { if shells[tab.id]?.lines?.isEmpty == false { runShell(tab.id) } }
@@ -544,7 +591,7 @@ final class AIModel: ObservableObject {
         let a = a ?? s.account
         s.cancel.cancel()
         var new = Shell(stage: .answer, account: a, sentence: s.sentence, server: s.server)
-        (new.isAsk, new.last) = (s.isAsk, s.last)
+        (new.isAsk, new.last, new.known) = (s.isAsk, s.last, s.known)
         if !s.isAsk { new.lines = s.lines?.fresh }
         if !s.isAsk, settings.showsAgain(s.account, a) { new.stage = .shows }
         prefer(a)

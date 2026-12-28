@@ -174,7 +174,7 @@ final class HostEditor {
             line("Theme and font", "\(h.theme ?? "As in Settings")" + (h.font.map { ", \($0)" } ?? "") + (h.fontSize.map { ", \(Int($0)) pt" } ?? ""), button("Change") { [self] in editLook() }),
             line("Forward the ssh agent", h.agentForwarding ? "While you're connected, anyone with root on this server can use your keys" : "Off is safer: the server could use your keys", toggle(h.agentForwarding, "Forward the ssh agent") { [self] in h.agentForwarding = $0; again() }),
             line("Environment, keep alive, Backspace, charset", extra, button("Change") { [self] in editMore() }),
-        ])])
+        ] + (AI.shared.settings.canUseTerminal ? [line(Wording.AI.neverHost, Wording.AI.neverHostText, toggle(h.neverAI, Wording.AI.neverHost) { [self] in h.neverAI = $0; again() })] : []))])
     }
 
     private func small(_ s: String, _ hint: String, _ chars: Int, _ f: @escaping (String) -> Void) -> W {

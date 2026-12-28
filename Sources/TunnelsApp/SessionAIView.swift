@@ -59,6 +59,7 @@ struct SessionAIBox: View {
                 switch shell.stage {
                 case .asks: asks
                 case .shows: shows
+                case .doubt: doubt
                 case .allow: allow
                 case .answer: answer
                 }
@@ -67,6 +68,7 @@ struct SessionAIBox: View {
                 note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames))
                 field($sentence, Wording.AI.askHint) { ai.askShell(tab, sentence) }
             } else if shell.stage == .answer, shell.answer != nil {
+                if reads == true, let lines = shell.lines, !lines.next.isEmpty { taken(lines) }
                 field($question, Wording.AI.followUp) { ai.followUpShell(tab, question); question = "" }
             }
         }
@@ -119,7 +121,7 @@ struct SessionAIBox: View {
                 }
             }
             // The newest is at the end.
-            .onChange(of: shell.earlier) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
+            .onChange(of: shell.earlier || shell.exact && shell.stage == .answer) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
         }
     }
 
@@ -129,10 +131,10 @@ struct SessionAIBox: View {
             if let reads {
                 HStack(spacing: 6) {
                     Icon(.eye, 14)
-                    Text(reads ? Wording.AI.readsNow(shell.last) : Wording.AI.readsNot).font(.system(size: 12)).fixedSize()
+                    Text(reads ? Wording.AI.readsNow(shell.last) : never ? Wording.AI.readsNever : Wording.AI.readsNot).font(.system(size: 12)).fixedSize()
                     if reads, let last = shell.last { Text(verbatim: last).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.tail).help(last) }
                     Spacer(minLength: 4)
-                    LinkButton(reads ? Wording.AI.stopReading : Wording.AI.startReading, size: 12) { ai.setReading(tab, !reads) }
+                    if !never { LinkButton(reads ? Wording.AI.stopReading : Wording.AI.startReading, size: 12) { ai.setReading(tab, !reads) } }
                 }
                 .foregroundStyle(Tint.dim)
             }
@@ -171,14 +173,40 @@ struct SessionAIBox: View {
 
     // MARK: Whether it reads the session
 
-    private var reads: Bool? { ai.settings.reads(shell.account, tab.aiReads) }
+    private var reads: Bool? { ai.reads(tab, shell.account) }
+    private var never: Bool { AIModel.never(tab) }
+
+    /// What was taken out, and the text as it goes.
+    private func taken(_ lines: AILines) -> some View {
+        HStack(spacing: 6) {
+            Icon(.lock, 14)
+            Text(Wording.AI.secretsHidden(lines.hidden)).font(.system(size: 12)).fixedSize()
+            Spacer(minLength: 4)
+            LinkButton(shell.exact ? Wording.AI.hideText : Wording.AI.seeText, size: 12) { ai.showExact(tab) }
+        }
+        .foregroundStyle(Tint.dim)
+    }
+
+    @ViewBuilder private var doubt: some View {
+        if let lines = shell.lines {
+            me(shell.picked != nil ? Wording.AI.explain(lines: lines.count) : shell.waiting == nil ? shell.sentence : shell.more.last?.question ?? shell.sentence)
+            words(Wording.AI.doubtTitle(lines.doubts.count), bold: true)
+            CodeBox(text: lines.doubts.joined(separator: "\n"), wide: true)
+            note(Wording.AI.doubtText)
+            HStack(spacing: 8) {
+                Button { ai.settle(tab, hide: true) } label: { Tag(Wording.AI.hideIt(lines.doubts.count), .lock) }.buttonStyle(.pill(.primary))
+                Button(Wording.AI.sendAnyway) { ai.settle(tab, hide: false) }.buttonStyle(.pill())
+            }
+            LinkButton("Cancel") { ai.cancelReading(tab) }.padding(.leading, -4)
+        }
+    }
 
     @ViewBuilder private var allow: some View {
         // A follow-up, or a command's result, is asked about in its own words.
         me(shell.waiting == nil ? shell.sentence : shell.more.last?.question ?? shell.sentence)
         words(Wording.AI.letItRead(shell.account), bold: true)
         note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
-        LinkButton(shell.exact ? Wording.AI.hideText : Wording.AI.seeText) { ai.showExact(tab) }.padding(.leading, -4)
+        if let lines = shell.lines { taken(lines) }
         if shell.exact, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
         HStack(spacing: 8) {
             Button { ai.allowReading(tab, true) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
@@ -226,6 +254,7 @@ struct SessionAIBox: View {
                 ForEach(a.commands) { command($0, a.title, newest: i == hidden) }
             }
         }
+        if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
         if shell.busy {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)

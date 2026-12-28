@@ -149,17 +149,5 @@ public struct AIMask: Sendable {
 
     /// Always, whatever is chosen: a key, a fingerprint or a password that
     /// found its way into a log.
-    static func withoutSecrets(_ s: String) -> String {
-        let rules = [(#"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(-----END [A-Z ]*PRIVATE KEY-----|$)"#, "(a key, left out)"),
-                     (#"SHA256:[A-Za-z0-9+/=]{20,}"#, "SHA256:…"),
-                     (#"(?i)\b(pass(?:word|phrase|wd)?|secret|token|api[_-]?key)(\s*[=:]\s*)\S+"#, "$1$2…"),
-                     (#"(?i)(\s--?pass(?:word|wd|phrase)?\s+)[^\s-]\S*"#, "$1…"),
-                     (#"(?i)(\b(?:mysql|mysqldump|mysqladmin|mariadb|sshpass)\b[^\n|;&]*?\s-p)[^\s]+"#, "$1…"),
-                     (#"(\bcurl\b[^\n|;&]*?\s(?:-u|--user)[ =]?[^\s:]+:)\S+"#, "$1…"),
-                     (#"\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]*"#, "(a token, left out)"),
-                     (#"(?i)\b(bearer\s+)[A-Za-z0-9._~+/-]{8,}=*"#, "$1…"),
-                     (#"\b(sk-|xai-|ghp_|gho_|github_pat_|AKIA|AIza)[A-Za-z0-9_-]{8,}"#, "$1…"),
-                     (#"(://[^\s/:@]+:)[^\s/@]+@"#, "$1…@")]
-        return rules.reduce(s) { Diagnostics.Masker.replace($1.0, in: $0, with: $1.1) }
-    }
+    static func withoutSecrets(_ s: String) -> String { SecretFilter(s).text }
 }

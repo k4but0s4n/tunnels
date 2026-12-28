@@ -37,7 +37,8 @@ public enum AITerminal {
     static let rules = """
     A command is one plain line for a shell on the server, at most 300 characters. The person is already logged in there, so it never starts with ssh. Use no variables, no $(...), and no placeholders such as <name>. Put sudo in front only if it is needed.
     does: at most 8 words that say what the command does or shows. Do not say whether it is safe: Tunnels checks that itself.
-    Never ask for a password, a passphrase or a key.
+    Never ask for a password, a passphrase or a key. Never use a command that prints secrets, such as env, cat .env, docker inspect without -f, or reading a key file: Tunnels leaves it out.
+    "…" and "left out" stand for secrets that Tunnels took out. Do not ask for them.
     """
 
     /// Goes by itself once a command from an answer has ended, when the person
@@ -64,14 +65,19 @@ public enum AITerminal {
         }
         var out = AIShellAnswer(title: words(o["title"], 90), text: words(o["text"], 900), commands: [])
         var list: [(AICommand, String)] = []
+        var secret = false
         for c in (o["commands"] as? [[String: Any]] ?? []).prefix(5) {
-            guard let x = AICommand(real(c["command"])), !list.contains(where: { $0.0 == x }) else { continue }
+            guard let x = AICommand(real(c["command"])) else { continue }
+            // Never one that puts passwords on the screen.
+            if x.showsSecrets { secret = true; continue }
+            guard !list.contains(where: { $0.0 == x }) else { continue }
             list.append((x, words(c["does"], 90)))
         }
         // One step at a time: the first that Tunnels can put at the prompt,
         // whatever the AI said.
         let ordered = list.filter { $0.0.canBeTyped } + list.filter { !$0.0.canBeTyped }
         out.commands = ordered.prefix(1).enumerated().map { .init(id: $0 + 1, command: $1.0, does: $1.1) }
+        if secret, out.commands.isEmpty { out.text += (out.text.isEmpty ? "" : " ") + Wording.AI.secretCommand }
         guard !out.text.isEmpty || !out.commands.isEmpty else { throw AIProblem.unclear }
         return out
     }
@@ -103,6 +109,11 @@ public struct AILines: Sendable {
     /// What was asked about the session's recent part; nil for selected lines.
     public private(set) var question: String?
     private var server: String?
+    /// How many secrets were taken out of what goes now.
+    public private(set) var hidden = 0
+    /// Words in it that may be a password. The person decides first.
+    public private(set) var doubts: [String] = []
+    private var known: [String], fine: Set<String>
     /// The session as it is now, for the next question; `text` was its start.
     private var now: String?
 
@@ -112,17 +123,19 @@ public struct AILines: Sendable {
     static let short = 5_000
 
     /// The session's recent part, with a question about it.
-    public init(session: String, asked: String, server: String?, on host: HostList.Host, tunnels: [Tunnel], prompt: String = "", replaceNames: Bool = true, small: Bool = false, home: String = NSHomeDirectory()) {
-        self.init(session, on: host, tunnels: tunnels, prompt: prompt, replaceNames: replaceNames, longest: small ? Self.short : Self.longest, home: home)
+    public init(session: String, asked: String, server: String?, on host: HostList.Host, tunnels: [Tunnel], prompt: String = "", replaceNames: Bool = true, small: Bool = false, known: [String] = [], fine: Set<String> = [], home: String = NSHomeDirectory()) {
+        self.init(session, on: host, tunnels: tunnels, prompt: prompt, replaceNames: replaceNames, longest: small ? Self.short : Self.longest, known: known, fine: fine, home: home)
         let one = asked.split(whereSeparator: \.isNewline).joined(separator: " ")
-        question = mask.hide(SafeText.line(one, limit: 600))
+        question = mask.hide(SecretFilter(SafeText.line(one, limit: 600), known: known).text)
         self.server = server
     }
 
     /// Takes the session as it is now, so that the next question goes with
     /// what appeared since the last one. The same names keep their stand-ins.
-    public mutating func look(_ session: String, prompt: String = "", small: Bool = false) {
-        let l = Self.end(of: session, longest: small ? Self.short : Self.longest)
+    /// `known` and `fine` as when it was made.
+    public mutating func look(_ session: String, prompt: String = "", small: Bool = false, known: [String]? = nil, fine: Set<String>? = nil) {
+        (self.known, self.fine) = (known ?? self.known, fine ?? self.fine)
+        let l = safe(session, prompt, small ? Self.short : Self.longest)
         mask.learnLogins(prompt + "\n" + l)
         now = mask.hide(l)
     }
@@ -132,15 +145,26 @@ public struct AILines: Sendable {
 
     /// `prompt`: the session's own prompt, which has the names that a server
     /// uses for itself. It is not sent.
-    public init(_ selected: String, on host: HostList.Host, tunnels: [Tunnel], prompt: String = "", replaceNames: Bool = true, longest: Int = 12_000, home: String = NSHomeDirectory()) {
+    public init(_ selected: String, on host: HostList.Host, tunnels: [Tunnel], prompt: String = "", replaceNames: Bool = true, longest: Int = 12_000, known: [String] = [], fine: Set<String> = [], home: String = NSHomeDirectory()) {
         var here = host.server
         here.name = ""
         if here.sshConfigHost == nil || here.sshConfigHost == here.host { here.sshConfigHost = host.name }
         var mask = AIMask([here] + tunnels, first: here.id, on: replaceNames, names: false, home: home)
-        let lines = Self.end(of: selected, longest: longest)
+        (self.known, self.fine, self.mask, text) = (known, fine, mask, "")
+        let lines = safe(selected, prompt, longest)
         mask.learnLogins(prompt + "\n" + lines)
         text = mask.hide(lines)
         self.mask = mask
+    }
+
+    /// Without secrets, and then the end of it: a cut could take away what
+    /// shows that something is one, such as the command that printed it.
+    private mutating func safe(_ s: String, _ prompt: String, _ longest: Int) -> String {
+        let f = SecretFilter(s, known: known, prompt: prompt)
+        (hidden, doubts) = (f.count, f.doubts(fine: fine, prompt: prompt))
+        let end = Self.end(of: f.text, longest: longest)
+        doubts.removeAll { !end.contains($0) }
+        return end
     }
 
     private static func end(of text: String, longest: Int) -> String {
@@ -205,7 +229,7 @@ public struct AILines: Sendable {
             if let question { add("Question: " + question + (server.map { "\nServer: \($0)" } ?? ""), followUp == nil ? text : nil) } else { add("Lines:\n" + text, nil) }
         }
         if let f = followUp {
-            add(mask.hide(SafeText.line(f, limit: 1000)) + "\n\nAnswer this in the same JSON shape.", now ?? (question == nil ? nil : text))
+            add(mask.hide(SecretFilter(SafeText.line(f, limit: 1000), known: known).text) + "\n\nAnswer this in the same JSON shape.", now ?? (question == nil ? nil : text))
         }
         var q = AIQuestion(instructions: question == nil ? Self.instructions : Self.sessionInstructions, messages: next)
         q.wants = .shell
