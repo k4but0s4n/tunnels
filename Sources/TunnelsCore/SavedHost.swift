@@ -87,6 +87,8 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
     /// Off by default: anyone with root on the server could use your keys
     /// while you are connected.
     public var agentForwarding: Bool
+    /// No AI gets anything from a session on this host.
+    public var neverAI = false
     /// A snippet typed once the shell is up.
     public var startupSnippet: UUID?
     public var reattach: String
@@ -136,7 +138,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
 
     enum CodingKeys: String, CodingKey {
         case id, label, host, port, user, group, tags, auth, identity, agent, identityID, jumps, proxy, agentForwarding
-        case startupSnippet, reattach, environment, theme, font, fontSize, keepAlive, backspace, charset, configAlias
+        case neverAI, startupSnippet, reattach, environment, theme, font, fontSize, keepAlive, backspace, charset, configAlias
     }
 
     public init(from decoder: Decoder) throws {
@@ -155,6 +157,7 @@ public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
         jumps = try c.decodeIfPresent([JumpHost].self, forKey: .jumps) ?? []
         proxy = try c.decodeIfPresent(Proxy.self, forKey: .proxy)
         agentForwarding = try c.decodeIfPresent(Bool.self, forKey: .agentForwarding) ?? false
+        neverAI = try c.decodeIfPresent(Bool.self, forKey: .neverAI) ?? false
         startupSnippet = try c.decodeIfPresent(UUID.self, forKey: .startupSnippet)
         reattach = try c.decodeIfPresent(String.self, forKey: .reattach) ?? Reattach.off.rawValue
         environment = try c.decodeIfPresent([EnvVar].self, forKey: .environment) ?? []
@@ -271,6 +274,11 @@ public struct SavedHostStore: Sendable {
         let e = JSONEncoder()
         e.outputFormatting = [.prettyPrinted, .sortedKeys]
         try AppPaths.writePrivate(try e.encode(list), to: url)
+    }
+
+    /// Where the passwords of all hosts are kept, each once.
+    public func passwordAccounts() -> [String] {
+        Array(Set(load().filter { $0.auth == .password }.map(\.keychainAccount) + SavedIdentityStore().load().filter { $0.auth == .password }.map(\.id.uuidString))).sorted()
     }
 
     /// Adds or replaces (by id).

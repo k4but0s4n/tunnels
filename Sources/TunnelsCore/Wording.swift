@@ -960,25 +960,68 @@ extension Wording {
         public static let another = ("Another AI", "Add a second one and choose it for each question.")
         public static let mayInclude = "What a question may include"
         public static let showFirst = ("Show me what is sent first", "For a problem, for lines from a terminal and for a request.")
-        public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
+        public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”. In a terminal session, only addresses do.")
         public static let helps = "Where it helps"
         public static let explainProblem = "Explain a problem"
         public static let explainWhere = "Tunnels, and computers under Connect."
         public static let fromSentence = "New tunnel or shared link from a sentence"
-        public static let terminalHelp = ("Terminal", "Commands from a sentence, and lines you select.")
+        public static let terminalHelp = ("Terminal", "Questions about a session, and lines you select.")
 
         // In a session
         public static let ask = "Ask"
-        public static let askHelp = "Say what you want to do, and get a command for it"
-        public static func askWhat(_ host: String) -> String { "What do you want to do on \(host)?" }
-        public static let askHint = "Such as: show the last 30 lines Prometheus logged"
-        public static func askGets(_ server: String?) -> String { "It gets this sentence" + (server.map { " and the kind of server (\($0))" } ?? "") + ". Nothing from the screen." }
+        public static let askHelp = "Ask about this session, or say what you want to do"
+        public static let askHint = "Ask about this session"
+        public static let lastCommand = "Your last command"
+        /// Questions to press, before the first one.
+        public static let askWhatItPrinted = "Explain what it printed"
+        public static let askThis = ["What should I do next?", "What is running on this server?"]
+        /// "Explain these lines…", as a question.
+        public static func explain(lines n: Int) -> String { n == 1 ? "Explain this line" : "Explain these \(n) lines" }
+        /// `reads`: whether it gets the session's lines; nil: not asked yet.
+        public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {
+            let kind = server.map { " and the kind of server (\($0))" } ?? ""
+            switch reads {
+            case true?: return "It gets your question\(kind), and the last lines here, with \(hidden(names))."
+            case false?: return "It gets your question\(kind). Nothing from the screen."
+            case nil: return "It gets your question\(kind). You choose whether it also reads this session."
+            }
+        }
+        private static func hidden(_ names: Bool) -> String { (names ? "addresses and " : "") + "anything that looks like a password replaced" }
+        public static func letItRead(_ a: AIAccount) -> String { "Let \(a.name) read this session?" }
+        public static func readNote(_ a: AIAccount, names: Bool) -> String {
+            "It gets the last lines here, with \(hidden(names)). Later questions here, and each command from Ask that you run, also send the newest lines. Nothing goes in between."
+                + (a.isLocal ? " It stays on \(on)." : "")
+        }
+        public static let allowRead = "Allow and ask", withoutRead = "Ask without it"
+        /// `last`: the last command it can see.
+        public static func readsNow(_ last: String?) -> String { last == nil ? "Sees this session" : "Sees this session, up to" }
+        public static let readsNot = "Doesn’t see this session"
+        public static let seeText = "See the exact text", hideText = "Hide the text"
+        /// Under an answer: what was taken out of the session before it went.
+        public static func secretsHidden(_ n: Int) -> String { n == 0 ? "No secrets found" : n == 1 ? "1 secret hidden" : "\(n) secrets hidden" }
+        public static let secretCommand = "The command it suggested can show passwords, so Tunnels left it out."
+        public static func doubtTitle(_ n: Int) -> String { n == 1 ? "Is this a password?" : "Is one of these a password?" }
+        public static let doubtText = "It looks like it could be one. Nothing was sent yet."
+        public static func hideIt(_ n: Int) -> String { n == 1 ? "Hide it" : "Hide them" }
+        public static let sendAnyway = "Not a password"
+        public static let neverHost = "Never let AI read this host"
+        public static let neverHostText = "Ask gets only your question here, never what is on the screen"
+        public static let readsNever = "This host is never read"
+        /// Below a suggested command that was put at the prompt.
+        public static let whenRun = "Press Return to run it. The result is read when it ends."
+        public static let running = "Running. The result is read when it ends.", readNow = "Read it now"
+        public static let wasRun = "You ran it"
+        /// In place of a question that went by itself.
+        public static func after(_ command: String) -> String { "After \(command)" }
+        public static func earlier(_ n: Int) -> String { n == 1 ? "1 earlier answer" : "\(n) earlier answers" }
+        public static let onlyNewest = "Only the newest answer"
+        public static let stopReading = "Stop", startReading = "Let it"
         public static let explainLines = "Explain these lines…"
         public static func sendLines(_ n: Int, _ a: AIAccount) -> String {
             let what = n == 1 ? "this line" : "these \(n) lines"
             return a.isLocal ? "Ask \(a.name) about \(what)?" : "Send \(what) to \(a.name)?"
         }
-        public static func linesNote(names: Bool) -> String { "Only what you selected, with " + (names ? "names, addresses and " : "") + "anything that looks like a password replaced." }
+        public static func linesNote(names: Bool) -> String { "Only what you selected, with \(hidden(names))." }
         static let linesTitle = "What these lines say"
         public static let putAtPrompt = "Put at the prompt"
         public static let saveSnippet = "Save as a snippet"
@@ -991,9 +1034,8 @@ extension Wording {
             if let l = s.last, !".!?…".contains(l) { s += "." }
             return s + (s.isEmpty ? "" : " ") + (c.command.risk == .looks ? "It changes nothing on the server." : "It changes something on the server.")
         }
-        public static func carefulTitle(_ c: AICommand) -> String { c.deletes ? "This one deletes data" : "Read this one first" }
         public static func carefulText(_ c: AICommand) -> String {
-            c.deletes ? "Tunnels never puts a command like this at the prompt. You can only copy it." : "Tunnels can’t tell what this one changes, so you can only copy it."
+            c.showsSecrets ? "What this one prints can have passwords in it, so you can only copy it." : c.deletes ? "Tunnels never puts a command like this at the prompt. You can only copy it." : "Tunnels can’t tell what this one changes, so you can only copy it."
         }
         public static let noPrompt = "A program is open in this session. Leave it first, or copy the command."
         public static let passwordAsked = "This session asks for a password now. Nothing was typed."

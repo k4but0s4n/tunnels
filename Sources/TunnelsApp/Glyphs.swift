@@ -6,7 +6,7 @@ import SwiftUI
 /// stroke width and tinted like an SF Symbol.
 enum Glyph: String {
     case tunnel, terminal, share, files, host, laptop, key, snippets, shield, gear, sliders, plus, search, funnel, check, retry, pause, warning, open, copy,
-         split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, log, edit, enter, play, more,
+         split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, eye, log, edit, enter, play, more,
          lock, clock, offline, bolt, qr, trash, download, grip,
          file, upload, newFolder, up, here, robot
 
@@ -44,6 +44,7 @@ enum Glyph: String {
         case .bell: return #"<path d="M6 16v-5a6 6 0 0 1 12 0v5l1.500 2h-15z"/><path d="M10 21h4"/>"#
         case .keyboard: return #"<rect x="2" y="6" width="20" height="12" rx="2.500"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M8 14h8"/>"#
         case .spark: return #"<path d="M12 3v5M12 16v5M3 12h5M16 12h5M6 6l3 3M15 15l3 3M18 6l-3 3M9 15l-3 3"/>"#
+        case .eye: return #"<path d="M2.500 12C5 7.500 8.500 5.500 12 5.500s7 2 9.500 6.500c-2.500 4.500-6 6.500-9.500 6.500S5 16.500 2.500 12z"/><circle cx="12" cy="12" r="2.500"/>"#
         case .look: return #"<path d="M12 4a8 8 0 0 0 0 16z" fill="currentColor"/><circle cx="12" cy="12" r="8"/>"#
         case .log: return #"<path d="M5 6h14M5 12h14M5 18h9"/>"#
         case .edit: return #"<path d="m4 20 1-4L16 5l3 3L8 19z"/>"#

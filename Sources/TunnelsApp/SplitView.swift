@@ -223,9 +223,10 @@ private struct PaneView: View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
         let ring = split && focused || drag.target?.session == tab.id
         let gets = role == .here || role == .too
+        let shell = ai.shells[tab.id], beside = size.width >= SessionAIBox.besideFrom
         VStack(spacing: 0) {
             if split { bar }
-            VStack(spacing: 12) {
+            HStack(spacing: 12) { VStack(spacing: 12) {
                 if case .refused(let why) = tab.phase {
                     EmptyNote(glyph: .clock, title: "Not connected", text: why) {
                         Button("Try again") { model.reconnect(tab, byHand: true) }.buttonStyle(.pill(.primary, 32))
@@ -258,9 +259,11 @@ private struct PaneView: View {
                     }
                 }
                 ForEach(tab.offers, id: \.self) { PortOffer(tab: tab, port: $0) }
-                if let s = ai.shells[tab.id] { SessionAIBox(tab: tab, shell: s, room: size.height * 0.65).id(s.stage == .asks) }
+                if let shell, !beside { SessionAIBox(tab: tab, shell: shell, room: size.height * 0.65).id(shell.stage == .asks) }
             }
-            .padding(.horizontal, 14).padding(.top, split ? 12 : 10).padding(.bottom, ai.shells[tab.id] != nil ? 14 : split ? 12 : 10)
+            if let shell, beside { SessionAIBox(tab: tab, shell: shell, room: nil).id(shell.stage == .asks) }
+            }
+            .padding(.leading, 14).padding(.trailing, shell != nil && beside ? 10 : 14).padding(.top, split ? 12 : 10).padding(.bottom, shell != nil ? (beside ? 10 : 14) : split ? 12 : 10)
         }
         .frame(width: size.width, height: size.height)
         .background(model.background(for: tab.host.saved))

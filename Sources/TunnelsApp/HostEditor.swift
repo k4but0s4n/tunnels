@@ -644,6 +644,17 @@ struct HostEditorPanel: View {
             OptionRow(label: "Keep alive · Backspace · Charset",
                       value: "\(host.keepAlive) s · \(host.backspace == .delete ? "Default" : "^H") · \(host.charset)",
                       set: false) { detail = .advanced }
+            if AIModel.shared.settings.canUseTerminal {
+                Toggle(isOn: $host.neverAI) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(Wording.AI.neverHost).font(.system(size: 13))
+                        Text(Wording.AI.neverHostText).font(.system(size: 12)).foregroundStyle(Look.dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .toggleStyle(.switch).controlSize(.small).padding(.vertical, 8)
+                .overlay(alignment: .top) { Rectangle().fill(Look.line).frame(height: 1) }
+            }
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 4)

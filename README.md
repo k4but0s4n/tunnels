@@ -57,14 +57,19 @@ Gemini, OpenAI or xAI.
 | --- | --- |
 | **A tunnel that fails** | **Explain this** says why, shows the line of the log it comes from, and lists what to try. |
 | **A new tunnel** | **Describe it** in a sentence, "the Postgres on db-staging, on port 5433 here", and the form is filled in for you to check. |
-| **Terminal** | **Ask** turns plain words into one command. **Explain these lines…** says what the output you selected means. |
+| **Terminal** | **Ask** answers questions about what the session shows, once you allow it, and writes the command. **Explain these lines…** says what the output you selected means. |
 | **Connect** | Why another computer can't connect, or why pairing failed. |
 | **Shared links** | A port shared from a sentence, and why a request to it failed. |
 
 **It suggests, you decide:**
 
-- **You see what is sent first**, and can edit it. Names and addresses are
-  replaced where it explains a problem. Never a key, a passphrase or a password.
+- **You see what is sent first**, and can edit it. **Ask** reads a session
+  only after you allow it: its newest lines, with each question and when a
+  command from it has ended. Names and addresses are replaced where it explains
+  a problem, and addresses in a session.
+- **Passwords stay here.** Tunnels takes out what looks like a password, a key
+  or a token, and your saved passwords, before anything is sent. It asks when it
+  isn't sure, and you can shut AI out of a host.
 - **It can't do anything by itself.** Its buttons come from a fixed list. A
   command is put at the prompt and runs only when you press Return; one that
   deletes can only be copied.

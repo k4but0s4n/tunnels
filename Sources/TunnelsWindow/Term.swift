@@ -17,6 +17,8 @@ final class Term {
     var onOutput: ((String) -> Void)?
     var onEnd: ((Int32?) -> Void)?
     var onSignal: ((SessionSignal) -> Void)?
+    /// Return, with the line it was pressed in.
+    var onReturn: ((String) -> Void)?
     var onTyped: (([UInt8]) -> Void)?
     var onPaste: ((String) -> Bool)?
     var onFocusIn: (() -> Void)?
@@ -231,6 +233,8 @@ final class Term {
             return
         }
         if !alone, !TerminalStream.isReply(b) { onTyped?(b) }
+        // Before it goes: the line is still what the person saw.
+        if b.contains(13) { onReturn?(lineToCursor) }
         send(b)
     }
 
@@ -332,6 +336,20 @@ final class Term {
         return (Int(gtk_adjustment_get_lower(a)), Int(gtk_adjustment_get_upper(a)))
     }
     private var topRow: Double { gtk_adjustment_get_value(tg_terminal_adjustment(vte)) }
+
+    /// The session's last lines, for an AI that may read them. "" while a
+    /// program such as vim fills the window.
+    var recentText: String {
+        guard !stream.alternate else { return "" }
+        // The scroll range can be a row behind the cursor.
+        var c = 0, r = 0
+        tg_terminal_cursor(vte, &c, &r)
+        return ServerSays.copied(rows(max(range.low, range.high - 800), max(range.high, r)))
+    }
+
+    /// The end of what `recentText` has, for the last command.
+    var lastRows: String { stream.alternate ? "" : ServerSays.copied(rows(max(range.low, range.high - 200), range.high)) }
+    var isFull: Bool { stream.alternate }
 
     /// The text from the start of the line to the cursor.
     var lineToCursor: String {
