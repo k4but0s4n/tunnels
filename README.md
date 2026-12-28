@@ -38,7 +38,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-4.1.mp4"><img src="docs/media/tunnels-4.1.gif" width="100%" alt="Tour of Tunnels 4.1. An AI you connected explains why the service behind a tunnel does not answer, after showing exactly what is sent. It fills in a new tunnel from one sentence, writes a command that waits at the terminal prompt, and explains a failed webhook. Then a new port is forwarded in one click, four sessions share one window, one computer uses another through Connect, a local server is shared with a QR code, and Tunnels runs from the menu bar and on Linux. Click for the video."></a>
+  <a href="docs/media/tunnels-4.2.mp4"><img src="docs/media/tunnels-4.2.gif" width="100%" alt="Tour of Tunnels 4.2. Ask reads a terminal session once you allow it, says why a container keeps restarting, and writes a command that waits at the prompt. When you run it, it reads the result by itself and goes on, and a password on the screen is left out of what the AI gets. Then an AI you connected explains why the service behind a tunnel does not answer, fills in a new tunnel from one sentence, and explains a failed webhook. After that a new port is forwarded in one click, four sessions share one window, one computer uses another through Connect, a local server is shared with a QR code, and Tunnels runs from the menu bar and on Linux. Click for the video."></a>
 </p>
 
 ## Ask your own AI
