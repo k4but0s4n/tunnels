@@ -135,7 +135,7 @@ final class SessionAI {
     /// Changes it. Let it: the next question shows what goes first.
     private func reading() -> W? {
         guard let r = reads else { return nil }
-        return button(r ? Wording.AI.stopReading : Wording.AI.startReading, nil, .link) { [self] in session.aiReads[account.id] = r ? false : nil; changed() }
+        return button(r ? Wording.AI.stopReading : Wording.AI.startReading, nil, .link) { [self] in session.aiReads[account.id] = r ? false : nil; moved = !more.isEmpty; changed() }
     }
 
     /// The same question again, also to another AI.

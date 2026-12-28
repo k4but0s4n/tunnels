@@ -201,22 +201,37 @@ The switch **Requests to a shared link** in **Settings › AI** hides it.
 
 ![Ask in a session, with a command ready for the prompt](images/ai-terminal.png)
 
-**Ask**, above a session, turns a sentence into one command: write "show the
-last 30 lines Prometheus logged" and press **Ask**. You see the command, what it
-does, and whether it only reads. **Put at the prompt** writes it in that session and
+**Ask**, above a session, answers a question about what you see there, or gets
+you a command. Write "why is this log empty?" or "show the last 30 lines
+Prometheus logged" and press **Ask**. With a command you see what it does and
+whether it only reads. **Put at the prompt** writes it in that session and
 doesn't press Return, so it runs only when you do. **Save as a snippet** keeps
-it.
+it. Then ask on: a follow-up knows what was said, and what the command printed.
 
-The AI gets your sentence and the kind of server, such as "Ubuntu 24.04", and
-nothing from the screen. Tunnels reads the kind of server over the session's
-own connection, without a new login. Something that looks like a password in the
-sentence is taken out, but names are sent as you wrote them.
+**The AI reads the session once you allow it.** With your first question Tunnels
+shows what it would send: the end of this session, at most 200 lines, with
+names, addresses and anything that looks like a password replaced.
+
+- **Allow and ask** sends it. From then on each question you ask in this session
+  also sends its newest lines. Between questions nothing is sent.
+- **Ask without it** sends only your question and the kind of server, such as
+  "Ubuntu 24.04".
+- **Stop**, beside **Reads this session**, ends it again.
+
+You choose for each session and for each AI. A model on your own computer isn't
+asked about when it is the only AI you connected, and neither is any AI when
+**Show me what is sent first** is off. Nothing is read while a program such as
+`vim` fills the window. Taking out passwords goes by how they look, so it can
+miss one: don't allow it for a session that shows secrets.
+
+Tunnels reads the kind of server over the session's own connection, without a
+new login.
 
 **Explain these lines…** is in the right-click menu when you have selected
 something. You see what is sent first, and can edit it: only the lines you
 selected, at most the last 200, with names, addresses and anything that looks
 like a password replaced. The answer says what they mean and what to try, and
-you can ask a follow-up.
+you can ask a follow-up. That one also reads the session, if you allow it.
 
 Tunnels checks each command itself and doesn't take the AI's word for it:
 

@@ -560,8 +560,9 @@ filled in.
 
 Above a session:
 
-- **Ask** gets you a command from a sentence, once you connected an AI. You see
-  it first, and it runs only when you press Return. To understand some output,
+- **Ask** answers a question about the session, or gets you a command, once you
+  connected an AI. It reads the session only after you allow it there, and a
+  command runs only when you press Return. To understand some output,
   select it, right-click and choose **Explain these lines…**. See
   [AI in Tunnels](ai.md#in-a-terminal-session).
 - **Files** (⌘4) shows the server's folders beside the terminal. See
@@ -830,7 +831,7 @@ stay out of the way.
 | --- | --- |
 | A tunnel that stopped, or is up without an answer | **Explain this**: why, the log line that shows it, and what to try |
 | **New tunnel** | **Describe it**: a sentence fills in the form |
-| Above a session | **Ask**: a command from a sentence, put at the prompt and not run |
+| Above a session | **Ask**: answers about what the session shows, and commands put at the prompt, not run |
 | Lines you selected in a session | Right-click › **Explain these lines…** |
 | **Connect** | **Explain this**, for a computer that can't connect and a pairing that failed |
 | **Share a port** | **Describe it**: the port, the time and a password from a sentence |

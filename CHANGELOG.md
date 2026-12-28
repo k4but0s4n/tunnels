@@ -9,6 +9,15 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **Ask knows what is in the session.** Once you allow it, your question goes
+  with the session's last lines, names and passwords replaced, so the AI can
+  explain what you see and suggest the command that fits. It asks once for each
+  session and AI, and you can stop it.
+- **Ask goes on as a conversation.** Ask a follow-up after you ran a command, and
+  the AI sees what it printed. This works after **Explain these lines…** too.
+
 ## [4.1.0] - 2026-12-27
 
 For the Mac and Linux. The AI you already use can now help in every part of

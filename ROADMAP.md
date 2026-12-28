@@ -90,6 +90,7 @@ Next:
 
 | Version | Item | Done when |
 |---|---|---|
+| 4.2 | **Ask knows what is in the session:** allowed once per session and AI, and it goes on as a conversation | An answer uses what the session shows, and nothing goes before you allow it |
 | 4.3 | **Ask about your tunnels:** answers from their state and history, and steps with a button each | Each step uses the same code and limits as the normal button |
 
 Claude and Google AI plans can't be used inside another app like this. Their
