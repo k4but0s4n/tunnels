@@ -7,7 +7,7 @@
 # command and the service that it needs. scripts/update-aur.sh sets pkgver
 # and the sha256sums after each release.
 pkgname=tunnels-app-bin
-pkgver=4.0.0
+pkgver=4.2.0
 pkgrel=1
 pkgdesc="The Tunnels window: SSH tunnels that stay up, and terminal sessions"
 arch=('x86_64' 'aarch64')
@@ -18,13 +18,13 @@ optdepends=('gnome-keyring: keeps the password of a terminal host'
             'libnotify: notifications outside Omarchy')
 provides=('tunnels-app')
 conflicts=('tunnels-app')
-source_x86_64=("$url/releases/download/v$pkgver/tunnels-app-$pkgver-linux-x86_64.tar.gz")
-source_aarch64=("$url/releases/download/v$pkgver/tunnels-app-$pkgver-linux-aarch64.tar.gz")
-sha256sums_x86_64=('63f9f43a8c76436083c80ffa545373e10975cffaa40f559114b7da4624a10f91')
-sha256sums_aarch64=('52fb06e2c4ef511fc33898b05e5943fc92f9b2b1c19faff3d6ea86eacff7bccd')
+source_x86_64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-desktop-x86_64.tar.gz")
+source_aarch64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-desktop-arm64.tar.gz")
+sha256sums_x86_64=('d8da12182fc95f52100ea1061a11c0b68f1952072cf7d0716f7d2504afdfe293')
+sha256sums_aarch64=('16f22c12ccb622163b622ac33e171e34ce1306ef88e2637096b675048ba19869')
 
 package() {
-  cd "tunnels-app-$pkgver-linux-$CARCH"
+  cd "Tunnels-$pkgver-linux-desktop-${CARCH/aarch64/arm64}/window"
   install -Dm755 bin/tunnels-app "$pkgdir/usr/bin/tunnels-app"
   cp -R share "$pkgdir/usr/share"
   chmod -R u=rwX,go=rX "$pkgdir/usr/share"

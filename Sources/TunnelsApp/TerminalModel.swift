@@ -39,6 +39,11 @@ final class TerminalTab: ObservableObject, Identifiable {
     var typed: String?
     /// "Ubuntu 24.04", once "Ask" looked.
     var serverKind: String?
+    /// Whether an AI, by its id, reads this session with each question. Nobody
+    /// was asked about one that isn't here.
+    var aiReads: [String: Bool] = [:]
+    /// Words that looked like a password: those to hide, and those that aren't.
+    var aiHides: [String] = [], aiFine: Set<String> = []
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
@@ -604,8 +609,10 @@ final class TerminalModel: ObservableObject {
             guard let self, let tab, let v else { return }
             self.lookIfConnected(tab, v)
             self.lookForPasswords()
-            let isTunnel = tab.host.tunnel(in: AppModel.shared.tunnels) != nil
-            for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
+            let tunnel = tab.host.tunnel(in: AppModel.shared.tunnels)
+            for p in sniffer.feed(text) where !tab.offers.contains(p) {
+                if let tunnel, ServerPorts.existingForward(in: tunnel, to: p) == nil { tab.offers = (tab.offers + [p]).suffix(PortSniffer.shown) }
+            }
         }
         v.onEnd = { [weak self, weak tab] code in
             if let self, let tab { self.finished(tab, code: code) }
@@ -1144,7 +1151,10 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     }
 
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        MainActor.assumeIsolated { if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) } }
+        MainActor.assumeIsolated {
+            if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) }
+            if !answering, data.contains(13) { AIModel.shared.pressedReturn(in: self) }
+        }
         super.send(source: source, data: data)
     }
 
@@ -1200,7 +1210,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         m.autoenablesItems = false
         add("Copy", "c", !text.isEmpty) { $0.copy(self) }
         if !text.isEmpty {
-            if AIModel.shared.settings.canUseTerminal, let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }) {
+            if AIModel.shared.settings.canUseTerminal, let tab = TerminalModel.shared.tabs.first(where: { $0.pane === self }), !AIModel.never(tab) {
                 add(Wording.AI.explainLines) { _ in AIModel.shared.explainLines(picked, in: tab) }
                 m.items.last?.image = NSImage(systemSymbolName: "sparkle", accessibilityDescription: nil)
             }
@@ -1256,6 +1266,32 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
             rows += 1
         }
         return text.replacingOccurrences(of: "\0", with: " ")
+    }
+
+    /// The session's last lines, for an AI that may read them. "" while a
+    /// program such as vim fills the window.
+    var recentText: String { text(rows: getTerminal().rows + 600) }
+    /// The end of that, for the last command.
+    var lastRows: String { text(rows: 200) }
+
+    private func text(rows: Int) -> String {
+        let t = getTerminal()
+        guard !t.isCurrentBufferAlternate else { return "" }
+        var low = 0, high = Self.keptLines + 4_096
+        while low < high {
+            let mid = (low + high) / 2
+            if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
+        }
+        let first = max(0, low - rows)
+        var text = ""
+        for r in first..<low {
+            guard let l = t.bufferLine(atRow: r) else { break }
+            // A long line goes on in the next row: one line again.
+            if r > first, !l.isWrapped { text += "\n" }
+            let goesOn = r + 1 < low && t.bufferLine(atRow: r + 1)?.isWrapped == true
+            text += l.translateToString(trimRight: !goesOn, skipNullCellsFollowingWide: true) { t.getCharacter(for: $0) }
+        }
+        return ServerSays.copied(text.replacingOccurrences(of: "\0", with: " "))
     }
 
     /// ⌘ and the plus key without ⇧, which the View menu's ⌘+ doesn't catch,

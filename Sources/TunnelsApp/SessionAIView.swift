@@ -2,8 +2,9 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-// AI in a session, in a box under its terminal: a command from a sentence,
-// and selected lines explained. Nothing here presses Return.
+// "Ask", beside a session's terminal, or under it where that is narrow: a
+// question about the session, and selected lines explained. Nothing here
+// presses Return.
 
 /// "Ask", first among a session's tools. Only once an AI is connected.
 struct AskButton: View {
@@ -31,253 +32,306 @@ struct AskButton: View {
 struct SessionAIBox: View {
     @ObservedObject var tab: TerminalTab
     let shell: AIModel.Shell
-    /// The most it may take from the terminal.
-    let room: CGFloat
+    /// The most it may take from the terminal above it; nil: beside it.
+    let room: CGFloat?
     @ObservedObject private var ai = AIModel.shared
     @State private var sentence = ""
     @State private var question = ""
     @State private var editing = false
     @FocusState private var typing: Bool
-    /// The box has the keyboard while there is no field in it, so that Esc
+    /// The panel has the keyboard while there is no field in it, so that Esc
     /// closes it and nothing goes to the server.
     @FocusState private var here: Bool
 
+    /// Beside a terminal, and how wide a pane has to be for that.
+    static let width: CGFloat = 372, besideFrom: CGFloat = 820
+
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 14, style: .continuous)
-        VStack(alignment: .leading, spacing: 11) {
-            HStack(alignment: .top, spacing: 8) {
-                Icon(.spark, 16).foregroundStyle(Tint.link).padding(.top, 1)
-                Text(title).font(.system(size: 13.5, weight: .semibold)).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading).accessibilityAddTraits(.isHeader)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Text(Wording.AI.ask).font(.system(size: 13.5, weight: .semibold)).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                models
                 Button(action: close) { Icon(.close, 15) }.buttonStyle(.round(.ghost, 24)).accessibilityLabel("Close").help("Close (Esc)")
             }
-            switch shell.stage {
-            case .asks: asks
-            case .shows: shows
-            case .answer: answer
+            scrolled {
+                switch shell.stage {
+                case .asks: asks
+                case .shows: shows
+                case .doubt: doubt
+                case .allow: allow
+                case .answer: answer
+                }
+            }
+            if shell.stage == .asks {
+                note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames))
+                field($sentence, Wording.AI.askHint) { ai.askShell(tab, sentence) }
+            } else if shell.stage == .answer, shell.answer != nil {
+                if reads == true, let lines = shell.lines, !lines.next.isEmpty { taken(lines) }
+                field($question, Wording.AI.followUp) { ai.followUpShell(tab, question); question = "" }
             }
         }
-        .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
+        .padding(EdgeInsets(top: 12, leading: 16, bottom: 14, trailing: 16))
+        .frame(width: room == nil ? Self.width : nil)
+        .frame(maxHeight: room == nil ? .infinity : nil, alignment: .top)
         .foregroundStyle(Tint.text)
         // The shadow is the box's alone, not that of each thing in it.
-        .background(shape.fill(Tint.window).shadow(color: .black.opacity(0.14), radius: 15, y: 10))
+        .background(shape.fill(Tint.window).shadow(color: .black.opacity(room == nil ? 0 : 0.14), radius: 15, y: 10))
         .overlay(shape.strokeBorder(Tint.edge))
         .environment(\.aiScreen, true)
         .focusable(shell.stage != .asks).focused($here).focusEffectDisabled()
         .onExitCommand(perform: close)
         .onAppear {
             sentence = shell.sentence
-            if shell.stage != .asks { Task { here = true } }
+            Task { if shell.stage == .asks { typing = true } else { here = true } }
         }
+        // Someone typing in the terminal keeps typing there.
+        .onChange(of: shell.busy) { _, busy in if !busy, here, shell.answer != nil { typing = true } }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(Wording.AI.ask)
     }
 
     private func close() { ai.closeShell(tab) }
 
-    private var title: String {
-        switch shell.stage {
-        case .asks: return Wording.AI.askWhat(tab.title)
-        case .shows: return Wording.AI.sendLines(shell.lines?.count ?? 0, shell.account)
-        case .answer:
-            if let a = shell.answer { return a.title.isEmpty ? shell.sentence : a.title }
-            if let p = shell.problem { return Wording.AI.title(p) }
-            return shell.sentence.isEmpty ? Wording.AI.asking : shell.sentence
+    /// Which AI and model. After an answer it is asked the same again.
+    @ViewBuilder private var models: some View {
+        let a = shell.account, done = shell.stage == .answer, others = ai.settings.others(than: a)
+        if a.canPickModel || !others.isEmpty {
+            ModelMenu(account: a, title: done ? Wording.AI.askAgainWith : nil, others: others, other: { if done { ai.againShell(tab, with: $0) } else { ai.setShell(tab, $0) } }) { m in
+                guard done else { return ai.setShell(tab, a.with(m)) }
+                ai.use(m, for: a)
+                ai.againShell(tab, with: a.with(m))
+            }
+        } else {
+            Text(a.name).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1)
+        }
+    }
+
+    /// Beside the terminal it has all the height; under it, as much as its
+    /// text needs, up to what the session can miss.
+    @ViewBuilder private func scrolled<C: View>(@ViewBuilder _ c: () -> C) -> some View {
+        let all = VStack(alignment: .leading, spacing: 12) { c() }.frame(maxWidth: .infinity, alignment: .leading)
+        ScrollViewReader { at in
+            Group {
+                if let room {
+                    ScrollView { all; Color.clear.frame(height: 0).id("end") }.frame(maxHeight: max(70, room - 130)).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    ScrollView { all; Color.clear.frame(height: 0).id("end") }.frame(maxHeight: .infinity)
+                }
+            }
+            // The newest is at the end.
+            .onChange(of: shell.earlier || shell.exact && shell.stage == .answer) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
+        }
+    }
+
+    /// The question, and what it can see now.
+    @ViewBuilder private func field(_ text: Binding<String>, _ hint: String, _ send: @escaping () -> Void) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let reads {
+                HStack(spacing: 6) {
+                    Icon(.eye, 14)
+                    Text(reads ? Wording.AI.readsNow(shell.last) : never ? Wording.AI.readsNever : Wording.AI.readsNot).font(.system(size: 12)).fixedSize()
+                    if reads, let last = shell.last { Text(verbatim: last).font(.system(size: 11.5, design: .monospaced)).lineLimit(1).truncationMode(.tail).help(last) }
+                    Spacer(minLength: 4)
+                    if !never { LinkButton(reads ? Wording.AI.stopReading : Wording.AI.startReading, size: 12) { ai.setReading(tab, !reads) } }
+                }
+                .foregroundStyle(Tint.dim)
+            }
+            AskField(hint: hint, text: text, busy: shell.busy, typing: $typing, send: send)
         }
     }
 
     // MARK: What do you want to do?
 
     @ViewBuilder private var asks: some View {
-        let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
-        let empty = sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        HStack(spacing: 10) {
-            TextField("", text: $sentence, prompt: Text(Wording.AI.askHint).foregroundColor(Tint.dim)).textFieldStyle(.plain).font(.system(size: 13.5))
-                .focused($typing).onSubmit(ask).accessibilityLabel(Wording.AI.askWhat(tab.title))
-            Button(Wording.AI.ask, action: ask).buttonStyle(.pill(.primary)).disabled(empty)
+        if let last = shell.last {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(Wording.AI.lastCommand).font(.system(size: 12)).foregroundStyle(Tint.dim)
+                mono(last)
+            }
         }
-        .padding(EdgeInsets(top: 6, leading: 13, bottom: 6, trailing: 6))
-        .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.link))
-        .onAppear { Task { typing = true } }
-        note(Wording.AI.askGets(shell.server))
-        Rule()
-        usage(title: nil, other: { ai.setShell(tab, $0) }) { ai.setShell(tab, shell.account.with($0)) }
+        VStack(spacing: 8) {
+            ForEach((shell.last == nil ? [] : [Wording.AI.askWhatItPrinted]) + Wording.AI.askThis, id: \.self) { q in
+                Button { ai.askShell(tab, q) } label: {
+                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    Text(q).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
+                        .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line)).contentShape(shape)
+                }
+                .buttonStyle(.plain)
+            }
+        }
     }
 
-    private func ask() { ai.askShell(tab, sentence) }
-
     private func note(_ s: String) -> some View {
-        HStack(alignment: .top, spacing: 8) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
             Icon(.lock, 14)
             Text(s).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true)
         }
         .foregroundStyle(Tint.dim)
     }
 
+    // MARK: Whether it reads the session
+
+    private var reads: Bool? { ai.reads(tab, shell.account) }
+    private var never: Bool { AIModel.never(tab) }
+
+    /// What was taken out, and the text as it goes.
+    private func taken(_ lines: AILines) -> some View {
+        HStack(spacing: 6) {
+            Icon(.lock, 14)
+            Text(Wording.AI.secretsHidden(lines.hidden)).font(.system(size: 12)).fixedSize()
+            Spacer(minLength: 4)
+            LinkButton(shell.exact ? Wording.AI.hideText : Wording.AI.seeText, size: 12) { ai.showExact(tab) }
+        }
+        .foregroundStyle(Tint.dim)
+    }
+
+    @ViewBuilder private var doubt: some View {
+        if let lines = shell.lines {
+            me(shell.picked != nil ? Wording.AI.explain(lines: lines.count) : shell.waiting == nil ? shell.sentence : shell.more.last?.question ?? shell.sentence)
+            words(Wording.AI.doubtTitle(lines.doubts.count), bold: true)
+            CodeBox(text: lines.doubts.joined(separator: "\n"), wide: true)
+            note(Wording.AI.doubtText)
+            HStack(spacing: 8) {
+                Button { ai.settle(tab, hide: true) } label: { Tag(Wording.AI.hideIt(lines.doubts.count), .lock) }.buttonStyle(.pill(.primary))
+                Button(Wording.AI.sendAnyway) { ai.settle(tab, hide: false) }.buttonStyle(.pill())
+            }
+            LinkButton("Cancel") { ai.cancelReading(tab) }.padding(.leading, -4)
+        }
+    }
+
+    @ViewBuilder private var allow: some View {
+        // A follow-up, or a command's result, is asked about in its own words.
+        me(shell.waiting == nil ? shell.sentence : shell.more.last?.question ?? shell.sentence)
+        words(Wording.AI.letItRead(shell.account), bold: true)
+        note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
+        if let lines = shell.lines { taken(lines) }
+        if shell.exact, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
+        HStack(spacing: 8) {
+            Button { ai.allowReading(tab, true) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
+            Button(Wording.AI.withoutRead) { ai.allowReading(tab, false) }.buttonStyle(.pill())
+        }
+        LinkButton("Cancel") { ai.cancelReading(tab) }.padding(.leading, -4)
+    }
+
     // MARK: What is sent
 
     @ViewBuilder private var shows: some View {
         if let lines = shell.lines {
+            words(Wording.AI.sendLines(lines.count, shell.account), bold: true)
             if editing {
                 let shape = RoundedRectangle(cornerRadius: 8, style: .continuous)
                 TextEditor(text: Binding(get: { lines.text }, set: { ai.editLines(tab, $0) }))
                     .font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3).scrollContentBackground(.hidden)
-                    .padding(EdgeInsets(top: 9, leading: 6, bottom: 9, trailing: 6)).frame(height: max(80, min(220, room * 0.5)))
+                    .padding(EdgeInsets(top: 9, leading: 6, bottom: 9, trailing: 6)).frame(height: 200)
                     .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line))
                     .accessibilityLabel("What is sent")
             } else {
-                fitted { CodeBox(text: lines.text, wide: true) }
+                CodeBox(text: lines.text, wide: true)
             }
             note(shell.account.isLocal ? Wording.AI.askText : Wording.AI.linesNote(names: ai.settings.replaceNames))
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { edit; Spacer(minLength: 8); who; send }
-                VStack(alignment: .leading, spacing: 8) { HStack(spacing: 8) { edit; who }; HStack(spacing: 8) { send } }
+            HStack(spacing: 8) {
+                Button { ai.sendLines(tab) } label: { Tag(shell.account.isLocal ? "Ask" : "Send", .up) }.buttonStyle(.pill(.primary)).disabled(lines.isEmpty)
+                Button("Cancel", action: close).buttonStyle(.pill())
+                Spacer(minLength: 4)
+                if !editing { LinkButton(Wording.AI.editText) { editing = true } }
             }
         }
-    }
-
-    @ViewBuilder private var edit: some View { if !editing { LinkButton(Wording.AI.editText, size: 13) { editing = true } } }
-    @ViewBuilder private var who: some View {
-        let a = shell.account
-        if ai.settings.accounts.count > 1 { PickMenu(a.name) { ForEach(ai.settings.accounts) { x in Button(x.name) { ai.setShell(tab, x) } } } }
-        if a.canPickModel { ModelMenu(account: a) { ai.setShell(tab, a.with($0)) } }
-    }
-    @ViewBuilder private var send: some View {
-        Button("Cancel", action: close).buttonStyle(.pill())
-        Button { ai.sendLines(tab) } label: { Tag(shell.account.isLocal ? "Ask" : "Send", .up) }.buttonStyle(.pill(.primary))
-            .disabled(shell.lines?.isEmpty != false)
-    }
-
-    /// As high as its text, up to what the session can miss.
-    private func fitted<C: View>(@ViewBuilder _ c: () -> C) -> some View {
-        ScrollView { c().frame(maxWidth: .infinity, alignment: .leading) }
-            .frame(maxHeight: max(70, room - 150)).fixedSize(horizontal: false, vertical: true)
     }
 
     // MARK: The answer
 
     @ViewBuilder private var answer: some View {
-        if let a = shell.answer {
-            let one = shell.lines == nil
-            ScrollViewReader { at in
-                fitted {
-                    VStack(alignment: .leading, spacing: 11) {
-                        if !a.text.isEmpty { words(a.text) }
-                        ForEach(a.commands) { command($0, one: one) }
-                        ForEach(shell.more.indices, id: \.self) { i in
-                            words(shell.more[i].question).padding(.horizontal, 12).padding(.vertical, 8)
-                                .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .frame(maxWidth: .infinity, alignment: .trailing).id(i)
-                            if let m = shell.more[i].answer {
-                                if !m.text.isEmpty { words(m.text) }
-                                ForEach(m.commands) { command($0, one: false) }
-                            }
-                        }
-                    }
-                }
-                .onChange(of: shell.more.count) { _, n in if n > 0 { at.scrollTo(n - 1, anchor: .top) } }
-                // Again when its answer is there: only then is there enough below it.
-                .onChange(of: shell.busy) { _, busy in
-                    let n = shell.more.count
-                    if !busy, n > 0 { DispatchQueue.main.async { at.scrollTo(n - 1, anchor: .top) } }
-                }
+        let first = shell.isAsk ? shell.sentence : Wording.AI.explain(lines: shell.lines?.count ?? 0)
+        let turns = [(question: first, answer: shell.answer)] + shell.more, hidden = turns.count - 1
+        if hidden > 0 { LinkButton(shell.earlier ? Wording.AI.onlyNewest : Wording.AI.earlier(hidden)) { ai.showEarlier(tab) }.padding(.leading, -4) }
+        ForEach(shell.earlier ? Array(turns.indices) : [hidden], id: \.self) { i in
+            me(turns[i].question)
+            if let a = turns[i].answer {
+                if !a.title.isEmpty { words(a.title, bold: true) }
+                if !a.text.isEmpty { words(a.text) }
+                ForEach(a.commands) { command($0, a.title, newest: i == hidden) }
             }
-            if shell.busy { waiting }
-            if let p = shell.problem { words(Wording.AI.problem(p, shell.account)).foregroundStyle(Tint.amber) }
-            if one { Rule() } else {
-                AskField(hint: Wording.AI.followUp, text: $question, busy: shell.busy) { ai.followUpShell(tab, question); question = "" }
-            }
-            usage(title: Wording.AI.askAgainWith, other: { ai.againShell(tab, with: $0) }) { m in
-                ai.use(m, for: shell.account)
-                ai.againShell(tab, with: shell.account.with(m))
-            }
-        } else if let p = shell.problem {
-            words(Wording.AI.problem(p, shell.account))
+        }
+        if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
+        if shell.busy {
             HStack(spacing: 8) {
-                if p == .limitReached, shell.account.kind == .chatgpt {
-                    Button { open(ChatGPTSignIn.usage) } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
-                } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
-                    Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
+                ProgressView().controlSize(.small)
+                Text(Wording.AI.asking).font(.system(size: 13)).foregroundStyle(Tint.dim)
+                Spacer(minLength: 4)
+                LinkButton("Stop") { ai.stopShell(tab) }
+            }
+        }
+        if let p = shell.problem {
+            words(Wording.AI.title(p), bold: true)
+            words(Wording.AI.problem(p, shell.account))
+            if p == .limitReached, shell.account.kind == .chatgpt {
+                Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
+            } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
+                Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
+            } else if shell.answer == nil {
+                Button { ai.againShell(tab) } label: { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
+            }
+        }
+    }
+
+    private func words(_ s: String, bold: Bool = false) -> some View {
+        Text(s).font(.system(size: 13, weight: bold ? .semibold : .regular)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+    private func mono(_ s: String) -> some View {
+        Text(verbatim: s).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+    private func me(_ s: String) -> some View {
+        words(s).padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+
+    @ViewBuilder private func command(_ c: AIShellAnswer.Command, _ title: String, newest: Bool) -> some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous), deletes = c.command.deletes
+        let watched = shell.watch.flatMap { $0.command == c.text ? $0 : nil }
+        VStack(alignment: .leading, spacing: 9) {
+            mono(c.text)
+            // The newest can be run again.
+            if !newest, shell.ran.contains(c.text) {
+                HStack(spacing: 6) { Icon(.check, 14); Text(Wording.AI.wasRun).font(.system(size: 12.5)) }.foregroundStyle(Tint.green)
+            } else if newest {
+                if watched?.ran == true {
+                    HStack(spacing: 8) {
+                        dim(Wording.AI.running)
+                        Spacer(minLength: 4)
+                        LinkButton(Wording.AI.readNow) { ai.readResult(tab) }.fixedSize()
+                    }
+                } else if c.canBeTyped {
+                    dim(watched != nil ? Wording.AI.whenRun : Wording.AI.does(c))
+                    HStack(spacing: 8) {
+                        Button { ai.putCommand(tab, c) } label: { Tag(Wording.AI.putAtPrompt, .enter) }
+                            .buttonStyle(.pill(.primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
+                        Button { ai.copyCommand(tab, c) } label: { Tag("Copy", .copy) }.buttonStyle(.pill())
+                        Button { save(c, title) } label: { Icon(.snippets, 15) }.buttonStyle(.round(.soft, 30)).help(Wording.AI.saveSnippet).accessibilityLabel(Wording.AI.saveSnippet)
+                    }
                 } else {
-                    Button { ai.againShell(tab) } label: { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
+                    HStack(alignment: .firstTextBaseline, spacing: 7) {
+                        Icon(.warning, 14).foregroundStyle(Tint.amber)
+                        dim(Wording.AI.carefulText(c.command))
+                    }
+                    Button { ai.copyCommand(tab, c) } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.primary))
                 }
-            }
-            Rule()
-            usage(title: Wording.AI.askAgainWith, other: { ai.againShell(tab, with: $0) }) { m in
-                ai.use(m, for: shell.account)
-                ai.againShell(tab, with: shell.account.with(m))
-            }
-        } else {
-            waiting
-        }
-    }
-
-    private var waiting: some View {
-        HStack(spacing: 8) {
-            ProgressView().controlSize(.small)
-            Text(shell.account.name).font(.system(size: 13)).foregroundStyle(Tint.dim)
-            LinkButton("Stop") { ai.stopShell(tab) }
-        }
-    }
-
-    private func words(_ s: String) -> some View {
-        Text(s).font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-    }
-
-    @ViewBuilder private func command(_ c: AIShellAnswer.Command, one: Bool) -> some View {
-        if !c.canBeTyped {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 8) {
-                    Icon(.warning, 16, weight: 2).foregroundStyle(Tint.amber)
-                    Text(Wording.AI.carefulTitle(c.command)).font(.system(size: 13, weight: .semibold)).fixedSize()
-                    Spacer(minLength: 8)
-                    Text(c.does).font(.system(size: 12)).foregroundStyle(Tint.dim).multilineTextAlignment(.trailing)
-                }
-                HStack(spacing: 8) {
-                    CodeBox(text: c.text, wide: true)
-                    copy(c)
-                }
-                Text(Wording.AI.carefulText(c.command)).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(12)
-            .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-        } else if one {
-            CodeBox(text: c.text, wide: true)
-            Text(Wording.AI.does(c)).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
-            ViewThatFits(in: .horizontal) {
-                HStack(spacing: 8) { put(c, closes: true); copy(c); snippet(c); Spacer(minLength: 8); notRun }
-                VStack(alignment: .leading, spacing: 8) { put(c, closes: true); HStack(spacing: 8) { copy(c); snippet(c) }; notRun }
-            }
-        } else {
-            VStack(alignment: .leading, spacing: 5) {
-                HStack(spacing: 8) {
-                    CodeBox(text: c.text, wide: true)
-                    put(c, closes: false)
-                }
-                Text(Wording.AI.does(c)).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
             }
         }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(deletes ? Tint.amberBack : Tint.card, in: shape)
+        .overlay(shape.strokeBorder(deletes ? .clear : Tint.line))
     }
 
-    private var notRun: some View { Text(Wording.AI.notRun).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize() }
-    private func put(_ c: AIShellAnswer.Command, closes: Bool) -> some View {
-        Button { if TerminalModel.shared.put(c.command, in: tab), closes { ai.closeShell(tab) } } label: { Tag(Wording.AI.putAtPrompt, .enter) }
-            .buttonStyle(.pill(.primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
-    }
-    private func copy(_ c: AIShellAnswer.Command) -> some View {
-        Button { AppModel.shared.copy(c.text, toast: "Copied") } label: { Tag("Copy", .copy) }.buttonStyle(.pill())
-    }
-    private func snippet(_ c: AIShellAnswer.Command) -> some View {
-        Button {
-            let m = TerminalModel.shared
-            m.snippets.append(Snippet(name: title, command: c.text))
-            m.saveSnippets()
-            AppModel.shared.showToast(Wording.AI.snippetSaved)
-        } label: { Tag(Wording.AI.saveSnippet, .snippets) }.buttonStyle(.pill())
-    }
+    private func dim(_ s: String) -> some View { Text(s).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true) }
 
-    private func usage(title: String?, other: @escaping (AIAccount) -> Void, pick: @escaping (AIEngine.Model) -> Void) -> some View {
-        UsageLine(account: shell.account, short: true, link: shell.account.kind == .chatgpt, title: title, other: other, pick: pick)
+    private func save(_ c: AIShellAnswer.Command, _ title: String) {
+        let m = TerminalModel.shared
+        m.snippets.append(Snippet(name: title.isEmpty ? c.text : title, command: c.text))
+        m.saveSnippets()
+        AppModel.shared.showToast(Wording.AI.snippetSaved)
     }
-    private func open(_ s: String) { if let u = URL(string: s) { NSWorkspace.shared.open(u) } }
 }

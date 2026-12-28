@@ -17,8 +17,8 @@ Your servers, one click away. Tunnels keeps SSH tunnels up, opens terminals
 on the same servers, and gives a local port a public link, all in one app for
 macOS and Linux. Everything reconnects by itself after sleep or a network
 change, and it **cannot get your address banned** by the server's fail2ban.
-New in 4.1: when something fails, [ask the AI you already use](#ask-your-own-ai)
-why, right where it happened.
+New in 4.2: [ask the AI you already use](#ask-your-own-ai) about what a terminal
+session shows, without your passwords ever going along.
 
 - **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
   tunnels, a terminal with split view, files, Connect, shared links and keys in
@@ -43,7 +43,7 @@ what's new in the [changelog](CHANGELOG.md).
 
 ## Ask your own AI
 
-New in 4.1. Connect the AI you already have, and it helps in every part of
+Connect the AI you already have, and it helps in every part of
 Tunnels: with your **ChatGPT** Plus or Pro plan, with **Grok** through xAI's
 Grok Build, with a model **on your computer** (Apple's, or Ollama) or **on your
 own server** (LM Studio, vLLM, LiteLLM…), or with an **API key** for Claude,
@@ -57,14 +57,19 @@ Gemini, OpenAI or xAI.
 | --- | --- |
 | **A tunnel that fails** | **Explain this** says why, shows the line of the log it comes from, and lists what to try. |
 | **A new tunnel** | **Describe it** in a sentence, "the Postgres on db-staging, on port 5433 here", and the form is filled in for you to check. |
-| **Terminal** | **Ask** turns plain words into one command. **Explain these lines…** says what the output you selected means. |
+| **Terminal** | **Ask** answers questions about what the session shows, once you allow it, and writes the command. **Explain these lines…** says what the output you selected means. |
 | **Connect** | Why another computer can't connect, or why pairing failed. |
 | **Shared links** | A port shared from a sentence, and why a request to it failed. |
 
 **It suggests, you decide:**
 
-- **You see what is sent first**, and can edit it. Names and addresses are
-  replaced where it explains a problem. Never a key, a passphrase or a password.
+- **You see what is sent first**, and can edit it. **Ask** reads a session
+  only after you allow it: its newest lines, with each question and when a
+  command from it has ended. Names and addresses are replaced where it explains
+  a problem, and addresses in a session.
+- **Passwords stay here.** Tunnels takes out what looks like a password, a key
+  or a token, and your saved passwords, before anything is sent. It asks when it
+  isn't sure, and you can shut AI out of a host.
 - **It can't do anything by itself.** Its buttons come from a fixed list. A
   command is put at the prompt and runs only when you press Return; one that
   deletes can only be copied.
@@ -122,9 +127,8 @@ From [Releases](https://github.com/k4but0s4n/tunnels/releases/latest):
 
 | System | Install |
 | --- | --- |
-| Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` |
+| Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` (and `tunnels-app` for the window) |
 | Omarchy, Arch | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
-| Omarchy, Arch, with the window | [The desktop download](docs/linux.md#the-window-on-ubuntu-2404-debian-13-and-newer) |
 
 Then start the service for your account with
 `systemctl --user enable --now tunnels` (the one-line installer does this

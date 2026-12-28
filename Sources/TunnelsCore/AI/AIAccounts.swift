@@ -213,6 +213,12 @@ public struct AISettings: Codable, Equatable, Sendable {
     /// on this computer and there is no other AI to choose.
     public func showsFirst(_ a: AIAccount) -> Bool { showFirst && (!a.isLocal || accounts.count > 1) }
 
+    /// Whether `a` gets a session's recent lines with a question. Nil: the
+    /// person is asked first, whatever the settings are and also for an AI on
+    /// this computer. `said`: what they answered in that session, by AI.
+    /// `never`: the host is one that no AI may read.
+    public func reads(_ a: AIAccount, _ said: [String: Bool], never: Bool = false) -> Bool? { never ? false : said[a.id] }
+
     /// The other AIs that can be asked the same question.
     public func others(than a: AIAccount) -> [AIAccount] { accounts.filter { $0.id != a.id } }
 

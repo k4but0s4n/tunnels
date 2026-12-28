@@ -142,7 +142,7 @@ struct ModelMenu: View {
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.plain)
             } else {
-                PickMenu(now?.name ?? Wording.AI.model, shrinks: true) { list(c.all, now) }
+                PickMenu(now?.name ?? (account.canPickModel ? Wording.AI.model : account.name), shrinks: true) { list(c.all, now) }
             }
         }
         .accessibilityLabel(Wording.AI.model + ": " + (now?.name ?? "not known yet"))
@@ -507,13 +507,17 @@ struct AskField: View {
     let hint: String
     @Binding var text: String
     var busy = false
+    /// Whether it has the keyboard, for whoever moves it there.
+    var typing: FocusState<Bool>.Binding?
     let send: () -> Void
+    @FocusState private var own: Bool
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
         HStack(spacing: 8) {
             TextField("", text: $text, prompt: Text(hint).foregroundColor(Tint.dim), axis: .vertical).lineLimit(1...4)
                 .textFieldStyle(.plain).font(.system(size: 13)).accessibilityLabel(hint)
+                .focused(typing ?? $own)
                 .onSubmit { if ready { send() } }
             Button(action: send) { Icon(.up, 15) }.buttonStyle(Pill(kind: .primary, height: 28, round: true, fades: false)).accessibilityLabel("Send").disabled(!ready)
         }

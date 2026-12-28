@@ -36,7 +36,7 @@ for f in *.tar.gz *.deb; do
     { echo "There is no record that our workflow built $f from v$v. Nothing was signed." >&2; exit 1; }
   files+=("$f")
 done
-[ "${#files[@]}" -eq 12 ] || { echo "Expected 12 downloads (6 for each processor: server, desktop, two .deb and the two old names), found ${#files[@]}." >&2; exit 1; }
+[ "${#files[@]}" -eq 6 ] || { echo "Expected 6 downloads (3 for each processor: the desktop one and two .deb), found ${#files[@]}." >&2; exit 1; }
 ssh-keygen -Y sign -f "$key" -n tunnels-release "${files[@]}"
 gh release upload "v$v" --clobber --repo "$repo" "${files[@]/%/.sig}"
 echo "Signed and attached: ${files[*]}"

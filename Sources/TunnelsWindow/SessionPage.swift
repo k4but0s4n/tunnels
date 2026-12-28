@@ -10,8 +10,11 @@ final class SessionPage: Pane {
     /// come, go and move.
     private final class Box {
         let session: Session
-        let root = vbox(0), head = css("panehead", hbox(8)), body = tall(wide(vbox(0))), more = vbox(8), ai = vbox(0), zone: W
+        let root = vbox(0), head = css("panehead", hbox(8)), body = tall(wide(vbox(0))), row = tall(hbox(0)), more = vbox(8), ai = vbox(0), beside = vbox(0), zone: W
         var signature = "", aiSignature = ""
+        /// What the pane has; "Ask" goes beside the terminal when it is wide.
+        var width = 0, height = 0
+        var isWide: Bool { width >= 820 }
         init(_ s: Session) { session = s; zone = css("drophere", hbox(0)) }
     }
     private var boxes: [UUID: Box] = [:]
@@ -126,7 +129,7 @@ final class SessionPage: Pane {
         css(files, "on", s.showsFiles)
         enabled(files, canFiles)
         let several = v.isSplit ? tool("Type in several", .keyboard, "sessions at once") { [self] in chooseTogether() } : nil
-        let ask = asks ? tool(Wording.AI.ask, .spark, "for a command", s.ai == nil ? .soft : .primary) { if let a = s.ai { a.close() } else { SessionAI.ask(s) } } : nil
+        let ask = asks ? tool(Wording.AI.ask, .spark, "about this session", s.ai == nil ? .soft : .primary) { if let a = s.ai { a.close() } else { SessionAI.ask(s) } } : nil
         ask.map { enabled($0, up || s.ai != nil) }
         if w.room == .slim {
             // One menu instead of a row of buttons.
@@ -167,7 +170,8 @@ final class SessionPage: Pane {
             boxes[s.id] = b
             gtk_widget_set_overflow(b.root, GTK_OVERFLOW_HIDDEN)
             css(b.root, "pane")
-            let o = tall(tg_overlay(vbox(0, b.head, b.body, b.more, b.ai))!)
+            fill(b.row, [b.body, b.beside])
+            let o = tall(tg_overlay(vbox(0, b.head, b.row, b.more, b.ai))!)
             visible(b.zone, false)
             tg_overlay_add(o, b.zone)
             gtk_widget_set_can_target(b.zone, 0)
@@ -240,11 +244,20 @@ final class SessionPage: Pane {
 
     /// Built again only when it changed: someone may be typing in it.
     private func showAI(_ b: Box) {
-        let sig = b.session.ai.map { "\(ObjectIdentifier($0).hashValue) \($0.version)" } ?? ""
+        let sig = b.session.ai.map { "\(ObjectIdentifier($0).hashValue) \($0.version) \(b.isWide)" } ?? ""
         guard sig != b.aiSignature else { return }
         b.aiSignature = sig
-        let had = gtk_widget_get_state_flags(b.ai).rawValue & GTK_STATE_FLAG_FOCUS_WITHIN.rawValue != 0
-        fill(b.ai, [b.session.ai?.box(Int(Double(gtk_widget_get_height(b.root)) * 0.65), had: had)])
+        let had = [b.ai, b.beside].contains { gtk_widget_get_state_flags($0).rawValue & GTK_STATE_FLAG_FOCUS_WITHIN.rawValue != 0 }
+        let box = b.session.ai?.box(b.isWide ? nil : Int(Double(b.height) * 0.65), had: had)
+        fill(b.ai, [b.isWide ? nil : box])
+        // Laid over a strip of its width: long words don't make it wider.
+        fill(b.beside, [b.isWide ? box.map { x in
+            let strip = tall(tg_overlay(size(vbox(0), 392))!)
+            gtk_widget_set_hexpand(strip, 0)
+            tg_overlay_add(strip, wide(x))
+            return strip
+        } : nil])
+        gtk_widget_set_hexpand(b.beside, 0)
     }
 
     private func edge(_ b: Box, _ x: Double, _ y: Double) -> PaneLayout.Edge {
@@ -279,6 +292,8 @@ final class SessionPage: Pane {
         for (id, r) in v.frames(width: w, height: h, gap: Self.gap) {
             guard let b = boxes[id] else { continue }
             size(b.root, Int(r.width), Int(r.height))
+            (b.width, b.height) = (Int(r.width), Int(r.height))
+            showAI(b)
             tg_fixed_move(fixed, b.root, r.x.rounded(), r.y.rounded())
         }
         let want = v.dividers(width: w, height: h, gap: Self.gap)

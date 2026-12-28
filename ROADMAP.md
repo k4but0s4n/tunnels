@@ -37,12 +37,13 @@ Three goals, for every version:
 | 3.6 | Linux gets a window and a terminal like the Mac's, files beside the terminal, and a computer you can't reach can connect to your Mac |
 | 4.0 | Linux level with the Mac: Files, Keys, Known servers, sharing, AI agents and projects in the window; Connect between any two computers; Unlock key and Add my key |
 | 4.1 | The AI you already use helps with tunnels, the terminal, Connect and shared links: it explains a failure and fills in a form, and you press the button |
+| 4.2 | Ask knows what a terminal session shows, reads what its command printed, and keeps passwords out of what an AI gets |
 
 The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
-Left out of 4.0 and 4.1:
+Left out since 4.0:
 
 - **Linux: Unlock key in Test connection.** The window there shows only the
   unlock command. The button, and a message that names it, are written on the
@@ -50,9 +51,6 @@ Left out of 4.0 and 4.1:
 - **Still to try by hand:** KDE, a screen reader in the Linux window, Connect
   from Linux to a Mac, and Unlock key on Omarchy, in the Mac's Test connection
   and from the Mac's notification.
-- **Before the release after 4.1:** point the AUR packages and
-  `scripts/update-aur.sh` at the new Linux download names, and stop attaching
-  the old ones ([Releasing](docs/releasing.md#linux)).
 
 Also next:
 
@@ -81,10 +79,11 @@ Optional help that suggests; you press the button. The rules for all of it:
   offer buttons from a fixed list, whatever a log line says, and tests try to
   break this.
 
-**Built, and in 4.1:** connecting an AI (ChatGPT, Grok, a model of your own, an
+**Built, in 4.1 and 4.2:** connecting an AI (ChatGPT, Grok, a model of your own, an
 API key), an explanation of a tunnel, a computer under Connect or a request
-that failed, a tunnel or a shared link from a sentence, help in the terminal,
-and one-click setup for your own agents. See [AI in Tunnels](docs/ai.md).
+that failed, a tunnel or a shared link from a sentence, help in the terminal
+that knows the session, and one-click setup for your own agents. See
+[AI in Tunnels](docs/ai.md).
 
 Next:
 

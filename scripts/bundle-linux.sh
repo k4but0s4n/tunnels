@@ -1,10 +1,8 @@
 #!/bin/bash
-# Makes the two Linux downloads people pick from, out of the service's and the
-# window's .tar.gz (scripts/build-linux.sh and build-app-linux.sh, both for the
-# same processor, in build/):
-#   Tunnels-VERSION-linux-server-CPU.tar.gz   the service and the command
-#   Tunnels-VERSION-linux-desktop-CPU.tar.gz  the same, and the window in window/
-# Its install.sh installs what is there. CPU is arm64 or x86_64.
+# Makes the Linux download, out of the service's and the window's .tar.gz
+# (scripts/build-linux.sh and build-app-linux.sh, both for the same processor,
+# in build/): Tunnels-VERSION-linux-desktop-CPU.tar.gz has the service and the
+# command, and the window in window/. CPU is arm64 or x86_64.
 #
 #   scripts/bundle-linux.sh [aarch64|x86_64]
 set -euo pipefail
@@ -26,15 +24,10 @@ done
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-for part in server desktop; do
-  name="Tunnels-$version-linux-$part-$cpu"
-  mkdir "$stage/$name"
-  tar -xzf "$service" -C "$stage/$name" --strip-components=1
-  if [[ $part == desktop ]]; then
-    mkdir "$stage/$name/window"
-    tar -xzf "$window" -C "$stage/$name/window" --strip-components=1
-  fi
-  tar -C "$stage" -czf "build/$name.tar.gz" "$name"
-  (cd build && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
-  echo "Wrote build/$name.tar.gz"
-done
+name="Tunnels-$version-linux-desktop-$cpu"
+mkdir -p "$stage/$name/window"
+tar -xzf "$service" -C "$stage/$name" --strip-components=1
+tar -xzf "$window" -C "$stage/$name/window" --strip-components=1
+tar -C "$stage" -czf "build/$name.tar.gz" "$name"
+(cd build && sha256sum "$name.tar.gz" >"$name.tar.gz.sha256")
+echo "Wrote build/$name.tar.gz"

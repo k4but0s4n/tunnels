@@ -9,6 +9,59 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **One Linux download, with the window.** The one-line installer now adds the
+  window too, wherever it can run, and says so where it can't. The server
+  download, which had no window, is gone. A copy of 4.0 to 4.2 without the
+  window can't update itself any more, unless it came from a package: run the
+  [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
+
+## [4.2.0] - 2026-12-28
+
+For the Mac and Linux. **Ask** now knows what is in your terminal session, and
+your passwords stay out of what an AI gets.
+
+### Added
+
+- **Passwords stay out of what an AI gets.** One much stricter filter for all
+  that is sent: passwords, tokens, keys and hashes in any common form, what
+  follows a question for a password, and your saved hosts' passwords. The output
+  of commands that show secrets, such as `cat .env`, is left out. When something
+  may be a password, Tunnels asks before it sends anything, and each answer says
+  how many secrets were hidden and shows the exact text.
+- **Never let AI read this host**, a switch for each saved host.
+
+### Changed
+
+- **Ask is a panel beside the terminal.** It opens with questions to press, and
+  shows one answer and one command at a time. In a narrow or split session it is
+  under the terminal.
+- **Ask knows what is in the session.** Once you allow it, your question goes
+  with the session's last lines, so the AI can explain what you see and suggest
+  the command that fits. Addresses are replaced; names, such as those of
+  containers, go as they are. It asks once for each session and AI, and
+  you can stop it.
+- **Ask reads the result by itself.** Put its command at the prompt and press
+  Return: when it has ended, the AI reads what it printed and goes on. You can
+  also ask a follow-up, after **Explain these lines…** too.
+- **AI never suggests a command that shows passwords**, such as `cat .env`.
+
+### Fixed
+
+- **A list of ports is not a new port.** `docker ps`, `ss` and similar made a
+  session offer to forward every port in the list, as if each had just opened.
+  At most two offers are shown at a time now, and on the Mac none for a port that
+  the tunnel already forwards.
+
+### Removed
+
+- **The Linux downloads under their old names** (`tunnels-…-linux-…` and
+  `tunnels-app-…-linux-…`), also from the 4.0.0 and 4.1.0 releases. The desktop
+  and server downloads hold the same. A copy of 3.x installed from a `.tar.gz`
+  can't update itself any more: run the
+  [install command](docs/linux.md#install) once.
+
 ## [4.1.0] - 2026-12-27
 
 For the Mac and Linux. The AI you already use can now help in every part of
@@ -1095,7 +1148,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...v4.0.0
 [3.6.0]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...v3.6.0

@@ -31,7 +31,8 @@ passwords, also to a file only you can read.
 - An AI's sign-in or API key in a file. It goes to your Mac's Keychain (item
   "Tunnels: AI"), on Linux to the desktop's keyring.
 - What an AI was asked and answered. What goes to one, and what never does, is in
-  [AI in Tunnels](ai.md#what-is-sent).
+  [AI in Tunnels](ai.md#what-is-sent). Passwords and other secrets are
+  [taken out](ai.md#in-a-terminal-session) before a question leaves.
 - Passwords for tunnels. A tunnel only ever logs in with a key.
 - A terminal host's password in a file. If you choose **Password** for a
   saved terminal host, it goes to your Mac's Keychain (item "Tunnels terminal
