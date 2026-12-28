@@ -333,6 +333,12 @@ final class Term {
     }
     private var topRow: Double { gtk_adjustment_get_value(tg_terminal_adjustment(vte)) }
 
+    /// The session's last lines, for an AI that may read them. "" while a
+    /// program such as vim fills the window.
+    var recentText: String {
+        stream.alternate ? "" : ServerSays.copied(rows(max(range.low, range.high - 800), range.high - 1))
+    }
+
     /// The text from the start of the line to the cursor.
     var lineToCursor: String {
         var c = 0, r = 0

@@ -126,7 +126,7 @@ final class SessionPage: Pane {
         css(files, "on", s.showsFiles)
         enabled(files, canFiles)
         let several = v.isSplit ? tool("Type in several", .keyboard, "sessions at once") { [self] in chooseTogether() } : nil
-        let ask = asks ? tool(Wording.AI.ask, .spark, "for a command", s.ai == nil ? .soft : .primary) { if let a = s.ai { a.close() } else { SessionAI.ask(s) } } : nil
+        let ask = asks ? tool(Wording.AI.ask, .spark, "about this session", s.ai == nil ? .soft : .primary) { if let a = s.ai { a.close() } else { SessionAI.ask(s) } } : nil
         ask.map { enabled($0, up || s.ai != nil) }
         if w.room == .slim {
             // One menu instead of a row of buttons.

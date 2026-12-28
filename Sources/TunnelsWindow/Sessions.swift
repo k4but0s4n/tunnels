@@ -76,6 +76,9 @@ final class Session {
     var ai: SessionAI?
     /// "Ubuntu 24.04", once "Ask" looked.
     var serverKind: String?
+    /// Whether an AI, by its id, reads this session with each question. Nobody
+    /// was asked about one that isn't here.
+    var aiReads: [String: Bool] = [:]
     var everConnected = false
     /// Why ssh gave up before the shell: only its own words, never a server's.
     var stopped: ExitReason?
