@@ -218,10 +218,9 @@ names, addresses and anything that looks like a password replaced.
   "Ubuntu 24.04".
 - **Stop**, beside **Reads this session**, ends it again.
 
-You choose for each session and for each AI. A model on your own computer isn't
-asked about when it is the only AI you connected, and neither is any AI when
-**Show me what is sent first** is off. Nothing is read while a program such as
-`vim` fills the window. Taking out passwords goes by how they look, so it can
+You choose for each session and for each AI, also for a model on your own
+computer. With **Show me what is sent first** off in Settings, you aren't asked.
+Nothing is read while a program such as `vim` fills the window. Taking out passwords goes by how they look, so it can
 miss one: don't allow it for a session that shows secrets.
 
 Tunnels reads the kind of server over the session's own connection, without a

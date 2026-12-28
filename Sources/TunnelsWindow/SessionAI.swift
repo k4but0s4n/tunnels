@@ -254,7 +254,10 @@ final class SessionAI {
         guard let l = lines else { return [] }
         let p = pickers(), yes = button(Wording.AI.allowRead, .up, .primary) { [self] in allow(true) }
         onMain { gtk_widget_grab_focus(yes) }
-        return [fitted(codeBox(l.next), room), lock(Wording.AI.readNote(account, names: ai.settings.replaceNames)).0,
+        // The newest lines are the ones on the screen.
+        let shown = fitted(codeBox(l.next), room)
+        after(0.05) { [weak self] in if let self, session.ai === self, stage == .allow { tg_scroll_to(shown, 1e9) } }
+        return [shown, lock(Wording.AI.readNote(account, names: ai.settings.replaceNames)).0,
                 hbox(8, p[0], p[1], spacer(), button("Cancel") { [self] in back() }, button(Wording.AI.withoutRead) { [self] in allow(false) }, yes)]
     }
 

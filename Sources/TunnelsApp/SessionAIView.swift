@@ -127,7 +127,8 @@ struct SessionAIBox: View {
     }
 
     @ViewBuilder private var allow: some View {
-        if let lines = shell.lines { fitted { CodeBox(text: lines.next, wide: true) } }
+        // The newest lines are the ones on the screen.
+        if let lines = shell.lines { fitted { CodeBox(text: lines.next, wide: true) }.defaultScrollAnchor(.bottom) }
         note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 8) { pickers; Spacer(minLength: 8); choices }
@@ -193,7 +194,7 @@ struct SessionAIBox: View {
                         ForEach(shell.more.indices, id: \.self) { i in
                             words(shell.more[i].question).padding(.horizontal, 12).padding(.vertical, 8)
                                 .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                                .frame(maxWidth: .infinity, alignment: .trailing).id(i)
+                                .frame(maxWidth: .infinity, alignment: .trailing).id("question \(i)")
                             if let m = shell.more[i].answer {
                                 if !m.text.isEmpty { words(m.text) }
                                 ForEach(m.commands) { command($0, one: false) }
@@ -201,11 +202,11 @@ struct SessionAIBox: View {
                         }
                     }
                 }
-                .onChange(of: shell.more.count) { _, n in if n > 0 { at.scrollTo(n - 1, anchor: .top) } }
+                .onChange(of: shell.more.count) { _, n in if n > 0 { at.scrollTo("question \(n - 1)", anchor: .top) } }
                 // Again when its answer is there: only then is there enough below it.
                 .onChange(of: shell.busy) { _, busy in
                     let n = shell.more.count
-                    if !busy, n > 0 { DispatchQueue.main.async { at.scrollTo(n - 1, anchor: .top) } }
+                    if !busy, n > 0 { DispatchQueue.main.async { at.scrollTo("question \(n - 1)", anchor: .top) } }
                 }
             }
             if shell.busy { waiting }

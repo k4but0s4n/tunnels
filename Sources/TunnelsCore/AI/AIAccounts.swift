@@ -214,8 +214,8 @@ public struct AISettings: Codable, Equatable, Sendable {
     public func showsFirst(_ a: AIAccount) -> Bool { showFirst && (!a.isLocal || accounts.count > 1) }
 
     /// Whether `a` gets a session's recent lines with a question. Nil: the
-    /// person is asked first. `said`: what they answered in that session, by AI.
-    public func reads(_ a: AIAccount, _ said: [String: Bool]) -> Bool? { said[a.id] ?? (showsFirst(a) ? nil : true) }
+    /// person is asked first, also for an AI on this computer. `said`: what they answered in that session, by AI.
+    public func reads(_ a: AIAccount, _ said: [String: Bool]) -> Bool? { said[a.id] ?? (showFirst ? nil : true) }
 
     /// The other AIs that can be asked the same question.
     public func others(than a: AIAccount) -> [AIAccount] { accounts.filter { $0.id != a.id } }

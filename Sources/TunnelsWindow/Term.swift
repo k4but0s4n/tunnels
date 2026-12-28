@@ -336,7 +336,11 @@ final class Term {
     /// The session's last lines, for an AI that may read them. "" while a
     /// program such as vim fills the window.
     var recentText: String {
-        stream.alternate ? "" : ServerSays.copied(rows(max(range.low, range.high - 800), range.high - 1))
+        guard !stream.alternate else { return "" }
+        // The scroll range can be a row behind the cursor.
+        var c = 0, r = 0
+        tg_terminal_cursor(vte, &c, &r)
+        return ServerSays.copied(rows(max(range.low, range.high - 800), max(range.high, r)))
     }
 
     /// The text from the start of the line to the cursor.

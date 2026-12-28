@@ -45,6 +45,11 @@ final class AITerminalTests: XCTestCase {
         XCTAssertEqual(s.reads(key, ["k": true]), true)
         XCTAssertEqual(s.reads(key, ["k": false]), false)
         XCTAssertNil(s.reads(AIAccount(id: "other", kind: .chatgpt), ["k": true]), "another AI is asked about again")
+        let local = AIAccount(id: "l", kind: .ollama)
+        s.accounts = [local]
+        XCTAssertTrue(local.isLocal)
+        XCTAssertNil(s.reads(local, [:]), "asked first on this computer too")
+        s.accounts = [key]
         s.showFirst = false
         XCTAssertEqual(s.reads(key, [:]), true)
         XCTAssertEqual(s.reads(key, ["k": false]), false)
