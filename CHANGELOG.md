@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [4.2.0] - 2026-12-28
+
+For the Mac and Linux. **Ask** now knows what is in your terminal session, and
+your passwords stay out of what an AI gets.
+
 ### Added
 
 - **Passwords stay out of what an AI gets.** One much stricter filter for all
@@ -1135,7 +1140,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...HEAD
+[4.2.0]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...v4.0.0
 [3.6.0]: https://github.com/k4but0s4n/tunnels/compare/v3.5.0...v3.6.0

@@ -54,10 +54,11 @@ Then build, notarize and publish:
 NOTARY_PROFILE=tunnels-notary scripts/release.sh
 git push origin main v1.0.0
 gh release create v1.0.0 build/Tunnels-1.0.0.dmg \
-  --title "Tunnels 1.0.0" --notes-file <(scripts/changelog-section.sh 1.0.0)
+  --title "Tunnels 1.0.0" --notes-file <(scripts/release-notes.sh 1.0.0)
 ```
 
-Add `--prerelease` for a version such as `1.1.0-beta.1`.
+`release-notes.sh` puts "Which file do I need?" above the changelog's notes; add
+`mac` or `linux` for a release that is for one of them. Add `--prerelease` for a version such as `1.1.0-beta.1`.
 
 The script:
 

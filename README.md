@@ -17,8 +17,8 @@ Your servers, one click away. Tunnels keeps SSH tunnels up, opens terminals
 on the same servers, and gives a local port a public link, all in one app for
 macOS and Linux. Everything reconnects by itself after sleep or a network
 change, and it **cannot get your address banned** by the server's fail2ban.
-New in 4.1: when something fails, [ask the AI you already use](#ask-your-own-ai)
-why, right where it happened.
+New in 4.2: [ask the AI you already use](#ask-your-own-ai) about what a terminal
+session shows, without your passwords ever going along.
 
 - **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
   tunnels, a terminal with split view, files, Connect, shared links and keys in
@@ -43,7 +43,7 @@ what's new in the [changelog](CHANGELOG.md).
 
 ## Ask your own AI
 
-New in 4.1. Connect the AI you already have, and it helps in every part of
+Connect the AI you already have, and it helps in every part of
 Tunnels: with your **ChatGPT** Plus or Pro plan, with **Grok** through xAI's
 Grok Build, with a model **on your computer** (Apple's, or Ollama) or **on your
 own server** (LM Studio, vLLM, LiteLLM…), or with an **API key** for Claude,
