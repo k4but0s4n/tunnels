@@ -226,9 +226,28 @@ containers, because the AI needs them to give you a command that works.
 - **Stop**, beside **Sees this session**, ends it again.
 
 You choose for each session and for each AI, also for a model on your own
-computer. With **Show me what is sent first** off in Settings, you aren't asked.
-Nothing is read while a program such as `vim` fills the window. Taking out passwords goes by how they look, so it can
-miss one: don't allow it for a session that shows secrets.
+computer, and whatever **Show me what is sent first** says in Settings. Nothing
+is read while a program such as `vim` fills the window.
+
+**Passwords and other secrets stay here.** Tunnels takes them out on your
+computer, before anything is sent:
+
+- what has a name such as `DB_PASSWORD`, `client_secret` or `api-key`, however
+  it is written; keys, tokens and hashes; long random strings; and what follows
+  a question for a password;
+- all that a command printed that shows secrets, such as `cat .env`, `printenv`
+  or `docker inspect`: the AI gets only "output left out";
+- the passwords of your saved hosts, wherever they appear.
+
+When something may be a password and Tunnels isn't sure, it asks **Is this a
+password?** and sends nothing until you press **Hide it** or **Not a password**.
+It remembers that while the session is open. Under each answer it says how many
+secrets it hid, and **See the exact text** shows what the AI got.
+
+Your screen still shows everything. A password that is an ordinary word, in the
+middle of ordinary text, can't be recognized. For a server that must never be
+read, turn on **Never let AI read this host** when you edit the host: Ask then
+gets only your question there, and **Explain these lines…** is gone.
 
 Tunnels reads the kind of server over the session's own connection, without a
 new login.
@@ -245,7 +264,8 @@ Tunnels checks each command itself and doesn't take the AI's word for it:
   prompt;
 - one that deletes, or that Tunnels doesn't know, can only be copied, with a
   note to read it first;
-- one with hidden characters or a line break is left out.
+- one that shows secrets, such as `cat .env`, is left out, and so is one with
+  hidden characters or a line break.
 
 Nothing is put at the prompt while a password is being asked or a program such
 as `vim` fills the window.
@@ -272,8 +292,9 @@ and tunnels, addresses and key paths become `server-1`, `user-1` and so on.
 They are put back in the answer on your computer. Read the text before you
 send it: Tunnels can't know every name that a server writes in its messages.
 
-It never has a key, a passphrase or a password, or anything that went through
-the tunnel.
+Tunnels never adds a key, a passphrase or a password, or anything that went
+through the tunnel, and takes out of the log what looks like one, by the same
+rules as [in a terminal session](#in-a-terminal-session).
 
 ## What AI in Tunnels can't do
 

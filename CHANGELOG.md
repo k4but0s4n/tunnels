@@ -9,6 +9,16 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Passwords stay out of what an AI gets.** One much stricter filter for all
+  that is sent: passwords, tokens, keys and hashes in any common form, what
+  follows a question for a password, and your saved hosts' passwords. The output
+  of commands that show secrets, such as `cat .env`, is left out. When something
+  may be a password, Tunnels asks before it sends anything, and each answer says
+  how many secrets were hidden and shows the exact text.
+- **Never let AI read this host**, a switch for each saved host.
+
 ### Changed
 
 - **Ask is a panel beside the terminal.** It opens with questions to press, and
@@ -16,12 +26,13 @@ Tunnels and how a release is made.
   under the terminal.
 - **Ask knows what is in the session.** Once you allow it, your question goes
   with the session's last lines, so the AI can explain what you see and suggest
-  the command that fits. Addresses and passwords are replaced; names, such as
-  those of containers, go as they are. It asks once for each session and AI, and
+  the command that fits. Addresses are replaced; names, such as those of
+  containers, go as they are. It asks once for each session and AI, and
   you can stop it.
 - **Ask reads the result by itself.** Put its command at the prompt and press
   Return: when it has ended, the AI reads what it printed and goes on. You can
   also ask a follow-up, after **Explain these lines…** too.
+- **AI never suggests a command that shows passwords**, such as `cat .env`.
 
 ### Fixed
 

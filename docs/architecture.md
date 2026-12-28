@@ -47,7 +47,7 @@ where the tests can reach it.
 | `ServerPorts.swift`, `OpenWith.swift`, `LocalNames.swift` | What listens on the server, which app opens it, and `.localhost` names. |
 | `Share.swift`, `ShareRelay.swift`, `ShareGate.swift`, `ShareInspector.swift` | Sharing a port: through your server or a free relay, its password, and the requests that came in. |
 | `ProjectFile.swift`, `AgentGate.swift` | `.tunnels.toml`, and what an AI agent may do before you answer, and who may answer. |
-| `AI/` | AI in Tunnels: the connected accounts, signing in with ChatGPT, asking each kind of AI, what a question holds and which names it hides, and what an answer may do. Also one-click setup of the agents that use Tunnels. |
+| `AI/` | AI in Tunnels: the connected accounts, signing in with ChatGPT, asking each kind of AI, what a question holds and which names it hides, and what an answer may do. `SecretFilter` takes passwords and other secrets out of all that is sent. Also one-click setup of the agents that use Tunnels. |
 | `DemandRelay.swift`, `WiFiName.swift` | On-demand tunnels, and the Wi-Fi rules. |
 | `WidgetSnapshot.swift` | What the widgets show. |
 | `Incoming.swift`, `IncomingPage.swift`, `Receiver.swift`, `ReceiverMessages.swift` | The side of Tunnels Connect that others connect to: the paired computers, what the Connect page shows, and the receiver program. |

@@ -561,7 +561,8 @@ filled in.
 Above a session:
 
 - **Ask** answers a question about the session, or gets you a command, once you
-  connected an AI. It reads the session only after you allow it there. A
+  connected an AI. It reads the session only after you allow it there, without
+  passwords, and never on a host with **Never let AI read this host** on. A
   command runs only when you press Return, and Ask then reads what it printed.
   To understand some output,
   select it, right-click and choose **Explain these lines…**. See

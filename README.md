@@ -66,7 +66,10 @@ Gemini, OpenAI or xAI.
 - **You see what is sent first**, and can edit it. **Ask** reads a session
   only after you allow it: its newest lines, with each question and when a
   command from it has ended. Names and addresses are replaced where it explains
-  a problem, and addresses in a session. Never a key, a passphrase or a password.
+  a problem, and addresses in a session.
+- **Passwords stay here.** Tunnels takes out what looks like a password, a key
+  or a token, and your saved passwords, before anything is sent. It asks when it
+  isn't sure, and you can shut AI out of a host.
 - **It can't do anything by itself.** Its buttons come from a fixed list. A
   command is put at the prompt and runs only when you press Return; one that
   deletes can only be copied.
