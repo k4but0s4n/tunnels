@@ -270,7 +270,7 @@ final class SessionAI {
         if gtk_widget_get_first_child(foot) != nil { tg_append(out, foot) }
         // The newest is at the end.
         if earlier { after(0.1) { [weak self] in if let self, session.ai === self { tg_scroll_to(s, 1e9) } } }
-        if stage == .answer, had, busy || answer == nil { gtk_widget_set_focusable(out, 1); keyboard(out) }
+        if stage == .allow || stage == .answer && had && (busy || answer == nil) { gtk_widget_set_focusable(out, 1); keyboard(out) }
         onKey(out, first: true) { [weak self] k, _ in if k == Key.escape { self?.close(); return true }; return false }
         return out
     }
@@ -334,7 +334,6 @@ final class SessionAI {
         tg_append(inner, start(button(exact ? Wording.AI.hideText : Wording.AI.seeText, nil, .link) { [self] in exact.toggle(); changed() }))
         if exact { tg_append(inner, codeBox(l.next)) }
         let yes = button(Wording.AI.allowRead, .up, .primary) { [self] in allow(true) }
-        keyboard(yes)
         tg_append(inner, hbox(8, yes, button(Wording.AI.withoutRead) { [self] in allow(false) }))
         tg_append(inner, start(button("Cancel", nil, .link) { [self] in back() }))
     }

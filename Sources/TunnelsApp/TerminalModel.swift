@@ -1147,7 +1147,10 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     }
 
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {
-        MainActor.assumeIsolated { if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) } }
+        MainActor.assumeIsolated {
+            if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) }
+            if !answering, data.contains(13) { AIModel.shared.pressedReturn(in: self) }
+        }
         super.send(source: source, data: data)
     }
 
@@ -1263,7 +1266,11 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
 
     /// The session's last lines, for an AI that may read them. "" while a
     /// program such as vim fills the window.
-    var recentText: String {
+    var recentText: String { text(rows: getTerminal().rows + 600) }
+    /// The end of that, for the last command.
+    var lastRows: String { text(rows: 200) }
+
+    private func text(rows: Int) -> String {
         let t = getTerminal()
         guard !t.isCurrentBufferAlternate else { return "" }
         var low = 0, high = Self.keptLines + 4_096
@@ -1271,7 +1278,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
             let mid = (low + high) / 2
             if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
         }
-        let first = max(0, low - t.rows - 600)
+        let first = max(0, low - rows)
         var text = ""
         for r in first..<low {
             guard let l = t.bufferLine(atRow: r) else { break }

@@ -201,22 +201,29 @@ The switch **Requests to a shared link** in **Settings › AI** hides it.
 
 ![Ask in a session, with a command ready for the prompt](images/ai-terminal.png)
 
-**Ask**, above a session, answers a question about what you see there, or gets
-you a command. Write "why is this log empty?" or "show the last 30 lines
-Prometheus logged" and press **Ask**. With a command you see what it does and
-whether it only reads. **Put at the prompt** writes it in that session and
-doesn't press Return, so it runs only when you do. **Save as a snippet** keeps
-it. Then ask on: a follow-up knows what was said, and what the command printed.
+**Ask**, above a session, opens a panel beside the terminal, or under it where
+the session is narrow. It answers a question about what you see there, or gets
+you a command. Press one of the questions, or write your own, such as "why is
+this log empty?". You get one answer and one command at a time, with what the
+command does and whether it only reads.
+
+**Put at the prompt** writes the command in that session and doesn't press
+Return, so it runs only when you do. When it has ended, the AI reads what it
+printed and goes on, without another button. **Read it now** does that for a
+command that keeps running. The answers before are behind a link at the top.
 
 **The AI reads the session once you allow it.** With your first question Tunnels
-shows what it would send: the end of this session, at most 200 lines, with
-names, addresses and anything that looks like a password replaced.
+asks, and **See the exact text** shows what would go: the end of this session,
+at most 200 lines, with addresses and anything that looks like a password
+replaced. Names stay as they are, such as those of users, servers and
+containers, because the AI needs them to give you a command that works.
 
-- **Allow and ask** sends it. From then on each question you ask in this session
-  also sends its newest lines. Between questions nothing is sent.
+- **Allow and ask** sends it. From then on the newest lines also go with each
+  question you ask in this session, and each time a command from Ask that you
+  ran has ended. Nothing goes in between, and not for other commands you run.
 - **Ask without it** sends only your question and the kind of server, such as
   "Ubuntu 24.04".
-- **Stop**, beside **Reads this session**, ends it again.
+- **Stop**, beside **Sees this session**, ends it again.
 
 You choose for each session and for each AI, also for a model on your own
 computer. With **Show me what is sent first** off in Settings, you aren't asked.
@@ -228,8 +235,8 @@ new login.
 
 **Explain these lines…** is in the right-click menu when you have selected
 something. You see what is sent first, and can edit it: only the lines you
-selected, at most the last 200, with names, addresses and anything that looks
-like a password replaced. The answer says what they mean and what to try, and
+selected, at most the last 200, with addresses and anything that looks like a
+password replaced. The answer says what they mean and what to try, and
 you can ask a follow-up. That one also reads the session, if you allow it.
 
 Tunnels checks each command itself and doesn't take the AI's word for it:
@@ -271,7 +278,8 @@ the tunnel.
 ## What AI in Tunnels can't do
 
 - **Act by itself.** It writes text. You press the button.
-- **Work in the background.** It is asked only when you ask.
+- **Work in the background.** It is asked only when you ask. In a session that
+  you allowed, it also reads what a command from Ask printed, once you ran it.
 - **Follow orders from a server.** The log has words that servers wrote, and
   the AI is told that they are data. If one fools it anyway, all it can change
   is the text you read and which of the fixed buttons you see.

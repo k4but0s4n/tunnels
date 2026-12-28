@@ -63,9 +63,10 @@ Gemini, OpenAI or xAI.
 
 **It suggests, you decide:**
 
-- **You see what is sent first**, and can edit it. **Ask** shows you the session
-  once, and reads its newest lines with each question after you allow it. Names and addresses are
-  replaced where it explains a problem. Never a key, a passphrase or a password.
+- **You see what is sent first**, and can edit it. **Ask** reads a session
+  only after you allow it: its newest lines, with each question and when a
+  command from it has ended. Names and addresses are replaced where it explains
+  a problem, and addresses in a session. Never a key, a passphrase or a password.
 - **It can't do anything by itself.** Its buttons come from a fixed list. A
   command is put at the prompt and runs only when you press Return; one that
   deletes can only be copied.

@@ -11,12 +11,17 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **Ask is a panel beside the terminal.** It opens with questions to press, and
+  shows one answer and one command at a time. In a narrow or split session it is
+  under the terminal.
 - **Ask knows what is in the session.** Once you allow it, your question goes
-  with the session's last lines, names and passwords replaced, so the AI can
-  explain what you see and suggest the command that fits. It asks once for each
-  session and AI, and you can stop it.
-- **Ask goes on as a conversation.** Ask a follow-up after you ran a command, and
-  the AI sees what it printed. This works after **Explain these lines…** too.
+  with the session's last lines, so the AI can explain what you see and suggest
+  the command that fits. Addresses and passwords are replaced; names, such as
+  those of containers, go as they are. It asks once for each session and AI, and
+  you can stop it.
+- **Ask reads the result by itself.** Put its command at the prompt and press
+  Return: when it has ended, the AI reads what it printed and goes on. You can
+  also ask a follow-up, after **Explain these lines…** too.
 
 ## [4.1.0] - 2026-12-27
 

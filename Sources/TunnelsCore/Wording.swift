@@ -1015,8 +1015,6 @@ extension Wording {
         static let linesTitle = "What these lines say"
         public static let putAtPrompt = "Put at the prompt"
         public static let saveSnippet = "Save as a snippet"
-        public static let earlierAnswer = "The answer before", laterAnswer = "The next answer"
-        public static func answerOf(_ i: Int, _ n: Int) -> String { "\(i) of \(n)" }
         public static let snippetSaved = "Saved in Snippets"
         public static let notRun = "Not run until you press Return"
         /// Below a suggested command: what the AI says it does, and what
@@ -1026,7 +1024,6 @@ extension Wording {
             if let l = s.last, !".!?…".contains(l) { s += "." }
             return s + (s.isEmpty ? "" : " ") + (c.command.risk == .looks ? "It changes nothing on the server." : "It changes something on the server.")
         }
-        public static func carefulTitle(_ c: AICommand) -> String { c.deletes ? "This one deletes data" : "Read this one first" }
         public static func carefulText(_ c: AICommand) -> String {
             c.deletes ? "Tunnels never puts a command like this at the prompt. You can only copy it." : "Tunnels can’t tell what this one changes, so you can only copy it."
         }
