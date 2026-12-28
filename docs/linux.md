@@ -27,9 +27,9 @@ and `tunnelsd`; only where the files go differs.
 | System | Install with |
 | --- | --- |
 | Ubuntu, Debian, Mint, Pop!_OS | the APT repository, or the `.deb` |
-| Omarchy, Arch | the desktop download (with the window), or the one-line installer (without it) |
-| A server with no desktop | the one-line installer or the server download |
-| Another system with systemd and glibc 2.35 | the one-line installer or the server download may work, but we don't test it |
+| Omarchy, Arch | the one-line installer |
+| A server with no desktop | the one-line installer: it leaves out the window |
+| Another system with systemd and glibc 2.35 | the one-line installer may work, but we don't test it |
 
 The downloads on
 [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), where `CPU`
@@ -38,8 +38,7 @@ is `x86_64` (Intel and AMD) or `arm64`:
 | File | What it installs |
 | --- | --- |
 | `Tunnels-X.Y.Z-linux-desktop-CPU.tar.gz` | The window, the service and the command |
-| `Tunnels-X.Y.Z-linux-server-CPU.tar.gz` | The service and the command |
-| `tunnels_…deb` and `tunnels-app_…deb` | The same two parts as Debian packages |
+| `tunnels_…deb` and `tunnels-app_…deb` | The service and the command, and the window, as Debian packages |
 
 ### Ubuntu and Debian
 
@@ -88,13 +87,12 @@ give both to `apt install`.
 It needs GTK 4.14, libadwaita 1.5 and VTE 0.76, so Ubuntu 22.04 and Debian 12
 keep `tunnels ui`.
 
-On Arch and Omarchy, the desktop download installs it with everything else,
-in your home folder:
+On Arch and Omarchy, the one-line installer adds it with everything else, in
+your home folder, once the libraries it needs are there:
 
 ```bash
 sudo pacman -S --needed gtk4 libadwaita vte4 libsecret
-tar -xzf Tunnels-*-linux-desktop-*.tar.gz
-Tunnels-*-linux-desktop-*/install.sh        # --uninstall removes it all
+curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh | sh
 ```
 
 On Omarchy the window's `install.sh` also binds **Super + Ctrl + Alt + K**
@@ -125,21 +123,25 @@ curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh
 [`get.sh`](../linux/get.sh) downloads the latest release for your processor,
 checks its signature and SHA-256, and runs its `install.sh`, which works in your home
 folder only and never asks for sudo. On Omarchy it also adds the bar panel.
+Where the window can't run, such as on a server, it says so and installs the
+command and the service.
 Run the same line again, or `tunnels update`, to update. Options go after `sh -s --`, for example
 `… | sh -s -- --no-omarchy`.
 
 ### From the release download (.tar.gz)
 
-What `get.sh` does, by hand. Download `Tunnels-X.Y.Z-linux-server-x86_64.tar.gz`
-(or `-arm64`; `desktop` instead of `server` for the window too) from
+What `get.sh` does, by hand. Download
+`Tunnels-X.Y.Z-linux-desktop-x86_64.tar.gz` (or `-arm64`) from
 [Releases](https://github.com/k4but0s4n/tunnels/releases/latest), check it
 against the `.sha256` next to it, then:
 
 ```bash
-tar xzf Tunnels-X.Y.Z-linux-server-x86_64.tar.gz
-cd Tunnels-X.Y.Z-linux-server-x86_64
+tar xzf Tunnels-X.Y.Z-linux-desktop-x86_64.tar.gz
+cd Tunnels-X.Y.Z-linux-desktop-x86_64
 ./install.sh
 ```
+
+Without a desktop, delete its `window` folder first.
 
 The `.sha256` shows that the download is complete, not who made it. For that,
 check its `.sig`, as `get.sh` does: see

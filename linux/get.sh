@@ -35,10 +35,10 @@ if [ -z "$version" ]; then
   esac
 fi
 
-# The download without the window. Before 4.0 it had another name.
+# The download has the window too. Before 4.0 there was one without it.
 case $version in
 [0-3].*) name="tunnels-$version-linux-$arch" ;;
-*) name="Tunnels-$version-linux-server-$(echo "$arch" | sed s/aarch64/arm64/)" ;;
+*) name="Tunnels-$version-linux-desktop-$(echo "$arch" | sed s/aarch64/arm64/)" ;;
 esac
 base=${TUNNELS_BASE_URL:-"https://github.com/$repo/releases/download/v$version"}
 tmp=$(mktemp -d)
@@ -55,4 +55,16 @@ if [ -n "$release_key" ]; then
     { echo "The download's signature is not from Tunnels; nothing was installed." >&2; exit 1; }
 fi
 tar -xzf "$tmp/$name.tar.gz" -C "$tmp"
+# A server, or a desktop without what the window needs: all but the window.
+window="$tmp/$name/window"
+case " $* " in
+*" --uninstall "* | *" --help "* | *" -h "*) ;;
+*)
+  if [ -d "$window" ] && ! "$window/bin/tunnels-app" --version >/dev/null 2>&1; then
+    rm -rf "$window"
+    echo "The window can't run here, so only the command and the service are installed."
+    ! command -v pacman >/dev/null || echo "For the window, run this and then the installer again: sudo pacman -S --needed gtk4 libadwaita vte4 libsecret"
+  fi
+  ;;
+esac
 "$tmp/$name/install.sh" "$@"

@@ -127,9 +127,8 @@ From [Releases](https://github.com/k4but0s4n/tunnels/releases/latest):
 
 | System | Install |
 | --- | --- |
-| Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` |
+| Ubuntu, Debian | [Add the repository](docs/linux.md#ubuntu-and-debian) once, then `sudo apt install tunnels` (and `tunnels-app` for the window) |
 | Omarchy, Arch | `curl -fsSL https://raw.githubusercontent.com/k4but0s4n/tunnels/main/linux/get.sh \| sh` |
-| Omarchy, Arch, with the window | [The desktop download](docs/linux.md#the-window-on-ubuntu-2404-debian-13-and-newer) |
 
 Then start the service for your account with
 `systemctl --user enable --now tunnels` (the one-line installer does this

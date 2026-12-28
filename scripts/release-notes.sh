@@ -18,8 +18,7 @@ echo "| --- | --- |"
 [ "$for" = linux ] || echo "| A Mac | $(get "Tunnels-$v.dmg") |"
 if [ "$for" != mac ]; then
   echo "| Ubuntu or Debian | The [APT repository]($page/blob/main/docs/linux.md#install), or both \`.deb\` files for your processor (\`tunnels\`, and \`tunnels-app\` for the window) |"
-  echo "| Another Linux desktop | $(get "Tunnels-$v-linux-desktop-x86_64.tar.gz"), or $(get "Tunnels-$v-linux-desktop-arm64.tar.gz") |"
-  echo "| A Linux server | $(get "Tunnels-$v-linux-server-x86_64.tar.gz"), or $(get "Tunnels-$v-linux-server-arm64.tar.gz") |"
+  echo "| Another Linux, also without a screen | $(get "Tunnels-$v-linux-desktop-x86_64.tar.gz"), or $(get "Tunnels-$v-linux-desktop-arm64.tar.gz") |"
 fi
 echo
 echo "If you have Tunnels already, the Mac app updates itself, and on Linux \`tunnels update\` does it. The other files (\`.sha256\`, \`.sig\`, \`appcast.xml\`, \`apt-dists\`) are for that: you don't need to download them."

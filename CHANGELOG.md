@@ -9,6 +9,14 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- **One Linux download, with the window.** The one-line installer now adds the
+  window too, wherever it can run, and says so where it can't. The server
+  download, which had no window, is gone. A copy of 4.0 to 4.2 without the
+  window can't update itself any more, unless it came from a package: run the
+  [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
+
 ## [4.2.0] - 2026-12-28
 
 For the Mac and Linux. **Ask** now knows what is in your terminal session, and

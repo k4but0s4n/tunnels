@@ -190,8 +190,7 @@ glibc 2.35:
 
 | File | For |
 | --- | --- |
-| `Tunnels-X.Y.Z-linux-desktop-CPU.tar.gz` | A desktop: the server download plus the window in `window/`, made by `scripts/bundle-linux.sh`. `CPU` is `x86_64` or `arm64`. |
-| `Tunnels-X.Y.Z-linux-server-CPU.tar.gz` | Servers and `linux/get.sh`: static Swift binaries, the systemd unit, the Omarchy plugin and `install.sh` |
+| `Tunnels-X.Y.Z-linux-desktop-CPU.tar.gz` | Any Linux, and `linux/get.sh`: static Swift binaries, the systemd unit, the Omarchy plugin, `install.sh`, and the window in `window/`. Made by `scripts/bundle-linux.sh`. `CPU` is `x86_64` or `arm64`. |
 | `tunnels_X.Y.Z-1_amd64.deb`, `_arm64.deb` | Debian, Ubuntu and their relatives |
 | `tunnels-app_X.Y.Z-1_….deb` | The window, built on Ubuntu 24.04 by `scripts/build-app-linux.sh`, for that, Debian 13, Arch and newer |
 

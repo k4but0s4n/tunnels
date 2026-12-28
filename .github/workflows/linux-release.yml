@@ -109,7 +109,7 @@ jobs:
         with:
           path: dist
           merge-multiple: true
-      # The desktop and server downloads are made from these and hold the same.
+      # The desktop download is made from these and holds the same.
       - run: rm dist/tunnels-*-linux-*.tar.gz dist/tunnels-*-linux-*.tar.gz.sha256
       # A public record that this workflow built these files from this tag.
       # scripts/sign-linux.sh signs nothing without it.
