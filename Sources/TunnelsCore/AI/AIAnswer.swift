@@ -202,9 +202,16 @@ public struct AICommand: Equatable, Sendable {
     /// '--vacuum-size=1M' does the same with and without its quotes.
     static func unquoted(_ t: String) -> String {
         var out = "", quote: Character?, held = ""
-        for c in t {
+        let all = Array(t)
+        var plain = false
+        for (i, c) in all.enumerated() {
+            if plain { held.append(c); plain = false; continue }
             if let q = quote {
-                if c == q {
+                // "\n" in a format or "\." in a pattern is text to the shell. Not
+                // "\0", "\x" or "\e": those can print control characters.
+                if c == "\\", i + 1 < all.count, "ntwsdbWSDB.|()[]{}+*?/-^".contains(all[i + 1]) {
+                    held.append("_"); plain = true
+                } else if c == q {
                     out += String(held.map { " |;&<>*?~!#()[]{}'\"".contains($0) ? "_" : $0 })
                     (quote, held) = (nil, "")
                 } else if q == "\"", "$`\\!".contains(c) { return t } else { held.append(c) }
