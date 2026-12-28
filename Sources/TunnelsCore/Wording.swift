@@ -970,13 +970,18 @@ extension Wording {
         // In a session
         public static let ask = "Ask"
         public static let askHelp = "Ask about this session, or say what you want to do"
-        public static func askWhat(_ host: String) -> String { "What do you want to do on \(host)?" }
-        public static let askHint = "Such as: why is this log empty? Or: show the last 30 lines Prometheus logged"
+        public static let askHint = "Ask about this session"
+        public static let lastCommand = "Your last command"
+        /// Questions to press, before the first one.
+        public static let askWhatItPrinted = "Explain what it printed"
+        public static let askThis = ["What should I do next?", "What is running on this server?"]
+        /// "Explain these lines…", as a question.
+        public static func explain(lines n: Int) -> String { n == 1 ? "Explain this line" : "Explain these \(n) lines" }
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
         public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {
             let kind = server.map { " and the kind of server (\($0))" } ?? ""
             switch reads {
-            case true?: return "It gets your question\(kind), and the last lines of this session, with \(hidden(names))."
+            case true?: return "It gets your question\(kind), and the last lines here, with \(hidden(names))."
             case false?: return "It gets your question\(kind). Nothing from the screen."
             case nil: return "It gets your question\(kind). You choose whether it also reads this session."
             }
@@ -984,11 +989,22 @@ extension Wording {
         private static func hidden(_ names: Bool) -> String { (names ? "addresses and " : "") + "anything that looks like a password replaced" }
         public static func letItRead(_ a: AIAccount) -> String { "Let \(a.name) read this session?" }
         public static func readNote(_ a: AIAccount, names: Bool) -> String {
-            "This goes with your question, with \(hidden(names)). Each question you ask in this session then also sends its newest lines. Between questions it sees nothing."
+            "It gets the last lines here, with \(hidden(names)). Later questions here, and each command from Ask that you run, also send the newest lines. Nothing goes in between."
                 + (a.isLocal ? " It stays on \(on)." : "")
         }
         public static let allowRead = "Allow and ask", withoutRead = "Ask without it"
-        public static let readsNow = "Reads this session", readsNot = "Doesn’t read this session"
+        /// `last`: the last command it can see.
+        public static func readsNow(_ last: String?) -> String { last == nil ? "Sees this session" : "Sees this session, up to" }
+        public static let readsNot = "Doesn’t see this session"
+        public static let seeText = "See the exact text", hideText = "Hide the text"
+        /// Below a suggested command that was put at the prompt.
+        public static let whenRun = "Press Return to run it. The result is read when it ends."
+        public static let running = "Running. The result is read when it ends.", readNow = "Read it now"
+        public static let wasRun = "You ran it"
+        /// In place of a question that went by itself.
+        public static func after(_ command: String) -> String { "After \(command)" }
+        public static func earlier(_ n: Int) -> String { n == 1 ? "1 earlier answer" : "\(n) earlier answers" }
+        public static let onlyNewest = "Only the newest answer"
         public static let stopReading = "Stop", startReading = "Let it"
         public static let explainLines = "Explain these lines…"
         public static func sendLines(_ n: Int, _ a: AIAccount) -> String {

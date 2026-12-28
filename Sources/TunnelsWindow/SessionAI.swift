@@ -2,10 +2,11 @@ import CTunnelsGTK
 import Foundation
 import TunnelsCore
 
-// AI in a session, in a box under its terminal: a question about the session,
-// and selected lines explained. Nothing here presses Return.
+// "Ask", beside a session's terminal, or under it where that is narrow: a
+// question about the session, and selected lines explained. Nothing here
+// presses Return.
 
-/// What is open under a session's terminal.
+/// What is open for a session.
 final class SessionAI {
     /// The question is being written, the lines are shown before they are
     /// sent, the person chooses whether it reads the session, or it was asked.
@@ -26,7 +27,15 @@ final class SessionAI {
     private var problem: AIProblem?
     private var cancel = AICancel()
     private var draft = ""
-    private var moved = false
+    /// The field had the keyboard once: then it stays where the person put it.
+    private var opened = false
+    /// Shown with the newest answer.
+    private var earlier = false, exact = false
+    /// A suggested command that may run, and those that did.
+    private var watch: CommandWatch?
+    private var ran: Set<String> = []
+    /// The last command that can be seen.
+    private var last: String?
     /// Counts what changed, so that it is only built again for that.
     private(set) var version = 0
 
@@ -44,6 +53,7 @@ final class SessionAI {
         s.ai?.cancel.cancel()
         let me = SessionAI(s, .asks, a)
         s.ai = me
+        me.follow()
         me.changed()
         guard s.serverKind == nil, let cp = s.controlPath else { return }
         // Over the session's own connection: no login.
@@ -51,7 +61,7 @@ final class SessionAI {
         background({ AITerminal.kind(r.run(AITerminal.kindScript)) }) { [weak s, weak me] k in
             guard let k else { return }
             s?.serverKind = k
-            if let me, me.stage == .asks, let l = me.gets { setText(l, me.getsText) }
+            if me?.stage == .asks { me?.changed() }
         }
     }
 
@@ -65,6 +75,7 @@ final class SessionAI {
         s.ai?.cancel.cancel()
         let me = SessionAI(s, .shows, a, l)
         s.ai = me
+        me.follow()
         if set.showsFirst(a) { me.changed() } else { me.run() }
     }
 
@@ -77,6 +88,48 @@ final class SessionAI {
     }
 
     func left(_ a: AIAccount) { if account.id == a.id { cancel.cancel(); session.ai = nil } }
+
+    // MARK: Following the session
+
+    /// While it is open: which command ran last, and whether a suggested one
+    /// has ended. Nothing is sent for the first.
+    private func follow() {
+        look()
+        session.term?.onReturn = { [weak self] line in
+            guard let self, session.ai === self, watch != nil else { return }
+            watch?.pressedReturn(line)
+            if watch?.ran == true { changed() }
+        }
+        every(0.5) { [weak self] in
+            guard let self, session.ai === self else { return false }
+            look()
+            return true
+        }
+    }
+
+    private func look() {
+        guard let t = session.term else { return }
+        let line = t.lineToCursor, seen = t.isFull ? last : ShellPrompt(line)?.last(in: t.lastRows) ?? last
+        if seen != last { last = seen; changed() }
+        if watch?.ended(line, full: t.isFull) == true { result() }
+    }
+
+    /// A command from an answer: its output is read when it ends, if this AI
+    /// may read the session.
+    private func suggest(_ c: AICommand, copied: Bool) {
+        guard reads == true, let t = session.term else { return }
+        watch = CommandWatch(c.text, line: t.lineToCursor, copied: copied)
+        changed()
+    }
+
+    /// Goes on with what it printed.
+    private func result() {
+        guard let w = watch, reads == true, !busy, answer != nil else { return }
+        watch = nil
+        ran.insert(w.command)
+        more.append((Wording.AI.after(w.command), nil))
+        begin(AITerminal.ran(w.command))
+    }
 
     // MARK: Asking
 
@@ -118,6 +171,7 @@ final class SessionAI {
     private func allow(_ yes: Bool) {
         guard stage == .allow else { return }
         session.aiReads[account.id] = yes
+        exact = false
         let q = pending
         pending = nil
         if !yes { attach("", q) }
@@ -126,7 +180,7 @@ final class SessionAI {
 
     /// Back from that choice, with nothing sent.
     private func back() {
-        pending = nil
+        (pending, exact) = (nil, false)
         more.removeAll { $0.answer == nil }
         stage = answer == nil ? .asks : .answer
         changed()
@@ -135,13 +189,14 @@ final class SessionAI {
     /// Changes it. Let it: the next question shows what goes first.
     private func reading() -> W? {
         guard let r = reads else { return nil }
-        return button(r ? Wording.AI.stopReading : Wording.AI.startReading, nil, .link) { [self] in session.aiReads[account.id] = r ? false : nil; moved = !more.isEmpty; changed() }
+        return button(r ? Wording.AI.stopReading : Wording.AI.startReading, nil, .link) { [self] in session.aiReads[account.id] = r ? false : nil; watch = nil; changed() }
     }
 
     /// The same question again, also to another AI.
     private func again(_ a: AIAccount? = nil) {
         let a = a ?? account, first = !isAsk && ai.settings.showsAgain(account, a)
         cancel.cancel()
+        (watch, ran, earlier) = (nil, [], false)
         (account, answer, more, busy, problem, lines) = (a, nil, [], false, nil, isAsk ? nil : lines?.fresh)
         ai.prefer(a)
         if isAsk { return begin(nil) }
@@ -154,6 +209,7 @@ final class SessionAI {
         let q = draft.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, !busy, answer != nil else { return }
         draft = ""
+        watch = nil
         more.append((q, nil))
         begin(q)
     }
@@ -161,7 +217,7 @@ final class SessionAI {
     private func run(_ question: String? = nil) {
         guard !busy else { return }
         let mine = AICancel(), who = account, before = lines, engine = ai.engine
-        (stage, busy, problem, cancel, moved) = (.answer, true, nil, mine, question != nil)
+        (stage, busy, problem, cancel) = (.answer, true, nil, mine)
         changed()
         ai.work({ () -> (AIAccount, AILines?, AIShellAnswer) in
             guard var l = before else { throw AIProblem.unclear }
@@ -175,7 +231,7 @@ final class SessionAI {
             switch r {
             case .success(let (who, l, a)):
                 (account, lines) = (who, l)
-                if question == nil { answer = a } else { more[more.count - 1].answer = a; moved = true }
+                if question == nil { answer = a } else { more[more.count - 1].answer = a }
             case .failure(let p):
                 if question != nil { more.removeLast() }
                 problem = p
@@ -192,152 +248,160 @@ final class SessionAI {
         changed()
     }
 
-    // MARK: The box
+    // MARK: The panel
 
-    /// The line that says what is sent, while the box for a sentence is there.
-    private var gets: W?
-
-    /// `room`: the most it may take from the terminal. `had`: the keyboard was
-    /// in it, so it stays there. Someone typing in the terminal keeps typing.
-    func box(_ room: Int, had: Bool) -> W {
-        let head = hbox(8, pad(top(css("acc", drawn(.spark, 16))), 5, 0, 0, 0), wide(para(title, "sb", selectable: true)), top(iconButton(.close, "Close (Esc)", .flat, small: true) { [self] in close() }))
-        let out = css("aibox", vbox(11, head))
-        gets = nil
-        for w in stage == .asks ? asks() : stage == .shows ? shows(room) : stage == .allow ? allows(room) : answered(room, had) { tg_append(out, w) }
-        if stage == .answer, had, busy || more.isEmpty { gtk_widget_set_focusable(out, 1); onMain { gtk_widget_grab_focus(out) } }
+    /// `room`: the most it may take from the terminal above it; nil: beside
+    /// it. `had`: the keyboard was in it, so it stays there. Someone typing in
+    /// the terminal keeps typing.
+    func box(_ room: Int?, had: Bool) -> W {
+        let out = css(room == nil ? "aibox beside" : "aibox", vbox(12))
+        if room == nil { tall(out) }
+        tg_append(out, hbox(8, wide(text(Wording.AI.ask, "sb")), models(), iconButton(.close, "Close (Esc)", .flat, small: true) { [self] in close() }))
+        let inner = vbox(12), foot = vbox(8)
+        switch stage {
+        case .asks: asks(inner, foot, had)
+        case .shows: shows(inner)
+        case .allow: allows(inner)
+        case .answer: answered(inner, foot, had)
+        }
+        let s = tg_scroll(inner, 0)!
+        if let room { tg_scroll_natural(s, Int32(max(70, room - 130))) } else { tall(s) }
+        tg_append(out, s)
+        if gtk_widget_get_first_child(foot) != nil { tg_append(out, foot) }
+        // The newest is at the end.
+        if earlier { after(0.1) { [weak self] in if let self, session.ai === self { tg_scroll_to(s, 1e9) } } }
+        if stage == .answer, had, busy || answer == nil { gtk_widget_set_focusable(out, 1); keyboard(out) }
         onKey(out, first: true) { [weak self] k, _ in if k == Key.escape { self?.close(); return true }; return false }
         return out
     }
 
-    private var title: String {
-        switch stage {
-        case .asks: return Wording.AI.askWhat(session.host.name)
-        case .allow: return Wording.AI.letItRead(account)
-        case .shows: return Wording.AI.sendLines(lines?.count ?? 0, account)
-        case .answer:
-            if let a = answer { return a.title.isEmpty ? sentence : a.title }
-            if let p = problem { return Wording.AI.title(p) }
-            return sentence.isEmpty ? Wording.AI.asking : sentence
+    /// Gives it the keyboard, unless the panel was built again meanwhile.
+    private func keyboard(_ w: W, _ done: @escaping () -> Void = {}) {
+        let mine = version
+        onMain { [self] in if version == mine, session.ai === self { tg_focus_on(w); done() } }
+    }
+
+    /// Which AI and model. After an answer it is asked the same again.
+    private func models() -> W? {
+        let done = stage == .answer
+        return modelMenu(account, others: ai.settings.others(than: account), other: { [self] in if done { again($0) } else { set($0) } }, again: { [weak self] in self?.changed() }) { [self] m in
+            guard done else { return set(account.with(m)) }
+            ai.use(m, for: account)
+            again(account.with(m))
+        } ?? text(account.name, "dim s")
+    }
+
+    private func words(_ s: String, _ c: String = "") -> W { para(s, c, selectable: true) }
+    private func lock(_ s: String) -> W { css("dim", hbox(8, top(drawn(.lock, 14)), wide(para(s, "dim s")))) }
+    private func me(_ s: String) -> W { end(css("me", para(s, selectable: true))) }
+
+    /// The question, and what it can see now.
+    private func field(_ foot: W, _ had: Bool) {
+        let first = stage == .asks
+        if let reads {
+            let link = reading()
+            tg_append(foot, css("dim", hbox(6, drawn(.eye, 14), css("s", css("dim", tg_label(reads ? Wording.AI.readsNow(last) : Wording.AI.readsNot)!)), wide(text(reads ? last ?? "" : "", "mono s")), link)))
         }
-    }
-
-    private func fitted(_ w: W, _ room: Int) -> W {
-        let s = tg_scroll(w, 0)!
-        tg_scroll_natural(s, Int32(max(70, room - 150)))
-        return s
-    }
-    private func lock(_ s: String) -> (W, W) {
-        let l = para(s, "dim s")
-        return (css("dim", hbox(8, top(drawn(.lock, 14)), wide(l))), l)
-    }
-
-    private func asks() -> [W] {
-        let go = button(Wording.AI.ask, nil, .primary) { [self] in ask() }
-        let can = { [self] in enabled(go, !sentence.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
-        let e = entry(sentence, hint: Wording.AI.askHint) { [self] in sentence = $0; can() }
-        named(e, Wording.AI.askWhat(session.host.name))
-        on(e, "activate") { [self] in ask() }
+        let send = iconButton(.up, "Send", .primary, small: true) { [self] in first ? ask() : followUp() }
+        let can = { [self] in enabled(send, !busy && !(first ? sentence : draft).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
+        let hint = first ? Wording.AI.askHint : Wording.AI.followUp
+        let e = entry(first ? sentence : draft, hint: hint) { [self] in if first { sentence = $0 } else { draft = $0 }; can() }
+        named(e, hint)
+        on(e, "activate") { [self] in first ? ask() : followUp() }
         can()
-        onMain { gtk_widget_grab_focus(e) }
-        let (row, l) = lock(getsText)
-        gets = l
-        return [css("askbox", hbox(6, wide(e), go)), hbox(8, wide(row), reading()), rule(), usage({ [self] in set($0) }) { [self] in set(account.with($0)) }]
+        if first && !opened || had && !busy { keyboard(e) { [self] in opened = true } }
+        tg_append(foot, css("askbox", hbox(6, wide(e), send)))
     }
 
-    private func pickers() -> [W?] {
-        let all = ai.settings.accounts
-        let pick = all.count > 1 ? choice(all.map(\.name), at: all.firstIndex { $0.id == account.id } ?? 0) { [self] i in onMain { [self] in set(all[i]) } } : nil
-        return [pick, modelMenu(account, again: { [weak self] in self?.changed() }) { [self] in set(account.with($0)) }]
+    private func asks(_ inner: W, _ foot: W, _ had: Bool) {
+        if let last { tg_append(inner, vbox(4, text(Wording.AI.lastCommand, "dim s"), para(last, "mono s", selectable: true))) }
+        let picks = vbox(8)
+        for q in (last == nil ? [] : [Wording.AI.askWhatItPrinted]) + Wording.AI.askThis {
+            let b = css("ask", button(q) { [self] in sentence = q; ask() })
+            if let c = gtk_widget_get_first_child(b) { gtk_widget_set_halign(c, GTK_ALIGN_START) }
+            tg_append(picks, b)
+        }
+        tg_append(inner, picks)
+        tg_append(foot, lock(getsText))
+        field(foot, had)
     }
 
-    private func allows(_ room: Int) -> [W] {
-        guard let l = lines else { return [] }
-        let p = pickers(), yes = button(Wording.AI.allowRead, .up, .primary) { [self] in allow(true) }
-        onMain { gtk_widget_grab_focus(yes) }
-        // The newest lines are the ones on the screen.
-        let shown = fitted(codeBox(l.next), room)
-        after(0.05) { [weak self] in if let self, session.ai === self, stage == .allow { tg_scroll_to(shown, 1e9) } }
-        return [shown, lock(Wording.AI.readNote(account, names: ai.settings.replaceNames)).0,
-                hbox(8, p[0], p[1], spacer(), button("Cancel") { [self] in back() }, button(Wording.AI.withoutRead) { [self] in allow(false) }, yes)]
+    private func allows(_ inner: W) {
+        guard let l = lines else { return }
+        tg_append(inner, me(pending.map { q in more.last?.question ?? q } ?? sentence))
+        tg_append(inner, para(Wording.AI.letItRead(account), "sb"))
+        tg_append(inner, lock(Wording.AI.readNote(account, names: ai.settings.replaceNames)))
+        tg_append(inner, start(button(exact ? Wording.AI.hideText : Wording.AI.seeText, nil, .link) { [self] in exact.toggle(); changed() }))
+        if exact { tg_append(inner, codeBox(l.next)) }
+        let yes = button(Wording.AI.allowRead, .up, .primary) { [self] in allow(true) }
+        keyboard(yes)
+        tg_append(inner, hbox(8, yes, button(Wording.AI.withoutRead) { [self] in allow(false) }))
+        tg_append(inner, start(button("Cancel", nil, .link) { [self] in back() }))
     }
 
-    private func shows(_ room: Int) -> [W] {
-        guard let l = lines else { return [] }
-        let shown = fitted(codeBox(l.text), room), area = textArea(l.text, height: max(80, min(220, room / 2))) { [self] in lines?.text = $0 }
+    private func shows(_ inner: W) {
+        guard let l = lines else { return }
+        let shown = codeBox(l.text), area = textArea(l.text, height: 200) { [self] in lines?.text = $0 }
         named(area.view, "What is sent")
         visible(area.box, false)
         var edit: W!
         edit = button(Wording.AI.editText, nil, .link) { visible(shown, false); visible(area.box, true); visible(edit, false); gtk_widget_grab_focus(area.view) }
-        let p = pickers()
         let send = button(account.isLocal ? "Ask" : "Send", .up, .primary) { [self] in if lines?.isEmpty == false { run() } }
-        onMain { gtk_widget_grab_focus(send) }
-        return [shown, area.box, lock(account.isLocal ? Wording.AI.askText : Wording.AI.linesNote(names: ai.settings.replaceNames)).0,
-                hbox(8, edit, spacer(), p[0], p[1], button("Cancel") { [self] in close() }, send)]
+        keyboard(send)
+        for w in [para(Wording.AI.sendLines(l.count, account), "sb"), shown, area.box, lock(account.isLocal ? Wording.AI.askText : Wording.AI.linesNote(names: ai.settings.replaceNames)),
+                  hbox(8, send, button("Cancel") { [self] in close() }, spacer(), edit)] { tg_append(inner, w) }
     }
 
-    private func words(_ s: String, _ c: String = "") -> W { para(s, c, selectable: true) }
-
-    private func answered(_ room: Int, _ had: Bool) -> [W] {
-        let models = usage({ [self] in again($0) }) { [self] m in ai.use(m, for: account); again(account.with(m)) }
-        let waiting = hbox(8, wide(text(Wording.AI.asking + " " + account.name, "dim")), button("Stop", nil, .link) { [self] in stop() })
-        guard let a = answer else {
-            guard let p = problem else { return [waiting] }
-            let b: W
-            if p == .limitReached, account.kind == .chatgpt { b = button(Wording.AI.manageUsage, .open, .primary) { openLink(ChatGPTSignIn.usage) } } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
-                b = button("Open Settings", nil, .primary) { MainWindow.shared.show(.settings(.agents)) }
-            } else { b = button("Try again", .retry, .primary) { [self] in again() } }
-            return [words(Wording.AI.problem(p, account)), start(b), rule(), models]
+    private func answered(_ inner: W, _ foot: W, _ had: Bool) {
+        let first = isAsk ? sentence : Wording.AI.explain(lines: lines?.count ?? 0)
+        let turns = [(question: first, answer: answer)] + more, hidden = turns.count - 1
+        if hidden > 0 { tg_append(inner, start(button(earlier ? Wording.AI.onlyNewest : Wording.AI.earlier(hidden), nil, .link) { [self] in earlier.toggle(); changed() })) }
+        for (i, t) in turns.enumerated() where earlier || i == hidden {
+            tg_append(inner, me(t.question))
+            guard let a = t.answer else { continue }
+            if !a.title.isEmpty { tg_append(inner, words(a.title, "sb")) }
+            if !a.text.isEmpty { tg_append(inner, words(a.text)) }
+            a.commands.forEach { tg_append(inner, command($0, a.title, i == hidden)) }
         }
-        let one = isAsk && a.commands.count == 1, inner = vbox(11)
-        if !a.text.isEmpty { tg_append(inner, words(a.text)) }
-        a.commands.forEach { tg_append(inner, command($0, one)) }
-        var last: W?
-        for m in more {
-            let q = end(css("me", para(m.question, selectable: true)))
-            last = q
-            tg_append(inner, q)
-            guard let x = m.answer else { continue }
-            if !x.text.isEmpty { tg_append(inner, words(x.text)) }
-            x.commands.forEach { tg_append(inner, command($0, false)) }
+        if busy { tg_append(inner, hbox(8, wide(text(Wording.AI.asking, "dim")), button("Stop", nil, .link) { [self] in stop() })) }
+        if let p = problem {
+            tg_append(inner, words(Wording.AI.title(p), "sb"))
+            tg_append(inner, words(Wording.AI.problem(p, account)))
+            if p == .limitReached, account.kind == .chatgpt { tg_append(inner, start(button(Wording.AI.manageUsage, .open, .primary) { openLink(ChatGPTSignIn.usage) })) } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
+                tg_append(inner, start(button("Open Settings", nil, .primary) { MainWindow.shared.show(.settings(.agents)) }))
+            } else if answer == nil { tg_append(inner, start(button("Try again", .retry, .primary) { [self] in again() })) }
         }
-        let s = fitted(inner, room)
-        if moved, let last { moved = false; after(0.15) { [weak self] in if self?.session.ai === self, self != nil { tg_scroll_top(s, last) } } }
-        var out = [s]
-        if busy { out.append(waiting) }
-        if let p = problem { out.append(words(Wording.AI.problem(p, account), "warn")) }
-        do {
-            let send = iconButton(.up, "Send", .primary, small: true) { [self] in followUp() }
-            let can = { [self] in enabled(send, !busy && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty) }
-            let e = entry(draft, hint: Wording.AI.followUp) { [self] in draft = $0; can() }
-            named(e, Wording.AI.followUp)
-            on(e, "activate") { [self] in followUp() }
-            can()
-            if had, !busy, !more.isEmpty { onMain { gtk_widget_grab_focus(e) } }
-            out.append(css("askbox", hbox(6, wide(e), send)))
-        }
-        if let r = reading() { out.append(css("dim", hbox(6, drawn(.lock, 13), text(reads == true ? Wording.AI.readsNow : Wording.AI.readsNot, "dim s"), r, spacer()))) }
-        return out + [models]
+        if answer != nil { field(foot, had) }
     }
 
-    private func command(_ c: AIShellAnswer.Command, _ one: Bool) -> W {
-        let code = wide(codeBox(c.text)), copyIt = middle(button("Copy", .copy) { copy(c.text) })
-        guard c.canBeTyped else {
-            return css("note warn", vbox(9, hbox(8, css("warn", drawn(.warning, 16)), wide(text(Wording.AI.carefulTitle(c.command), "sb")), text(c.does, "dim s")),
-                                         hbox(8, code, copyIt), para(Wording.AI.carefulText(c.command), "dim s")))
+    private func command(_ c: AIShellAnswer.Command, _ title: String, _ newest: Bool) -> W {
+        let deletes = c.command.deletes, out = css(deletes ? "note warn" : "codebox", vbox(9, para(c.text, "mono s", selectable: true)))
+        if ran.contains(c.text) || !newest {
+            if ran.contains(c.text) { tg_append(out, css("ok", hbox(6, drawn(.check, 14), text(Wording.AI.wasRun, "s")))) }
+            return out
         }
-        let put = middle(help(button(Wording.AI.putAtPrompt, .enter, .primary) { [self] in _ = Sessions.shared.put(c.command, session) }, Wording.AI.notRun))
-        guard one else { return vbox(5, hbox(8, code, put), para(Wording.AI.does(c), "dim s")) }
-        let keep = button(Wording.AI.saveSnippet, .code) { [self] in
-            do { try SnippetStore().save(SnippetStore().load() + [Snippet(name: title, command: c.text)]); MainWindow.shared.toast(Wording.AI.snippetSaved) } catch { MainWindow.shared.toast("Couldn't save the snippets: \(error)") }
+        let watched = watch.flatMap { $0.command == c.text ? $0 : nil }
+        if watched?.ran == true {
+            tg_append(out, hbox(8, wide(para(Wording.AI.running, "dim s")), button(Wording.AI.readNow, nil, .link) { [self] in result() }))
+            return out
         }
-        return vbox(11, code, para(Wording.AI.does(c), "dim s"), hbox(8, put, copyIt, keep, spacer(), text(Wording.AI.notRun, "dim s")))
-    }
-
-    /// Whose plan or key it is, and which model.
-    private func usage(_ other: @escaping (AIAccount) -> Void, _ pick: @escaping (AIEngine.Model) -> Void) -> W {
-        let menu = modelMenu(account, others: ai.settings.others(than: account), other: other, again: { [weak self] in self?.changed() }, pick)
-        let s = menu != nil ? Wording.AI.usage(account) : Wording.AI.usageAndModel(account), l = text(s.hasPrefix("Using ") ? String(s.dropFirst(6)) : s, "dim s")
-        gtk_widget_set_hexpand(l, 0)
-        return hbox(6, css("dim", drawn(.spark, 13)), l, menu.map(middle), spacer(), account.kind == .chatgpt ? button(Wording.AI.manageUsage, nil, .link) { openLink(ChatGPTSignIn.usage) } : nil)
+        let copyIt = button("Copy", .copy, c.canBeTyped ? .soft : .primary) { [self] in copy(c.text); suggest(c.command, copied: true) }
+        if c.canBeTyped {
+            let put = help(button(Wording.AI.putAtPrompt, .enter, .primary) { [self] in
+                let before = session.term?.lineToCursor ?? ""
+                guard Sessions.shared.put(c.command, session), reads == true else { return }
+                watch = CommandWatch(c.text, line: before)
+                changed()
+            }, Wording.AI.notRun)
+            let keep = iconButton(.code, Wording.AI.saveSnippet, .soft) {
+                do { try SnippetStore().save(SnippetStore().load() + [Snippet(name: title.isEmpty ? c.text : title, command: c.text)]); MainWindow.shared.toast(Wording.AI.snippetSaved) } catch { MainWindow.shared.toast("Couldn't save the snippets: \(error)") }
+            }
+            tg_append(out, para(watched != nil ? Wording.AI.whenRun : Wording.AI.does(c), "dim s"))
+            tg_append(out, hbox(8, put, copyIt, keep))
+        } else {
+            tg_append(out, hbox(7, css("warn", top(drawn(.warning, 14))), wide(para(Wording.AI.carefulText(c.command), "dim s"))))
+            tg_append(out, start(copyIt))
+        }
+        return out
     }
 }

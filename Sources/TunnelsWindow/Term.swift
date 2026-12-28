@@ -17,6 +17,8 @@ final class Term {
     var onOutput: ((String) -> Void)?
     var onEnd: ((Int32?) -> Void)?
     var onSignal: ((SessionSignal) -> Void)?
+    /// Return, with the line it was pressed in.
+    var onReturn: ((String) -> Void)?
     var onTyped: (([UInt8]) -> Void)?
     var onPaste: ((String) -> Bool)?
     var onFocusIn: (() -> Void)?
@@ -231,6 +233,8 @@ final class Term {
             return
         }
         if !alone, !TerminalStream.isReply(b) { onTyped?(b) }
+        // Before it goes: the line is still what the person saw.
+        if b.contains(13) { onReturn?(lineToCursor) }
         send(b)
     }
 
@@ -342,6 +346,10 @@ final class Term {
         tg_terminal_cursor(vte, &c, &r)
         return ServerSays.copied(rows(max(range.low, range.high - 800), max(range.high, r)))
     }
+
+    /// The end of what `recentText` has, for the last command.
+    var lastRows: String { stream.alternate ? "" : ServerSays.copied(rows(max(range.low, range.high - 200), range.high)) }
+    var isFull: Bool { stream.alternate }
 
     /// The text from the start of the line to the cursor.
     var lineToCursor: String {

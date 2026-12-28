@@ -40,6 +40,10 @@ public enum AITerminal {
     Never ask for a password, a passphrase or a key.
     """
 
+    /// Goes by itself once a command from an answer has ended, when the person
+    /// lets this AI read the session.
+    public static func ran(_ command: String) -> String { "I ran \(command). Read what it printed, and go on with what I asked." }
+
     /// A small model that broke the shape gets one more try.
     static func twice(_ question: AIQuestion, _ engine: AIEngine, _ a: AIAccount, _ cancel: AICancel?, _ read: (String) throws -> AIShellAnswer) throws -> AIShellAnswer {
         var q = question
