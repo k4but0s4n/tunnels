@@ -256,6 +256,11 @@ public struct AICommand: Equatable, Sendable {
         case "service": return words.count == 2 ? ["status": .looks, "start": .changes, "restart": .changes, "reload": .changes][words[1]] ?? .careful : .careful
         case "docker", "podman":
             if words.first == "compose" { return words.count > 1 ? docker[words[1]] ?? .careful : .careful }
+            // As harmless as what it runs in there.
+            if rest.first == "exec" {
+                let inside = rest.dropFirst().drop { ["-i", "-t", "-it", "-ti"].contains($0) }
+                return inside.first?.hasPrefix("-") == false && inside.count > 1 && one(Array(inside.dropFirst())) == .looks ? .looks : .careful
+            }
             return words.first.flatMap { docker[$0] } ?? .careful
         case "journalctl": return rest.contains { r in ["--va", "--ro", "--rel", "--fl", "--se", "--sm", "--up", "--cursor-"].contains { r.hasPrefix($0) } } ? .careful : .looks
         case "sshd": return rest == ["-T"] || rest == ["-t"] ? .looks : .careful

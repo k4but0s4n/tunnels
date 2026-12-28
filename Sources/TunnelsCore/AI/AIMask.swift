@@ -9,10 +9,15 @@ public struct AIMask: Sendable {
     private var back: [String: String] = [:]
     /// Off: only secrets are taken out.
     public let on: Bool
+    /// Off for a terminal session: only addresses and secrets are replaced.
+    /// A tunnel is often called what runs there. With "LiteLLM" replaced in a
+    /// question, nobody can see that the container litellm-1 is meant.
+    private let names: Bool
 
     /// `first`: the tunnel asked about, so that it is number 1.
-    public init(_ tunnels: [Tunnel], first: UUID? = nil, on: Bool = true, home: String = NSHomeDirectory()) {
+    public init(_ tunnels: [Tunnel], first: UUID? = nil, on: Bool = true, names replaced: Bool = true, home: String = NSHomeDirectory()) {
         self.on = on
+        names = replaced
         guard on else { return }
         var servers = 0, users = 0, keys = 0, names = 0
         func add(_ real: String?, _ stand: () -> String) {
@@ -22,6 +27,13 @@ public struct AIMask: Sendable {
             if back[s] == nil { back[s] = real }
         }
         let ordered = tunnels.filter { $0.id == first } + tunnels.filter { $0.id != first }
+        guard replaced else {
+            for h in ordered.flatMap({ t in [t.host] + t.jumpChain.map(\.host) + t.forwards.map(\.targetHost) }) where h.contains(where: { ".:".contains($0) }) {
+                add(h) { servers += 1; return "server-\(servers)" }
+            }
+            pairs.sort { $0.real.count > $1.real.count }
+            return
+        }
         for t in ordered {
             add(t.name) { names += 1; return "tunnel-\(names)" }
             func server(_ host: String, _ alias: String?) {
@@ -75,7 +87,7 @@ public struct AIMask: Sendable {
 
     /// "ops@metrics-1" in a prompt: names that only the server knows itself by.
     public mutating func learnLogins(_ text: String) {
-        guard on, let re = try? NSRegularExpression(pattern: #"(?<![\w.@/-])([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9-]{0,62})(?=[:\s~\]]|$)"#, options: .anchorsMatchLines) else { return }
+        guard on, names, let re = try? NSRegularExpression(pattern: #"(?<![\w.@/-])([a-z_][a-z0-9_-]{0,31})@([A-Za-z0-9][A-Za-z0-9-]{0,62})(?=[:\s~\]]|$)"#, options: .anchorsMatchLines) else { return }
         for m in re.matches(in: text, range: NSRange(text.startIndex..., in: text)) {
             for (i, kind) in [(1, "user"), (2, "server")] {
                 guard let r = Range(m.range(at: i), in: text) else { continue }
@@ -95,7 +107,8 @@ public struct AIMask: Sendable {
         var s = Self.withoutSecrets(text)
         guard on else { return s }
         for (real, stand) in pairs { s = Self.swap(real, stand, in: s) }
-        for (pattern, kind) in [(Self.address6, "address"), (Self.address4, "address"), (Self.hostName, "host")] {
+        // In a session "ghcr.io" and "nginx.conf.bak" look like a host's name.
+        for (pattern, kind) in [(Self.address6, "address"), (Self.address4, "address")] + (names ? [(Self.hostName, "host")] : []) {
             for m in Set(Self.matches(pattern, s)).sorted(by: { $0.count > $1.count }) {
                 if kind == "host" ? Self.isTechnical(m) : ["127.0.0.1", "0.0.0.0", "::1"].contains(m) { continue }
                 if back[m] != nil { continue }

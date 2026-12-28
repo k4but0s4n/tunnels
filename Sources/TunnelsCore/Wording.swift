@@ -960,7 +960,7 @@ extension Wording {
         public static let another = ("Another AI", "Add a second one and choose it for each question.")
         public static let mayInclude = "What a question may include"
         public static let showFirst = ("Show me what is sent first", "For a problem, for lines from a terminal and for a request.")
-        public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”.")
+        public static let replaceNames = ("Replace names", "Server, user and tunnel names, addresses and key paths become “server-1” and “user-1”. In a terminal session, only addresses do.")
         public static let helps = "Where it helps"
         public static let explainProblem = "Explain a problem"
         public static let explainWhere = "Tunnels, and computers under Connect."
@@ -981,7 +981,7 @@ extension Wording {
             case nil: return "It gets your question\(kind). You choose whether it also reads this session."
             }
         }
-        private static func hidden(_ names: Bool) -> String { (names ? "names, addresses and " : "") + "anything that looks like a password replaced" }
+        private static func hidden(_ names: Bool) -> String { (names ? "addresses and " : "") + "anything that looks like a password replaced" }
         public static func letItRead(_ a: AIAccount) -> String { "Let \(a.name) read this session?" }
         public static func readNote(_ a: AIAccount, names: Bool) -> String {
             "This goes with your question, with \(hidden(names)). Each question you ask in this session then also sends its newest lines. Between questions it sees nothing."
@@ -995,10 +995,12 @@ extension Wording {
             let what = n == 1 ? "this line" : "these \(n) lines"
             return a.isLocal ? "Ask \(a.name) about \(what)?" : "Send \(what) to \(a.name)?"
         }
-        public static func linesNote(names: Bool) -> String { "Only what you selected, with " + (names ? "names, addresses and " : "") + "anything that looks like a password replaced." }
+        public static func linesNote(names: Bool) -> String { "Only what you selected, with \(hidden(names))." }
         static let linesTitle = "What these lines say"
         public static let putAtPrompt = "Put at the prompt"
         public static let saveSnippet = "Save as a snippet"
+        public static let earlierAnswer = "The answer before", laterAnswer = "The next answer"
+        public static func answerOf(_ i: Int, _ n: Int) -> String { "\(i) of \(n)" }
         public static let snippetSaved = "Saved in Snippets"
         public static let notRun = "Not run until you press Return"
         /// Below a suggested command: what the AI says it does, and what

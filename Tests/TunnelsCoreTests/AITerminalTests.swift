@@ -64,21 +64,31 @@ final class AITerminalTests: XCTestCase {
 
     // MARK: Selected lines
 
-    func testNamesAndPasswordsAreReplaced() {
+    func testAddressesAndPasswordsAreReplaced() {
         let l = AILines(selected, on: host(), tunnels: [])
-        for s in ["metrics", "ops", "10.0.0.7", "hunter2"] { XCTAssertFalse(l.text.contains(s), "\(s) in \(l.text)") }
-        XCTAssertTrue(l.text.contains("no space left on device"))
+        for s in ["10.0.0.7", "hunter2"] { XCTAssertFalse(l.text.contains(s), "\(s) in \(l.text)") }
+        for s in ["no space left on device", "ops@metrics-1:"] { XCTAssertTrue(l.text.contains(s), "\(s) in \(l.text)") }
         XCTAssertEqual(l.count, 3)
         // Off: a password still goes.
         let open = AILines(selected, on: host(), tunnels: [], replaceNames: false)
-        XCTAssertTrue(open.text.contains("ops@metrics-1"))
+        XCTAssertTrue(open.text.contains("10.0.0.7"))
         XCTAssertFalse(open.text.contains("hunter2"))
     }
 
-    func testAPromptTeachesTheServersOwnName() {
-        let l = AILines("Dec 27 box7 sshd[1]: closed", on: host(), tunnels: [], prompt: "[deploy@box7 ~]$ ")
-        XCTAssertFalse(l.text.contains("box7"), l.text)
-        XCTAssertFalse(l.text.contains("deploy"), "the prompt isn't sent")
+    /// A tunnel called "LiteLLM" went as "tunnel-1", so the AI looked for a
+    /// container with "tunnel" in its name.
+    func testNamesInASessionStayAsTheyAre() throws {
+        var h = host()
+        h.name = "LiteLLM"
+        h.server = Tunnel(name: "LiteLLM", host: "qwen3.example.com", user: "postgres", keyPath: "", forwards: [])
+        let list = "ops@qwen3:~$ docker ps\nlitellm_db postgres:16.16\nopen-webui ghcr.io/open-webui/open-webui:v0.13.0\nqwen3:32b on qwen3.example.com, nginx.conf.bak\nops@qwen3:~$"
+        var l = AILines(session: list, asked: "show me the LiteLLM logs", server: nil, on: h, tunnels: [h.server], prompt: "ops@qwen3:~$ ")
+        let (e, web) = engine(json("Its log", "", [("docker logs --tail 30 litellm_db", "Shows its log")]))
+        _ = try l.ask(e, key)
+        let sent = web.asked[0].text
+        for s in ["the LiteLLM logs", "litellm_db postgres:16.16", "ghcr.io", "qwen3:32b on server-1, nginx.conf.bak", "ops@qwen3:"] { XCTAssertTrue(sent.contains(s), "\(s) in \(sent)") }
+        XCTAssertFalse(sent.contains("qwen3.example.com"), sent)
+        XCTAssertFalse(sent.contains("tunnel-1"), sent)
     }
 
     func testSecretsInCommands() {
@@ -101,12 +111,10 @@ final class AITerminalTests: XCTestCase {
                               json("", "Yes.", []))
         let a = try l.ask(e, key)
         XCTAssertEqual(a.title, "The disk on metrics-1.example.com is full.")
-        XCTAssertEqual(a.commands.map(\.canBeTyped), [true, false])
-        XCTAssertTrue(a.commands[1].command.deletes)
+        XCTAssertEqual(a.commands.map(\.text), ["sudo du -xh /var --max-depth=2 | sort -h | tail"], "one step, and not the one that deletes")
         XCTAssertEqual(try l.ask(e, key, followUp: "Is ops allowed to?").text, "Yes.")
         let second = web.asked[1].text
-        XCTAssertFalse(second.contains("metrics"), second)
-        XCTAssertFalse(second.contains("ops"), second)
+        XCTAssertFalse(second.contains("metrics-1.example.com"), second)
         XCTAssertEqual(l.said.count, 4)
     }
 
@@ -128,7 +136,7 @@ final class AITerminalTests: XCTestCase {
         XCTAssertTrue(a.commands[0].canBeTyped)
         let first = web.asked[0].text
         for s in ["No entries", "litellm-litellm-1", "why is the log of", "Ubuntu 24.04"] { XCTAssertTrue(first.contains(s), "\(s) in \(first)") }
-        for s in ["metrics", "ops@", "10.0.0.7", "hunter2"] { XCTAssertFalse(first.contains(s), "\(s) in \(first)") }
+        for s in ["10.0.0.7", "hunter2"] { XCTAssertFalse(first.contains(s), "\(s) in \(first)") }
 
         // What was run since goes with the next one, and the old view doesn't.
         l.look(screen + " docker logs --tail 30 litellm-litellm-1\nERROR no route to 10.0.0.7 or 10.0.0.9\n")
@@ -159,13 +167,13 @@ final class AITerminalTests: XCTestCase {
                   "sort -ro /etc/passwd x", "echo \"\\$(rm x)\"", "echo \"a\\\" ; rm x\"", "echo \"a\\\\\"; rm x", "echo 'a\\'; rm x", "find / -printf \"\\033]52;c;eA==\\a\"", "echo -e '\\x1b[2J'", "echo -e \"\\e[2J\"", "grep \"\\n`rm x`\" y", "grep \"\\n\" x > y", "echo a\\nb", "find / \"-delete\" -printf \"%p\\n\""] {
             XCTAssertEqual(risk(s), .careful, s)
         }
-        for s in ["find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~", "sudo du -sh /var/lib/prometheus/*", "ls /var/log/*.log | wc -l",
+        for s in ["docker exec open-terminal tail -n 20 /root/.bash_history", "docker exec -it db ps aux", "find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~", "sudo du -sh /var/lib/prometheus/*", "ls /var/log/*.log | wc -l",
                   "sudo find / -xdev -type f -newermt \"10 days ago\" -printf \"%TY-%Tm-%Td %TH:%TM  %p\\n\" 2>/dev/null | sort -r",
                   "find . -printf '%T@ %p\\n' | sort -rn | head", "grep 'a$' /etc/hosts", "grep 'x\\|y' /etc/hosts"] { XCTAssertEqual(risk(s), .looks, s) }
     }
 
     func testWhatWritesIsNeverTyped() {
-        for s in ["uniq a b", "sort --out=x y", "journalctl --rot", "journalctl --flu", "git log --outp=x", "date --set=tomorrow", "date -s x", "hostname --file=x", "find . -exec rm x", "find . -fprintf f x", "dmesg -c", "git log --output=x", "git push", "env sh", "crontab x", "ping host", "apt install x", "ls > x", "ls *", "cat ~root/x"] {
+        for s in ["uniq a b", "sort --out=x y", "journalctl --rot", "journalctl --flu", "git log --outp=x", "date --set=tomorrow", "date -s x", "hostname --file=x", "find . -exec rm x", "find . -fprintf f x", "dmesg -c", "docker exec db rm x", "docker exec -it db sh", "docker exec -u root db cat x", "docker exec db", "docker exec db sh -c ls", "docker exec db systemctl restart x", "git log --output=x", "git push", "env sh", "crontab x", "ping host", "apt install x", "ls > x", "ls *", "cat ~root/x"] {
             XCTAssertEqual(AICommand(s)?.risk, .careful, s)
         }
     }
