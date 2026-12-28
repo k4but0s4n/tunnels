@@ -288,8 +288,9 @@ public struct PortSniffer: Sendable {
     public mutating func feed(_ text: String) -> [Int] {
         pending += Self.stripEscapes(text)
         var found: [Int] = []
-        while let nl = pending.firstIndex(where: \.isNewline) {
-            let line = String(pending[..<nl])
+        // Not at "\r" alone: a shell sends it inside a long command that is typed.
+        while let nl = pending.firstIndex(where: { $0 == "\n" || $0 == "\r\n" }) {
+            let line = String(pending[..<nl].drop { $0 == "\r" })
             pending = String(pending[pending.index(after: nl)...])
             for p in Self.ports(in: line) where offered.insert(p).inserted { found.append(p) }
         }

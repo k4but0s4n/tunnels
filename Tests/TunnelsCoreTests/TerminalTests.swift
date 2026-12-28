@@ -109,6 +109,14 @@ final class TerminalTests: XCTestCase {
         XCTAssertEqual(PortSniffer.ports(in: "Listening on http://0.0.0.0:8000"), [8000])
     }
 
+    func testATypedCommandOverTwoRowsIsNotAServer() {
+        // The shell sends "\r" where the row ends, and before a prompt.
+        var s = PortSniffer()
+        XCTAssertEqual(s.feed("\u{1B}[?2004l\rops@web-1:~$ curl -s -H 'Accept: application/json' \rhttp://localhost:4100/health\r\n"), [])
+        XCTAssertEqual(s.feed("\rListening on http://localhost:4100\r"), [])
+        XCTAssertEqual(s.feed("\n"), [4100])
+    }
+
     func testPortSnifferFindsDevServersOnce() {
         var s = PortSniffer()
         XCTAssertEqual(s.feed("  ▲ Next.js 16.1\n  - Local:        \u{1B}[1mhttp://localhost:3000\u{1B}[0m\n"), [3000])
