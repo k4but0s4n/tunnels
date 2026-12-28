@@ -94,6 +94,47 @@ final class AITerminalTests: XCTestCase {
         XCTAssertEqual(l.said.count, 4)
     }
 
+    // MARK: A question about the session
+
+    private let screen = """
+    ops@metrics-1:~$ sudo journalctl -u litellm -n 30 --no-pager
+    -- No entries --
+    ops@metrics-1:~$ docker ps | grep litellm
+    litellm-litellm-1 Up 8 days (healthy) 10.0.0.7:4000 token=hunter2
+    ops@metrics-1:~$
+    """
+
+    func testAQuestionGoesWithTheSession() throws {
+        var l = AILines(session: screen, asked: "why is the log\nof metrics-1 empty?", server: "Ubuntu 24.04", on: host(), tunnels: [])
+        let (e, web) = engine(json("It runs in Docker", "There is no service with that name on server-1.", [("docker logs --tail 30 litellm-litellm-1", "Shows its log")]), json("", "Yes.", []), json("", "Still.", []))
+        let a = try l.ask(e, key)
+        XCTAssertEqual(a.commands.map(\.text), ["docker logs --tail 30 litellm-litellm-1"])
+        XCTAssertTrue(a.commands[0].canBeTyped)
+        let first = web.asked[0].text
+        for s in ["No entries", "litellm-litellm-1", "why is the log of", "Ubuntu 24.04"] { XCTAssertTrue(first.contains(s), "\(s) in \(first)") }
+        for s in ["metrics", "ops@", "10.0.0.7", "hunter2"] { XCTAssertFalse(first.contains(s), "\(s) in \(first)") }
+
+        // What was run since goes with the next one, and the old view doesn't.
+        l.look(screen + " docker logs --tail 30 litellm-litellm-1\nERROR no route to 10.0.0.7 or 10.0.0.9\n")
+        XCTAssertEqual(try l.ask(e, key, followUp: "and now?").text, "Yes.")
+        let second = web.asked[1].text
+        XCTAssertTrue(second.contains("ERROR no route"), second)
+        XCTAssertEqual(second.components(separatedBy: "No entries").count, 2, "the session once, not twice")
+        XCTAssertFalse(second.contains("10.0.0."), second)
+
+        l.look("ops@metrics-1:~$ clear")
+        XCTAssertEqual(try l.ask(e, key, followUp: "sure?").text, "Still.")
+        XCTAssertFalse(web.asked[2].text.contains("ERROR no route"))
+        XCTAssertEqual(l.said.count, 6)
+    }
+
+    func testAModelOfYourOwnGetsLess() {
+        let long = (1...200).map { "line \($0) " + String(repeating: "x", count: 60) }.joined(separator: "\n")
+        let l = AILines(session: long, asked: "x", server: nil, on: host(), tunnels: [], small: true)
+        XCTAssertLessThanOrEqual(l.text.count, 5_000)
+        XCTAssertTrue(l.text.contains("line 200"))
+    }
+
     // MARK: What may be put at the prompt
 
     func testQuotesHideNothing() {
