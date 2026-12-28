@@ -199,7 +199,7 @@ The switch **Requests to a shared link** in **Settings › AI** hides it.
 
 ## In a terminal session
 
-![Ask in a session, with a command ready for the prompt](images/ai-terminal.png)
+![Ask in a session, with a command ready for the prompt and the exact text the AI got, where the password is left out](images/ai-terminal.png)
 
 **Ask**, above a session, opens a panel beside the terminal, or under it where
 the session is narrow. It answers a question about what you see there, or gets
