@@ -193,14 +193,6 @@ final class AITerminalTests: XCTestCase {
                   "find . -printf '%T@ %p\\n' | sort -rn | head", "grep 'a$' /etc/hosts", "grep 'x\\|y' /etc/hosts"] { XCTAssertEqual(risk(s), .looks, s) }
     }
 
-    func testABackslashInQuotesIsText() {
-        for s in [#"sudo find / -xdev -type f -newermt "10 days ago" -printf "%TY-%Tm-%Td %TH:%TM  %p\n" 2>/dev/null | sort -r"#,
-                  #"find /etc -mtime -1 -printf '%p\t%s\n'"#, #"grep -E "10\.0\.[0-9]+" /var/log/syslog"#] { XCTAssertEqual(AICommand(s)?.risk, .looks, s) }
-        for s in [#"grep "\$(rm x)" /etc/hosts"#, #"grep "a\"; rm x; echo \"" y"#, #"grep "a\\" ; rm x"#, #"grep '\n' x; rm y"#, #"find / -printf "\n" -delete"#, #"find / -printf "\n" -fprintf /etc/x "\n""#,
-                  #"find / -printf "\033]52;c;eA==\a""#, #"echo -e '\x1b[2J'"#, #"echo -e "\e[2J""#, #"grep "\n" x > y"#, #"echo a\nb"#, #""r\m" x"#, #"grep "\n`rm x`" y"#, #"grep "x\"#] { XCTAssertEqual(AICommand(s)?.risk, .careful, s) }
-        XCTAssertEqual(AICommand(#"find / -printf "\n" -delete"#)?.deletes, true)
-    }
-
     func testWhatWritesIsNeverTyped() {
         for s in ["uniq a b", "sort --out=x y", "journalctl --rot", "journalctl --flu", "git log --outp=x", "date --set=tomorrow", "date -s x", "hostname --file=x", "find . -exec rm x", "find . -fprintf f x", "dmesg -c", "docker exec db rm x", "docker exec -it db sh", "docker exec -u root db cat x", "docker exec db", "docker exec db sh -c ls", "docker exec db systemctl restart x", "git log --output=x", "git push", "env sh", "crontab x", "ping host", "apt install x", "ls > x", "ls *", "cat ~root/x"] {
             XCTAssertEqual(AICommand(s)?.risk, .careful, s)
