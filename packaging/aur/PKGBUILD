@@ -7,7 +7,7 @@
 # no Swift runtime is needed. Update pkgver and the sha256sums with
 # scripts/update-aur.sh after each release.
 pkgname=tunnels-bin
-pkgver=4.0.0
+pkgver=4.1.0
 pkgrel=1
 pkgdesc="Keeps SSH tunnels up without getting you banned; with an Omarchy bar panel"
 arch=('x86_64' 'aarch64')
@@ -20,8 +20,8 @@ provides=("tunnels=$pkgver")
 conflicts=('tunnels')
 source_x86_64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-x86_64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/tunnels-$pkgver-linux-aarch64.tar.gz")
-sha256sums_x86_64=('082e22dfefeeb3846bbc30aa12dd76dd0cb6a4d93e4148434fa0e86845781d10')
-sha256sums_aarch64=('90388a992f9037f3394c3de40104908ce2aa61830ae39d87c804c2ad7b66211d')
+sha256sums_x86_64=('b83a8bf091911b1c985cb6d72babcc879f690a6f1fdd55e289da636845e4e7f8')
+sha256sums_aarch64=('6633809e5cb1cb51fa3c32805f8bf13ff2c8de82c56220d707c9f057aaf34125')
 install=tunnels-bin.install
 
 package() {

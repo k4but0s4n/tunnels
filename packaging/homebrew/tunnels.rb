@@ -3,8 +3,8 @@
 # scripts/update-cask.sh fills in version and sha256 from the DMG; then copy
 # this file to the tap. See docs/releasing.md.
 cask "tunnels" do
-  version "4.0.0"
-  sha256 "37a4cba2eb6055b3b0ac3cfa027c6ae72af965bbbf0e3fc68267d9e7f6fd82ac"
+  version "4.1.0"
+  sha256 "60998eb5d5a5e5f8ec905c0988fabf40061f5814e2cdbc4632b29e271a13cdfd"
 
   url "https://github.com/k4but0s4n/tunnels/releases/download/v#{version}/Tunnels-#{version}.dmg"
   name "Tunnels"
