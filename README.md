@@ -50,7 +50,7 @@ own server** (LM Studio, vLLM, LiteLLM…), or with an **API key** for Claude,
 Gemini, OpenAI or xAI.
 
 <p align="center">
-  <img src="docs/images/ai-explain.png" width="820" alt="A tunnel is up but nothing answers behind it. On the right, the answer says why, shows the log line it comes from, and lists what to try, each with a button.">
+  <img src="docs/images/ai-ask.png" width="820" alt="A terminal session where Grafana keeps restarting. Beside it, Ask has read the result of its last command, says that Grafana can't write to its data folder, and has the next command ready to put at the prompt. Below it says that one secret was hidden.">
 </p>
 
 | Where | What you get |
