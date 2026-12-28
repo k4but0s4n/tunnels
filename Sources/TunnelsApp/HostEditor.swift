@@ -652,7 +652,8 @@ struct HostEditorPanel: View {
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
-                .toggleStyle(.switch).controlSize(.small).padding(.vertical, 6)
+                .toggleStyle(.switch).controlSize(.small).padding(.vertical, 8)
+                .overlay(alignment: .top) { Rectangle().fill(Look.line).frame(height: 1) }
             }
         }
         .padding(.horizontal, 12)

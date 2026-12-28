@@ -78,7 +78,7 @@ final class SessionAI {
         guard set.canUseTerminal, !s.neverAI, let a = set.accounts.first else { return }
         let prompt = s.term?.lineToCursor ?? ""
         background(passwords) { [weak s] known in
-            guard let s else { return }
+            guard let s, !s.neverAI else { return }
             let l = AILines(ServerSays.copied(selected), on: s.host, tunnels: Service.shared.tunnels, prompt: prompt, replaceNames: set.replaceNames, known: known + s.aiHides, fine: s.aiFine)
             guard !l.isEmpty else { return }
             s.ai?.cancel.cancel()
@@ -199,6 +199,7 @@ final class SessionAI {
     private func settle(hide: Bool) {
         guard stage == .doubt, let d = lines?.doubts else { return }
         if hide { session.aiHides += d } else { session.aiFine.formUnion(d) }
+        if linesAreKept() { return }
         if let picked { return Self.explain(picked, session) }
         begin(pending)
     }
@@ -206,6 +207,8 @@ final class SessionAI {
     /// The person's choice. What was shown is what goes.
     private func allow(_ yes: Bool) {
         guard stage == .allow else { return }
+        // The host may have been shut to AI while this was asked.
+        let yes = yes && !session.neverAI
         session.aiReads[account.id] = yes
         exact = false
         let q = pending
@@ -231,6 +234,7 @@ final class SessionAI {
 
     /// The same question again, also to another AI.
     private func again(_ a: AIAccount? = nil) {
+        if linesAreKept() { return }
         let a = a ?? account, first = !isAsk && ai.settings.showsAgain(account, a)
         cancel.cancel()
         (watch, ran, earlier) = (nil, [], false)
@@ -240,6 +244,14 @@ final class SessionAI {
         guard first else { return run() }
         stage = .shows
         changed()
+    }
+
+    /// Selected lines of a host that was shut to AI meanwhile: they stay here.
+    private func linesAreKept() -> Bool {
+        guard !isAsk, session.neverAI else { return false }
+        close()
+        MainWindow.shared.toast(Wording.AI.readsNever)
+        return true
     }
 
     private func followUp() {
@@ -252,7 +264,7 @@ final class SessionAI {
     }
 
     private func run(_ question: String? = nil) {
-        guard !busy else { return }
+        guard !busy, question != nil || !linesAreKept() else { return }
         let mine = AICancel(), who = account, before = lines, engine = ai.engine
         (stage, busy, problem, cancel) = (.answer, true, nil, mine)
         changed()

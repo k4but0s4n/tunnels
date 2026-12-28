@@ -532,6 +532,7 @@ final class AIModel: ObservableObject {
     func settle(_ tab: TerminalTab, hide: Bool) {
         guard let s = shells[tab.id], s.stage == .doubt, let d = s.lines?.doubts else { return }
         if hide { tab.aiHides += d } else { tab.aiFine.formUnion(d) }
+        if linesAreKept(tab) { return }
         if let p = s.picked { return explainLines(p, in: tab) }
         begin(tab, s.waiting)
     }
@@ -539,6 +540,8 @@ final class AIModel: ObservableObject {
     /// The answer to "Let it read this session?". What was shown is what goes.
     func allowReading(_ tab: TerminalTab, _ yes: Bool) {
         guard let s = shells[tab.id], s.stage == .allow else { return }
+        // The host may have been shut to AI while this was asked.
+        let yes = yes && !Self.never(tab)
         tab.aiReads[s.account.id] = yes
         shells[tab.id]?.exact = false
         if !yes { attach(tab, "", s.waiting) }
@@ -574,7 +577,7 @@ final class AIModel: ObservableObject {
         Task {
             let known = await Self.passwords()
             let lines = AILines(ServerSays.copied(selected), on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, known: known + tab.aiHides, fine: tab.aiFine)
-            guard !lines.isEmpty, TerminalModel.shared.tabs.contains(where: { $0 === tab }) else { return }
+            guard !lines.isEmpty, !Self.never(tab), TerminalModel.shared.tabs.contains(where: { $0 === tab }) else { return }
             let sure = lines.doubts.isEmpty
             shells[tab.id]?.cancel.cancel()
             shells[tab.id] = Shell(stage: sure ? .shows : .doubt, account: a, lines: lines, known: known, picked: sure ? nil : selected, isAsk: false)
@@ -583,11 +586,22 @@ final class AIModel: ObservableObject {
         }
     }
 
-    func sendLines(_ tab: TerminalTab) { if shells[tab.id]?.lines?.isEmpty == false { runShell(tab.id) } }
+    func sendLines(_ tab: TerminalTab) {
+        guard !linesAreKept(tab) else { return }
+        if shells[tab.id]?.lines?.isEmpty == false { runShell(tab.id) }
+    }
+
+    /// Selected lines of a host that was shut to AI meanwhile: they stay here.
+    private func linesAreKept(_ tab: TerminalTab) -> Bool {
+        guard let s = shells[tab.id], !s.isAsk, Self.never(tab) else { return false }
+        closeShell(tab)
+        AppModel.shared.showToast(Wording.AI.readsNever)
+        return true
+    }
 
     /// The same question again, also to another AI.
     func againShell(_ tab: TerminalTab, with a: AIAccount? = nil) {
-        guard let s = shells[tab.id] else { return }
+        guard !linesAreKept(tab), let s = shells[tab.id] else { return }
         let a = a ?? s.account
         s.cancel.cancel()
         var new = Shell(stage: .answer, account: a, sentence: s.sentence, server: s.server)
