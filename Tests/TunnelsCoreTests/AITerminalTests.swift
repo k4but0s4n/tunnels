@@ -99,7 +99,7 @@ final class AITerminalTests: XCTestCase {
     func testQuotesHideNothing() {
         func risk(_ s: String) -> AICommand.Risk? { AICommand(s)?.risk }
         for s in ["journalctl '--vacuum-size=1M'", "journalctl --vac'uum'-size=1M", "ip link 'del' eth0", "find /srv \"-delete\"", "'rm' -r /srv", "sudo rm -r /srv/*", "uniq /tmp/*", "ls *", "/bin/*", "find /srv/* -delete", "sort /a* -o /b", "grep 'x", "echo \"$(rm x)\"", "echo \"`id`\"",
-                  "sort -ro /etc/passwd x", "echo \"\\$(rm x)\"", "echo \"a\\\" ; rm x\"", "echo \"a\\\\\"; rm x", "echo 'a\\'; rm x", "find / \"-delete\" -printf \"%p\\n\""] {
+                  "sort -ro /etc/passwd x", "echo \"\\$(rm x)\"", "echo \"a\\\" ; rm x\"", "echo \"a\\\\\"; rm x", "echo 'a\\'; rm x", "find / -printf \"\\033]52;c;eA==\\a\"", "echo -e '\\x1b[2J'", "echo -e \"\\e[2J\"", "grep \"\\n`rm x`\" y", "grep \"\\n\" x > y", "echo a\\nb", "find / \"-delete\" -printf \"%p\\n\""] {
             XCTAssertEqual(risk(s), .careful, s)
         }
         for s in ["find /var/log -name '*.log' -size +100M", "grep -r 'a|b; c' /etc", "curl -s 'http://localhost:9090/-/healthy'", "du -sh ~/app", "ls ~", "sudo du -sh /var/lib/prometheus/*", "ls /var/log/*.log | wc -l",

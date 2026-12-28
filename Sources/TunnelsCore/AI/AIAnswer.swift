@@ -201,7 +201,8 @@ public struct AICommand: Equatable, Sendable {
     /// outside quotes taken away. What a quoted word says still counts:
     /// '--vacuum-size=1M' does the same with and without its quotes. A
     /// backslash is only itself there, as in "%p\n", unless double quotes
-    /// have it before something special.
+    /// have it before something special. "\e" and "\033" stay suspect: echo
+    /// and find would print a control character to the terminal.
     static func unquoted(_ t: String) -> String {
         var out = "", quote: Character?, held = ""
         for (c, next) in zip(t, t.dropFirst().map(Optional.some) + [nil]) {
@@ -209,6 +210,7 @@ public struct AICommand: Equatable, Sendable {
                 if c == q {
                     out += String(held.map { " |;&<>*?~!#()[]{}'\"\\$`".contains($0) ? "_" : $0 })
                     (quote, held) = (nil, "")
+                } else if c == "\\", next.map({ "01234567xeEcauU".contains($0) }) == true { return t
                 } else if q == "\"", "$`!".contains(c) || (c == "\\" && next.map { "$`\\\"!".contains($0) } != false) { return t } else { held.append(c) }
             } else if c == "'" || c == "\"" { quote = c } else { out.append(c) }
         }
