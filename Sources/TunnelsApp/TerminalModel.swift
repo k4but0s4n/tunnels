@@ -607,8 +607,10 @@ final class TerminalModel: ObservableObject {
             guard let self, let tab, let v else { return }
             self.lookIfConnected(tab, v)
             self.lookForPasswords()
-            let isTunnel = tab.host.tunnel(in: AppModel.shared.tunnels) != nil
-            for p in sniffer.feed(text) where isTunnel && !tab.offers.contains(p) { tab.offers.append(p) }
+            let tunnel = tab.host.tunnel(in: AppModel.shared.tunnels)
+            for p in sniffer.feed(text) where !tab.offers.contains(p) {
+                if let tunnel, ServerPorts.existingForward(in: tunnel, to: p) == nil { tab.offers = (tab.offers + [p]).suffix(PortSniffer.shown) }
+            }
         }
         v.onEnd = { [weak self, weak tab] code in
             if let self, let tab { self.finished(tab, code: code) }

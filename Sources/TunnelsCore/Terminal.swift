@@ -274,8 +274,11 @@ public struct QuickHost: Equatable, Sendable {
 
 /// Finds dev servers starting in a terminal's output ("Local:
 /// http://localhost:3000", "listening on port 8080") so the tab can offer a
-/// forward, as in the mockup.
+/// forward, as in the mockup. A list of ports that were open already
+/// (`docker ps`, `ss`), a failed connection and a typed command are not that.
 public struct PortSniffer: Sendable {
+    /// The offers kept in a session, the newest: more would cover it.
+    public static let shown = 2
     private var pending = ""
     private var offered = Set<Int>()
 
@@ -295,6 +298,7 @@ public struct PortSniffer: Sendable {
     }
 
     public static func ports(in line: String) -> [Int] {
+        guard !isListing(line) else { return [] }
         let l = line.lowercased()
         var out: [Int] = []
         // http://localhost:3000, http://127.0.0.1:8000/, http://0.0.0.0:5173
@@ -316,6 +320,15 @@ public struct PortSniffer: Sendable {
         // In the order they appear in the line.
         func at(_ p: Int) -> Int { l.range(of: ":\(p)").map { l.distance(from: l.startIndex, to: $0.lowerBound) } ?? Int.max }
         return out.reduce(into: [Int]()) { if !$0.contains($1) { $0.append($1) } }.sorted { at($0) < at($1) }
+    }
+
+    /// A row of `docker ps`, `docker port`, `ss`, `netstat` or `lsof`, a
+    /// connection that failed, or a command behind a prompt such as "ops@web-1:~$ ".
+    private static func isListing(_ line: String) -> Bool {
+        if line.range(of: #":\d+(-\d+)?->\d+|/(tcp|udp) -> |\b(LISTEN|ESTABLISHED|ESTAB|(TIME|CLOSE)[_-]WAIT)\b"#, options: .regularExpression) != nil { return true }
+        let l = line.lowercased()
+        if ["connection refused", "failed to connect", "couldn't connect", "could not connect"].contains(where: l.contains) { return true }
+        return line.range(of: #"^(\(\S+\) )?\[?[^\s@]+@[^$#]*[$#] "#, options: .regularExpression) != nil
     }
 
     /// Drops terminal colour and cursor codes.

@@ -23,6 +23,13 @@ Tunnels and how a release is made.
   Return: when it has ended, the AI reads what it printed and goes on. You can
   also ask a follow-up, after **Explain these lines…** too.
 
+### Fixed
+
+- **A list of ports is not a new port.** `docker ps`, `ss` and similar made a
+  session offer to forward every port in the list, as if each had just opened.
+  At most two offers are shown at a time now, and on the Mac none for a port that
+  the tunnel already forwards.
+
 ## [4.1.0] - 2026-12-27
 
 For the Mac and Linux. The AI you already use can now help in every part of

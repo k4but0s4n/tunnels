@@ -395,7 +395,7 @@ final class Sessions {
             lookForPasswords()
             let tunnel = s.host.tunnel(in: Service.shared.tunnels)
             for p in sniffer.feed(text) where tunnel != nil && !s.offers.contains(p) && ServerPorts.existingForward(in: tunnel!, to: p) == nil {
-                s.offers.append(p)
+                s.offers = (s.offers + [p]).suffix(PortSniffer.shown)
                 changed()
             }
         }

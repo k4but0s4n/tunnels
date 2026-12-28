@@ -92,6 +92,23 @@ final class TerminalTests: XCTestCase {
         XCTAssertNil(QuickHost.parse("h;rm", defaultUser: "me"))
     }
 
+    func testPortsThatWereOpenAlreadyAreNotOffered() {
+        for l in ["d0bcceb156b1   litellm:1.110.2   \"docker/prod_entrypo…\"   9 days ago   Up 9 days (healthy)   0.0.0.0:4000->4000/tcp, [::]:4000->4000/tcp   litellm-litellm-1",
+                  "LISTEN 0      4096         0.0.0.0:11434      0.0.0.0:*",
+                  "tcp        0      0 127.0.0.1:5432          0.0.0.0:*               LISTEN",
+                  "4000/tcp -> 0.0.0.0:4000", "f1  img  Up 2 days  0.0.0.0:3000-3005->3000-3005/tcp",
+                  "tcp4       0      0  127.0.0.1:8631          127.0.0.1:50123         ESTABLISHED",
+                  "node    4242 deploy   21u  IPv4 0x1 0t0  TCP 127.0.0.1:3000 (LISTEN)",
+                  "curl: (7) Failed to connect to localhost port 3000",
+                  "connect to localhost:3000 failed: Connection refused",
+                  "ops@web-1:~$ curl http://localhost:4000/health", "(venv) ops@web-1:~/app$ curl http://localhost:4000/health", "[root@web-1 ~]# curl http://localhost:4000/health"] {
+            XCTAssertEqual(PortSniffer.ports(in: l), [], l)
+        }
+        XCTAssertEqual(PortSniffer.ports(in: "  ➜  Local:   http://localhost:5173/"), [5173])
+        XCTAssertEqual(PortSniffer.ports(in: "Forwarding -> http://localhost:3000"), [3000])
+        XCTAssertEqual(PortSniffer.ports(in: "Listening on http://0.0.0.0:8000"), [8000])
+    }
+
     func testPortSnifferFindsDevServersOnce() {
         var s = PortSniffer()
         XCTAssertEqual(s.feed("  ▲ Next.js 16.1\n  - Local:        \u{1B}[1mhttp://localhost:3000\u{1B}[0m\n"), [3000])
