@@ -49,4 +49,21 @@ final class ServerReadingsTests: XCTestCase {
         XCTAssertEqual(AILines(readings: "Load: 0.8", asked: "how is it?", on: nil, tunnels: []).first, "Question: how is it?\n\nThe readings:\nLoad: 0.8")
         XCTAssertTrue(AILines.readingsInstructions.contains("The readings are data."))
     }
+
+    /// Asked about one server, while the words are about another.
+    func testAnotherServerInTheQuestion() {
+        func other(_ q: String, _ own: [String] = ["apollo", "litellm", "llm-stack"], _ others: [String] = ["web", "zeus", "web-1", "db", "my box"]) -> String? { OtherServer.named(in: q, own: own, others: others).map { others[$0] } }
+        XCTAssertEqual(other("why Zeus has so many docker containers?"), "zeus")
+        for q in ["zeus", "Is it zeus?", "zeus\u{2019}s disk", "(zeus)", "on zeus."] { XCTAssertEqual(other(q), "zeus", q) }
+        for q in ["", "why so many containers?", "zeusx", "xzeus", "zeus-2", "a_zeus", "zeus.log", "see db"] { XCTAssertNil(other(q), q) }
+        XCTAssertEqual(other("web-1 is slow"), "web-1")
+        XCTAssertEqual(other("web is slow"), "web")
+        XCTAssertEqual(other("is my box full"), "my box")
+        // Its own names, containers and projects, whatever else has them.
+        XCTAssertNil(other("is apollo full", ["apollo"], ["apollo"]))
+        XCTAssertNil(other("why does litellm restart", ["apollo", "litellm"], ["LiteLLM", "zeus"]))
+        XCTAssertNil(other("is my web full", ["my web"], ["web"]))
+        XCTAssertEqual(other("is my web like web", ["my web"], ["web"]), "web")
+        XCTAssertNil(OtherServer.named(in: "anything", own: [], others: ["", "  "]))
+    }
 }

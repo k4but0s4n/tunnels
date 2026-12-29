@@ -291,7 +291,10 @@ struct MonitorPicker: View {
                 Text(picked.isEmpty ? "" : "\(picked.count) picked").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
                 Spacer(minLength: 8)
                 Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
-                Button("Monitor…") { model.ask(left.filter { picked.contains($0.id) }) { dismiss() } }.buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
+                Button("Monitor…") {
+                    let new = left.filter { picked.contains($0.id) }
+                    model.ask(new) { dismiss(); if let h = new.first { MainNav.shared.show(server: ServerKey(host: h.server.host, port: h.server.port)) } }
+                }.buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
             }
         }
         .padding(24)

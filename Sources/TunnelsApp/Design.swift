@@ -602,9 +602,11 @@ struct GroupTitle: View {
     static let apart: CGFloat = 17
     let title: String
     let text: String
+    /// Over boxes that have titles of their own.
+    var large = false
     var body: some View {
         HStack(spacing: 8) {
-            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
+            Text(title).font(.system(size: large ? 15 : 13.5, weight: large ? .bold : .semibold)).foregroundStyle(Tint.text)
             Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
         }
         .lineLimit(1).padding(.horizontal, 4)

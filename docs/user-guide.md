@@ -876,13 +876,13 @@ at the prompt, and **Ask** beside it if you connected an AI: press Return, and A
 
 The field at the top, or ⌘F, finds a server by its name, address, group, tag, node, VM
 number, system or containers. **Filter** keeps those that need a look, run, are stopped or weren't
-read, or one kind or group. Click a title to fold its table. **Ask**, with an AI
+read, or one kind, group or node. Click a title to fold its table. **Ask**, with an AI
 connected, answers [questions about a server](ai.md#about-a-server) in the panel.
 
 ### Containers
 
-A server with Docker or Podman has an arrow beside its name. Click it to see the containers
-under the row, also the stopped ones: by Compose project, or by engine when it has both. At
+A server with Docker or Podman has an arrow beside its name. Click it to pick the server and
+see the containers under the row, also the stopped ones: by Compose project, or by engine when it has both. At
 most 200 are listed. How much processor and memory each uses is read only for the servers
 you have open on the page, while the window shows.
 
@@ -933,18 +933,23 @@ time, macOS asks whether Tunnels may find devices on your local network. On a ne
 that isn't yours, ask first: a search can look like an attack.
 
 **New server**, **Proxmox…** shows a Proxmox server's nodes, machines, containers and
-storage below, read every minute. Start from a server in your Terminal list to
+storage under **Proxmox**, read every minute. Each node is a box with its machines in it, the
+stopped ones last. The arrow folds it, and a folded node still says when a machine in it needs a
+look. **Fold all** leaves only the nodes. The storage is in a box of its own, at the end. Start from a server in your Terminal list to
 fill in its name and address, or right-click it there and choose **Add as
 Proxmox…**. Of a cluster, add one server: it reports all nodes.
 Click a row for its details, its last week and what to tell you about. Tunnels
 tells you once when a node's, a container's or a storage's disk is over 85%, or a
 node is offline, and, if you turn it on, when a machine stops. A VM's
 disk and system come from the QEMU guest agent in it, on Proxmox 9; without one its
-disk says **Not read**. While a tunnel or session is open to a machine, its row shows
-what it says itself, with its load and containers. For that, a server in your Terminal
-list has the same name, and as many cores and about the same memory. **Terminal** and **Files** show for a
+disk shows **–**. Proxmox can't see the Docker or Podman containers inside a machine: **Monitor over
+SSH**, or an open tunnel or session, shows them in its row, with what the machine says itself.
+For that, a server in your Terminal list has the same name, and as many cores and about the
+same memory. Until its first reading the name is enough to show it there, with Proxmox's
+numbers; if the rest doesn't fit, it moves to your own servers. **Terminal** and **Files** show for a
 machine that has the same name as a server in that list. The connection and **Agents
-may read it** are in the **⋯** menu on the right. In Proxmox, make a user and an API token for
+may read it** are in the **⋯** menu on the right. A new name for the connection needs nothing
+more; another address, port, token or certificate needs the secret again. In Proxmox, make a user and an API token for
 it, and give both the role `PVEAuditor` on `/`. Tunnels refuses a token that can
 do more than read. Compare the certificate once, before the token is sent. For a
 Proxmox that you reach only through SSH, forward its port 8006 with a tunnel and add

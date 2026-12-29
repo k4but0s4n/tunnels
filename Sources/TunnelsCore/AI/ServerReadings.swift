@@ -1,5 +1,33 @@
 import Foundation
 
+/// A question names one server while another's readings would go with it.
+/// Looked for on this computer only; nothing of it goes to an AI.
+public enum OtherServer {
+    /// The place in `others` of the first name that is in the question as a
+    /// whole word, longest first. `own` is what belongs to the one asked
+    /// about: its names, containers and projects, which don't count.
+    public static func named(in question: String, own: [String], others: [String]) -> Int? {
+        var text = Array(question.lowercased())
+        func word(_ n: String) -> [Character]? { let c = Array(n.lowercased().trimmingCharacters(in: .whitespaces)); return c.count >= 3 ? c : nil }
+        // "my web" is asked about: its "web" isn't the other one.
+        for o in own.compactMap(word).sorted(by: { $0.count > $1.count }) { while let r = find(o, text) { text.replaceSubrange(r, with: [" "]) } }
+        let mine = Set(own.compactMap(word))
+        return others.enumerated().compactMap { i, n in word(n).map { (i, $0) } }.filter { !mine.contains($0.1) }
+            .sorted { ($1.1.count, $0.0) < ($0.1.count, $1.0) }.first { find($0.1, text) != nil }?.0
+    }
+
+    private static func find(_ n: [Character], _ t: [Character]) -> Range<Int>? {
+        guard !n.isEmpty, t.count >= n.count else { return nil }
+        // "web" isn't in "web-1" or "web.log", but is in "web." and "web's".
+        func joins(_ i: Int, _ step: Int) -> Bool {
+            guard t.indices.contains(i) else { return false }
+            if t[i].isLetter || t[i].isNumber || t[i] == "-" || t[i] == "_" { return true }
+            return t[i] == "." && t.indices.contains(i + step) && (t[i + step].isLetter || t[i + step].isNumber)
+        }
+        return (0...(t.count - n.count)).first { i in t[i..<(i + n.count)].elementsEqual(n) && !joins(i - 1, -1) && !joins(i + n.count, 1) }.map { $0..<($0 + n.count) }
+    }
+}
+
 /// What Tunnels read from a server, as the text that goes with a question from
 /// the Servers page. Nothing else goes: no name, address, user or note.
 ///

@@ -42,6 +42,10 @@ final class HealthModel: ObservableObject {
         UserDefaults.standard.set(folded.sorted(), forKey: "foldedServerTables")
     }
     func unfold(_ id: String) { if folded.contains(id) { fold(id) } }
+    func fold(_ ids: [String], _ on: Bool) {
+        if on { folded.formUnion(ids) } else { folded.subtract(ids) }
+        UserDefaults.standard.set(folded.sorted(), forKey: "foldedServerTables")
+    }
 
     // MARK: Containers
 
@@ -136,6 +140,7 @@ final class HealthModel: ObservableObject {
         rounds.done(s, answered: h != nil)
         guard let h else { return }
         let alerts = book.take(h, from: s, now: Date())
+        ProxmoxModel.shared.look()
         for a in alerts { Notifier.shared.post(a, name: name(s), h) }
         if !alerts.isEmpty { save() }
     }
@@ -184,6 +189,7 @@ final class HealthModel: ObservableObject {
         if new != servers {
             let gone = Set(servers.map(\.key)).subtracting(new.map(\.key))
             servers = new
+            ProxmoxModel.shared.look()
             ServerChats.shared.drop { gone.contains($0) }
         }
     }

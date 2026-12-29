@@ -15,15 +15,15 @@ struct ServersPage: View {
     @ObservedObject private var monitor = MonitorModel.shared
 
     var body: some View {
-        let own = OwnServers.sections(now: model.now), pve = proxmox.servers.map { ($0, proxmox.sections($0, now: model.now)) }
+        let own = OwnServers.sections(now: model.now, besides: !proxmox.servers.isEmpty), pve = proxmox.servers.map { ($0, proxmox.sections($0, now: model.now)) }
         let all = own + pve.flatMap(\.1)
         let filter = health.filter.kept(in: all.map(\.title))
         let shownOwn = own.compactMap { $0.kept(filter) }, shownPve = pve.map { p in (p.0, p.1.compactMap { $0.kept(filter) }) }
-        let lines = (shownOwn + shownPve.flatMap(\.1)).flatMap(\.lines), pick = self.pick(all.flatMap(\.lines), lines, filter.isOn)
+        let lines = (shownOwn + shownPve.flatMap(\.1)).flatMap(\.rows), pick = self.pick(all.flatMap(\.rows), lines, filter.isOn)
         // Nodes and machines are servers too; a storage isn't.
-        let servers = all.flatMap(\.lines).filter { $0.entry.kind != .storage }
+        let servers = all.flatMap(\.rows).filter { $0.entry.kind != .storage }
         VStack(spacing: 0) {
-            PageBar("Servers", filter.isOn ? "\(lines.count) of \(all.flatMap(\.lines).count) shown" : Wording.serversLine(servers.count, read: servers.filter { $0.entry.states.contains(.on) }.count)) {
+            PageBar("Servers", filter.isOn ? "\(lines.count) of \(all.flatMap(\.rows).count) shown" : Wording.serversLine(servers.count, read: servers.filter { $0.entry.states.contains(.on) }.count)) {
                 Menu {
                     Button("Over SSH…") { adding = .init() }
                     Button("Proxmox…") { proxmox.adding = .init() }
@@ -55,11 +55,11 @@ struct ServersPage: View {
                             .padding(.horizontal, 4).padding(.top, 14)
                         }
                         ForEach(shownOwn) { s in ServerTable(section: s, selected: pick, first: s.id == shownOwn.first?.id) }
-                        ForEach(shownPve, id: \.0.id) { ProxmoxTable(server: $0.0, sections: $0.1, selected: pick, filtering: filter.isOn, first: shownOwn.isEmpty ? shownPve.first { !$0.1.isEmpty }?.1.first?.id : nil) }
-                    } details: { details(all.flatMap(\.lines).first { $0.id == pick }, filter.isOn) }
+                        ForEach(shownPve, id: \.0.id) { ProxmoxTable(server: $0.0, sections: $0.1, selected: pick, filtering: filter.isOn, first: shownOwn.isEmpty && $0.0.id == shownPve.first?.0.id) }
+                    } details: { details(all.flatMap(\.rows).first { $0.id == pick }, filter.isOn) }
                     .onAppear { show(health.reveal, scroll, all) }
                     .onChange(of: health.reveal) { _, k in show(k, scroll, all) }
-                    .onChange(of: health.servers) { _, _ in show(health.reveal, scroll, all) }
+                    .onChange(of: all.flatMap(\.rows).map(\.id)) { _, _ in show(health.reveal, scroll, all) }
                 }
             }
         }
@@ -88,16 +88,16 @@ struct ServersPage: View {
             guard let i = proxmox.item(p) else { return filtering ? shown.first?.id : nil }
             clicked = i.key(p.id)
         } else { clicked = nav.server }
-        if let c = clicked, shown.contains(where: { $0.id == c }) { return c }
+        if let c = clicked, let l = shown.first(where: { $0.id == c }) ?? shown.first(where: { proxmox.isRow($0.id, c) }) { return l.id }
         if filtering { return shown.first?.id }
         let own = all.filter { if case .own = $0.what { return true }; return false }
         return own.first { $0.entry.states.contains(.warns) }?.id ?? own.first?.id ?? proxmox.firstRow.map { $0.item.key($0.server.id) }
     }
 
     private func show(_ k: ServerKey?, _ scroll: ScrollViewProxy, _ all: [ServerSection]) {
-        guard let k, let s = all.first(where: { $0.lines.contains { $0.id == k || proxmox.inside[$0.id] == k } }),
-              let l = s.lines.first(where: { $0.id == k || proxmox.inside[$0.id] == k }) else { return }
-        health.unfold(s.id)
+        guard let k, let s = all.first(where: { $0.rows.contains { proxmox.isRow($0.id, k) } }), let l = s.rows.first(where: { proxmox.isRow($0.id, k) }) else { return }
+        // A node shows when it is folded, too.
+        if s.kind == .storage { health.fold([s.id], true) } else if l.id != s.node?.id { health.unfold(s.id) }
         health.reveal = nil
         DispatchQueue.main.async { scroll.scrollTo(l.id, anchor: .center) }
     }
@@ -110,21 +110,28 @@ struct ServerLine: Identifiable {
     let id: ServerKey
     let entry: ServerFilter.Entry
     let what: What
-    /// How many machines run on a node.
-    var machines: Int?
+    var needsLook: Bool { !entry.states.isDisjoint(with: [.warns, .box]) }
 }
 
-/// A table with its title.
+/// A table with its title, or the box of a Proxmox node.
 struct ServerSection: Identifiable {
+    enum Kind { case servers, node, storage }
     let id: String
     let title: String
-    let noun: String
-    /// ", Home lab" when there is more than one Proxmox.
-    var more = ""
+    var kind = Kind.servers
+    /// The node whose machines these are. It is the box's title.
+    var node: ServerLine?
+    /// Whether it fits what is typed, and isn't only the title of what does.
+    var nodeFits = true
     var lines: [ServerLine]
     var all: Int?
 
-    var count: String { (all.map { "\(lines.count) of \($0)" } ?? (noun == "storage" ? "\(lines.count)" : Wording.count(lines.count, noun))) + more }
+    /// All that can be picked.
+    var rows: [ServerLine] { (nodeFits ? [node].compactMap { $0 } : []) + lines }
+    var count: String {
+        let noun = kind == .node ? "machine" : "server"
+        return all.map { kind == .node && lines.isEmpty ? Wording.count($0, noun) : "\(lines.count) of \(Wording.count($0, noun))" } ?? (kind == .node && lines.isEmpty ? "No machines" : Wording.count(lines.count, noun))
+    }
 
     /// With the rows that fit. Nil without any.
     @MainActor func kept(_ f: ServerFilter) -> ServerSection? {
@@ -132,18 +139,19 @@ struct ServerSection: Identifiable {
         var s = self
         s.lines = lines.filter { f.matches($0.entry) }
         s.all = lines.count
-        return s.lines.isEmpty ? nil : s
+        s.nodeFits = node.map { f.matches($0.entry) } ?? false
+        return s.rows.isEmpty ? nil : s
     }
 }
 
 @MainActor enum OwnServers {
     /// The servers over SSH, without those that are a row of a Proxmox.
-    static func sections(now: Date) -> [ServerSection] {
-        let health = HealthModel.shared, inside = Set(ProxmoxModel.shared.inside.values)
+    static func sections(now: Date, besides proxmox: Bool) -> [ServerSection] {
+        let health = HealthModel.shared, placed = ProxmoxModel.shared.isPlaced()
         return health.groups.compactMap { g in
-            let title = g.title == HostList.noGroup && health.groups.count == 1 ? "All servers" : g.title
-            let l = g.servers.filter { !inside.contains($0.key) }.map { ServerLine(id: $0.key, entry: entry($0, title, now: now), what: .own($0)) }
-            return l.isEmpty ? nil : ServerSection(id: "ssh " + g.title.lowercased(), title: title, noun: "server", lines: l)
+            let title = g.title == HostList.noGroup && health.groups.count == 1 ? (proxmox ? "Over SSH" : "All servers") : g.title
+            let l = g.servers.filter { !placed($0.key) }.map { ServerLine(id: $0.key, entry: entry($0, title, now: now), what: .own($0)) }
+            return l.isEmpty ? nil : ServerSection(id: "ssh " + g.title.lowercased(), title: title, lines: l)
         }
     }
 
@@ -162,25 +170,25 @@ extension ProxmoxModel {
     /// Its nodes, the machines of each node, and its storage.
     func sections(_ s: ProxmoxServer, now: Date) -> [ServerSection] {
         guard let r = states[s.id]?.reading, !r.items.isEmpty else { return [] }
-        let groups = r.byNode, many = servers.count > 1 ? ", \(s.name)" : ""
-        func section(_ id: String, _ title: String, _ noun: String, _ more: String, _ items: [ProxmoxReading.Item]) -> ServerSection? {
-            items.isEmpty ? nil : ServerSection(id: "\(s.id) \(id)", title: title, noun: noun, more: more, lines: items.map { i in
-                ServerLine(id: i.key(s.id), entry: entry(i, of: s, title, now: now), what: .item(s, i),
-                           machines: i.kind == .node ? groups.first { $0.node == i.name }?.items.filter(\.isUp).count ?? 0 : nil)
-            })
-        }
-        return ([section("nodes", s.name, "node", "", r.all(.node))] + groups.map { section("on " + $0.node, $0.node.isEmpty ? "Machines" : "On \($0.node)", "server", many, $0.items) }
-            + [section("storage", "Storage", "storage", many, r.all(.storage))]).compactMap { $0 }
+        let nodes = r.all(.node), groups = Dictionary(r.byNode.map { ($0.node, $0.items) }, uniquingKeysWith: +), storage = r.all(.storage)
+        func line(_ i: ProxmoxReading.Item, _ group: String) -> ServerLine { ServerLine(id: i.key(s.id), entry: entry(i, of: s, group, now: now), what: .item(s, i)) }
+        // Those that are off come last.
+        func lines(_ l: [ProxmoxReading.Item], _ group: String) -> [ServerLine] { (l.filter(\.isUp) + l.filter { !$0.isUp }).map { line($0, group) } }
+        let lost = r.byNode.filter { g in !nodes.contains { $0.name == g.node } }.flatMap(\.items)
+        return nodes.map { n in ServerSection(id: "\(s.id) on \(n.name)", title: n.name, kind: .node, node: line(n, n.name), lines: lines(groups[n.name] ?? [], n.name)) }
+            + (lost.isEmpty ? [] : [ServerSection(id: "\(s.id) machines", title: "Machines", kind: .node, lines: lines(lost, "Machines"))])
+            // Folded unless it was opened, so its id says so.
+            + (storage.isEmpty ? [] : [ServerSection(id: "\(s.id) storage opened", title: "Storage", kind: .storage, lines: storage.map { line($0, "Storage") })])
     }
 
     private func entry(_ i: ProxmoxReading.Item, of s: ProxmoxServer, _ group: String, now: Date) -> ServerFilter.Entry {
-        let k = i.key(s.id), over = server(k, now: now)
+        let k = i.key(s.id), over = server(k, now: now), own = placed(k)
         let warns = fresh(s, now: now).contains { $0.id == i.id } && !kinds(book.warnings(k), k, now).isEmpty || over.map { !HealthModel.shared.book.warnings($0.server.key).isEmpty } == true
         var states: Set<ServerFilter.State> = [i.isUp ? .on : .off]
         if warns { states.insert(.warns) }
         if over?.health.containers?.contains(where: \.needsLook) == true { states.insert(.box) }
         let kind: ServerFilter.Kind = switch i.kind { case .node: .node; case .machine: .machine; case .container: .container; case .storage: .storage }
-        return .init(name: i.name, also: [i.node, Wording.proxmoxKind(i), i.system ?? "", s.name] + (over.map { OwnServers.also($0.server) } ?? []), boxes: over?.health.containers ?? [], group: group, kind: kind, states: states)
+        return .init(name: i.name, also: [i.node, Wording.proxmoxNumber(i), i.kind == .container ? "container" : "", i.system ?? "", s.name] + (own.map(OwnServers.also) ?? []), boxes: over?.health.containers ?? [], group: group, kind: kind, states: states)
     }
 }
 
@@ -188,7 +196,6 @@ extension ProxmoxModel {
 struct ServerTable: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var health = HealthModel.shared
-    @ObservedObject private var proxmox = ProxmoxModel.shared
     let section: ServerSection
     let selected: ServerKey?
     let first: Bool
@@ -198,7 +205,7 @@ struct ServerTable: View {
         let folded = section.all == nil && health.folded.contains(section.id)
         Button { health.fold(section.id) } label: {
             HStack(spacing: 6) {
-                GroupTitle(title: section.title, text: section.count)
+                GroupTitle(title: section.title, text: section.count, large: !ProxmoxModel.shared.servers.isEmpty)
                 if section.all == nil { Icon(folded ? .right : .down, 13).foregroundStyle(Tint.dim) }
                 Spacer(minLength: 0)
             }
@@ -208,31 +215,43 @@ struct ServerTable: View {
         .accessibilityLabel("\(section.title), \(section.count), \(folded ? "folded" : "shown")")
         .padding(.top, first ? 0 : GroupTitle.apart)
         if !folded {
-            TableCard(columns: section.lines.first?.entry.kind == .storage ? ProxmoxTable.storage : ServersPage.columns) {
+            TableCard(columns: ServersPage.columns) {
                 let indent = section.lines.contains { !$0.entry.boxes.isEmpty }
-                ForEach(section.lines) { l in line(l, indent).id(l.id) }
+                ForEach(section.lines) { l in if case .own(let s) = l.what { line(l, s, indent).id(l.id) } }
             }
         }
     }
 
-    @ViewBuilder private func line(_ l: ServerLine, _ indent: Bool) -> some View {
-        switch l.what {
-        case .own(let s): row(l, s, nil, indent) { MainNav.shared.server = s.key; proxmox.picked = nil; health.box = nil }
-        case .item(let p, let i):
-            if let s = proxmox.server(l.id, now: app.now) { row(l, s.server, i.name, indent) { proxmox.pick(p, i) } }
-            else { ProxmoxItemRow(server: p, item: i, machines: l.machines, indent: indent, selected: l.id == selected) }
+    @ViewBuilder private func line(_ l: ServerLine, _ s: HealthModel.Server, _ indent: Bool) -> some View {
+        let pick = { MainNav.shared.server = s.key; ProxmoxModel.shared.picked = nil; health.box = nil }
+        ServerRow(server: s, indent: indent, opened: l.entry.boxes.isEmpty ? nil : health.isOpened(s.key), selected: l.id == selected && health.boxed(s) == nil, action: pick)
+        FoundContainers(line: l, server: s, pick: pick)
+    }
+}
+
+/// A server's containers under its row when it is opened, or when the search
+/// field is about one of them.
+struct FoundContainers: View {
+    @ObservedObject private var health = HealthModel.shared
+    let line: ServerLine
+    let server: HealthModel.Server
+    let pick: () -> Void
+    var body: some View {
+        let opened = health.isOpened(server.key), found = opened ? [] : health.filter.found(in: line.entry), shown = opened ? line.entry.boxes : found
+        if !shown.isEmpty {
+            ContainerRows(server: server, list: shown, filtered: !found.isEmpty && found.count < line.entry.boxes.count) { c in pick(); health.box = .init(server: server.key, id: c.id) }
         }
     }
+}
 
-    /// A server's row, and its containers when it is opened, or when the
-    /// search field is about one of them.
-    @ViewBuilder private func row(_ l: ServerLine, _ s: HealthModel.Server, _ name: String?, _ indent: Bool, _ pick: @escaping () -> Void) -> some View {
-        let opened = health.isOpened(s.key), found = opened ? [] : health.filter.found(in: l.entry), shown = opened ? l.entry.boxes : found
-        ServerRow(server: s, name: name, machines: l.machines, indent: indent, opened: l.entry.boxes.isEmpty ? nil : opened,
-                  selected: l.id == selected && health.boxed(s) == nil, action: pick)
-        if !shown.isEmpty {
-            ContainerRows(server: s, list: shown, filtered: !found.isEmpty && found.count < l.entry.boxes.count) { c in pick(); health.box = .init(server: s.key, id: c.id) }
-        }
+extension HealthModel {
+    /// The arrow of a row: opening it picks the server, so the panel is about
+    /// what is looked at. Closing it leaves what is picked, unless that was
+    /// one of the containers that go.
+    func toggle(_ k: ServerKey, pick: () -> Void) {
+        let on = !isOpened(k)
+        if on || box?.server == k { pick() }
+        open(k, on)
     }
 }
 
@@ -329,9 +348,6 @@ struct ServerRow: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var health = HealthModel.shared
     let server: HealthModel.Server
-    /// Proxmox's name for it, when it is a row there, and what runs on a node.
-    var name: String?
-    var machines: Int?
     /// Room for the arrow, which some row of the table has.
     var indent = false
     /// Nil without containers.
@@ -344,15 +360,15 @@ struct ServerRow: View {
     var body: some View {
         let h = health.fresh(server, now: model.now)
         TableRow(shares: ServersPage.columns.map(\.share), selected: selected, action: action) {
-            TwoLines(name ?? server.name, under(h), size: 13.5).padding(.leading, indent ? Self.arrow : 0)
+            TwoLines(server.name, under(h), size: 13.5).padding(.leading, indent ? Self.arrow : 0)
             FillCell(percent: h?.disk?.percent, warnOver: HealthBook.diskFull)
             FillCell(percent: h?.memoryPercent)
             LoadCell(load: h?.load)
-            if let machines, (h?.containers ?? []).isEmpty { MachinesCell(count: machines) } else { ContainersCell(health: h) }
+            ContainersCell(health: h)
         }
         .contextMenu { ServerActions(server: server) }
         .overlay(alignment: .leading) {
-            if let opened { ContainersArrow(name: name ?? server.name, open: opened) { health.open(server.key, !opened) }.padding(.leading, 6) }
+            if let opened { ContainersArrow(name: server.name, open: opened) { health.toggle(server.key, pick: action) }.padding(.leading, 6) }
         }
     }
 
@@ -387,15 +403,6 @@ struct ContainersCell: View {
     }
 }
 
-/// What runs on a Proxmox node, under Containers.
-struct MachinesCell: View {
-    let count: Int
-    var body: some View {
-        Text(count == 0 ? "No machines" : Wording.count(count, "machine")).font(.system(size: 13)).foregroundStyle(count == 0 ? Tint.dim : Tint.text).lineLimit(1)
-            .help("Machines that run on this node")
-    }
-}
-
 struct LoadCell: View {
     let load: Double?
     var body: some View { Text(load.map { String(format: "%.1f", $0) } ?? "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(load == nil ? Tint.dim : Tint.text) }
@@ -420,7 +427,7 @@ struct FillCell: View {
     }
 }
 
-private struct ServerActions: View {
+struct ServerActions: View {
     @EnvironmentObject private var model: AppModel
     let server: HealthModel.Server
     var body: some View {
@@ -449,10 +456,10 @@ struct ServerDetails: View {
         let e = health.book[server.key], now = health.fresh(server, now: model.now)
         let warnings = now == nil ? [] : health.book.warnings(server.key)
         let about = ServerChats.About(key: server.key, host: server.host, health: now ?? e.latest ?? ServerHealth(), kind: place?.item.kind,
-                                      trend: health.book.trend(server.key), readAt: now == nil ? e.readAt : nil)
+                                      trend: health.book.trend(server.key), readAt: now == nil ? e.readAt : nil, name: place?.item.name ?? server.name)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                InfoDot(glyph: warnings.isEmpty ? (now == nil ? .host : .check) : .alert, kind: warnings.isEmpty ? (now == nil ? .off : .ok) : .warn, size: 40)
+                InfoDot(glyph: warnings.isEmpty ? (now == nil || place != nil ? .host : .check) : .alert, kind: warnings.isEmpty ? (now == nil ? .off : .ok) : .warn, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.name).font(.system(size: 16, weight: .bold)).help(server.host.address)
                     Text(status(warnings, now)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(warnings.isEmpty ? (now == nil ? Tint.dim : Tint.green) : Tint.amber)
@@ -465,6 +472,7 @@ struct ServerDetails: View {
                 }
             }
             if let c = chats.chat(about.id) { ServerChatView(chat: c, about: about) } else {
+            if let place { ProxmoxPath(server: place.server, item: place.item) }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let h = now, warnings.contains(.disk), let d = h.disk { diskBox(d) }
@@ -561,6 +569,7 @@ struct ServerDetails: View {
 
     private func facts(_ h: ServerHealth) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if let i = place?.item { Fact("CPU", i.cpuLine) }
             Fact("Memory", Wording.memoryLine(h) ?? "Not known")
             Fact("Load", Wording.loadLine(h) ?? "Not known")
             Fact("System", Wording.systemLine(h) ?? "Not known")
@@ -570,7 +579,6 @@ struct ServerDetails: View {
                     let own = ProxmoxModel.shared.states[place.server.id]?.reading?.byNode.first { $0.node == place.item.name }?.items ?? []
                     Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)
                 }
-                Fact("Runs as", Wording.proxmoxKind(place.item))
             }
         }
     }

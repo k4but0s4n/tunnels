@@ -229,6 +229,62 @@ final class ProxmoxTests: XCTestCase {
         XCTAssertEqual(r.same([(web, inside(64, 4)), (db, nil)]).count, 0, "another size, or not read yet")
     }
 
+    /// A server that was never read shows at the machine of its name, and is
+    /// that machine only once its size says so.
+    func testAServerThatWaitsToBeRead() {
+        let gb = 1_073_741_824, one = UUID(), two = UUID()
+        func h(_ name: String, _ host: String) -> HostList.Host { .init(id: name + host, name: name, detail: "", tunnelUp: nil, server: Tunnel(name: name, host: host, port: 22, user: "me", keyPath: "", forwards: [])) }
+        func read(_ memory: Double) -> ServerHealth { ServerHealth(memoryTotalKB: Int(memory * 1_048_576), cores: 4) }
+        func i(_ id: String, _ name: String, _ k: ProxmoxReading.Item.Kind = .machine) -> ProxmoxReading.Item { .init(kind: k, id: id, name: name, node: "pve", status: "running", cores: 4, memoryOf: 8 * gb) }
+        func places(_ items: [ProxmoxReading.Item], _ s: [(HostList.Host, ServerHealth?)]) -> (same: [String], waiting: [String]) {
+            let p = ProxmoxReading.places([(one, ProxmoxReading(items: items))], s.map { (host: $0.0, health: $0.1) })
+            return (p.same.map { "\($0.key.host.split(separator: "/").last!) \($0.value.host)" }.sorted(), p.waiting.map { "\($0.key.host.split(separator: "/").last!) \($0.value.host)" }.sorted())
+        }
+        let web = h("Web", "10.0.0.1")
+        // Not read, then read: the same place, and only now the same server.
+        XCTAssertEqual(places([i("1", "web")], [(web, nil)]).waiting, ["1 10.0.0.1"])
+        XCTAssertEqual(places([i("1", "web")], [(web, nil)]).same, [])
+        XCTAssertEqual(places([i("1", "web")], [(web, read(7.7))]).same, ["1 10.0.0.1"])
+        XCTAssertEqual(places([i("1", "web")], [(web, read(7.7))]).waiting, [])
+        // Another size: neither, so it is listed by itself.
+        let other = places([i("1", "web")], [(web, read(64))])
+        XCTAssertEqual(other.same + other.waiting, [])
+        // Read, but without a size: that isn't enough either.
+        let blank = places([i("1", "web")], [(web, ServerHealth())])
+        XCTAssertEqual(blank.same + blank.waiting, [])
+        // Two hosts or two machines of one name, and a storage.
+        XCTAssertEqual(places([i("1", "web")], [(web, nil), (h("web", "10.0.0.2"), nil)]).waiting, [])
+        XCTAssertEqual(places([i("1", "web")], [(web, nil), (h("web", "10.0.0.2"), read(7.7))]).waiting, [])
+        XCTAssertEqual(places([i("1", "web"), i("2", "WEB")], [(web, nil)]).waiting, [])
+        XCTAssertEqual(places([i("1", "web", .storage)], [(web, nil)]).waiting, [])
+        // Its name is one machine's and its address another's.
+        XCTAssertEqual(places([i("1", "web"), i("2", "srv")], [(h("web", "srv.example.com"), nil)]).waiting, [])
+        // Two Proxmox servers with such a machine.
+        let both = ProxmoxReading.places([(one, ProxmoxReading(items: [i("1", "web")])), (two, ProxmoxReading(items: [i("9", "web")]))], [(host: web, health: nil)])
+        XCTAssertEqual(both.same.count + both.waiting.count, 0)
+    }
+
+    /// The saved secret is kept only for the very same server and token.
+    func testANewNameNeedsNoSecret() {
+        var a = server(); a.pin = String(repeating: "a", count: 64)
+        var b = a; b.name = "Another name"; b.agents.toggle()
+        XCTAssertTrue(b.isSameTarget(as: a))
+        for change in [{ $0.host = "10.9.9.9" }, { $0.port += 1 }, { $0.token = "other@pve!tunnels" }, { $0.pin = nil }, { $0.pin = String(repeating: "b", count: 64) }, { $0.id = UUID() }] as [(inout ProxmoxServer) -> Void] {
+            var c = b; change(&c)
+            XCTAssertFalse(c.isSameTarget(as: a))
+        }
+    }
+
+    func testTheWordsOfARow() {
+        func i(_ k: ProxmoxReading.Item.Kind, _ n: Int?, _ disk: Int? = nil) -> ProxmoxReading.Item { .init(kind: k, id: "x", name: "x", node: "pve", number: n, status: "running", disk: disk, diskOf: disk == nil ? nil : 100) }
+        XCTAssertEqual([i(.machine, 102), i(.container, 101), i(.container, nil)].map(Wording.proxmoxNumber), ["VM 102", "LXC 101", "LXC"])
+        XCTAssertEqual(Wording.proxmoxStorage([i(.storage, nil, 10), i(.storage, nil, 58), i(.storage, nil)]), "3 storages, the fullest at 58%")
+        XCTAssertEqual(Wording.proxmoxStorage([i(.storage, nil, 58)]), "1 storage, 58% used")
+        XCTAssertEqual(Wording.proxmoxStorage([i(.storage, nil)]), "1 storage")
+        func c(_ e: ServerHealth.Engine) -> ServerHealth.Container { .init(name: "a", state: .running, engine: e) }
+        XCTAssertEqual([[], [c(.docker)], [c(.podman), c(.podman)], [c(.docker), c(.podman)]].map(Wording.proxmoxBoxes), [nil, "1 Docker container", "2 Podman containers", "2 containers"])
+    }
+
     /// Whatever a server answers is only text and sensible numbers.
     func testHostileAnswers() throws {
         let r = try XCTUnwrap(Proxmox.resources(Data(#"""

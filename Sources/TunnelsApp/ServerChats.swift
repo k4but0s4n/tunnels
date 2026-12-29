@@ -23,6 +23,10 @@ final class ServerChats: ObservableObject {
         let kind: ProxmoxReading.Item.Kind?
         let trend: HealthBook.Trend?
         let readAt: Date?
+        /// As the page calls it, and the server of a container. Only for the
+        /// screen: no name goes to an AI.
+        let name: String
+        var server: String?
         /// Then only this container's readings go, and nothing of its server.
         var box: (container: ServerHealth.Container, use: ContainerUse?)?
 
@@ -36,7 +40,11 @@ final class ServerChats: ObservableObject {
         }
     }
 
+    /// The question names another server on the page.
+    struct Other: Equatable { var name: String; var key: ServerKey; var question: String; var canAsk: Bool }
+
     struct Chat {
+        var other: Other?
         enum Stage { case asks, allow, answer }
         var stage = Stage.asks
         var account: AIAccount
@@ -54,6 +62,8 @@ final class ServerChats: ObservableObject {
     }
 
     @Published private(set) var chats: [Key: Chat] = [:]
+    /// A question on its way to the server it is about, which isn't asked yet.
+    @Published private(set) var carried: (key: ServerKey, question: String)?
     /// The AIs that may see a server's readings, until you quit.
     private var allowed: [Key: Set<String>] = [:]
     private var ai: AIModel { .shared }
@@ -92,10 +102,14 @@ final class ServerChats: ObservableObject {
 
     // MARK: Asking
 
-    func ask(_ a: About, _ question: String) {
+    /// `sure`: the person saw that it names another server.
+    func ask(_ a: About, _ question: String, sure: Bool = false) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, let c = chats[a.id], !c.busy, c.stage != .allow else { return }
         guard may(a) else { return }
+        let other = sure ? nil : other(q, a)
+        chats[a.id]?.other = other
+        guard other == nil else { return }
         chats[a.id]?.problem = nil
         if c.answer != nil {
             chats[a.id]?.lines?.look(a.text)
@@ -104,6 +118,39 @@ final class ServerChats: ObservableObject {
         }
         chats[a.id]?.question = q
         begin(a)
+    }
+
+    /// Looked for here, before anything goes.
+    private func other(_ q: String, _ a: About) -> Other? {
+        let health = HealthModel.shared, pve = ProxmoxModel.shared, saved = HostsModel.shared.hosts, all = TerminalModel.shared.allHosts().all
+        let here = { (k: ServerKey) in k == a.key || pve.isRow(k, a.key) || pve.isRow(a.key, k) }
+        let boxes = health.book[a.key].latest?.containers ?? []
+        let own = [a.name, a.server, a.host?.name, a.item?.name].compactMap { $0 } + (a.box.map { [$0.container.name] } ?? []) + boxes.map(\.name) + boxes.compactMap(\.project)
+        var others: [(name: String, key: ServerKey, canAsk: Bool)] = []
+        for s in pve.servers {
+            for i in pve.states[s.id]?.reading?.items ?? [] where i.kind != .storage {
+                let k = i.key(s.id), h = pve.placed(k)?.host ?? i.host(in: all)
+                if !here(k) { others.append((i.name, k, i.isUp && h?.neverAI(saved) != true)) }
+            }
+        }
+        for s in health.servers where !here(s.key) { others.append((s.name, s.key, !s.host.neverAI(saved))) }
+        return OtherServer.named(in: q, own: own, others: others.map(\.name)).map { Other(name: others[$0].name, key: others[$0].key, question: q, canAsk: others[$0].canAsk) }
+    }
+
+    /// Picks the one that was meant, with the question. Its panel asks it, and
+    /// what goes is shown first there, as for any server.
+    func carry(_ o: Other, from k: Key) {
+        chats[k]?.other = nil
+        carried = (o.key, o.question)
+        MainNav.shared.show(server: o.key)
+    }
+
+    /// For the panel that is on screen.
+    func take(_ a: About) {
+        guard let c = carried, a.box == nil, a.key == c.key || ProxmoxModel.shared.isRow(a.key, c.key) || ProxmoxModel.shared.isRow(c.key, a.key) else { return }
+        carried = nil
+        open(a)
+        ask(a, c.question, sure: true)
     }
 
     /// Another AI, or another model. After an answer the first question goes to
@@ -199,7 +246,7 @@ struct AskAboutServer: View {
     let about: ServerChats.About
     var body: some View {
         if ai.settings.canUseTerminal, !about.never {
-            Button { ServerChats.shared.open(about) } label: { Tag(Wording.AI.ask, .spark) }.help(about.box == nil ? Wording.AI.askServerHelp : Wording.AI.askContainerHelp)
+            Button { ServerChats.shared.open(about) } label: { Tag(Wording.AI.ask, .spark) }.onAppear { ServerChats.shared.take(about) }.help(about.box == nil ? Wording.AI.askServerHelp : Wording.AI.askContainerHelp)
         }
     }
 }
@@ -236,22 +283,34 @@ struct ServerChatView: View {
                 .scrollIndicators(.never)
                 .onChange(of: chat.earlier) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
             }
+            if let o = chat.other { otherServer(o) }
             if chat.stage == .asks {
                 note(about.box == nil ? Wording.AI.askServerGets : Wording.AI.askContainerGets)
-                AskField(hint: about.box == nil ? Wording.AI.askServerHint : Wording.AI.askContainerHint, text: $text, busy: chat.busy, typing: $typing, send: send)
+                AskField(hint: Wording.AI.askHint(about.name, on: about.server), text: $text, busy: chat.busy, typing: $typing, send: send)
             } else if chat.stage == .answer, chat.answer != nil {
                 AskField(hint: Wording.AI.followUp, text: $text, busy: chat.busy, typing: $typing, send: send)
             }
         }
         .environment(\.aiScreen, true)
         .onExitCommand { model.close(about.id) }
-        .onAppear { if chat.stage == .asks { typing = true } }
+        .onAppear { if chat.stage == .asks { typing = true }; model.take(about) }
         .accessibilityElement(children: .contain).accessibilityLabel(Wording.AI.ask)
     }
 
     private func send() {
         model.ask(about, text)
         text = ""
+    }
+
+    private func otherServer(_ o: ServerChats.Other) -> some View {
+        InfoBox {
+            Text(verbatim: Wording.AI.otherServer(o.name, about.name)).font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 8) {
+                if o.canAsk { Button { model.carry(o, from: about.id) } label: { Text(verbatim: Wording.AI.askHint(o.name)).lineLimit(1) }.buttonStyle(.pill(.primary, 28)) }
+                Button { model.ask(about, o.question, sure: true) } label: { Text(verbatim: Wording.AI.askAnyway(about.name)).lineLimit(1) }.buttonStyle(.pill(.soft, 28))
+            }
+        }
+        .onAppear { AccessibilityNotification.Announcement(Wording.AI.otherServer(o.name, about.name)).post() }
     }
 
     @ViewBuilder private var models: some View {
@@ -270,7 +329,7 @@ struct ServerChatView: View {
     }
 
     @ViewBuilder private var allow: some View {
-        AIWords(Wording.AI.letItSee(chat.account), bold: true)
+        AIWords(Wording.AI.letItSee(chat.account, about: about.name), bold: true)
         CodeBox(text: chat.lines?.first ?? "", wide: true)
         note(Wording.AI.seeNote(chat.account))
         HStack(spacing: 8) {

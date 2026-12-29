@@ -30,9 +30,10 @@ Tunnels and how a release is made.
 - **Ask about a server**, on the Mac: **Ask** under Servers answers in the panel,
   from what Tunnels read of that server. You see the exact text before the first
   question goes. A command from an answer goes to a session's prompt only when you
-  press **Put in a terminal**.
+  press **Put in a terminal**. If your question names another server, Tunnels says so
+  before anything is sent.
 - **Find a server**, on the Mac: a search field and filters at the top of Servers,
-  also with ⌘F, over your servers and all of Proxmox. Tables fold.
+  also with ⌘F, over your servers and all of Proxmox. Groups and nodes fold.
 - **Add a server over SSH** on the Servers page itself, on the Mac, without going to
   Terminal.
 - **Find machines on your network**, on the Mac: **New server**, **Find on Your
@@ -44,8 +45,9 @@ Tunnels and how a release is made.
   Tunnels then keeps one connection to it, after telling you so, and reads it every
   minute without a tunnel or session. It is off until you turn it on for a server.
 - **Proxmox under Servers**, on the Mac: nodes, VMs, containers and storage of
-  your Proxmox servers, read with a token that can only read. Tunnels refuses one
-  that can change things. If you allow it, AI agents can read the same through
+  your Proxmox servers, with a box for each node and its machines in it, read with a
+  token that can only read. Tunnels refuses one that can change things. A machine that is
+  also in your Terminal list shows in its node, with its Docker and Podman containers. If you allow it, AI agents can read the same through
   `tunnels mcp`, with the new tool `proxmox_status`. A server in your Terminal
   list fills in the name and address. Each node, machine and storage has its last
   week and its own warnings: you are told once when a disk is nearly full or a node

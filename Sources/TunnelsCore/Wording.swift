@@ -991,11 +991,15 @@ extension Wording {
             c.askName.map { "The container \($0) \(c.state == .unhealthy ? "is unhealthy" : "keeps restarting"). Why, and what should I do?" }
         }
         // Ask on the Servers page
-        public static let askServerHint = "Ask about this server", askServerHelp = "Ask about this server, here in the panel"
-        public static let askContainerHint = "Ask about this container", askContainerHelp = "Ask about this container, here in the panel"
+        public static func askHint(_ name: String, on server: String? = nil) -> String { "Ask about \(name)" + (server.map { " on \($0)" } ?? "") }
+        public static let askServerHelp = "Ask about this server, here in the panel"
+        public static let askContainerHelp = "Ask about this container, here in the panel"
         public static let askContainerGets = "It gets your question and what this page shows of the container: its name, image, state and numbers. Nothing of the server. You see it first."
         public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user. You see it first."
-        public static func letItSee(_ a: AIAccount) -> String { "Send this to \(a.name)?" }
+        public static func letItSee(_ a: AIAccount, about name: String) -> String { "Ask \(a.name) about \(name)?" }
+        /// The question names another server than the one it is asked about.
+        public static func otherServer(_ other: String, _ this: String) -> String { "\(other) is another server. This goes with \(this)\u{2019}s readings." }
+        public static func askAnyway(_ this: String) -> String { "Ask about \(this) anyway" }
         public static func seeNote(_ a: AIAccount) -> String {
             "This is all that goes. Later questions here send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
         }

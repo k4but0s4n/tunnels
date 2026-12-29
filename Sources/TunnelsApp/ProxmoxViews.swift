@@ -1,28 +1,49 @@
 import SwiftUI
 import TunnelsCore
 
-/// A Proxmox server on the Servers page: its nodes, then the machines of each
-/// node, then its storage, in the same tables as the other servers.
+/// A Proxmox server on the Servers page: a box for each node, whose title is
+/// the node and whose rows are its machines, then its storage.
 struct ProxmoxTable: View {
     @ObservedObject private var model = ProxmoxModel.shared
+    @ObservedObject private var health = HealthModel.shared
     let server: ProxmoxServer
     let sections: [ServerSection]
     let selected: ServerKey?
     /// While filtering, only what fits shows.
     let filtering: Bool
-    /// The page's first table, close to the search field.
-    let first: String?
-
-    static let storage: [(name: String, share: CGFloat)] = [("Storage", 28.5), ("Disk", 17.4), ("Used", 31.4), ("State", 22.7)]
+    /// The page's first, close to the search field.
+    let first: Bool
+    @State private var size = ProxmoxColumns.wide
 
     var body: some View {
-        let st = model.states[server.id]
+        let st = model.states[server.id], title = model.servers.count > 1 ? "Proxmox \(server.name)" : "Proxmox"
         if !filtering, st?.problem != nil || st?.reading?.items.isEmpty != false {
-            GroupTitle(title: server.name, text: st?.problem == nil ? "Asking it…" : "Not read").padding(.top, GroupTitle.apart)
+            GroupTitle(title: title, text: named(st?.problem == nil ? "asking it…" : "not read"), large: true).padding(.top, first ? 0 : GroupTitle.apart)
             status(st)
         }
-        ForEach(sections) { ServerTable(section: $0, selected: selected, first: $0.id == first) }
+        if !sections.isEmpty {
+            let nodes = sections.filter { $0.kind == .node }.map(\.id), folded = nodes.allSatisfy(health.folded.contains)
+            HStack(spacing: 8) {
+                GroupTitle(title: title, text: count(st?.reading), large: true)
+                Spacer(minLength: 0)
+                if !filtering, !nodes.isEmpty { LinkButton(folded ? "Open all" : "Fold all") { health.fold(nodes, !folded) }.help(folded ? "Show the machines of all nodes" : "Show only the nodes") }
+            }
+            .padding(.top, first ? 0 : GroupTitle.apart)
+            if !nodes.isEmpty { ProxmoxColumns.Titles(size: size).padding(.vertical, -2) }
+            ForEach(sections) { s in
+                Group { if s.kind == .storage { ProxmoxStorage(section: s, selected: selected) } else { ProxmoxNode(section: s, selected: selected, size: size) } }
+            }
+            .onGeometryChange(for: ProxmoxColumns.self) { .fitting($0.size.width) } action: { size = $0 }
+        }
     }
+
+    private func count(_ r: ProxmoxReading?) -> String {
+        if filtering { return named("\(sections.flatMap(\.rows).count) of \(r?.items.count ?? 0) shown") }
+        return named(Wording.count(r?.all(.node).count ?? 0, "node") + ", " + Wording.count(r?.all(.machine, .container).count ?? 0, "machine"))
+    }
+
+    /// With more than one, the title has the name.
+    private func named(_ s: String) -> String { model.servers.count > 1 ? s : "\(server.name), \(s)" }
 
     private func status(_ st: ProxmoxModel.State?) -> some View {
         Button { model.pick(server, nil) } label: {
@@ -41,40 +62,319 @@ struct ProxmoxTable: View {
     }
 }
 
-/// A row that only Proxmox tells of.
-struct ProxmoxItemRow: View {
+/// The columns that nodes and machines share, by how much room there is.
+enum ProxmoxColumns {
+    case wide, medium, narrow
+    static func fitting(_ w: CGFloat) -> Self { w >= 600 ? .wide : w >= 470 ? .medium : .narrow }
+
+    var gap: CGFloat { self == .wide ? 12 : 8 }
+    /// Only the dot when it is narrow.
+    var state: CGFloat { switch self { case .wide: 92; case .medium: 84; case .narrow: 10 } }
+    var cpu: CGFloat { switch self { case .wide: 88; case .medium: 44; case .narrow: 36 } }
+    var memory: CGFloat { switch self { case .wide: 104; case .medium: 78; case .narrow: 50 } }
+    var disk: CGFloat { switch self { case .wide: 104; case .medium: 78; case .narrow: 36 } }
+
+    struct Titles: View {
+        let size: ProxmoxColumns
+        var body: some View {
+            HStack(spacing: size.gap) {
+                Text("Name").frame(maxWidth: .infinity, alignment: .leading)
+                Text(size == .narrow ? "" : "State").frame(width: size.state, alignment: .leading)
+                Text("CPU").frame(width: size.cpu, alignment: .leading)
+                Text("Memory").frame(width: size.memory, alignment: .leading)
+                Text("Disk").frame(width: size.disk, alignment: .leading)
+            }
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).lineLimit(1)
+            .padding(.horizontal, 14).frame(height: 20).accessibilityHidden(true)
+        }
+    }
+
+    /// The cells beside a name, for a node (bold) or a machine.
+    struct Cells: View {
+        let size: ProxmoxColumns
+        let item: ProxmoxReading.Item
+        /// What it says over SSH, when it is read.
+        let inside: ServerHealth?
+        var bold = false
+
+        var body: some View {
+            let h = inside ?? item.health, on = item.isUp, disk = h.disk?.percent, off = item.kind == .node && !on
+            HStack(spacing: 7) {
+                Circle().fill(on ? Tint.okBar : off ? Tint.warnBar : .clear).overlay(Circle().strokeBorder(on || off ? .clear : Tint.switchOff, lineWidth: 2)).frame(width: 8, height: 8)
+                if size != .narrow { text(Wording.proxmoxStatus(item), off ? Tint.amber : on ? Tint.text : Tint.dim, strong: off) }
+            }
+            .frame(width: size.state, alignment: .leading)
+            number(on ? item.cpu : nil).frame(width: size.cpu, alignment: .leading)
+            fill(on ? h.memoryPercent : nil, warn: false).frame(width: size.memory, alignment: .leading)
+            fill(on ? disk : nil, warn: (disk ?? 0) > HealthBook.diskFull).frame(width: size.disk, alignment: .leading)
+        }
+
+        private func text(_ s: String, _ c: Color, strong: Bool = false) -> some View {
+            Text(s).font(.system(size: 12.5, weight: bold || strong ? .semibold : .regular)).monospacedDigit().foregroundStyle(c).lineLimit(1)
+        }
+        private func number(_ p: Int?, warn: Bool = false) -> some View { text(p.map { "\($0)%" } ?? "–", p == nil ? Tint.dim : warn ? Tint.amber : Tint.text, strong: warn) }
+        @ViewBuilder private func fill(_ p: Int?, warn: Bool) -> some View {
+            if let p, size != .narrow {
+                HStack(spacing: 8) { number(p, warn: warn).frame(minWidth: 30, alignment: .leading).fixedSize(); FillBar(percent: p, warn: warn) }
+            } else { number(p, warn: warn) }
+        }
+    }
+
+    /// The same, read aloud.
+    static func spoken(_ i: ProxmoxReading.Item, _ inside: ServerHealth?) -> [String] {
+        let h = inside ?? i.health
+        return [Wording.proxmoxStatus(i)] + (i.isUp ? [i.cpu.map { "CPU \($0)%" }, h.memoryPercent.map { "Memory \($0)%" }, h.disk.map { "Disk \($0.percent)%" + ($0.percent > HealthBook.diskFull ? ", almost full" : "") }].compactMap { $0 } : [])
+    }
+}
+
+/// A box whose title bar is the node, with its machines.
+private struct ProxmoxNode: View {
+    @EnvironmentObject private var app: AppModel
     @ObservedObject private var model = ProxmoxModel.shared
-    let server: ProxmoxServer
-    let item: ProxmoxReading.Item
-    let machines: Int?
-    var indent = false
-    let selected: Bool
+    @ObservedObject private var health = HealthModel.shared
+    let section: ServerSection
+    let selected: ServerKey?
+    let size: ProxmoxColumns
+    private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
 
     var body: some View {
-        let h = item.health
-        if item.kind == .storage {
-            TableRow(shares: ProxmoxTable.storage.map(\.share), selected: selected, action: { model.pick(server, item) }) {
-                TwoLines(item.name, Wording.proxmoxUnder(item), size: 13.5)
-                FillCell(percent: h.disk?.percent, warnOver: HealthBook.diskFull)
-                Text(h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not read").font(.system(size: 13))
-                    .foregroundStyle(h.disk == nil ? Tint.dim : Tint.text).lineLimit(1)
-                Text(item.status.prefix(1).uppercased() + item.status.dropFirst()).font(.system(size: 13)).foregroundStyle(item.isUp ? Tint.text : Tint.dim).lineLimit(1)
-            }
-        } else {
-            TableRow(shares: ServersPage.columns.map(\.share), selected: selected, action: { model.pick(server, item) }) {
-                TwoLines(item.name, Wording.proxmoxUnder(item), size: 13.5).padding(.leading, indent ? ServerRow.arrow : 0)
-                FillCell(percent: h.disk?.percent, warnOver: HealthBook.diskFull)
-                FillCell(percent: h.memoryPercent)
-                LoadCell(load: h.load)
-                if item.kind == .node, item.isUp {
-                    MachinesCell(count: machines ?? 0)
-                } else if item.kind == .node {
-                    Text("Offline").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.amber)
-                } else {
-                    Text("Not read").font(.system(size: 13)).foregroundStyle(Tint.dim).help("Shows while a tunnel or session is open to it")
+        // What fits always shows.
+        let folded = section.all == nil && health.folded.contains(section.id)
+        VStack(spacing: 0) {
+            bar(folded)
+            if !folded {
+                if let n = section.node, let own = model.server(n.id, now: app.now)?.server, !n.entry.boxes.isEmpty, case .item(let p, let i) = n.what {
+                    Rectangle().fill(Tint.edge).frame(height: 1)
+                    nodeBoxes(n, own) { model.pick(p, i) }
+                }
+                ForEach(section.lines) { l in
+                    Rectangle().fill(l.id == section.lines.first?.id ? Tint.edge : Tint.line).frame(height: 1)
+                    if case .item(let p, let i) = l.what { ProxmoxMachine(line: l, server: p, item: i, selected: selected, size: size).id(l.id) }
                 }
             }
         }
+        .background(Tint.card, in: Self.shape).clipShape(Self.shape).overlay(Self.shape.strokeBorder(Tint.edge).allowsHitTesting(false))
+        .accessibilityElement(children: .contain).accessibilityLabel(section.title)
+    }
+
+    @ViewBuilder private func bar(_ folded: Bool) -> some View {
+        let looks = section.lines.filter(\.needsLook).count
+        if let n = section.node, case .item(let p, let i) = n.what {
+            let inside = model.server(n.id, now: app.now)?.health, picked = n.id == selected && health.box == nil
+            let under = [section.count, folded && looks > 0 ? nil : i.isUp ? i.uptime.map { "up \(Wording.duration($0))" } : nil].compactMap { $0 }.joined(separator: ", ")
+            Button { model.pick(p, i) } label: {
+                HStack(spacing: size.gap) {
+                    title(i.name, under, folded ? looks : 0).frame(maxWidth: .infinity, alignment: .leading)
+                    ProxmoxColumns.Cells(size: size, item: i, inside: inside, bold: true)
+                }
+                .padding(EdgeInsets(top: 0, leading: 35, bottom: 0, trailing: 14)).frame(height: 52)
+                .background(picked ? Tint.selected : Tint.side, in: Rectangle()).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).help(i.name)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel(([i.name, "Proxmox node", under, folded && looks > 0 ? Self.look(looks) : ""].filter { !$0.isEmpty } + ProxmoxColumns.spoken(i, inside)).joined(separator: ", "))
+            .accessibilityAddTraits(picked ? [.isButton, .isSelected, .isHeader] : [.isButton, .isHeader]).accessibilityAction { model.pick(p, i) }
+            .overlay(alignment: .leading) { arrow(folded) }
+            .id(n.id)
+        } else {
+            Button { health.fold(section.id) } label: {
+                title(section.title, section.count, folded ? looks : 0).frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(EdgeInsets(top: 0, leading: 35, bottom: 0, trailing: 14)).frame(height: 52).background(Tint.side, in: Rectangle()).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(section.all != nil).accessibilityAddTraits(.isHeader)
+            .overlay(alignment: .leading) { arrow(folded) }
+        }
+    }
+
+    private static func look(_ n: Int) -> String { n == 1 ? "1 needs a look" : "\(n) need a look" }
+
+    private func title(_ name: String, _ under: String, _ looks: Int) -> some View {
+        HStack(spacing: 9) {
+            if size != .narrow { Icon(.host, 17).foregroundStyle(section.node == nil ? Tint.dim : Tint.blueText) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(name).font(.system(size: 14.5, weight: .bold)).foregroundStyle(Tint.text)
+                if looks > 0 {
+                    ViewThatFits(in: .horizontal) {
+                        (Text(under + ", ").foregroundStyle(Tint.dim) + Text(Self.look(looks)).foregroundStyle(Tint.amber).fontWeight(.semibold)).font(.system(size: 12))
+                        Text(Self.look(looks)).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.amber)
+                    }
+                } else { Text(under).font(.system(size: 12)).foregroundStyle(Tint.dim) }
+            }
+            .lineLimit(1)
+        }
+    }
+
+    /// Folds the box, whatever is picked.
+    @ViewBuilder private func arrow(_ folded: Bool) -> some View {
+        if section.all == nil {
+            Button { health.fold(section.id) } label: { Icon(folded ? .right : .down, 14, weight: 2.4).frame(width: 28, height: 52).contentShape(Rectangle()) }
+                .buttonStyle(.plain).foregroundStyle(Tint.text).padding(.leading, 5)
+                .help(folded ? "Show its machines" : "Hide its machines")
+                .accessibilityLabel("Machines of \(section.title)").accessibilityValue(folded ? "hidden" : "shown")
+        }
+    }
+
+    /// Containers that run on the node itself.
+    @ViewBuilder private func nodeBoxes(_ n: ServerLine, _ own: HealthModel.Server, _ pick: @escaping () -> Void) -> some View {
+        let opened = health.isOpened(own.key)
+        Button { health.toggle(own.key, pick: pick) } label: {
+            HStack(spacing: 7) {
+                Icon(opened ? .down : .right, 13, weight: 2.2).foregroundStyle(Tint.dim)
+                Text((Wording.proxmoxBoxes(n.entry.boxes) ?? "") + " on the node itself").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                if let l = Wording.containersToLookAt(n.entry.boxes) { Text(l.text).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.amber) }
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1).padding(.leading, size == .narrow ? 14 : 33).padding(.trailing, 14).frame(height: 34).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).accessibilityValue(opened ? "shown" : "hidden")
+        FoundContainers(line: n, server: own, pick: pick)
+    }
+}
+
+/// A machine's row, and its containers under it.
+private struct ProxmoxMachine: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var model = ProxmoxModel.shared
+    @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var monitor = MonitorModel.shared
+    let line: ServerLine
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+    let selected: ServerKey?
+    let size: ProxmoxColumns
+
+    var body: some View {
+        let own = model.server(line.id, now: app.now), placed = own?.server ?? model.placed(line.id), boxes = line.entry.boxes
+        let picked = line.id == selected && own.flatMap { health.boxed($0.server) } == nil, indent: CGFloat = size == .narrow ? 12 : 33
+        let looks = Wording.containersToLookAt(boxes), look = looks?.text, under = under(boxes, own == nil ? placed : nil)
+        Button { model.pick(server, item) } label: {
+            HStack(spacing: size.gap) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).font(.system(size: 13, weight: .medium)).foregroundStyle(item.isUp ? Tint.text : Tint.dim)
+                    if let looks {
+                        // The number of containers gives way, not the problem.
+                        ViewThatFits(in: .horizontal) {
+                            words(under, looks.text)
+                            words(Wording.proxmoxNumber(item), looks.text)
+                            words(Wording.proxmoxNumber(item), looks.short)
+                            Text(looks.short).fontWeight(.semibold).foregroundStyle(Tint.amber)
+                        }
+                        .font(.system(size: 12))
+                    } else { Text(under).font(.system(size: 12)).foregroundStyle(Tint.dim) }
+                }
+                .lineLimit(1).padding(.leading, 20).frame(maxWidth: .infinity, alignment: .leading)
+                ProxmoxColumns.Cells(size: size, item: item, inside: own?.health)
+            }
+            .padding(EdgeInsets(top: 0, leading: indent, bottom: 0, trailing: 14)).frame(height: 44)
+            .background(picked ? Tint.selected : .clear, in: Rectangle()).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).help(item.name)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(([item.name, under, look].compactMap { $0 } + ProxmoxColumns.spoken(item, own?.health)).joined(separator: ", "))
+        .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pick(server, item) }
+        .contextMenu { if let placed { ServerActions(server: placed) } }
+        .overlay(alignment: .leading) {
+            if let s = own?.server, !boxes.isEmpty {
+                ContainersArrow(name: item.name, open: health.isOpened(s.key)) { health.toggle(s.key) { model.pick(server, item) } }.padding(.leading, indent - 6)
+            }
+        }
+        if let s = own?.server { FoundContainers(line: line, server: s) { model.pick(server, item) } }
+    }
+
+    private func words(_ a: String, _ look: String) -> Text { Text(a + ", ").foregroundStyle(Tint.dim) + Text(look).fontWeight(.semibold).foregroundStyle(Tint.amber) }
+
+    /// "VM 106, 6 Docker containers", or how far reading it over SSH is.
+    private func under(_ boxes: [ServerHealth.Container], _ unread: HealthModel.Server?) -> String {
+        let state = size == .narrow && !item.isUp ? Wording.proxmoxStatus(item) : nil
+        return [state, Wording.proxmoxNumber(item), Wording.proxmoxBoxes(boxes), unread.flatMap(why)].compactMap { $0 }.joined(separator: ", ")
+    }
+
+    private func why(_ s: HealthModel.Server) -> String? {
+        switch monitor.state(s.host) {
+        case .waiting?: return "waiting to connect"
+        case .stopped?: return "monitoring stopped"
+        case .connecting?: return "reading over SSH…"
+        case .up?: return health.book[s.key].readAt == nil ? "reading over SSH…" : "no answer over SSH"
+        case .listed?, nil: return s.open ? (health.book[s.key].readAt == nil ? "reading over SSH…" : "no answer over SSH") : nil
+        }
+    }
+}
+
+/// One box for all storage, folded until it is opened.
+private struct ProxmoxStorage: View {
+    @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var model = ProxmoxModel.shared
+    let section: ServerSection
+    let selected: ServerKey?
+    static let columns: [(name: String, share: CGFloat)] = [("Storage", 28.5), ("Disk", 17.4), ("Used", 31.4), ("State", 22.7)]
+    private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+    var body: some View {
+        let open = section.all != nil || health.folded.contains(section.id)
+        let items = section.lines.compactMap { l -> ProxmoxReading.Item? in if case .item(_, let i) = l.what { return i }; return nil }
+        let full = items.contains { ($0.diskPercent ?? 0) > HealthBook.diskFull }
+        VStack(spacing: 0) {
+            Button { health.fold(section.id) } label: {
+                HStack(spacing: 9) {
+                    Icon(open ? .down : .right, 14, weight: 2.4).foregroundStyle(Tint.text)
+                    Icon(.disk, 16).foregroundStyle(Tint.text)
+                    Text("Storage").font(.system(size: 14, weight: .bold)).foregroundStyle(Tint.text)
+                    Spacer(minLength: 0)
+                    Text(Wording.proxmoxStorage(items)).font(.system(size: 12.5, weight: full ? .semibold : .regular)).foregroundStyle(full ? Tint.amber : Tint.dim)
+                }
+                .lineLimit(1).padding(EdgeInsets(top: 0, leading: 12, bottom: 0, trailing: 14)).frame(height: 42).contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).disabled(section.all != nil).accessibilityAddTraits(.isHeader).accessibilityValue(open ? "shown" : "hidden")
+            if open {
+                Rectangle().fill(Tint.edge).frame(height: 1)
+                Columns(shares: Self.columns.map(\.share)) {
+                    ForEach(Self.columns.indices, id: \.self) { i in Text(Self.columns[i].name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).lineLimit(1) }
+                }
+                .padding(.vertical, 7).accessibilityHidden(true)
+                ForEach(section.lines) { l in if case .item(let p, let i) = l.what { row(p, i, l.id == selected).id(l.id) } }
+            }
+        }
+        .background(Tint.card, in: Self.shape).clipShape(Self.shape).overlay(Self.shape.strokeBorder(Tint.edge).allowsHitTesting(false))
+    }
+
+    private func row(_ p: ProxmoxServer, _ item: ProxmoxReading.Item, _ selected: Bool) -> some View {
+        let h = item.health
+        return TableRow(shares: Self.columns.map(\.share), selected: selected, action: { model.pick(p, item) }) {
+            TwoLines(item.name, Wording.proxmoxUnder(item), size: 13, sub: 12, weight: .medium)
+            FillCell(percent: h.disk?.percent, warnOver: HealthBook.diskFull)
+            Text(h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not read").font(.system(size: 13)).foregroundStyle(h.disk == nil ? Tint.dim : Tint.text).lineLimit(1)
+            Text(Wording.proxmoxStatus(item)).font(.system(size: 13)).foregroundStyle(item.isUp ? Tint.text : Tint.dim).lineLimit(1)
+        }
+    }
+}
+
+/// "Proxmox › pve › VM 102", under a name in the panel.
+struct ProxmoxPath: View {
+    @ObservedObject private var model = ProxmoxModel.shared
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+    var body: some View {
+        HStack(spacing: 2) {
+            link(model.servers.count > 1 ? server.name : "Proxmox", help: "The connection to \(server.name)") { model.pick(server, nil) }
+            if item.kind != .node, !item.node.isEmpty {
+                next
+                if let n = model.states[server.id]?.reading?.all(.node).first(where: { $0.name == item.node }) { link(n.name, help: "The node \(n.name)") { model.pick(server, n) } }
+                else { Text(item.node).padding(4) }
+            }
+            next
+            Text(Wording.proxmoxNumber(item)).padding(4).fixedSize()
+        }
+        .font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.text).lineLimit(1).padding(.horizontal, -4).padding(.vertical, -4)
+    }
+    private var next: some View { Icon(.right, 11).foregroundStyle(Tint.dim).accessibilityHidden(true) }
+    private func link(_ s: String, help: String, _ go: @escaping () -> Void) -> some View { LinkButton(s, action: go).lineLimit(1).help(help) }
+}
+
+extension ProxmoxReading.Item {
+    /// "3%, on 4 cores"
+    var cpuLine: String {
+        let s = [isUp ? cpu.map { "\($0)%" } : nil, cores.map { Wording.count($0, "core") }].compactMap { $0 }.joined(separator: ", on ")
+        return s.isEmpty ? "Not known" : s
     }
 }
 
@@ -112,15 +412,18 @@ struct ProxmoxItemDetails: View {
     /// The person's own Terminal host of the same name.
     @State private var host: HostList.Host?
     @State private var looked = false
+    @ObservedObject private var hosts = HostsModel.shared
+    @ObservedObject private var monitor = MonitorModel.shared
+    @State private var adding: AddServerSheet.Start?
 
     var body: some View {
         let key = item.key(server.id), e = model.book[key], h = item.health
         let w = model.book.warnings(key)
         let about = ServerChats.About(key: key, host: host, item: item, health: h, kind: item.kind, trend: model.book.trend(key),
-                                      readAt: model.fresh(server, now: app.now).isEmpty ? model.states[server.id]?.readAt : nil)
+                                      readAt: model.fresh(server, now: app.now).isEmpty ? model.states[server.id]?.readAt : nil, name: item.name)
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                InfoDot(glyph: !w.isEmpty ? .alert : item.isUp ? .check : .host, kind: !w.isEmpty ? .warn : item.isUp ? .ok : .off, size: 40)
+                InfoDot(glyph: !w.isEmpty ? .alert : item.kind == .storage ? .disk : .host, kind: !w.isEmpty ? .warn : item.isUp ? .ok : .off, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.name).font(.system(size: 16, weight: .bold)).help(item.name)
                     Text(Wording.proxmoxState(item, w)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(!w.isEmpty ? Tint.amber : item.isUp ? Tint.green : Tint.dim)
@@ -133,6 +436,7 @@ struct ProxmoxItemDetails: View {
                 }
             }
             if let c = chats.chat(about.id) { ServerChatView(chat: c, about: about) } else {
+            ProxmoxPath(server: server, item: item)
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if w.contains(.offline) {
@@ -140,13 +444,14 @@ struct ProxmoxItemDetails: View {
                     }
                     if w.contains(.disk), let d = h.disk { diskBox(d, key) }
                     if model.fresh(server, now: app.now).isEmpty, let at = model.states[server.id]?.readAt { Note("Read \(Wording.ago(at, now: app.now)). \(server.name) can\u{2019}t be read now.") }
+                    facts(h)
+                    Rule()
                     if h.disk != nil || h.memoryPercent != nil {
                         let memory = model.book.weekIsMemory(key)
                         WeekBars(title: memory ? "Memory" : "Disk", days: model.book.week(key, now: app.now), first: e.samples.first?.percent, now: memory ? h.memoryPercent : h.disk?.percent, warns: !memory)
                         Rule()
                     }
-                    facts(h)
-                    Rule()
+                    if item.kind == .machine || item.kind == .container, item.isUp { containers; Rule() }
                     VStack(alignment: .leading, spacing: 9) {
                         Text("Notify me when").font(.system(size: 12.5, weight: .semibold))
                         if item.kind != .machine || h.disk != nil { SwitchLine(title: "\(item.kind == .storage ? "It" : "Its disk") is over \(HealthBook.diskFull)%", on: model.tells(.disk, key)) }
@@ -167,12 +472,32 @@ struct ProxmoxItemDetails: View {
                 .buttonStyle(.pill(padding: 14))
             } else if item.kind != .storage {
                 if item.isUp, looked { AskAboutServer(about: about).buttonStyle(.pill(padding: 14)) }
-                Note("Terminal and Files show here when a server in your Terminal list has the same name.")
+                if item.kind == .node || !item.isUp { Note("Terminal and Files show here when a server in your Terminal list has the same name.") }
             }
             }
         }
         .detailsPanel()
-        .onAppear { (host, looked) = (item.host(in: TerminalModel.shared.allHosts().all), true) }
+        .onAppear(perform: look)
+        .onChange(of: hosts.hosts) { _, _ in look() }
+        .sheet(item: $adding) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
+    }
+
+    private func look() { (host, looked) = (item.host(in: TerminalModel.shared.allHosts().all), true) }
+
+    /// Nobody read it over SSH: what that would show, and the way there.
+    private var containers: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            Text("Containers").font(.system(size: 12.5, weight: .semibold))
+            if let host, monitor.has(host) {
+                if let s = monitor.state(host), s != .up { MonitorNote(host: host, state: s) } else { Note("It is read over SSH in a moment.") }
+            } else if host.map({ HealthModel.shared.isOpen(ServerKey(host: $0.server.host, port: $0.server.port)) }) == true {
+                Note("It is read over SSH in a moment.")
+            } else {
+                Note("Proxmox can\u{2019}t see inside this machine. Open a session, or monitor it, to see its containers here.")
+                if let host { Button { monitor.ask([host]) } label: { Tag("Monitor over SSH", .eye) }.buttonStyle(.pill(.soft, 28)).help("\(host.name) from your Terminal list: \(host.address)") }
+                else if looked { Button { adding = .init(name: item.name) } label: { Tag("Add it over SSH…", .plus) }.buttonStyle(.pill(.soft, 28)).help("Saves it in your Terminal list, under this name") }
+            }
+        }
     }
 
     private func diskBox(_ d: ServerHealth.Disk, _ key: ServerKey) -> some View {
@@ -194,20 +519,17 @@ struct ProxmoxItemDetails: View {
                 Fact("Where", Wording.proxmoxUnder(item))
             } else {
                 let unknown = item.status == "unknown"
+                Fact("CPU", item.cpuLine)
                 Fact("Memory", Wording.memoryLine(h) ?? item.memoryOf.map { "\(Wording.gigabytes($0 / 1024))" + (unknown ? ", use not known" : ", not in use") } ?? "Not known")
                 if h.load != nil { Fact("Load", Wording.loadLine(h) ?? "Not known") }
-                let cpu = [item.isUp ? item.cpu.map { "\($0)%" } : nil, item.cores.map { "\($0) core\($0 == 1 ? "" : "s")" }].compactMap { $0 }.joined(separator: ", on ")
-                Fact("CPU", cpu.isEmpty ? "Not known" : cpu)
-                Fact("System", unknown ? "Not known" : item.isUp ? Wording.systemLine(h) ?? "Not known" : "Not running", lines: 2)
                 Fact("Disk", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? item.diskOf.flatMap { $0 > 0 ? "\(Wording.gigabytes($0 / 1024)), use not known" : nil } ?? "Not known", lines: 2)
+                Fact("System", unknown ? "Not known" : item.isUp ? item.system?.replacingOccurrences(of: " GNU/Linux", with: "") ?? "Not known" : "Not running", lines: 2)
+                if item.isUp, let u = item.uptime { Fact("Started", Wording.duration(u) + " ago") }
                 if item.kind == .node {
                     let own = model.states[server.id]?.reading?.byNode.first { $0.node == item.name }?.items ?? []
                     Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)
-                } else {
-                    Fact("Runs as", Wording.proxmoxKind(item))
                 }
                 if item.kind == .machine, item.isUp, h.disk == nil { Note("Its disk shows when the QEMU guest agent runs in it, and the token may ask it (Proxmox 9).").padding(.top, 6) }
-                if item.kind != .node, item.isUp, host != nil { Note("Open a session or a tunnel to it, and its load and containers show too.").padding(.top, 6) }
             }
         }
     }
@@ -314,7 +636,7 @@ struct ProxmoxSheet: View {
                 line("Address") { TextField("192.168.1.10 or 127.0.0.1:8006", text: $address) }
                 if detour { Note("SSH reaches this server through another one, so this address may not answer your Mac. If so, make a tunnel to its port 8006, and enter 127.0.0.1 with the tunnel\u{2019}s port here.") }
                 line("Token ID") { TextField("monitor@pve!tunnels", text: $token) }
-                line("Secret") { SecureField(draft.old == nil ? "Shown once by Proxmox" : "Type it again", text: $secret) }
+                line("Secret") { SecureField(draft.old == nil ? "Shown once by Proxmox" : "Only for a new address or token", text: $secret) }
                 Toggle("AI agents that use Tunnels may read it", isOn: $agents).toggleStyle(.checkbox).font(.system(size: 13))
             }
             if let problem { Text(problem).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
@@ -324,7 +646,7 @@ struct ProxmoxSheet: View {
                 Button(seen == nil ? "Cancel" : "It is another one") { if seen == nil { dismiss() } else { seen = nil; problem = "Nothing was sent. Check the address, or whether something sits between you and the server." } }
                     .buttonStyle(.pill()).keyboardShortcut(.cancelAction)
                 Button(seen == nil ? "Go on" : "It is the same", action: next).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction)
-                    .disabled(busy || seen == nil && (address.isEmpty || token.isEmpty || secret.isEmpty))
+                    .disabled(busy || seen == nil && (address.isEmpty || token.isEmpty || secret.isEmpty && draft.old == nil))
             }
         }
         .textFieldStyle(.roundedBorder)
@@ -371,6 +693,15 @@ struct ProxmoxSheet: View {
         let s = ProxmoxServer(id: draft.old?.id ?? UUID(), name: n.isEmpty ? Wording.shortHost(host) : n, host: host, port: port,
                               token: token.trimmingCharacters(in: .whitespaces), agents: agents)
         if let p = s.problem { problem = p; return }
+        if let o = draft.old, secret.isEmpty {
+            var same = s
+            same.pin = o.pin
+            // Nothing is asked, and the saved secret goes nowhere new.
+            guard same.isSameTarget(as: o) else { problem = "Type the secret again, as the address or the token changed. The saved one only goes where it went before."; return }
+            problem = model.rename(same)
+            if problem == nil { dismiss() }
+            return
+        }
         go {
             switch await ProxmoxWire.look(s) {
             case .failure(let p): problem = Wording.proxmox(p)

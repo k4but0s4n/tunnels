@@ -299,6 +299,10 @@ Before the first question about a server or a container you see the exact text a
 **Allow and ask** sends it. Later questions there send the newest readings
 with them, until you quit Tunnels. Another AI asks again.
 
+If your question names another server on the page, Tunnels stops before anything is sent.
+**Ask about** that one takes the question there, and you allow it there as usual, or ask about
+this one anyway. The names are compared on your Mac.
+
 A command in the answer isn't run. **Put in a terminal** opens a session with it at the
 prompt, and you press Return. One that deletes something can only be copied. The chat
 isn't saved. A host with **Never let AI read this host** has no **Ask**.

@@ -159,6 +159,12 @@ final class ProxmoxModel: ObservableObject {
     /// Its rows that are also read over SSH, by their key: they show that
     /// server's own numbers, and the server isn't listed again.
     @Published private(set) var inside: [ServerKey: ServerKey] = [:]
+    /// Its rows that a server's name leads to, which was never read: it shows
+    /// there and not by itself, but its numbers aren't taken for the row's.
+    @Published private(set) var waiting: [ServerKey: ServerKey] = [:]
+    /// Which servers were at a row, by the Proxmox server, as "address:port":
+    /// at the next start they aren't listed by themselves before it answers.
+    private var remembered = (UserDefaults.standard.dictionary(forKey: "proxmoxPlaces") as? [String: [String]]) ?? [:]
     private var lookedInside = Date.distantPast
     @Published var adding: Draft?
     /// `proxmox.json` is there and can't be read: nothing is written over it.
@@ -191,19 +197,39 @@ final class ProxmoxModel: ObservableObject {
 
     // MARK: How they are
 
-    private func look(_ now: Date) {
+    /// Right after a server or a reading is new, and every few seconds.
+    func look(_ now: Date = Date()) {
         lookedInside = now
         let health = HealthModel.shared
         let all = health.servers.map { (host: $0.host, health: health.book[$0.key].latest) }
-        var new: [ServerKey: ServerKey] = [:], twice = Set<ServerKey>()
+        let p = ProxmoxReading.places(servers.compactMap { s in states[s.id]?.reading.map { (id: s.id, reading: $0) } }, all)
+        if p.same != inside { inside = p.same }
+        if p.waiting != waiting { waiting = p.waiting }
+        var kept: [String: [String]] = [:]
         for s in servers {
-            guard let r = states[s.id]?.reading else { continue }
-            let same = r.same(all)
-            for i in r.items { if let k = same[i.id] { if new.values.contains(k) { twice.insert(k) }; new[i.key(s.id)] = k } }
+            let id = s.id.uuidString
+            guard states[s.id]?.reading != nil else { kept[id] = remembered[id]; continue }
+            let l = p.same.merging(p.waiting) { a, _ in a }.filter { Proxmox.belongs($0.key.host, to: [s.id]) }.values.map(Self.place).sorted()
+            if !l.isEmpty { kept[id] = l }
         }
-        new = new.filter { !twice.contains($0.value) }
-        if new != inside { inside = new }
+        if kept != remembered { remembered = kept; UserDefaults.standard.set(kept, forKey: "proxmoxPlaces") }
     }
+
+    private static func place(_ k: ServerKey) -> String { "\(k.host):\(k.port)" }
+
+    /// Servers that aren't listed by themselves: they are at a row, or were
+    /// before and the first answer isn't here yet.
+    func isPlaced() -> (ServerKey) -> Bool {
+        let there = Set(inside.values).union(waiting.values)
+        let soon = Set(servers.filter { states[$0.id]?.reading == nil && states[$0.id]?.problem == nil }.flatMap { remembered[$0.id.uuidString] ?? [] })
+        return { there.contains($0) || soon.contains(Self.place($0)) }
+    }
+
+    /// The server at a row, read or not.
+    func placed(_ k: ServerKey) -> HealthModel.Server? { (inside[k] ?? waiting[k]).flatMap { own in HealthModel.shared.servers.first { $0.key == own } } }
+
+    /// Both are the same row, or the server at it.
+    func isRow(_ row: ServerKey, _ k: ServerKey) -> Bool { row == k || inside[row] == k || waiting[row] == k }
 
     /// The server that a row is, when it is read over SSH now.
     func server(_ k: ServerKey, now: Date) -> (server: HealthModel.Server, health: ServerHealth)? {
@@ -258,7 +284,7 @@ final class ProxmoxModel: ObservableObject {
 
     /// From the menu or a notification. False when it is none of these.
     func pick(_ k: ServerKey) -> Bool {
-        for s in servers { if let i = states[s.id]?.reading?.items.first(where: { let own = $0.key(s.id); return own == k || inside[own] == k }) { pick(s, i); return true } }
+        for s in servers { if let i = states[s.id]?.reading?.items.first(where: { isRow($0.key(s.id), k) }) { pick(s, i); return true } }
         return false
     }
 
@@ -307,6 +333,7 @@ final class ProxmoxModel: ObservableObject {
         }
         st.next = Date().addingTimeInterval(Proxmox.wait(failures: st.failures))
         states[s.id] = st
+        look()
         publish()
         if st.problem == nil { more(s) }
     }
@@ -341,6 +368,7 @@ final class ProxmoxModel: ObservableObject {
             guard self.isStill(s), let st = self.states[s.id], let r = st.reading else { return }
             let full = st.extras.added(to: r)
             self.states[s.id]?.reading = full
+            self.look()
             self.keep(full, of: s)
             self.publish()
         }
@@ -362,10 +390,23 @@ final class ProxmoxModel: ObservableObject {
             guard save(list) else { return "Couldn\u{2019}t save proxmox.json." }
             states[s.id] = State(reading: d, readAt: Date(), next: Date().addingTimeInterval(Proxmox.every))
             pick(s, nil)
+            look()
             publish()
             more(s)
             return nil
         }
+    }
+
+    /// Only its name and who may read it: the address, the token and its
+    /// secret stay as they are, and nothing is asked.
+    func rename(_ s: ProxmoxServer) -> String? {
+        if let p = s.problem { return p }
+        guard let i = servers.firstIndex(where: { $0.isSameTarget(as: s) }) else { return "Type the secret again: this isn\u{2019}t the same server and token any more." }
+        var l = servers
+        (l[i].name, l[i].agents) = (s.name, s.agents)
+        guard save(l) else { return "Couldn\u{2019}t save proxmox.json." }
+        publish()
+        return nil
     }
 
     func setAgents(_ s: ProxmoxServer, _ on: Bool) {
@@ -384,6 +425,7 @@ final class ProxmoxModel: ObservableObject {
         states[s.id] = nil
         ServerChats.shared.drop { $0.host.hasPrefix(Proxmox.keyStart(s.id)) }
         if picked == s.id { (picked, row) = (nil, nil) }
+        look()
         saveBook()
         publish()
     }

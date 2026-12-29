@@ -172,7 +172,7 @@ struct ContainerDetails: View {
 
     var body: some View {
         let c = container, use = health.uses(server.key)?[c], trouble = Wording.containerTrouble(c, use)
-        let about = ServerChats.About(key: server.key, host: server.host, health: ServerHealth(), kind: nil, trend: nil, readAt: nil, box: (c, use))
+        let about = ServerChats.About(key: server.key, host: server.host, health: ServerHealth(), kind: nil, trend: nil, readAt: nil, name: c.name, server: name, box: (c, use))
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 InfoDot(glyph: .box, kind: c.needsLook ? .warn : c.isUp ? .ok : .off, size: 40)

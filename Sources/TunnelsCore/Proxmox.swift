@@ -68,6 +68,10 @@ public struct ProxmoxServer: Codable, Equatable, Identifiable, Sendable {
         return ConnectService.isHost(host) && (1...65_535).contains(port) ? (host, port) : nil
     }
 
+    /// Its saved secret goes where it went before: only then may it be kept
+    /// without being typed again. The name isn't part of that.
+    public func isSameTarget(as o: ProxmoxServer) -> Bool { id == o.id && host == o.host && port == o.port && token == o.token && pin == o.pin }
+
     /// A Terminal host to fill the form in with: its name and its address,
     /// never its SSH port or login. `direct` is false when SSH gets there by a
     /// detour, so the address may not answer this Mac. Nil: no plain address.
@@ -179,18 +183,39 @@ public struct ProxmoxReading: Equatable, Sendable {
 
     /// The items that are also read over SSH, by their id: the only item and
     /// the only server of that name, and alike in size.
-    public func same(_ servers: [(host: HostList.Host, health: ServerHealth?)]) -> [String: ServerKey] {
-        var names: [String: Int] = [:], out: [String: ServerKey] = [:]
+    public func same(_ servers: [(host: HostList.Host, health: ServerHealth?)]) -> [String: ServerKey] { matches(servers).same }
+
+    /// `same`, and the servers of an item's name that were never read, so
+    /// nothing says yet whether they are it. Those are only a place to show
+    /// the server at: its numbers and warnings are the item's in `same` alone.
+    func matches(_ servers: [(host: HostList.Host, health: ServerHealth?)]) -> (same: [String: ServerKey], waiting: [String: ServerKey]) {
+        var names: [String: Int] = [:], out: [String: ServerKey] = [:], unread: [String: ServerKey] = [:], named: [ServerKey: Int] = [:]
         for i in items where i.kind != .storage { names[i.name.lowercased(), default: 0] += 1 }
         let hosts = servers.map(\.host)
         for i in items where names[i.name.lowercased()] == 1 {
             guard let h = i.host(in: hosts) else { continue }
             let k = ServerKey(host: h.server.host, port: h.server.port)
-            if let r = servers.first(where: { ServerKey(host: $0.host.server.host, port: $0.host.server.port) == k })?.health, i.fits(r) { out[i.id] = k }
+            named[k, default: 0] += 1
+            guard let r = servers.first(where: { ServerKey(host: $0.host.server.host, port: $0.host.server.port) == k })?.health else { unread[i.id] = k; continue }
+            if i.fits(r) { out[i.id] = k }
         }
         // One server is one item.
         let twice = Dictionary(grouping: out.values, by: { $0 }).filter { $0.value.count > 1 }
-        return out.filter { twice[$0.value] == nil }
+        return (out.filter { twice[$0.value] == nil }, unread.filter { named[$0.value] == 1 })
+    }
+
+    /// The same for several Proxmox servers, by the items' keys: what two of
+    /// them claim is neither's.
+    public static func places(_ all: [(id: UUID, reading: ProxmoxReading)], _ servers: [(host: HostList.Host, health: ServerHealth?)]) -> (same: [ServerKey: ServerKey], waiting: [ServerKey: ServerKey]) {
+        var same: [ServerKey: ServerKey] = [:], waiting: [ServerKey: ServerKey] = [:], count: [ServerKey: Int] = [:]
+        for (id, r) in all {
+            let m = r.matches(servers)
+            for i in r.items {
+                if let k = m.same[i.id] { same[i.key(id)] = k; count[k, default: 0] += 1 }
+                if let k = m.waiting[i.id] { waiting[i.key(id)] = k; count[k, default: 0] += 1 }
+            }
+        }
+        return (same.filter { count[$0.value] == 1 }, waiting.filter { count[$0.value] == 1 })
     }
 
     /// The machines by the node they run on, in the nodes' order.
@@ -507,6 +532,29 @@ extension Wording {
         if i.kind == .storage { return i.node.isEmpty ? "Shared by the nodes" : "On \(i.node)" }
         let state = i.status.prefix(1).uppercased() + i.status.dropFirst()
         return i.isUp ? i.uptime.map { "Up \(duration($0))" } ?? state : state
+    }
+
+    /// "VM 102", or "LXC 101", which isn't one of Docker's containers.
+    public static func proxmoxNumber(_ i: ProxmoxReading.Item) -> String {
+        switch i.kind {
+        case .node: return "Node"
+        case .storage: return "Storage"
+        case .machine, .container: return (i.kind == .machine ? "VM" : "LXC") + (i.number.map { " \($0)" } ?? "")
+        }
+    }
+
+    /// "Running"
+    public static func proxmoxStatus(_ i: ProxmoxReading.Item) -> String { i.status.prefix(1).uppercased() + i.status.dropFirst() }
+
+    /// "6 Docker containers", under a machine that is read over SSH.
+    public static func proxmoxBoxes(_ l: [ServerHealth.Container]) -> String? {
+        guard let e = l.first?.engine else { return nil }
+        return count(l.count, l.allSatisfy { $0.engine == e } ? "\(e.title) container" : "container")
+    }
+
+    /// "3 storages, the fullest at 58%"
+    public static func proxmoxStorage(_ l: [ProxmoxReading.Item]) -> String {
+        count(l.count, "storage") + (l.compactMap(\.diskPercent).max().map { l.count == 1 ? ", \($0)% used" : ", the fullest at \($0)%" } ?? "")
     }
 
     /// "VM 102 on pve"
