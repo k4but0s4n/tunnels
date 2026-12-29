@@ -180,7 +180,8 @@ final class HealthModel: ObservableObject {
 
     private func got(_ h: ServerHealth?, from s: ServerKey) {
         rounds.done(s, answered: h != nil, now: Date())
-        guard let h else { return }
+        // One that was deleted while it was asked isn't kept.
+        guard let h, servers.contains(where: { $0.key == s }) else { return }
         let alerts = book.take(h, from: s, now: Date())
         ProxmoxModel.shared.look()
         for a in alerts { Notifier.shared.post(a, name: name(s), h) }
@@ -206,6 +207,27 @@ final class HealthModel: ObservableObject {
         return out
     }
 
+    /// Servers that the person deleted: what the page kept of them goes.
+    func forget(_ gone: Set<ServerKey>) {
+        guard !gone.isEmpty else { return }
+        for k in gone {
+            book.forget(k)
+            rounds.forget(k)
+            useRounds.forget(k)
+            used[k] = nil
+            if isOpened(k) { open(k, false) }
+            if box?.server == k { box = nil }
+            if reveal == k { reveal = nil }
+            if looking == k { looking = nil }
+            if MainNav.shared.server == k { MainNav.shared.server = nil }
+            Notifier.shared.withdraw(server: k)
+        }
+        ServerChats.shared.drop { gone.contains($0) }
+        refreshAll()
+        ProxmoxModel.shared.look()
+        save()
+    }
+
     /// Saved hosts and the tunnels' servers. A host that is only in
     /// ~/.ssh/config is listed while something is open to it, or when it is
     /// monitored.
@@ -213,10 +235,13 @@ final class HealthModel: ObservableObject {
         let hidden = HostsModel.shared.hidden, monitor = MonitorModel.shared
         var seen = Set<ServerKey>()
         var new: [Server] = []
-        for s in TerminalModel.shared.allHosts().sections {
+        let all = TerminalModel.shared.hostList(), by = Dictionary(grouping: all.all) { ServerKey(host: $0.server.host, port: $0.server.port) }
+        for s in all.sections {
             for h in s.hosts where !hidden.contains(h.id) || monitor.has(h) {
                 let k = ServerKey(host: h.server.host, port: h.server.port)
-                guard !h.isFromConfig || open[k] != nil || monitor.has(h), seen.insert(k).inserted else { continue }
+                // Of several at one address: the monitored one, then your own.
+                func rank(_ h: HostList.Host) -> Int { hidden.contains(h.id) && !monitor.has(h) ? 3 : monitor.has(h) ? 0 : h.saved != nil ? 1 : 2 }
+                guard rank(h) == by[k]?.map(rank).min(), !h.isFromConfig || open[k] != nil || monitor.has(h), seen.insert(k).inserted else { continue }
                 let name = h.saved != nil || h.isFromConfig ? h.name : Wording.shortHost(h.server.host)
                 new.append(Server(key: k, name: name, group: s.title, host: h, open: open[k] != nil))
             }
@@ -258,7 +283,7 @@ final class HealthModel: ObservableObject {
     /// Its groups, as on the Terminal page.
     var groups: [(title: String, servers: [Server])] {
         var order: [String] = [], by: [String: [Server]] = [:]
-        for s in TerminalModel.shared.allHosts().sections.map(\.title) + servers.map(\.group) where !order.contains(s) { order.append(s) }
+        for s in TerminalModel.shared.hostList().sections.map(\.title) + servers.map(\.group) where !order.contains(s) { order.append(s) }
         for s in servers { by[s.group, default: []].append(s) }
         return order.compactMap { g in by[g].map { (g, $0) } }
     }

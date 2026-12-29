@@ -121,7 +121,7 @@ final class LanModel: ObservableObject {
     /// The addresses of the servers that are listed already. One behind a
     /// jump host may have the same address on another network.
     private static func lists() async -> Known {
-        let hosts = TerminalModel.shared.allHosts().all.filter { $0.server.jumpChain.isEmpty && $0.saved?.proxy == nil }.map { ($0.server.host, $0.name) }
+        let hosts = TerminalModel.shared.hostList().all.filter { $0.server.jumpChain.isEmpty && $0.saved?.proxy == nil }.map { ($0.server.host, $0.name) }
         let pve = ProxmoxModel.shared.servers.map(\.host)
         return await withTaskGroup(of: Known.self) { g in
             for (h, n) in hosts { g.addTask { LanSearch.resolve(h).map { Known(ssh: [$0: n]) } ?? Known() } }

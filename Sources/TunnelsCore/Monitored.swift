@@ -53,6 +53,12 @@ public struct Monitored: Codable, Equatable, Sendable {
     public mutating func remove(_ h: HostList.Host) { if let e = entry(h) { remove(e.id) } }
     public mutating func remove(_ id: UUID) { list.removeAll { $0.id == id } }
 
+    /// These hosts were deleted: they go at once, unless another one in the
+    /// list stands for the same login.
+    public mutating func deleted(_ hosts: [HostList.Host], left: [HostList.Host]) {
+        for h in hosts { if let e = entry(h), e.find(in: left) == nil { remove(e.id) } }
+    }
+
     /// Follows a host whose id or address changed.
     public mutating func follow(_ hosts: [HostList.Host]) {
         for i in list.indices { if let h = list[i].find(in: hosts) {
@@ -164,6 +170,20 @@ public struct Monitored: Codable, Equatable, Sendable {
         if let p = h.saved, p.auth == .password, !helper.isEmpty, let y = e.password, y == PasswordYes(h), e.stopped == nil {
             t.passwordLogin = PasswordLogin(account: p.keychainAccount, helper: helper)
         }
+        return t
+    }
+
+    /// What to hand to the supervisor for one that has a connection. While a
+    /// session goes over it, it stays as it was made, whatever was turned off
+    /// or changed since, and it isn't made again when it breaks.
+    /// `wanted`: as it should be now; nil when it should not be there.
+    public static func kept(_ running: Tunnel?, wanted: Tunnel?, isUsed: Bool) -> Tunnel? {
+        guard var t = running, isUsed else { return wanted }
+        var was = t
+        was.isLeaving = false
+        // A new name or Wi-Fi rule doesn't touch the connection.
+        if let wanted, was.configurationOnly == wanted.configurationOnly { return wanted }
+        t.isLeaving = true
         return t
     }
 

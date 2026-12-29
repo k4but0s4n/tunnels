@@ -209,6 +209,9 @@ public final class Supervisor {
                         r.failures.reset()
                         r.retries = 0
                         start(r)
+                    } else if !t.paused && old.isLeaving && !t.isLeaving && r.child == nil {
+                        // It broke while it was only kept, and is wanted again.
+                        start(r)
                     } else if !t.paused && old.networkRule != t.networkRule {
                         let allowed = t.networkRule?.allows(networkName) ?? true
                         if r.state == .standby(.network) ? allowed : !allowed { start(r) }
@@ -760,6 +763,8 @@ public final class Supervisor {
         cancelTimer(r)
         guard !shutDown else { return }
         if r.tunnel.paused { stopRelay(r); stopGate(r); set(r, .paused); return }
+        // It was only kept for what went over it.
+        if r.tunnel.isLeaving { stopChild(r); set(r, .paused); return }
         if let rule = r.tunnel.networkRule, !rule.allows(networkName) {
             // Held on this network: nothing listens, nothing logs in.
             stopChild(r)
@@ -1014,6 +1019,8 @@ public final class Supervisor {
             r.loginsSinceDown = 0
             event(r, .dropped, Wording.problem(reason, tunnel: r.tunnel))
         }
+
+        if r.tunnel.isLeaving { cancelTimer(r); set(r, .paused); return }
 
         if r.tunnel.passwordLogin != nil, let why = PasswordLogin.stop(r.launchLines, reason, authenticated: r.authenticated) {
             event(r, .refused, nil)

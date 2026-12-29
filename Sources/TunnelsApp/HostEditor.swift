@@ -315,12 +315,39 @@ final class HostsModel: ObservableObject {
         return nil
     }
 
-    /// Asks, then deletes hosts from the Terminal page, wherever they came
-    /// from. It never connects, and sessions that are open stay open.
-    func askToDelete(_ list: [HostList.Host]) {
+    /// The sheet on the Servers page: a new server, or one to change.
+    @Published var serverSheet: AddServerSheet.Start?
+    func editInServers(_ h: HostList.Host) { serverSheet = .init(old: h) }
+
+    /// A host that was changed on the Servers page. One from a tunnel or
+    /// ~/.ssh/config is saved in Tunnels by it.
+    func change(_ source: HostList.Host, to new: SavedHost, password: String) -> String? {
+        var h = new
+        if let p = store(&h, password: password) { return p }
+        // The Terminal page's settings of the same host would be old now.
+        if draft?.id == h.id || draftSource?.id == source.id { cancel() }
+        reload()
+        if source.saved == nil {
+            if hidden.contains(source.id) { setHidden(false, source) }
+            TerminalModel.shared.saved(source, as: h.resolved(identities))
+        }
+        LoginTroubles.shared.clear(ServerKey(host: source.server.host, port: source.server.port))
+        HealthModel.shared.refreshAll()
+        return nil
+    }
+
+    /// From the Servers page: all hosts that are this one row there.
+    /// `machine`: the Proxmox machine whose SSH login it is.
+    func askToDelete(server h: HostList.Host, machine: String? = nil) { askToDelete(TerminalModel.shared.hostList().sameServer(h), machine: machine) }
+
+    /// Asks, then deletes hosts from the Terminal page and from Servers,
+    /// wherever they came from. It never connects, and sessions that are open
+    /// stay open.
+    func askToDelete(_ list: [HostList.Host], machine: String? = nil) {
         guard !list.isEmpty else { return }
         let ids = Set(list.map(\.id))
-        let words = Wording.deleteHosts(list, open: TerminalModel.shared.tabs.filter { ids.contains($0.host.id) && $0.isLive }.count)
+        let words = Wording.deleteHosts(list, open: TerminalModel.shared.tabs.filter { ids.contains($0.host.id) && $0.isLive }.count,
+                                        inServers: goes(list), monitored: list.contains(where: MonitorModel.shared.has), machine: machine, stays: staying(list))
         let alert = NSAlert()
         alert.messageText = words.title
         alert.informativeText = words.body
@@ -328,6 +355,20 @@ final class HostsModel: ObservableObject {
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         delete(list)
+    }
+
+    /// The Servers page shows one of them, and nothing else keeps it there.
+    private func goes(_ list: [HostList.Host]) -> Bool {
+        let ids = Set(list.map(\.id)), all = TerminalModel.shared.hostList()
+        return list.contains { h in
+            HealthModel.shared.servers.contains { $0.key == ServerKey(host: h.server.host, port: h.server.port) } && all.sameServer(h).allSatisfy { ids.contains($0.id) }
+        }
+    }
+
+    /// Another host at the same address, for the question about one.
+    private func staying(_ list: [HostList.Host]) -> String? {
+        guard list.count == 1, let h = list.first, HealthModel.shared.servers.contains(where: { $0.key == ServerKey(host: h.server.host, port: h.server.port) }) else { return nil }
+        return TerminalModel.shared.hostList().hiding(hidden).shown.sameServer(h).first { $0.id != h.id }?.name
     }
 
     private func delete(_ list: [HostList.Host]) {
@@ -349,10 +390,17 @@ final class HostsModel: ObservableObject {
         gone.formUnion(TerminalModel.shared.allHosts().uncovered(since: before))
         deleted.formUnion(gone)
         UserDefaults.standard.set(deleted.sorted(), forKey: "deletedHosts")
-        hidden.subtract(list.map(\.id))
+        hidden.subtract(gone.union(list.map(\.id)))
         UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts")
         selection.subtract(list.map(\.id))
         if let h = MainNav.shared.host, list.contains(where: { $0.id == h }) { MainNav.shared.host = nil }
+        MonitorModel.shared.deleted(list)
+        // Another host in the list may lead to the same server: that stays.
+        let left = Set(TerminalModel.shared.hostList().all.map { ServerKey(host: $0.server.host, port: $0.server.port) })
+        let servers = Set(list.map { ServerKey(host: $0.server.host, port: $0.server.port) }).subtracting(left)
+        for s in servers { LoginTroubles.shared.clear(s) }
+        HealthModel.shared.forget(servers)
+        HealthModel.shared.refreshAll()
     }
 
     /// Uses a key instead of the password from now on (after key setup).

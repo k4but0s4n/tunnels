@@ -139,6 +139,7 @@ final class AIModel: ObservableObject {
     func change(_ f: (inout AISettings) -> Void) {
         var s = settings
         f(&s)
+        s.dropOldReaders()
         guard s != settings else { return }
         settings = s
         do { try s.save() } catch { AppModel.shared.notice = "The AI settings could not be saved: \(error.localizedDescription)" }

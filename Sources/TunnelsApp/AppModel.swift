@@ -1133,6 +1133,11 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                 replacing: "health-\(a.server)-\(a.kind.rawValue)")
     }
 
+    /// A server that was deleted.
+    func withdraw(server s: ServerKey) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: HealthBook.Kind.allCases.map { "health-\(s)-\($0.rawValue)" })
+    }
+
     /// The person is looking at the session: its notification has done its job.
     func withdraw(session: UUID) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.request(session)])

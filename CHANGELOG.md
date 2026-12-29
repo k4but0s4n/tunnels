@@ -28,10 +28,10 @@ Tunnels and how a release is made.
   the warning as its question. It is sent only after you pressed Return and the
   command has ended, and you allowed Ask to read the session.
 - **Ask about a server**, on the Mac: **Ask** under Servers answers in the panel,
-  from what Tunnels read of that server. You see the exact text before the first
-  question goes. A command from an answer goes to a session's prompt only when you
-  press **Put in a terminal**. If your question names another server, Tunnels says so
-  before anything is sent.
+  from what Tunnels read of that server. Tunnels asks before the first
+  question goes, and shows the exact text if you want it. A command from an
+  answer goes to a session's prompt only when you press **Put in a terminal**. If your
+  question names another server, Tunnels says so before anything is sent.
 - **Find a server**, on the Mac: a search field and filters at the top of Servers,
   also with ⌘F, over your servers and all of Proxmox. Groups and nodes fold.
 - **Add a server over SSH** on the Servers page itself, on the Mac, without going to
@@ -99,6 +99,14 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **Edit and delete a server under Servers**, on the Mac: **Edit…** changes its address, user,
+  key or password without going to Terminal, and **Delete…** takes it off both pages. A server
+  that you deleted in Terminal no longer stays under Servers when a tunnel goes there or
+  `~/.ssh/config` has it too, and the question says when another host keeps it there. When a
+  session couldn't log in, the server's panel says why.
+- **A shorter question before an AI sees a server**, on the Mac: one sentence, with the exact
+  text behind a link. **Don't ask again** lets one AI see the readings of all your servers, until
+  you turn it off under **Settings › AI**.
 - **Monitoring a server that has no key**, on the Mac: its panel under **Servers** says that
   it needs one, with **Set up a key…** beside it, and the table says **Needs a key** instead
   of "Nothing open to it". Monitoring starts by itself once the key works. When Docker doesn't

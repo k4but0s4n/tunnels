@@ -309,6 +309,9 @@ public struct HealthBook: Codable, Equatable, Sendable {
 
     public mutating func quiet(_ s: ServerKey, until: Date?) { servers[Self.key(s), default: Entry()].quietUntil = until }
 
+    /// One that the person deleted: its week and what to tell about it too.
+    public mutating func forget(_ s: ServerKey) { servers[Self.key(s)] = nil }
+
     /// Servers that are gone from the list are forgotten.
     public mutating func keep(only list: [ServerKey]) {
         let kept = Set(list.map(Self.key))

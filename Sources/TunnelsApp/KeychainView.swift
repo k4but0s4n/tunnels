@@ -317,7 +317,7 @@ struct GenerateKeySheet: View {
     }
 }
 
-private struct IdentitySheet: View {
+struct IdentitySheet: View {
     @State var identity: SavedIdentity
     @ObservedObject private var model = HostsModel.shared
     @Environment(\.dismiss) private var dismiss

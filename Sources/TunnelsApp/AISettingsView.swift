@@ -88,6 +88,7 @@ struct AIPage: View {
                     let w = Wording.AI.modelFor(a)
                     SetRow(w.0, w.1) { ModelMenu(account: a) { ai.use($0, for: a) } }
                 }
+                SetSwitch(Wording.AI.readsServers.0, Wording.AI.readsServers.1, on: Binding(get: { ai.settings.readsServers(a) }, set: { on in ai.change { $0.setReadsServers(a, on) } }))
             }
             SetRow(Wording.AI.another.0, Wording.AI.another.1, last: true) { Button("Add…") { choosing = true }.buttonStyle(.pill()) }
         }

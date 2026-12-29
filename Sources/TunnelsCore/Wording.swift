@@ -1001,14 +1001,25 @@ extension Wording {
         public static func askHint(_ name: String, on server: String? = nil) -> String { "Ask about \(name)" + (server.map { " on \($0)" } ?? "") }
         public static let askServerHelp = "Ask about this server, here in the panel"
         public static let askContainerHelp = "Ask about this container, here in the panel"
-        public static let askContainerGets = "It gets your question and what this page shows of the container: its name, image, state and numbers. Nothing of the server. You see it first."
-        public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user. You see it first."
-        public static func letItSee(_ a: AIAccount, about name: String) -> String { "Ask \(a.name) about \(name)?" }
+        public static let askContainerGets = "It gets your question and what this page shows of the container: its name, image, state and numbers. Nothing of the server."
+        public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user."
+        /// Under the field, by whether the person is asked before it goes.
+        public static func askGets(box: Bool, asks: Bool) -> String { (box ? askContainerGets : askServerGets) + (asks ? " You are asked first." : "") }
+        /// `a` as its button in the panel calls it.
+        public static func letItSee(_ a: AIAccount, about name: String) -> String { "Let \(SafeText.line(a.modelText ?? a.name, limit: 60)) see what Tunnels read from \(SafeText.line(name, limit: 60))?" }
+        /// Under it: where that is.
+        public static func whereItIs(_ a: AIAccount) -> String { a.isLocal ? "\(a.name), on \(on)" : a.name }
+        public static func seesWhat(box: Bool) -> String {
+            box ? "It gets your question and this container\u{2019}s name, image, state, ports and use. Nothing of its server." : "It gets your question and the server\u{2019}s system, disk, memory, load, and its containers\u{2019} names and state."
+        }
+        public static func dontAskAgain(_ a: AIAccount) -> String { "Don\u{2019}t ask again for \(SafeText.line(a.modelText ?? a.name, limit: 60))" }
+        public static let dontAskHelp = "For the readings of all your servers and their containers, also after a restart. You can turn it off in Settings, AI."
+        public static let readsServers = ("May read your servers\u{2019} numbers without asking", "What Ask under Servers sends: disk, memory, load and containers of any server. Never a session, and never a host that no AI may read.")
         /// The question names another server than the one it is asked about.
         public static func otherServer(_ other: String, _ this: String) -> String { "\(other) is another server. This goes with \(this)\u{2019}s readings." }
         public static func askAnyway(_ this: String) -> String { "Ask about \(this) anyway" }
         public static func seeNote(_ a: AIAccount) -> String {
-            "This is all that goes. Later questions here send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
+            "Later questions here send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
         }
         public static let putCommandNote = "Opens a session with it at the prompt. You press Return."
         public static let noHostForIt = "To run it, copy it into a session on this machine."
@@ -1415,15 +1426,30 @@ extension Wording {
 extension Wording {
     /// The question before hosts are deleted from the Terminal page, and what
     /// it doesn't touch. `open`: their sessions that are open.
-    public static func deleteHosts(_ list: [HostList.Host], open: Int) -> (title: String, body: String) {
+    /// `inServers`: how many of them the Servers page shows, too.
+    /// `monitored`: Tunnels keeps a connection to one of them.
+    /// `machine`: the row of a Proxmox machine, which stays.
+    /// `stays`: another host in the list that keeps the server under Servers.
+    public static func deleteHosts(_ list: [HostList.Host], open: Int, inServers: Bool = false, monitored: Bool = false, machine: String? = nil, stays: String? = nil) -> (title: String, body: String) {
         let one = list.count == 1
-        let title = one ? "Delete \u{201C}\(SafeText.line(list[0].name, limit: 60))\u{201D}?" : "Delete \(list.count) hosts?"
+        let name = SafeText.line(machine ?? list[0].name, limit: 60)
+        let title = machine != nil ? "Delete the SSH login of \u{201C}\(name)\u{201D}?" : one ? "Delete \u{201C}\(name)\u{201D}?" : "Delete \(list.count) hosts?"
         var out: [String] = []
-        if list.contains(where: { $0.saved != nil }) {
+        if !one, Set(list.map { ServerKey(host: $0.server.host, port: $0.server.port) }).count == 1 {
+            out.append("They are one server under Servers: " + list.prefix(6).map { "\(SafeText.line($0.name, limit: 60)) (\(SafeText.line($0.address, limit: 80)))" }.joined(separator: ", ") + (list.count > 6 ? " and \(list.count - 6) more" : "") + ". All of them go.")
+        }
+        let own = list.compactMap(\.saved)
+        if !own.isEmpty {
             out.append(one ? "Its settings in Tunnels are deleted, and its saved password if it has one." : "Their settings in Tunnels are deleted, and their saved passwords.")
-        } else {
+        }
+        if inServers {
+            out.append((one ? "It goes" : "They go") + " from the Terminal list and from Servers, with the readings of the last week" + (monitored ? ", and Tunnels stops monitoring \(one ? "it" : "them")." : "."))
+        } else if own.isEmpty {
             out.append(one ? "It is taken off the Terminal list." : "They are taken off the Terminal list.")
         }
+        if let stays { out.append("The server stays under Servers, because \u{201C}\(SafeText.line(stays, limit: 60))\u{201D} in your Terminal list goes there too. Delete it under Servers to take away both.") }
+        if machine != nil { out.append("The machine stays in Proxmox and in its node here.") }
+        if own.contains(where: { $0.identityID != nil && $0.auth == .password }) { out.append("The password of a shared login stays, for the other hosts that use it.") }
         out.append("Your tunnels, your keys and ~/.ssh/config stay as they are, and nothing changes on the server\(one ? "" : "s").")
         if open > 0 { out.append(open == 1 ? "The session that is open stays open." : "The \(open) sessions that are open stay open.") }
         return (title, out.joined(separator: " "))

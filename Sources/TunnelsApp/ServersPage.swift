@@ -13,6 +13,7 @@ struct ServersPage: View {
 
     @State private var adding: AddServerSheet.Start?
     @ObservedObject private var monitor = MonitorModel.shared
+    @ObservedObject private var hosts = HostsModel.shared
 
     var body: some View {
         let own = OwnServers.sections(now: model.now, besides: !proxmox.servers.isEmpty), pve = proxmox.servers.map { ($0, proxmox.sections($0, now: model.now)) }
@@ -76,6 +77,7 @@ struct ServersPage: View {
         }
         .sheet(item: $proxmox.adding) { ProxmoxSheet(draft: $0).foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
         .background { Color.clear.sheet(item: $adding) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
+        .background { Color.clear.sheet(item: $hosts.serverSheet) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $monitor.picking) { MonitorPicker().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $lan.open) { LanSheet().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
     }
@@ -461,7 +463,7 @@ struct ServerRow: View {
     }
 
     private func under(_ h: ServerHealth?) -> String {
-        guard let h else { return !server.open ? MonitorModel.shared.state(server.host)?.short ?? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
+        guard let h else { return !server.open ? LoginTroubles.shared[server.key]?.short ?? MonitorModel.shared.state(server.host)?.short ?? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
         return h.restartNeeded == true ? "Restart needed" : Wording.upFor(h) ?? ""
     }
 }
@@ -518,6 +520,8 @@ struct FillCell: View {
 struct ServerActions: View {
     @EnvironmentObject private var model: AppModel
     let server: HealthModel.Server
+    /// Its name in Proxmox, when it is a machine there.
+    var machine: String?
     var body: some View {
         Button("Open a terminal") { model.show(.main(nil)); TerminalModel.shared.open(server.host); MainNav.shared.go(.session) }
         Button("Files") { TerminalModel.shared.showFiles(server.host) }
@@ -528,6 +532,18 @@ struct ServerActions: View {
         MonitorButtons(list: [server.host])
         Divider()
         Button("Copy its address") { model.copy(server.host.address, toast: "Copied \(server.host.address)") }
+        ServerEditButtons(host: server.host, machine: machine)
+    }
+}
+
+/// "Edit…" and "Delete…". A Proxmox machine isn't deleted, only its login here.
+struct ServerEditButtons: View {
+    let host: HostList.Host
+    var machine: String?
+    var body: some View {
+        Button(machine == nil ? "Edit…" : "Edit its SSH login…") { HostsModel.shared.editInServers(host) }
+        Divider()
+        Button(machine == nil ? "Delete…" : "Delete its SSH login…", role: .destructive) { HostsModel.shared.askToDelete(server: host, machine: machine) }
     }
 }
 
@@ -536,6 +552,7 @@ struct ServerDetails: View {
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var chats = ServerChats.shared
     @ObservedObject private var monitor = MonitorModel.shared
+    @ObservedObject private var troubles = LoginTroubles.shared
     let server: HealthModel.Server
     /// Where it runs, when it is a row of a Proxmox.
     var place: (server: ProxmoxServer, item: ProxmoxReading.Item)?
@@ -556,7 +573,7 @@ struct ServerDetails: View {
                 .lineLimit(1)
                 Spacer(minLength: 0)
                 IconMenu(glyph: .more, label: "More for \(server.name)", size: 30) {
-                    ServerActions(server: server)
+                    ServerActions(server: server, machine: place?.item.name)
                     if let place { Divider(); ProxmoxActions(server: place.server) }
                 }
             }
@@ -566,6 +583,7 @@ struct ServerDetails: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let h = now, warnings.contains(.disk), let d = h.disk { diskBox(d) }
                     if warnings.contains(.container), let t = health.book.troubles(server.key).first { containerBox(t) }
+                    if !server.open, !refusedHere { LoginTroubleBox(host: server.host) }
                     if now == nil, !(server.open && advises), let s = monitor.state(server.host) { MonitorNote(host: server.host, state: s) }
                     if let h = now ?? e.latest {
                         if now == nil, !server.open, !monitor.has(server.host) { Note("It is read again when a tunnel or session is open to it.") }
@@ -581,7 +599,7 @@ struct ServerDetails: View {
                             Note("Its disk, memory and containers show here while a session or a tunnel to it is open, or all the time when you monitor it.")
                             Button { monitor.ask([server.host]) } label: { Tag("Monitor…", .host) }.buttonStyle(.pill(.soft, 30, wide: true))
                         }
-                        if !server.open, !advises {
+                        if !server.open, !advises, troubles[server.key] == nil {
                             Button { TerminalModel.shared.open(server.host); MainNav.shared.go(.session) } label: { Tag("Connect in Terminal", .terminal) }
                                 .buttonStyle(.pill(.primary, 30)).help("One login")
                         }
@@ -609,11 +627,14 @@ struct ServerDetails: View {
         .detailsPanel()
     }
 
+    /// The box about its monitoring says that the password was refused.
+    private var refusedHere: Bool { if case .listed(.stopped)? = monitor.state(server.host) { return true }; return false }
+
     /// The box about its monitoring says what to do, and has the buttons.
     private var advises: Bool { if case .listed(let why)? = monitor.state(server.host) { return why.advice != nil }; return false }
 
     private func status(_ w: [HealthBook.Kind], _ h: ServerHealth?) -> String {
-        guard let h else { return server.open ? "Not read yet" : monitor.state(server.host)?.short ?? "Nothing open to it" }
+        guard let h else { return server.open ? "Not read yet" : troubles[server.key]?.short ?? monitor.state(server.host)?.short ?? "Nothing open to it" }
         switch w.first {
         case .disk: return "Disk almost full"
         case .container: return health.book.troubles(server.key).first?.unhealthy == true ? "A container is unhealthy" : "A container keeps restarting"

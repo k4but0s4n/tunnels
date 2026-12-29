@@ -397,6 +397,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     public var isMonitor = false
     /// How such a one logs in without a key. Never saved.
     public var passwordLogin: PasswordLogin?
+    /// It is kept only until what goes over it has ended: when it breaks, no
+    /// new login is made. Never saved.
+    public var isLeaving = false
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
@@ -476,6 +479,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
         t.group = nil
         // Where it may run is the supervisor's call, not ssh's: no restart.
         t.networkRule = nil
+        t.isLeaving = false
         t.stopsAt = nil
         t.project = nil
         // The share's gate takes a new password (or none) at once.

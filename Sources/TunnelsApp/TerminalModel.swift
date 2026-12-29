@@ -180,6 +180,10 @@ final class TerminalModel: ObservableObject {
     func ended(_ tab: TerminalTab, code: Int32?) {
         // What ssh printed itself: nothing here is from a server's shell.
         if tab.phase == .connecting, code == 255, let v = tab.pane {
+            // For its panel under Servers, once ssh's last words are there.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak tab, weak v] in
+                MainActor.assumeIsolated { if let tab, let v, self.tabs.contains(where: { $0 === tab }) { LoginTroubles.shared.failed(tab.host, v.firstLines) } }
+            }
             tab.identity = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved)
             // ssh's exit can arrive before its last words do: look once more.
             if tab.identity == nil {
@@ -269,7 +273,7 @@ final class TerminalModel: ObservableObject {
     /// Every host, without those deleted from the Terminal page.
     func hostList() -> HostList { allHosts().hiding(HostsModel.shared.deleted).shown }
 
-    /// Those too: a tunnel's server is still a server.
+    /// Those too, to tell what a deletion brings back. No page lists them.
     func allHosts() -> HostList {
         let app = AppModel.shared
         let config = SSHConfig.load()
@@ -735,6 +739,7 @@ final class TerminalModel: ObservableObject {
     private func connected(_ tab: TerminalTab, _ v: TunnelsTerminalView) {
         tab.phase = .connected
         tab.connectedAt = Date()
+        LoginTroubles.shared.worked(tab.host)
         objectWillChange.send()  // the sidebar's and the menu's counts
         // The host's settings were open to connect: close them.
         HostsModel.shared.closeIfUnchanged(for: tab.host.id)

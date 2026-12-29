@@ -308,9 +308,16 @@ A container has its own **Ask**, with its own chat. The AI then gets what the pa
 that container: its name, image, state, ports, processor, memory and restarts, and
 nothing of the server or the other containers. Its settings, environment and log are never read for it.
 
-Before the first question about a server or a container you see the exact text and which AI gets it.
-**Allow and ask** sends it. Later questions there send the newest readings
-with them, until you quit Tunnels. Another AI asks again.
+Before the first question about a server or a container, Tunnels asks whether that AI may see
+its readings, and says what they are. **See the exact text** shows them to the letter, before
+and after they go. **Allow and ask** sends them. Later questions there send the newest readings
+with them, until you quit Tunnels. Another AI, and another server, asks again.
+
+With **Don't ask again** ticked, your yes counts for the readings of all your servers and their
+containers, also after a restart. It is off until you tick it, and it is for that one AI at that
+address: change its address or disconnect it, and it is gone. Under **Settings › AI**, **May read
+your servers' numbers without asking** turns it on and off. It never covers what is in a
+terminal session, nor a host with **Never let AI read this host**.
 
 If your question names another server on the page, Tunnels stops before anything is sent.
 **Ask about** that one takes the question there, and you allow it there as usual, or ask about

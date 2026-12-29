@@ -918,6 +918,19 @@ isn't read. A name with letters that Docker and Podman don't use gets no command
 user, and a key or a password, which goes to your Keychain. It is saved, not logged in
 to. **Connect in Terminal** opens the first session, and then its numbers show.
 
+**Edit…**, in a server's **⋯** menu or with a right-click, changes its name, address, port, user,
+key or password there. **More options…** has the rest, on the Terminal page. A server that you know
+only from a tunnel or `~/.ssh/config` is saved in Tunnels by it; the tunnel and the file stay
+as they are. When a session couldn't log in, the server's panel says why, with **Edit…** and
+**Try again**.
+
+**Delete…** is in the same menu. It takes the server off this page and off the Terminal list,
+with its saved password and its last week, and stops monitoring it. Hosts with the same address and
+port are one server here: they all go, and the question names them. Your tunnels,
+`~/.ssh/config` and a shared login's password stay, and so does a session that is open. A
+server that was deleted comes back when you add it again. For a machine in Proxmox the menu
+says **Edit its SSH login…** and **Delete its SSH login…**: the machine itself stays in its node.
+
 To read a server all the time, also with nothing open to it, right-click it in Terminal
 and choose **Monitor in Servers…**, or pick several under **New server**, **From Your
 Terminal List…**. Tunnels then logs in to each once and keeps that connection, and logs in
@@ -935,7 +948,8 @@ A server that logs in with a password shows **Needs your OK**:
   tick for it for each such server, off until you set it. If the server refuses the
   password, Tunnels stops after that one try, until you press **Try again** or save another
   one. When you change the server's address, port or user, it asks again. **Stop using its
-  password** is in the server's menu.
+  password** is in the server's menu. A session that goes over that connection stays open,
+  and the connection ends with it.
 - **Set up a key…** logs in once with the password, adds your key and checks it. Monitoring
   starts by itself after that. That takes up to 10 minutes for a server that allows 3 logins
   in that time, as Tunnels keeps the last one for you. A key is the safer choice: no

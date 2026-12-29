@@ -223,6 +223,12 @@ public struct HostList: Equatable, Sendable {
         return (HostList(sections: shown), all.filter { ids.contains($0.id) })
     }
 
+    /// All that is one row under Servers with `h`: a server is one address and
+    /// port there, whatever it is called and however many hosts lead to it.
+    public func sameServer(_ h: Host) -> [Host] {
+        all.filter { $0.server.host == h.server.host && $0.server.port == h.server.port }
+    }
+
     /// The entries that only show now that another one is gone: what was
     /// listed under a saved host, from a tunnel or ~/.ssh/config. Deleting a
     /// host deletes these too, else it would be back at once.

@@ -272,7 +272,7 @@ private struct ProxmoxMachine: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(([item.name, under, look].compactMap { $0 } + ProxmoxColumns.spoken(item, own?.health)).joined(separator: ", "))
         .accessibilityAddTraits(picked ? [.isButton, .isSelected] : .isButton).accessibilityAction { model.pick(server, item) }
-        .contextMenu { if let placed { ServerActions(server: placed) } }
+        .contextMenu { if let placed { ServerActions(server: placed, machine: item.name) } }
         .overlay(alignment: .leading) {
             if let s = own?.server, !boxes.isEmpty {
                 ContainersArrow(name: item.name, open: health.isShown(s.key, line)) { health.toggle(s.key, line) { model.pick(server, item) } }.padding(.leading, indent - 6)
@@ -433,7 +433,7 @@ struct ProxmoxItemDetails: View {
                 .lineLimit(1)
                 Spacer(minLength: 0)
                 IconMenu(glyph: .more, label: "More for \(item.name)", size: 30) {
-                    if let host { MonitorButtons(list: [host]); Divider() }
+                    if let host { MonitorButtons(list: [host]); ServerEditButtons(host: host, machine: item.name); Divider() }
                     ProxmoxActions(server: server)
                 }
             }
@@ -445,6 +445,7 @@ struct ProxmoxItemDetails: View {
                         InfoBox { Note("Proxmox says this node doesn\u{2019}t answer. Its machines show as they were last known.", size: 13, color: Tint.text) }
                     }
                     if w.contains(.disk), let d = h.disk { diskBox(d, key) }
+                    if let host, !HealthModel.shared.isOpen(ServerKey(host: host.server.host, port: host.server.port)) { LoginTroubleBox(host: host) }
                     if model.fresh(server, now: app.now).isEmpty { Note("\(server.name) can\u{2019}t be read now.") }
                     facts(h)
                     Rule()
@@ -484,7 +485,7 @@ struct ProxmoxItemDetails: View {
         .sheet(item: $adding) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
     }
 
-    private func look() { (host, looked) = (item.host(in: TerminalModel.shared.allHosts().all), true) }
+    private func look() { (host, looked) = (item.host(in: TerminalModel.shared.hostList().all), true) }
 
     /// Nobody read it over SSH: what that would show, and the way there.
     private var containers: some View {

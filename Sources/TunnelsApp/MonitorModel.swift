@@ -120,6 +120,13 @@ final class MonitorModel: ObservableObject {
         now()
     }
 
+    /// These hosts were deleted: at once, not when they were gone for a while.
+    func deleted(_ list: [HostList.Host]) {
+        var b = book
+        b.deleted(list, left: TerminalModel.shared.hostList().all)
+        write(b)
+    }
+
     func tryAgain(_ h: HostList.Host) {
         guard let e = book.entry(h) else { return }
         // A password that was refused: once more, because the person says so.
@@ -175,11 +182,16 @@ final class MonitorModel: ObservableObject {
         var wanted: [UUID: Tunnel] = [:], l: [Monitored.Candidate] = []
         for e in book.list {
             guard let h = hosts[e.id] else { continue }
-            let t = Monitored.connection(e, to: h, helper: helper)
+            let new = Monitored.connection(e, to: h, helper: helper), can = problem(h) == nil
+            // Turned off or changed while a session goes over it: kept for that.
+            let t = Monitored.kept(was.first { $0.id == e.id }, wanted: can ? new : nil, isUsed: isUsed(e.id, info, used)) ?? new
             wanted[e.id] = t
-            l.append(candidate(t, isWanted: problem(h) == nil, was, info, used, now))
+            l.append(candidate(t, isWanted: can, was, info, used, now))
         }
-        for t in was where wanted[t.id] == nil { wanted[t.id] = t; l.append(candidate(t, isWanted: false, was, info, used, now)) }
+        for t in was where wanted[t.id] == nil {
+            wanted[t.id] = Monitored.kept(t, wanted: nil, isUsed: isUsed(t.id, info, used)) ?? t
+            l.append(candidate(t, isWanted: false, was, info, used, now))
+        }
         let on = Monitored.running(l)
         if connections.set(l.compactMap { on.contains($0.id) ? wanted[$0.id] : nil }) {
             let m = AppModel.shared.manager
@@ -187,6 +199,8 @@ final class MonitorModel: ObservableObject {
             objectWillChange.send()
         }
     }
+
+    private func isUsed(_ id: UUID, _ info: Supervisor, _ used: Set<String>) -> Bool { info.connectionPath(for: id).map(used.contains) == true }
 
     private func candidate(_ t: Tunnel, isWanted: Bool, _ was: [Tunnel], _ info: Supervisor, _ used: Set<String>, _ now: Date) -> Monitored.Candidate {
         let k = ServerKey(host: t.host, port: t.port), s = info.info(t.id)?.state
@@ -197,7 +211,7 @@ final class MonitorModel: ObservableObject {
         c.hasFailed = s?.isFailed == true
         // A session that comes back in a moment brings its connection.
         c.isOpenElsewhere = lastOpen[k].map { now.timeIntervalSince($0) < 30 } == true
-        c.isUsed = info.connectionPath(for: t.id).map(used.contains) == true
+        c.isUsed = isUsed(t.id, info, used)
         return c
     }
 
@@ -326,7 +340,7 @@ extension MonitorNote {
     @ViewBuilder private func keySetup(_ k: Pill.Kind) -> some View {
         if let own = host.saved.flatMap({ HostsModel.shared.host($0.id) }) { Button("Set up a key…") { HostsModel.shared.keySetup = own }.buttonStyle(.pill(k, 28)) }
     }
-    private func edit(_ title: String, _ k: Pill.Kind) -> some View { Button(title) { HostActions.edit(host) }.buttonStyle(.pill(k, 28)) }
+    private func edit(_ title: String, _ k: Pill.Kind) -> some View { Button(title) { HostsModel.shared.editInServers(host) }.buttonStyle(.pill(k, 28)) }
     private func again(_ k: Pill.Kind) -> some View {
         Button("Try again") { MonitorModel.shared.tryAgain(host) }.buttonStyle(.pill(k, 28)).help("One login with the saved password")
     }

@@ -240,6 +240,29 @@ final class PasswordLoginTests: XCTestCase {
         XCTAssertLessThan(d.logins(t).used, 10)
     }
 
+    /// "Stop using its password" while a session goes over it: it stays, and
+    /// when it breaks no new login is made.
+    func testKeptOnlyForASessionItMakesNoNewLogin() throws {
+        let (fake, s, t, stops) = try start("pw")
+        waitUntil { s.info(t.id)?.state.isUp == true }
+        let kept = try XCTUnwrap(Monitored.kept(t, wanted: nil, isUsed: true))
+        s.apply([kept])
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(s.info(t.id)?.state.isUp, true)
+        XCTAssertEqual(fake.calls.count, 1)
+        s.willSleep(); s.didWake()
+        s.setNetwork(online: false); s.setNetwork(online: true)
+        s.reconnect(t.id)
+        Thread.sleep(forTimeInterval: 0.6)
+        XCTAssertEqual(asked(fake), 1)
+        XCTAssertNotEqual(s.info(t.id)?.state.isUp, true)
+        XCTAssertTrue(stops.list.isEmpty)
+        // The person allows it again: now it logs in.
+        s.apply([t])
+        waitUntil { s.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(asked(fake), 2)
+    }
+
     func testNeverForAnythingElse() throws {
         let (a, s, t, _) = try start("pw", address: "203.0.113.5")
         waitUntil { s.info(t.id)?.lastProblem == Wording.passwordOnlyPrivate }
