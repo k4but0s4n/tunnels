@@ -142,6 +142,8 @@ final class ProxmoxModel: ObservableObject {
         var failures = 0
         var next = Date.distantPast
         var busy = false
+        var extras = ProxmoxExtras()
+        var asking = false
     }
 
     @Published private(set) var servers: [ProxmoxServer] = []
@@ -154,6 +156,10 @@ final class ProxmoxModel: ObservableObject {
     @Published private(set) var book = HealthStore(url: ProxmoxModel.bookURL).load()
     private static var bookURL: URL { AppPaths.directory.appendingPathComponent("proxmox-health.json") }
     private var savedBook = Date()
+    /// Its rows that are also read over SSH, by their key: they show that
+    /// server's own numbers, and the server isn't listed again.
+    @Published private(set) var inside: [ServerKey: ServerKey] = [:]
+    private var lookedInside = Date.distantPast
     @Published var adding: Draft?
     /// `proxmox.json` is there and can't be read: nothing is written over it.
     @Published private(set) var broken = false
@@ -178,9 +184,39 @@ final class ProxmoxModel: ObservableObject {
             if !st.busy, now >= st.next, st.problem?.stops != true { read(s) }
         }
         if now.timeIntervalSince(savedBook) > 600 { saveBook() }
+        if abs(now.timeIntervalSince(lookedInside)) >= 5 { look(now) }
     }
 
     // MARK: How they are
+
+    private func look(_ now: Date) {
+        lookedInside = now
+        let health = HealthModel.shared
+        let all = health.servers.map { (host: $0.host, health: health.book[$0.key].latest) }
+        var new: [ServerKey: ServerKey] = [:], twice = Set<ServerKey>()
+        for s in servers {
+            guard let r = states[s.id]?.reading else { continue }
+            let same = r.same(all)
+            for i in r.items { if let k = same[i.id] { if new.values.contains(k) { twice.insert(k) }; new[i.key(s.id)] = k } }
+        }
+        new = new.filter { !twice.contains($0.value) }
+        if new != inside { inside = new }
+    }
+
+    /// The server that a row is, when it is read over SSH now.
+    func server(_ k: ServerKey, now: Date) -> (server: HealthModel.Server, health: ServerHealth)? {
+        let health = HealthModel.shared
+        guard let own = inside[k], let s = health.servers.first(where: { $0.key == own }), let h = health.fresh(s, now: now) else { return nil }
+        return (s, h)
+    }
+
+    /// Its warnings, without those that are told over SSH already.
+    private func kinds(_ l: [HealthBook.Kind], _ k: ServerKey, _ now: Date) -> [HealthBook.Kind] { server(k, now: now) == nil ? l : l.filter { $0 != .disk } }
+
+    /// Those that need a look, for the menu.
+    func menuWarnings(now: Date) -> [(item: ProxmoxReading.Item, key: ServerKey, kinds: [HealthBook.Kind])] {
+        servers.flatMap { s in fresh(s, now: now).map { i in let k = i.key(s.id); return (i, k, kinds(book.menuWarnings(k, now: now), k, now)) } }.filter { !$0.2.isEmpty }
+    }
 
     private func keep(_ r: ProxmoxReading, of s: ProxmoxServer) {
         var alerts: [(HealthBook.Alert, ProxmoxReading.Item)] = []
@@ -188,7 +224,7 @@ final class ProxmoxModel: ObservableObject {
         let now = Date()
         for i in r.items { alerts += b.take(i.health, from: i.key(s.id), now: now).map { ($0, i) } }
         book = b
-        for (a, i) in alerts { Notifier.shared.post(a, name: i.name, i.health) }
+        for (a, i) in alerts where !kinds([a.kind], i.key(s.id), now).isEmpty { Notifier.shared.post(a, name: i.name, i.health) }
         if !alerts.isEmpty { saveBook() }
     }
 
@@ -205,7 +241,7 @@ final class ProxmoxModel: ObservableObject {
         return st.reading?.items ?? []
     }
 
-    func warnings(now: Date) -> Int { servers.map { s in fresh(s, now: now).map { book.warnings($0.key(s.id)).count }.reduce(0, +) }.reduce(0, +) }
+    func warnings(now: Date) -> Int { servers.map { s in fresh(s, now: now).map { let k = $0.key(s.id); return kinds(book.warnings(k), k, now).count }.reduce(0, +) }.reduce(0, +) }
 
     /// The row the details are about; nil for the connection.
     func item(_ s: ProxmoxServer) -> ProxmoxReading.Item? { picked == s.id ? row.flatMap { r in states[s.id]?.reading?.items.first { $0.id == r } } : nil }
@@ -220,7 +256,7 @@ final class ProxmoxModel: ObservableObject {
 
     /// From the menu or a notification. False when it is none of these.
     func pick(_ k: ServerKey) -> Bool {
-        for s in servers { if let i = states[s.id]?.reading?.items.first(where: { $0.key(s.id) == k }) { pick(s, i); return true } }
+        for s in servers { if let i = states[s.id]?.reading?.items.first(where: { let own = $0.key(s.id); return own == k || inside[own] == k }) { pick(s, i); return true } }
         return false
     }
 
@@ -255,13 +291,12 @@ final class ProxmoxModel: ObservableObject {
 
     private func got(_ r: Result<ProxmoxReading, Proxmox.Problem>, from s: ProxmoxServer) {
         // Removed or changed meanwhile.
-        guard servers.contains(where: { $0.id == s.id && $0.host == s.host && $0.port == s.port && $0.token == s.token && $0.pin == s.pin }) else { return }
+        guard isStill(s) else { return }
         var st = states[s.id] ?? State()
         st.busy = false
         switch r {
         case .success(let d):
-            (st.reading, st.readAt, st.problem, st.failures) = (d, Date(), nil, 0)
-            keep(d, of: s)
+            (st.reading, st.readAt, st.problem, st.failures) = (st.extras.added(to: d), Date(), nil, 0)
         case .failure(let p):
             st.problem = p
             st.failures += 1
@@ -271,6 +306,42 @@ final class ProxmoxModel: ObservableObject {
         st.next = Date().addingTimeInterval(Proxmox.wait(failures: st.failures))
         states[s.id] = st
         publish()
+        if st.problem == nil { more(s) }
+    }
+
+    private func isStill(_ s: ProxmoxServer) -> Bool { servers.contains { $0.id == s.id && $0.host == s.host && $0.port == s.port && $0.token == s.token && $0.pin == s.pin } }
+
+    /// The nodes' load and what the guest agents say, a few at a time, right
+    /// after a reading that worked. Then the book takes it all as one.
+    private func more(_ s: ProxmoxServer) {
+        guard var st = states[s.id], let r = st.reading, !st.asking else { return }
+        let due = st.extras.due(r, now: Date())
+        guard !due.isEmpty else { states[s.id] = st; return keep(r, of: s) }
+        st.asking = true
+        states[s.id] = st
+        Task { [weak self] in
+            let secret = await Task.detached { ProxmoxKeychain.read(s.id) }.value
+            await withTaskGroup(of: (String, Proxmox.Ask, Data?).self) { g in
+                var left = due.makeIterator()
+                func start() {
+                    guard let secret, let n = left.next() else { return }
+                    g.addTask { (n.id, n.ask, try? await ProxmoxWire.ask(s, n.ask, secret: secret).get()) }
+                }
+                for _ in 0..<ProxmoxExtras.atOnce { start() }
+                while let (id, ask, d) = await g.next() {
+                    guard let self, self.isStill(s) else { g.cancelAll(); return }
+                    self.states[s.id]?.extras.got(d, ask, id: id, now: Date())
+                    start()
+                }
+            }
+            guard let self else { return }
+            self.states[s.id]?.asking = false
+            guard self.isStill(s), let st = self.states[s.id], let r = st.reading else { return }
+            let full = st.extras.added(to: r)
+            self.states[s.id]?.reading = full
+            self.keep(full, of: s)
+            self.publish()
+        }
     }
 
     // MARK: Changing the list
@@ -288,9 +359,9 @@ final class ProxmoxModel: ObservableObject {
             if let i = list.firstIndex(where: { $0.id == s.id }) { list[i] = s } else { list.append(s) }
             guard save(list) else { return "Couldn\u{2019}t save proxmox.json." }
             states[s.id] = State(reading: d, readAt: Date(), next: Date().addingTimeInterval(Proxmox.every))
-            keep(d, of: s)
             pick(s, nil)
             publish()
+            more(s)
             return nil
         }
     }

@@ -128,7 +128,8 @@ terminal host you saved with **Password**, as described above.
   and nothing in it is run.
 - **A Proxmox server.** Tunnels takes only a token that can't change anything:
   it asks Proxmox what the token may do, each time, and refuses one with more
-  than reading rights. It has no code to start, stop or change a machine. The
+  than reading rights. It has no code to start, stop or change a machine. From a
+  VM's guest agent it asks only for the disks and the system. The
   token's secret is in your Keychain. It is sent only after the server showed the
   certificate you confirmed, or one your Mac trusts, and never to another address.
   A refused token isn't tried again by itself. Names from Proxmox are plain text, and

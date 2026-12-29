@@ -8,21 +8,27 @@ struct ServersPage: View {
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var proxmox = ProxmoxModel.shared
 
-    private static let columns: [(name: String, share: CGFloat)] = [("Server", 30), ("Disk", 17), ("Memory", 17), ("Load", 13), ("Containers", 23)]
+    static let columns: [(name: String, share: CGFloat)] = [("Server", 30), ("Disk", 17), ("Memory", 17), ("Load", 13), ("Containers", 23)]
 
+    /// Without those that are a row of a Proxmox.
+    private var own: [HealthModel.Server] { let inside = Set(proxmox.inside.values); return health.servers.filter { !inside.contains($0.key) } }
     private var picked: HealthModel.Server? {
-        health.servers.first { $0.key == nav.server } ?? health.servers.first { !health.book.warnings($0.key).isEmpty } ?? health.servers.first
+        own.first { $0.key == nav.server } ?? own.first { !health.book.warnings($0.key).isEmpty } ?? own.first
     }
 
     var body: some View {
-        let read = health.servers.filter { health.fresh($0, now: model.now) != nil }.count
+        let own = self.own, groups = health.groups.map { g in (title: g.title, servers: g.servers.filter { own.contains($0) }) }.filter { !$0.servers.isEmpty }
+        let read = own.filter { health.fresh($0, now: model.now) != nil }.count
         // Nodes and machines are servers too; a storage isn't.
         let inside = proxmox.servers.flatMap { proxmox.states[$0.id]?.reading?.items ?? [] }.filter { $0.kind != .storage }.count
         let insideRead = proxmox.servers.flatMap { proxmox.fresh($0, now: model.now) }.filter { $0.kind != .storage && $0.isUp }.count
         VStack(spacing: 0) {
-            PageBar("Servers", Wording.serversLine(health.servers.count + inside, read: read + insideRead)) {
-                Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft))
-                Button { model.show(.main(.terminal)); HostsModel.shared.newHost() } label: { Tag("New server", .plus) }.buttonStyle(.pill(.primary))
+            PageBar("Servers", Wording.serversLine(own.count + inside, read: read + insideRead)) {
+                Menu {
+                    Button("Over SSH…") { model.show(.main(.terminal)); HostsModel.shared.newHost() }
+                    Button("Proxmox…") { proxmox.adding = .init() }
+                } label: { Tag("New server", .plus) }
+                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.pill(.primary)).fixedSize()
             }
             if proxmox.broken { NoteBar(text: "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read, so no Proxmox server shows. It is left as it is.") { EmptyView() }.padding(.horizontal, 24) }
             if health.servers.isEmpty && proxmox.servers.isEmpty {
@@ -34,18 +40,18 @@ struct ServersPage: View {
                 }
             } else {
                 PageBody(note: [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote].filter { !$0.isEmpty }.joined(separator: " ")) {
-                    ForEach(health.groups, id: \.title) { g in
-                        GroupTitle(title: g.title == HostList.noGroup && health.groups.count == 1 ? "All servers" : g.title,
+                    ForEach(groups, id: \.title) { g in
+                        GroupTitle(title: g.title == HostList.noGroup && groups.count == 1 ? "All servers" : g.title,
                                    text: "\(g.servers.count) server\(g.servers.count == 1 ? "" : "s")")
-                            .padding(.top, g.title == health.groups.first?.title ? 0 : 6)
+                            .padding(.top, g.title == groups.first?.title ? 0 : 6)
                         TableCard(columns: Self.columns) { ForEach(g.servers) { row($0) } }
                     }
                     ForEach(proxmox.servers) { ProxmoxTable(server: $0) }
                 } details: {
                     if let p = proxmox.servers.first(where: { $0.id == proxmox.picked }) {
-                        if let i = proxmox.item(p) { ProxmoxItemDetails(server: p, item: i).id(i.key(p.id)) } else { ProxmoxDetails(server: p).id(p.id) }
+                        if let i = proxmox.item(p) { ProxmoxRowDetails(server: p, item: i) } else { ProxmoxDetails(server: p).id(p.id) }
                     } else if let s = picked { ServerDetails(server: s).id(s.key) }
-                    else if let f = proxmox.firstRow { ProxmoxItemDetails(server: f.server, item: f.item).id(f.item.key(f.server.id)) }
+                    else if let f = proxmox.firstRow { ProxmoxRowDetails(server: f.server, item: f.item) }
                     else if let p = proxmox.servers.first { ProxmoxDetails(server: p).id(p.id) }
                 }
             }
@@ -54,27 +60,51 @@ struct ServersPage: View {
     }
 
     private func row(_ s: HealthModel.Server) -> some View {
-        let h = health.fresh(s, now: model.now)
-        let loops = health.book.loops(s.key)
-        return TableRow(shares: Self.columns.map(\.share), selected: proxmox.picked == nil && s.key == picked?.key, action: { nav.server = s.key; proxmox.picked = nil }) {
-            TwoLines(s.name, under(s, h), size: 13.5)
-            fill(h?.disk?.percent, warnOver: HealthBook.diskFull)
-            fill(h?.memoryPercent, warnOver: nil)
-            Text(h?.load.map { String(format: "%.1f", $0) } ?? "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(h == nil ? Tint.dim : Tint.text)
+        ServerRow(server: s, selected: proxmox.picked == nil && s.key == picked?.key) { nav.server = s.key; proxmox.picked = nil }
+    }
+}
+
+/// A server's row, from what it says over SSH.
+struct ServerRow: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var health = HealthModel.shared
+    let server: HealthModel.Server
+    /// Proxmox's name for it, when it is a row there.
+    var name: String?
+    let selected: Bool
+    let action: () -> Void
+
+    var body: some View {
+        let h = health.fresh(server, now: model.now), loops = health.book.loops(server.key)
+        TableRow(shares: ServersPage.columns.map(\.share), selected: selected, action: action) {
+            TwoLines(name ?? server.name, under(h), size: 13.5)
+            FillCell(percent: h?.disk?.percent, warnOver: HealthBook.diskFull)
+            FillCell(percent: h?.memoryPercent)
+            LoadCell(load: h?.load)
             Text(h.map { Wording.containersLine($0, loops: loops) } ?? "Not read")
                 .font(.system(size: h != nil && !loops.isEmpty ? 12.5 : 13, weight: h != nil && !loops.isEmpty ? .semibold : .regular))
                 .foregroundStyle(h == nil ? Tint.dim : !loops.isEmpty ? Tint.amber : (h?.containers ?? []).isEmpty ? Tint.dim : Tint.text)
                 .lineLimit(1)
         }
-        .contextMenu { ServerActions(server: s) }
+        .contextMenu { ServerActions(server: server) }
     }
 
-    private func under(_ s: HealthModel.Server, _ h: ServerHealth?) -> String {
-        guard let h else { return !s.open ? "Nothing open to it" : health.book[s.key].readAt == nil ? "Asking it…" : "No answer just now" }
+    private func under(_ h: ServerHealth?) -> String {
+        guard let h else { return !server.open ? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
         return h.restartNeeded == true ? "Restart needed" : Wording.upFor(h) ?? ""
     }
+}
 
-    @ViewBuilder private func fill(_ percent: Int?, warnOver: Int?) -> some View {
+struct LoadCell: View {
+    let load: Double?
+    var body: some View { Text(load.map { String(format: "%.1f", $0) } ?? "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(load == nil ? Tint.dim : Tint.text) }
+}
+
+/// "91% full" over its bar, or "Not read".
+struct FillCell: View {
+    let percent: Int?
+    var warnOver: Int?
+    var body: some View {
         if let percent {
             let warn = warnOver.map { percent > $0 } ?? false
             VStack(alignment: .leading, spacing: 5) {
@@ -104,10 +134,12 @@ private struct ServerActions: View {
     }
 }
 
-private struct ServerDetails: View {
+struct ServerDetails: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var health = HealthModel.shared
     let server: HealthModel.Server
+    /// Where it runs, when it is a row of a Proxmox.
+    var place: (server: ProxmoxServer, item: ProxmoxReading.Item)?
 
     var body: some View {
         let e = health.book[server.key], now = health.fresh(server, now: model.now)
@@ -121,7 +153,10 @@ private struct ServerDetails: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                IconMenu(glyph: .more, label: "More for \(server.name)", size: 30) { ServerActions(server: server) }
+                IconMenu(glyph: .more, label: "More for \(server.name)", size: 30) {
+                    ServerActions(server: server)
+                    if let place { Divider(); ProxmoxActions(server: place.server) }
+                }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
@@ -193,6 +228,7 @@ private struct ServerDetails: View {
             Fact("System", Wording.systemLine(h) ?? "Not known")
             Fact("Updates", h.restartNeeded.map { $0 ? "Restart needed" : "No restart needed" } ?? "Not known")
             Fact("Containers", (h.containers ?? []).isEmpty ? "None" : (h.containers ?? []).map(\.name).joined(separator: ", "), lines: 3)
+            if let place { Fact("Runs as", Wording.proxmoxKind(place.item)) }
         }
     }
 }

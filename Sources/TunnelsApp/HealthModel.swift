@@ -132,7 +132,7 @@ final class HealthModel: ObservableObject {
     func menu(now: Date) -> (title: String, body: String, servers: [ServerKey])? {
         let list = servers.compactMap { s in fresh(s, now: now).map { (s, $0, book.menuWarnings(s.key, now: now)) } }.filter { !$0.2.isEmpty }
         let pve = ProxmoxModel.shared
-        let more = pve.servers.flatMap { s in pve.fresh(s, now: now).map { ($0, $0.key(s.id)) } }.map { ($0.0, $0.1, pve.book.menuWarnings($0.1, now: now)) }.filter { !$0.2.isEmpty }
+        let more = pve.menuWarnings(now: now)
         guard let w = Wording.healthMenu(list.map { (name: $0.0.name, kinds: $0.2, health: $0.1, loops: book.loops($0.0.key), trend: book.trend($0.0.key)) }
             + more.map { (name: $0.0.name, kinds: $0.2, health: $0.0.health, loops: [], trend: pve.book.trend($0.1)) }) else { return nil }
         var keys = list.map(\.0.key) + more.map(\.1)

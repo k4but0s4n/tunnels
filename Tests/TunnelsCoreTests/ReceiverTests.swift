@@ -216,7 +216,8 @@ final class ReceiverTests: XCTestCase {
         r.setDevices([.init(id: "newest", key: Self.key)])
         r.start(settings(["newest"]))
         waitUntil(5, "another run") { runs.count >= 4 }
-        XCTAssertTrue(file("start").contains("newest"))
+        // It counts itself before it reads the list.
+        waitUntil(5, "the newest list") { file("start").contains("newest") }
         r.stop(wait: true)
         let n = runs.count
         usleep(300_000)

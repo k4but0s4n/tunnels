@@ -2,6 +2,11 @@ import XCTest
 @testable import TunnelsCore
 
 final class ServerHealthTests: XCTestCase {
+    func testNearlyFullMemoryIsNotFull() {
+        func line(_ used: Double, _ total: Double) -> String? { Wording.memoryLine(ServerHealth(memoryTotalKB: Int(total * 1_048_576), memoryUsedKB: Int(used * 1_048_576))) }
+        XCTAssertEqual([line(11.55, 12), line(5, 8), line(12, 12), line(0.5, 12), line(31.96, 32)], ["11.5 of 12 GB", "5 of 8 GB", "12 of 12 GB", "512 MB of 12 GB", "32 of 32 GB"])
+    }
+
     private let db = ServerKey(host: "db-staging.example.com", port: 22)
     private let t0 = Date(timeIntervalSince1970: 1_800_000_000)
     private let gb = 1_048_576

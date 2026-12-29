@@ -307,8 +307,10 @@ public struct HealthBook: Codable, Equatable, Sendable {
         e.latest = h
         if h.node != nil, h.up == nil { e.latest?.up = was }
         e.readAt = now
-        // Proxmox knows no use of a machine's disk: its memory's week instead.
-        let memory = h.node == nil ? nil : h.memoryTotalKB.flatMap { t in h.memoryUsedKB.map { ServerHealth.Disk(mount: "memory", totalKB: t, usedKB: $0, freeKB: t - $0) } }
+        // Proxmox may not know the use of a machine's disk: its memory's week
+        // instead, but not when only the last answers are missing.
+        let had = e.samples.last.map { $0.mount != "memory" && now.timeIntervalSince($0.at) < 86_400 } ?? false
+        let memory = h.node == nil || had ? nil : h.memoryTotalKB.flatMap { t in h.memoryUsedKB.map { ServerHealth.Disk(mount: "memory", totalKB: t, usedKB: $0, freeKB: t - $0) } }
         if let d = h.disk ?? memory {
             // Another disk is the fullest one now: another story.
             if let last = e.samples.last, last.mount != d.mount || last.at > now { e.samples = [] }
@@ -394,6 +396,9 @@ public struct HealthBook: Codable, Equatable, Sendable {
         }
         return Trend(grewKB: grew, over: over, fullInDays: days)
     }
+
+    /// The week is its memory's, for a machine whose disk isn't known.
+    public func weekIsMemory(_ s: ServerKey) -> Bool { self[s].samples.last?.mount == "memory" }
 
     /// The highest use of each of the last seven days, oldest first; nil for
     /// a day without a reading.
@@ -484,7 +489,10 @@ extension Wording {
     /// "5 of 8 GB"
     public static func memoryLine(_ h: ServerHealth) -> String? {
         guard let t = h.memoryTotalKB, let u = h.memoryUsedKB else { return nil }
-        let a = gigabytes(u), b = gigabytes(t)
+        var a = gigabytes(u)
+        let b = gigabytes(t)
+        // "12 of 12 GB" would say that it is full.
+        if a == b, a.hasSuffix(" GB"), t - u >= 52_429 { a = String(format: "%.1f GB", (Double(u) / 104_857.6).rounded(.down) / 10) }
         return (a.suffix(3) == b.suffix(3) ? String(a.dropLast(3)) : a) + " of " + b
     }
 

@@ -128,6 +128,10 @@ public struct ProxmoxReading: Equatable, Sendable {
         public var memory: Int?, memoryOf: Int?
         public var disk: Int?, diskOf: Int?
         public var uptime: Double?
+        /// Asked for apart: see `ProxmoxExtras`.
+        public var load: Double?
+        public var system: String?
+        public var fullest: ServerHealth.Disk?
         /// It works: online, running or available.
         public var isUp: Bool { ["online", "running", "available"].contains(status) }
         public var memoryPercent: Int? { Self.percent(memory, memoryOf) }
@@ -140,9 +144,20 @@ public struct ProxmoxReading: Equatable, Sendable {
             func size(_ part: Int?, _ whole: Int?) -> (Int, Int)? { if let part, let whole, whole >= 1024, part <= whole { return (part / 1024, whole / 1024) }; return nil }
             // A container that is off has a use of 0, which isn't so.
             let d = kind == .container && !isUp ? nil : size(disk, diskOf), m = isUp ? size(memory, memoryOf) : nil
-            return ServerHealth(uptime: uptime, disk: d.map { .init(mount: "/", totalKB: $0.1, usedKB: $0.0, freeKB: $0.1 - $0.0) },
-                                memoryTotalKB: m?.1, memoryUsedKB: m?.0, cores: cores,
+            return ServerHealth(system: system, uptime: uptime, disk: fullest ?? d.map { .init(mount: "/", totalKB: $0.1, usedKB: $0.0, freeKB: $0.1 - $0.0) },
+                                memoryTotalKB: m?.1, memoryUsedKB: m?.0, load: load, cores: cores,
                                 up: kind == .storage || status == "unknown" ? nil : isUp, node: kind == .node)
+        }
+
+        /// A server read over SSH may be this one: as many cores, and memory
+        /// that fits. A name alone isn't enough to show one's numbers as the
+        /// other's.
+        func fits(_ h: ServerHealth) -> Bool {
+            guard kind != .storage, let of = memoryOf, let t = h.memoryTotalKB else { return false }
+            // A container may use fewer cores than it sees. A machine's memory
+            // is a little less inside, or a lot when it lends some back.
+            let share = Double(t) * 1024 / Double(max(1, of))
+            return (kind == .container || h.cores != nil && h.cores == cores) && (0.25...1.02).contains(share)
         }
 
         /// Its place in the book of warnings. No server has such an address.
@@ -162,6 +177,22 @@ public struct ProxmoxReading: Equatable, Sendable {
     public var items: [Item]
     public func all(_ k: Item.Kind...) -> [Item] { items.filter { k.contains($0.kind) } }
 
+    /// The items that are also read over SSH, by their id: the only item and
+    /// the only server of that name, and alike in size.
+    public func same(_ servers: [(host: HostList.Host, health: ServerHealth?)]) -> [String: ServerKey] {
+        var names: [String: Int] = [:], out: [String: ServerKey] = [:]
+        for i in items where i.kind != .storage { names[i.name.lowercased(), default: 0] += 1 }
+        let hosts = servers.map(\.host)
+        for i in items where names[i.name.lowercased()] == 1 {
+            guard let h = i.host(in: hosts) else { continue }
+            let k = ServerKey(host: h.server.host, port: h.server.port)
+            if let r = servers.first(where: { ServerKey(host: $0.host.server.host, port: $0.host.server.port) == k })?.health, i.fits(r) { out[i.id] = k }
+        }
+        // One server is one item.
+        let twice = Dictionary(grouping: out.values, by: { $0 }).filter { $0.value.count > 1 }
+        return out.filter { twice[$0.value] == nil }
+    }
+
     /// The machines by the node they run on, in the nodes' order.
     public var byNode: [(node: String, items: [Item])] {
         let g = Dictionary(grouping: all(.machine, .container), by: \.node)
@@ -175,10 +206,29 @@ public enum Proxmox {
     /// The book keeps only what belongs to these.
     public static func belongs(_ key: String, to servers: [UUID]) -> Bool { servers.contains { key.hasPrefix(keyStart($0)) } }
 
-    /// All that is ever asked.
-    public enum Ask: String, CaseIterable, Sendable {
-        case rights = "/api2/json/access/permissions"
-        case resources = "/api2/json/cluster/resources"
+    /// All that is ever asked. A node's name is Proxmox's word, so only a
+    /// plain one goes in an address.
+    public enum Ask: Hashable, Sendable {
+        case rights, resources
+        /// A node's load and version.
+        case node(String)
+        /// How full a machine's disks are, and its system, from the guest
+        /// agent in it. Both only read, with the right VM.GuestAgent.Audit.
+        case disks(node: String, vm: Int), system(node: String, vm: Int)
+
+        public var path: String? {
+            func plain(_ n: String) -> Bool {
+                (1...63).contains(n.utf8.count) && n.utf8.allSatisfy { (0x30...0x39).contains($0) || (0x41...0x5A).contains($0) || (0x61...0x7A).contains($0) || $0 == 0x2D }
+            }
+            func agent(_ n: String, _ vm: Int, _ what: String) -> String? { plain(n) && vm > 0 ? "/api2/json/nodes/\(n)/qemu/\(vm)/agent/\(what)" : nil }
+            switch self {
+            case .rights: return "/api2/json/access/permissions"
+            case .resources: return "/api2/json/cluster/resources"
+            case .node(let n): return plain(n) ? "/api2/json/nodes/\(n)/status" : nil
+            case .disks(let n, let vm): return agent(n, vm, "get-fsinfo")
+            case .system(let n, let vm): return agent(n, vm, "get-osinfo")
+            }
+        }
     }
 
     /// More than any answer has.
@@ -187,9 +237,9 @@ public enum Proxmox {
 
     /// The whole request. Nil when anything in it isn't plain.
     public static func request(_ s: ProxmoxServer, _ a: Ask, secret: String) -> Data? {
-        guard s.problem == nil, let h = s.header(secret: secret) else { return nil }
+        guard s.problem == nil, let path = a.path, let h = s.header(secret: secret) else { return nil }
         let host = s.host.contains(":") ? "[\(s.host)]" : s.host
-        return Data("GET \(a.rawValue) HTTP/1.1\r\nHost: \(host):\(s.port)\r\nAuthorization: \(h)\r\nAccept: application/json\r\nUser-Agent: Tunnels\r\nConnection: close\r\n\r\n".utf8)
+        return Data("GET \(path) HTTP/1.1\r\nHost: \(host):\(s.port)\r\nAuthorization: \(h)\r\nAccept: application/json\r\nUser-Agent: Tunnels\r\nConnection: close\r\n\r\n".utf8)
     }
 
     /// What came back until the server closed. Nil unless it is whole.
@@ -325,6 +375,115 @@ public enum Proxmox {
     public static func wait(failures: Int) -> TimeInterval { min(600, every * pow(2, Double(min(max(failures, 0), 5)))) }
 }
 
+/// What isn't in the list: the nodes' load, and the machines' disks and
+/// system from their guest agents. A machine without an agent, or a token that
+/// may not ask it, is asked again only now and then.
+public struct ProxmoxExtras: Equatable, Sendable {
+    public static let atOnce = 3
+    static let disksEvery: TimeInterval = 300, systemEvery: TimeInterval = 21_600, seldom: TimeInterval = 1_800
+
+    private struct Known: Equatable, Sendable { var load: Double?, system: String?, disk: ServerHealth.Disk?, diskAt: Date? }
+    private var known: [String: Known] = [:]
+    private var next: [Proxmox.Ask: Date] = [:]
+
+    public init() {}
+
+    private static func asks(_ i: ProxmoxReading.Item) -> [Proxmox.Ask] {
+        guard i.isUp else { return [] }
+        if i.kind == .node { return [.node(i.name)] }
+        guard i.kind == .machine, let n = i.number else { return [] }
+        return [.disks(node: i.node, vm: n), .system(node: i.node, vm: n)]
+    }
+
+    /// What to ask now, each with the item it is about.
+    public mutating func due(_ r: ProxmoxReading, now: Date) -> [(id: String, ask: Proxmox.Ask)] {
+        let ids = Set(r.items.filter(\.isUp).map(\.id))
+        known = known.filter { ids.contains($0.key) }
+        let all = r.items.flatMap { i in Self.asks(i).map { (id: i.id, ask: $0) } }.filter { $0.ask.path != nil }
+        let asked = Set(all.map(\.ask))
+        next = next.filter { asked.contains($0.key) }
+        return all.filter { now >= next[$0.ask] ?? .distantPast }
+    }
+
+    public mutating func got(_ d: Data?, _ a: Proxmox.Ask, id: String, now: Date) {
+        var k = known[id] ?? Known(), wait = Self.seldom
+        switch a {
+        case .rights, .resources: return
+        case .node:
+            let n = d.flatMap(Proxmox.node)
+            (k.load, k.system) = (n?.load, n?.system ?? k.system)
+            if n != nil { wait = Proxmox.every - 1 }
+        case .disks:
+            if let x = d.flatMap(Proxmox.disk) { (k.disk, k.diskAt, wait) = (x, now, Self.disksEvery) }
+            // An hour old is no news any more.
+            else if let at = k.diskAt, now.timeIntervalSince(at) > 3_600 { (k.disk, k.diskAt) = (nil, nil) }
+            else if k.disk != nil { wait = Self.disksEvery }
+        case .system:
+            if let x = d.flatMap(Proxmox.system) { (k.system, wait) = (x, Self.systemEvery) }
+        }
+        next[a] = now.addingTimeInterval(wait)
+        known[id] = k
+    }
+
+    public func added(to r: ProxmoxReading) -> ProxmoxReading {
+        var r = r
+        for n in r.items.indices {
+            guard r.items[n].isUp, let k = known[r.items[n].id] else { continue }
+            (r.items[n].load, r.items[n].system, r.items[n].fullest) = (k.load, k.system, k.disk)
+        }
+        return r
+    }
+}
+
+extension Proxmox {
+    private static func plain(_ s: String?, _ limit: Int) -> String? {
+        s.flatMap { ServerPorts.plainName($0.trimmingCharacters(in: .whitespaces)) }.map { String($0.prefix(limit)) }
+    }
+
+    static func node(_ d: Data) -> (load: Double?, system: String?)? {
+        struct Answer: Decodable { struct Node: Decodable { var loadavg: [String]?, pveversion: String? }; let data: Node }
+        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d) else { return nil }
+        let load = a.data.loadavg?.first.flatMap(Double.init).flatMap { $0.isFinite && (0...100_000).contains($0) ? $0 : nil }
+        // "pve-manager/9.0.3/025864202ebb6109"
+        let v = a.data.pveversion?.split(separator: "/").dropFirst().first.map(String.init)
+        return (load, plain(v, 20).map { "Proxmox \($0)" })
+    }
+
+    /// The fullest disk that can fill up, as over SSH.
+    static func disk(_ d: Data) -> ServerHealth.Disk? {
+        struct Answer: Decodable {
+            struct Part: Decodable {
+                var mountpoint: String?, type: String?, used: Double?, total: Double?
+                enum CodingKeys: String, CodingKey { case mountpoint, type, used = "used-bytes", total = "total-bytes" }
+            }
+            struct Result: Decodable { let result: [Part] }
+            let data: Result
+        }
+        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d) else { return nil }
+        let all = a.data.result.prefix(200).compactMap { p -> ServerHealth.Disk? in
+            guard let m = plain(p.mountpoint, 200), let t = p.total.flatMap({ whole($0, 1e18) }), let u = p.used.flatMap({ whole($0, 1e18) }), t >= 1024, u <= t,
+                  !["squashfs", "iso9660", "udf", "cdfs", "overlay", "tmpfs", "nfs", "nfs4", "cifs"].contains((p.type ?? "").lowercased()) else { return nil }
+            if m != "/", t < 1_000_000_000 || ["/boot", "/snap", "/etc/", "System Reserved"].contains(where: m.hasPrefix) { return nil }
+            return .init(mount: m, totalKB: t / 1024, usedKB: u / 1024, freeKB: (t - u) / 1024)
+        }
+        return all.max { ($0.percent, $1.mount == "/" ? 1 : 0) < ($1.percent, $0.mount == "/" ? 1 : 0) }
+    }
+
+    /// "Debian GNU/Linux 13"
+    static func system(_ d: Data) -> String? {
+        struct Answer: Decodable {
+            struct System: Decodable {
+                var name: String?, version: String?
+                enum CodingKeys: String, CodingKey { case name, version = "version-id" }
+            }
+            struct Result: Decodable { let result: System }
+            let data: Result
+        }
+        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d), let n = plain(a.data.result.name, 40) else { return nil }
+        return [n, plain(a.data.result.version, 20)].compactMap { $0 }.joined(separator: " ")
+    }
+}
+
 extension Wording {
     public static func proxmox(_ p: Proxmox.Problem) -> String {
         switch p {
@@ -343,13 +502,19 @@ extension Wording {
         return count(n, "node") + (g.isEmpty ? "" : ", \(up) of \(g.count) running")
     }
 
-    /// Under a name in the table: "Up 15 days", "VM 505", "Container 401".
+    /// Under a name in the table: "Up 15 days", "Stopped", "On pve".
     public static func proxmoxUnder(_ i: ProxmoxReading.Item) -> String {
+        if i.kind == .storage { return i.node.isEmpty ? "Shared by the nodes" : "On \(i.node)" }
+        let state = i.status.prefix(1).uppercased() + i.status.dropFirst()
+        return i.isUp ? i.uptime.map { "Up \(duration($0))" } ?? state : state
+    }
+
+    /// "VM 102 on pve"
+    public static func proxmoxKind(_ i: ProxmoxReading.Item) -> String {
         switch i.kind {
-        case .node: return i.uptime.map { "Up \(duration($0))" } ?? "Node"
-        case .machine, .container:
-            return (i.kind == .machine ? "VM" : "Container") + (i.number.map { " \($0)" } ?? "") + (i.isUp ? i.uptime.map { ", up \(duration($0))" } ?? "" : "")
-        case .storage: return i.node.isEmpty ? "Shared by the nodes" : "On \(i.node)"
+        case .node: return "Proxmox node"
+        case .storage: return "Storage"
+        case .machine, .container: return (i.kind == .machine ? "VM" : "Container") + (i.number.map { " \($0)" } ?? "") + (i.node.isEmpty ? "" : " on \(i.node)")
         }
     }
 
@@ -378,7 +543,9 @@ extension Wording {
                 if i.kind != .node, !i.node.isEmpty { l += ", on \(i.node)" }
                 if i.isUp, let c = i.cpu { l += ", CPU \(c)%" + (i.cores.map { " of \($0)" } ?? "") }
                 if i.isUp, let m = i.memoryPercent { l += ", memory \(m)%" + (i.memoryOf.map { " of " + gigabytes($0 / 1024) } ?? "") }
-                if let d = i.diskPercent { l += ", disk \(d)%" + (i.diskOf.map { " of " + gigabytes($0 / 1024) } ?? "") }
+                if let v = i.load { l += ", load " + String(format: "%.1f", v) }
+                if let d = i.health.disk { l += ", disk \(d.percent)% of \(gigabytes(d.totalKB))" }
+                if let s = i.system { l += ", \(s)" }
                 if let u = i.uptime { l += ", up \(duration(u))" }
                 out.append(l)
             }
