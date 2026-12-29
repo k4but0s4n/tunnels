@@ -134,7 +134,7 @@ final class HealthModel: ObservableObject {
         let pve = ProxmoxModel.shared
         let more = pve.menuWarnings(now: now)
         guard let w = Wording.healthMenu(list.map { (name: $0.0.name, kinds: $0.2, health: $0.1, loops: book.loops($0.0.key), trend: book.trend($0.0.key)) }
-            + more.map { (name: $0.0.name, kinds: $0.2, health: $0.0.health, loops: [], trend: pve.book.trend($0.1)) }) else { return nil }
+            + more.map { (name: $0.0.name, kinds: $0.2, health: pve.book[$0.1].latest ?? $0.0.health, loops: [], trend: pve.book.trend($0.1)) }) else { return nil }
         var keys = list.map(\.0.key) + more.map(\.1)
         keys.insert(keys.remove(at: w.first), at: 0)
         return (w.title, w.body, keys)

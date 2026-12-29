@@ -8,7 +8,7 @@ struct ServersPage: View {
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var proxmox = ProxmoxModel.shared
 
-    static let columns: [(name: String, share: CGFloat)] = [("Server", 30), ("Disk", 17), ("Memory", 17), ("Load", 13), ("Containers", 23)]
+    static let columns: [(name: String, share: CGFloat)] = [("Server", 28.5), ("Disk", 17.4), ("Memory", 17.4), ("Load", 14), ("Containers", 22.7)]
 
     /// Without those that are a row of a Proxmox.
     private var own: [HealthModel.Server] { let inside = Set(proxmox.inside.values); return health.servers.filter { !inside.contains($0.key) } }
@@ -28,7 +28,7 @@ struct ServersPage: View {
                     Button("Over SSH…") { model.show(.main(.terminal)); HostsModel.shared.newHost() }
                     Button("Proxmox…") { proxmox.adding = .init() }
                 } label: { Tag("New server", .plus) }
-                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.pill(.primary)).fixedSize()
+                    .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.pill(.primary, padding: 14)).fixedSize()
             }
             if proxmox.broken { NoteBar(text: "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read, so no Proxmox server shows. It is left as it is.") { EmptyView() }.padding(.horizontal, 24) }
             if health.servers.isEmpty && proxmox.servers.isEmpty {
@@ -43,7 +43,7 @@ struct ServersPage: View {
                     ForEach(groups, id: \.title) { g in
                         GroupTitle(title: g.title == HostList.noGroup && groups.count == 1 ? "All servers" : g.title,
                                    text: "\(g.servers.count) server\(g.servers.count == 1 ? "" : "s")")
-                            .padding(.top, g.title == groups.first?.title ? 0 : 6)
+                            .padding(.top, g.title == groups.first?.title ? 0 : GroupTitle.apart)
                         TableCard(columns: Self.columns) { ForEach(g.servers) { row($0) } }
                     }
                     ForEach(proxmox.servers) { ProxmoxTable(server: $0) }
@@ -186,7 +186,7 @@ struct ServerDetails: View {
                     .help(server.open ? "Over the connection that is open: no new login" : "One login")
                 Button { TerminalModel.shared.showFiles(server.host) } label: { Tag("Files", .files) }
             }
-            .buttonStyle(.pill())
+            .buttonStyle(.pill(padding: 14))
         }
         .detailsPanel()
     }
@@ -204,18 +204,18 @@ struct ServerDetails: View {
         InfoBox {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold()
                 + Text(" " + Wording.diskTrend(health.book.trend(server.key))))
-                .font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             Button { model.openTyping(ServerHealth.spaceCommand(d), on: server.host) } label: { Tag("See what takes space", .enter) }
-                .buttonStyle(.pill(.primary, 28))
+                .buttonStyle(.pill(.primary, 28)).padding(.top, 2)
             Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
         }
     }
 
     private func containerBox(_ name: String) -> some View {
         InfoBox {
-            (Text(name).bold() + Text(" starts and stops again. Its log says why.")).font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            (Text(name).bold() + Text(" starts and stops again. Its log says why.")).font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             if let c = ServerHealth.logCommand(name) {
-                Button { model.openTyping(c, on: server.host) } label: { Tag("See its log", .enter) }.buttonStyle(.pill(.primary, 28))
+                Button { model.openTyping(c, on: server.host) } label: { Tag("See its log", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
                 Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
             }
         }

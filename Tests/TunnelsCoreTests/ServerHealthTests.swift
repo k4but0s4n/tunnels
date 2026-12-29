@@ -24,6 +24,7 @@ final class ServerHealthTests: XCTestCase {
             "disk tmpfs 65536 65536 0 100% /dev", "disk nas:/big 1 1 0 100% /mnt/nas",
             "docker", "box postgres|Up 3 days", "box pgbouncer|Up 2 hours (unhealthy)", "box grafana|Restarting (1) 5 seconds ago"])))
         XCTAssertEqual(h.system, "Debian GNU/Linux 13")
+        XCTAssertEqual(Wording.systemLine(h), "Debian 13, up 41 days")
         XCTAssertEqual(Wording.upFor(h), "Up 41 days")
         XCTAssertEqual(h.disk?.percent, 91)
         XCTAssertEqual(h.memoryPercent, 63)
@@ -143,7 +144,7 @@ final class ServerHealthTests: XCTestCase {
         for h in 0...(7 * 24) { _ = b.take(disk(67 + h * 6 / 168), from: db, now: t0 + Double(h) * 3_600) }
         let now = t0 + 7 * 86_400
         let t = b.trend(db)
-        XCTAssertEqual(Wording.diskTrend(t), "It grew by 6 GB in a week. At this rate it is full in about 8 days.")
+        XCTAssertEqual(Wording.diskTrend(t), "It grew by 6 GB in a week. At this rate it is full in about 8\u{a0}days.")
         let w = b.week(db, now: now)
         XCTAssertEqual(w.count, 7)
         XCTAssertEqual(w.last, 92)

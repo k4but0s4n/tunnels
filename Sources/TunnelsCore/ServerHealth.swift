@@ -504,7 +504,7 @@ extension Wording {
 
     /// "Debian 13, up 41 days"
     public static func systemLine(_ h: ServerHealth) -> String? {
-        let parts = [h.system, h.uptime.map { "up \(duration($0))" }].compactMap { $0 }
+        let parts = [h.system?.replacingOccurrences(of: " GNU/Linux", with: ""), h.uptime.map { "up \(duration($0))" }].compactMap { $0 }
         guard !parts.isEmpty else { return nil }
         let s = parts.joined(separator: ", ")
         return h.system == nil ? s.prefix(1).uppercased() + s.dropFirst() : s
@@ -515,7 +515,7 @@ extension Wording {
         guard let t, t.grewKB >= 102_400 else { return "" }
         let days = Int((t.over / 86_400).rounded())
         let s = "It grew by \(gigabytes(t.grewKB)) in \(days >= 7 ? "a week" : days == 1 ? "a day" : "\(days) days")."
-        return s + (t.fullInDays.map { " At this rate it is full in about \($0) day\($0 == 1 ? "" : "s")." } ?? "")
+        return s + (t.fullInDays.map { " At this rate it is full in about \($0)\u{a0}day\($0 == 1 ? "" : "s")." } ?? "")
     }
 
     /// The column in the table: "2 running", "grafana restarting", "None".

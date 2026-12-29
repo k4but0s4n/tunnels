@@ -41,6 +41,7 @@ enum Tint {
     /// The red button: dark enough for white text in both looks.
     static let redFill = pair(0xb3261e, 0xb3261e)
     static let off = pair(0xc3c6cd, 0x5a5c63)
+    static let switchOff = pair(0x8b8d96, 0x5a5c63)
 }
 
 // MARK: - Status
@@ -144,7 +145,7 @@ struct Pill: ButtonStyle {
                 .frame(width: round ? height : nil, height: height)
                 .foregroundStyle(kind == .primary || kind == .danger ? Color.white : kind == .ghost ? Tint.dim : Tint.text)
                 .background(back, in: Capsule())
-                .overlay(Capsule().strokeBorder(kind == .soft ? Tint.edge : .clear))
+                .overlay(RoundedRectangle(cornerRadius: height / 2, style: .circular).strokeBorder(kind == .soft ? Tint.edge : .clear))
                 .overlay(Capsule().fill(Tint.text.opacity(configuration.isPressed ? 0.12 : over && enabled ? 0.05 : 0)))
                 .opacity(enabled ? 1 : 0.45)
                 .contentShape(Capsule())
@@ -202,7 +203,7 @@ struct Switch: ToggleStyle {
     func makeBody(configuration: Configuration) -> some View {
         Button { configuration.isOn.toggle() } label: {
             Capsule()
-                .fill(configuration.isOn ? Tint.blue : Tint.off)
+                .fill(configuration.isOn ? Tint.blue : Tint.switchOff)
                 .frame(width: 38, height: 22)
                 .overlay(alignment: configuration.isOn ? .trailing : .leading) {
                     Circle().fill(.white).frame(width: 18, height: 18).padding(2).shadow(color: .black.opacity(0.25), radius: 1, y: 1)
@@ -303,16 +304,16 @@ struct Fact: View {
     let name: String
     let value: String
     var lines = 1
-    @Environment(\.aiScreen) private var ai
     init(_ name: String, _ value: String, lines: Int = 1) { self.name = name; self.value = value; self.lines = lines }
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Text(name).foregroundStyle(Tint.dim).frame(width: ai ? 96 : 92, alignment: .leading)
+            Text(name).foregroundStyle(Tint.dim).frame(width: 96, alignment: .leading)
             Text(value).fontWeight(.medium).foregroundStyle(Tint.text).lineLimit(lines).truncationMode(.middle)
                 .textSelection(.enabled).help(value)
             Spacer(minLength: 0)
         }
         .font(.system(size: 12.5))
+        .padding(.vertical, lines > 1 ? 4 : 0)
         .frame(minHeight: 24)
         .accessibilityElement(children: .combine)
     }
@@ -342,7 +343,7 @@ struct PageBar<Actions: View>: View {
     var body: some View {
         HStack(spacing: 8) {
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1)
+                Text(title).font(.system(size: 18, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1)
                 Text(subtitle).font(.system(size: 13)).foregroundStyle(Tint.dim).lineLimit(1)
             }
             .accessibilityElement(children: .combine)
@@ -559,7 +560,7 @@ struct TableRow<Cells: View>: View {
     }
 
     private var content: some View {
-        Columns(shares: shares) { cells }.padding(.vertical, 11).background(selected ? Tint.selected : .clear, in: Rectangle())
+        Columns(shares: shares) { cells }.padding(.vertical, 11.5).background(selected ? Tint.selected : .clear, in: Rectangle())
     }
 }
 
@@ -582,6 +583,8 @@ struct TwoLines: View {
 
 /// A group's name over its table: "Work  5 servers".
 struct GroupTitle: View {
+    /// More room over a group than under its name.
+    static let apart: CGFloat = 17
     let title: String
     let text: String
     var body: some View {

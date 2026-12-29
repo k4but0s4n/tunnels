@@ -9,28 +9,28 @@ struct ProxmoxTable: View {
     @ObservedObject private var health = HealthModel.shared
     let server: ProxmoxServer
 
-    private static let storage: [(name: String, share: CGFloat)] = [("Storage", 30), ("Disk", 17), ("Used", 30), ("State", 23)]
+    private static let storage: [(name: String, share: CGFloat)] = [("Storage", 28.5), ("Disk", 17.4), ("Used", 31.4), ("State", 22.7)]
 
     var body: some View {
         let st = model.states[server.id], many = model.servers.count > 1 ? ", \(server.name)" : ""
         if st?.problem != nil || st?.reading?.items.isEmpty != false {
-            GroupTitle(title: server.name, text: st?.problem == nil ? "Asking it…" : "Not read").padding(.top, 6)
+            GroupTitle(title: server.name, text: st?.problem == nil ? "Asking it…" : "Not read").padding(.top, GroupTitle.apart)
             status(st)
         }
         if let r = st?.reading, !r.items.isEmpty {
             let groups = r.byNode, nodes = r.all(.node), stores = r.all(.storage)
             if !nodes.isEmpty {
-                GroupTitle(title: server.name, text: Wording.count(nodes.count, "node")).padding(.top, 6)
+                GroupTitle(title: server.name, text: Wording.count(nodes.count, "node")).padding(.top, GroupTitle.apart)
                 TableCard(columns: ServersPage.columns) {
                     ForEach(nodes) { n in row(n, machines: groups.first { $0.node == n.name }?.items ?? []) }
                 }
             }
             ForEach(groups, id: \.node) { g in
-                GroupTitle(title: g.node.isEmpty ? "Machines" : "On \(g.node)", text: Wording.count(g.items.count, "server") + many).padding(.top, 6)
+                GroupTitle(title: g.node.isEmpty ? "Machines" : "On \(g.node)", text: Wording.count(g.items.count, "server") + many).padding(.top, GroupTitle.apart)
                 TableCard(columns: ServersPage.columns) { ForEach(g.items) { row($0, machines: []) } }
             }
             if !stores.isEmpty {
-                GroupTitle(title: "Storage", text: "\(stores.count)" + many).padding(.top, 6)
+                GroupTitle(title: "Storage", text: "\(stores.count)" + many).padding(.top, GroupTitle.apart)
                 TableCard(columns: Self.storage) {
                     ForEach(stores) { i in
                         TableRow(shares: Self.storage.map(\.share), selected: picked(i), action: { model.pick(server, i) }) {
@@ -170,7 +170,7 @@ struct ProxmoxItemDetails: View {
                     Button { TerminalModel.shared.showFiles(host) } label: { Tag("Files", .files) }
                         .help("The files of \(host.name) in your Terminal list: \(host.address)")
                 }
-                .buttonStyle(.pill())
+                .buttonStyle(.pill(padding: 14))
             } else if item.kind != .storage {
                 Note("Terminal and Files show here when a server in your Terminal list has the same name.")
             }
@@ -182,9 +182,9 @@ struct ProxmoxItemDetails: View {
     private func diskBox(_ d: ServerHealth.Disk, _ key: ServerKey) -> some View {
         InfoBox {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold() + Text(" " + Wording.diskTrend(model.book.trend(key))))
-                .font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+                .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             if let host {
-                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28))
+                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
                     .help("On \(host.name) from your Terminal list: \(host.address)")
                 Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
             }

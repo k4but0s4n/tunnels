@@ -215,7 +215,7 @@ private struct Sidebar: View {
                 Spacer()
                 SidebarButton(label: "Hide sidebar")
             }
-            .padding(.trailing, 8).frame(height: 52)
+            .padding(.trailing, 2).frame(height: 53)
             .background(WindowDrag())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
