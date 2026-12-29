@@ -187,6 +187,7 @@ final class AppModel: ObservableObject {
         pathMonitor?.cancel()
         history.save()
         HealthModel.shared.save()
+        ProxmoxModel.shared.saveBook()
         WorkspacesModel.shared.remember(at: Date())
         supervisor.shutdown()
         IncomingModel.shared.shutdown()
@@ -1150,7 +1151,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         Task { @MainActor in
             let model = AppModel.shared
             if let server {
-                MainNav.shared.server = server
+                MainNav.shared.show(server: server)
                 model.show(.main(.health))
                 completionHandler()
                 return

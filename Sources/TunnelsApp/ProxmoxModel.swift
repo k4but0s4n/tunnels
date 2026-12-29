@@ -146,8 +146,14 @@ final class ProxmoxModel: ObservableObject {
 
     @Published private(set) var servers: [ProxmoxServer] = []
     @Published private(set) var states: [UUID: State] = [:]
-    /// The one whose details show, instead of a server's.
+    /// The one whose details show, instead of a server's: a row of it, or
+    /// its connection when there is no `row`.
     @Published var picked: UUID?
+    @Published var row: String?
+    /// The warnings and the last week of all of them, as for other servers.
+    @Published private(set) var book = HealthStore(url: ProxmoxModel.bookURL).load()
+    private static var bookURL: URL { AppPaths.directory.appendingPathComponent("proxmox-health.json") }
+    private var savedBook = Date()
     @Published var adding: Draft?
     /// `proxmox.json` is there and can't be read: nothing is written over it.
     @Published private(set) var broken = false
@@ -171,6 +177,57 @@ final class ProxmoxModel: ObservableObject {
             let st = states[s.id] ?? State()
             if !st.busy, now >= st.next, st.problem?.stops != true { read(s) }
         }
+        if now.timeIntervalSince(savedBook) > 600 { saveBook() }
+    }
+
+    // MARK: How they are
+
+    private func keep(_ r: ProxmoxReading, of s: ProxmoxServer) {
+        var alerts: [(HealthBook.Alert, ProxmoxReading.Item)] = []
+        var b = book
+        let now = Date()
+        for i in r.items { alerts += b.take(i.health, from: i.key(s.id), now: now).map { ($0, i) } }
+        book = b
+        for (a, i) in alerts { Notifier.shared.post(a, name: i.name, i.health) }
+        if !alerts.isEmpty { saveBook() }
+    }
+
+    func saveBook() {
+        savedBook = Date()
+        guard !broken else { return }
+        book.keep(now: savedBook) { Proxmox.belongs($0, to: servers.map(\.id)) }
+        if !servers.isEmpty || FileManager.default.fileExists(atPath: Self.bookURL.path) { try? HealthStore(url: Self.bookURL).save(book) }
+    }
+
+    /// What was read a moment ago.
+    func fresh(_ s: ProxmoxServer, now: Date) -> [ProxmoxReading.Item] {
+        guard let st = states[s.id], let at = st.readAt, now.timeIntervalSince(at) < 300 else { return [] }
+        return st.reading?.items ?? []
+    }
+
+    func warnings(now: Date) -> Int { servers.map { s in fresh(s, now: now).map { book.warnings($0.key(s.id)).count }.reduce(0, +) }.reduce(0, +) }
+
+    /// The row the details are about; nil for the connection.
+    func item(_ s: ProxmoxServer) -> ProxmoxReading.Item? { picked == s.id ? row.flatMap { r in states[s.id]?.reading?.items.first { $0.id == r } } : nil }
+
+    /// The first row that needs a look, else the first.
+    var firstRow: (server: ProxmoxServer, item: ProxmoxReading.Item)? {
+        let all = servers.flatMap { s in (states[s.id]?.reading?.items ?? []).map { (server: s, item: $0) } }
+        return all.first { !book.warnings($0.item.key($0.server.id)).isEmpty } ?? all.first
+    }
+
+    func pick(_ s: ProxmoxServer, _ i: ProxmoxReading.Item?) { (picked, row) = (s.id, i?.id) }
+
+    /// From the menu or a notification. False when it is none of these.
+    func pick(_ k: ServerKey) -> Bool {
+        for s in servers { if let i = states[s.id]?.reading?.items.first(where: { $0.key(s.id) == k }) { pick(s, i); return true } }
+        return false
+    }
+
+    func quiet(_ k: ServerKey, until: Date) { book.quiet(k, until: until) }
+
+    func tells(_ k: HealthBook.Kind, _ key: ServerKey) -> Binding<Bool> {
+        Binding(get: { self.book[key].tells(k) }, set: { self.book.setTells($0, k, for: key); self.saveBook() })
     }
 
     func read(_ s: ProxmoxServer) {
@@ -202,7 +259,9 @@ final class ProxmoxModel: ObservableObject {
         var st = states[s.id] ?? State()
         st.busy = false
         switch r {
-        case .success(let d): (st.reading, st.readAt, st.problem, st.failures) = (d, Date(), nil, 0)
+        case .success(let d):
+            (st.reading, st.readAt, st.problem, st.failures) = (d, Date(), nil, 0)
+            keep(d, of: s)
         case .failure(let p):
             st.problem = p
             st.failures += 1
@@ -229,7 +288,8 @@ final class ProxmoxModel: ObservableObject {
             if let i = list.firstIndex(where: { $0.id == s.id }) { list[i] = s } else { list.append(s) }
             guard save(list) else { return "Couldn\u{2019}t save proxmox.json." }
             states[s.id] = State(reading: d, readAt: Date(), next: Date().addingTimeInterval(Proxmox.every))
-            picked = s.id
+            keep(d, of: s)
+            pick(s, nil)
             publish()
             return nil
         }
@@ -249,7 +309,8 @@ final class ProxmoxModel: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn, save(servers.filter { $0.id != s.id }) else { return }
         ProxmoxKeychain.delete(s.id)
         states[s.id] = nil
-        if picked == s.id { picked = nil }
+        if picked == s.id { (picked, row) = (nil, nil) }
+        saveBook()
         publish()
     }
 

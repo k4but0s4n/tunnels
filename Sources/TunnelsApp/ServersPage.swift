@@ -16,8 +16,11 @@ struct ServersPage: View {
 
     var body: some View {
         let read = health.servers.filter { health.fresh($0, now: model.now) != nil }.count
+        // Nodes and machines are servers too; a storage isn't.
+        let inside = proxmox.servers.flatMap { proxmox.states[$0.id]?.reading?.items ?? [] }.filter { $0.kind != .storage }.count
+        let insideRead = proxmox.servers.flatMap { proxmox.fresh($0, now: model.now) }.filter { $0.kind != .storage && $0.isUp }.count
         VStack(spacing: 0) {
-            PageBar("Servers", Wording.serversLine(health.servers.count, read: read)) {
+            PageBar("Servers", Wording.serversLine(health.servers.count + inside, read: read + insideRead)) {
                 Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft))
                 Button { model.show(.main(.terminal)); HostsModel.shared.newHost() } label: { Tag("New server", .plus) }.buttonStyle(.pill(.primary))
             }
@@ -30,7 +33,7 @@ struct ServersPage: View {
                     Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft, 34))
                 }
             } else {
-                PageBody(note: Wording.healthNote) {
+                PageBody(note: [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote].filter { !$0.isEmpty }.joined(separator: " ")) {
                     ForEach(health.groups, id: \.title) { g in
                         GroupTitle(title: g.title == HostList.noGroup && health.groups.count == 1 ? "All servers" : g.title,
                                    text: "\(g.servers.count) server\(g.servers.count == 1 ? "" : "s")")
@@ -39,9 +42,11 @@ struct ServersPage: View {
                     }
                     ForEach(proxmox.servers) { ProxmoxTable(server: $0) }
                 } details: {
-                    if let p = proxmox.servers.first(where: { $0.id == proxmox.picked }) ?? (health.servers.isEmpty ? proxmox.servers.first : nil) {
-                        ProxmoxDetails(server: p).id(p.id)
+                    if let p = proxmox.servers.first(where: { $0.id == proxmox.picked }) {
+                        if let i = proxmox.item(p) { ProxmoxItemDetails(server: p, item: i).id(i.key(p.id)) } else { ProxmoxDetails(server: p).id(p.id) }
                     } else if let s = picked { ServerDetails(server: s).id(s.key) }
+                    else if let f = proxmox.firstRow { ProxmoxItemDetails(server: f.server, item: f.item).id(f.item.key(f.server.id)) }
+                    else if let p = proxmox.servers.first { ProxmoxDetails(server: p).id(p.id) }
                 }
             }
         }
@@ -124,7 +129,7 @@ private struct ServerDetails: View {
                     if warnings.contains(.container), let c = health.book.loops(server.key).first { containerBox(c) }
                     if let h = now ?? e.latest {
                         if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now)). It is read again when a tunnel or session is open to it.") }
-                        week
+                        WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent)
                         Rule()
                         facts(h)
                         Rule()
@@ -181,30 +186,6 @@ private struct ServerDetails: View {
         }
     }
 
-    @ViewBuilder private var week: some View {
-        let days = health.book.week(server.key, now: model.now)
-        let known = days.compactMap { $0 }
-        if let a = known.first, let b = known.last {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("Disk, last 7 days").font(.system(size: 12.5, weight: .semibold))
-                    Spacer()
-                    Text(known.count == 1 ? "\(b)%" : "\(health.book[server.key].samples.first?.percent ?? a)% → \(b)%").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Tint.dim)
-                }
-                HStack(alignment: .bottom, spacing: 4) {
-                    ForEach(days.indices, id: \.self) { i in
-                        RoundedRectangle(cornerRadius: 3)
-                            .fill(days[i].map { $0 > HealthBook.diskFull ? Tint.warnBar : Tint.okBar } ?? Tint.line)
-                            .frame(height: days[i].map { max(4, CGFloat($0) * 0.52) } ?? 4)
-                    }
-                }
-                .frame(height: 48, alignment: .bottom)
-            }
-            .accessibilityElement(children: .ignore)
-            .accessibilityLabel("Disk, last 7 days: from \(a)% to \(b)%")
-        }
-    }
-
     private func facts(_ h: ServerHealth) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             Fact("Memory", Wording.memoryLine(h) ?? "Not known")
@@ -216,10 +197,44 @@ private struct ServerDetails: View {
     }
 }
 
+/// The last seven days of a disk or a memory, a bar for each.
+struct WeekBars: View {
+    let title: String
+    let days: [Int?]
+    /// Where it began, more exactly than the first day's highest.
+    let first: Int?
+    /// A disk that is nearly full is amber. Memory isn't: a full one is well used.
+    var warns = true
+
+    var body: some View {
+        let known = days.compactMap { $0 }
+        if let a = known.first, let b = known.last {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("\(title), last 7 days").font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    Text(known.count == 1 ? "\(b)%" : "\(first ?? a)% → \(b)%").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Tint.dim)
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(days.indices, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(days[i].map { warns && $0 > HealthBook.diskFull ? Tint.warnBar : Tint.okBar } ?? Tint.line)
+                            .frame(height: days[i].map { max(4, CGFloat($0) * 0.52) } ?? 4)
+                    }
+                }
+                .frame(height: 48, alignment: .bottom)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(title), last 7 days: from \(a)% to \(b)%")
+        }
+    }
+}
+
 /// In the menu: the servers that need a look.
 struct HealthBox: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var proxmox = ProxmoxModel.shared
 
     var body: some View {
         if let w = health.menu(now: model.now) {
@@ -230,7 +245,7 @@ struct HealthBox: View {
                 }
                 if !w.body.isEmpty { Note(w.body, color: Tint.text) }
                 HStack(spacing: 8) {
-                    Button("Open") { MainNav.shared.server = w.servers.first; model.show(.main(.health)) }.buttonStyle(.pill(.primary, 26))
+                    Button("Open") { if let s = w.servers.first { MainNav.shared.show(server: s) }; model.show(.main(.health)) }.buttonStyle(.pill(.primary, 26))
                     Button("Remind me tomorrow") { health.remindTomorrow(w.servers) }.buttonStyle(.pill(.soft, 26))
                 }
             }

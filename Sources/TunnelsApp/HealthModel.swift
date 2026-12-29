@@ -124,20 +124,27 @@ final class HealthModel: ObservableObject {
 
     var sidebarHint: String {
         let now = AppModel.shared.now
-        let n = servers.filter { fresh($0, now: now) != nil }.map { book.warnings($0.key).count }.reduce(0, +)
+        let n = servers.filter { fresh($0, now: now) != nil }.map { book.warnings($0.key).count }.reduce(0, +) + ProxmoxModel.shared.warnings(now: now)
         return n == 0 ? "" : "\(n) warning\(n == 1 ? "" : "s")"
     }
 
     /// What the menu says, and the servers it is about.
     func menu(now: Date) -> (title: String, body: String, servers: [ServerKey])? {
         let list = servers.compactMap { s in fresh(s, now: now).map { (s, $0, book.menuWarnings(s.key, now: now)) } }.filter { !$0.2.isEmpty }
-        guard let w = Wording.healthMenu(list.map { (name: $0.0.name, kinds: $0.2, health: $0.1, loops: book.loops($0.0.key), trend: book.trend($0.0.key)) }) else { return nil }
-        return (w.title, w.body, list.map(\.0.key))
+        let pve = ProxmoxModel.shared
+        let more = pve.servers.flatMap { s in pve.fresh(s, now: now).map { ($0, $0.key(s.id)) } }.map { ($0.0, $0.1, pve.book.menuWarnings($0.1, now: now)) }.filter { !$0.2.isEmpty }
+        guard let w = Wording.healthMenu(list.map { (name: $0.0.name, kinds: $0.2, health: $0.1, loops: book.loops($0.0.key), trend: book.trend($0.0.key)) }
+            + more.map { (name: $0.0.name, kinds: $0.2, health: $0.0.health, loops: [], trend: pve.book.trend($0.1)) }) else { return nil }
+        return (w.title, w.body, list.map(\.0.key) + more.map(\.1))
     }
 
     func remindTomorrow(_ list: [ServerKey]) {
-        for s in list { book.quiet(s, until: Date().addingTimeInterval(86_400)) }
+        for s in list {
+            let until = Date().addingTimeInterval(86_400)
+            if s.port == 0 { ProxmoxModel.shared.quiet(s, until: until) } else { book.quiet(s, until: until) }
+        }
         save()
+        ProxmoxModel.shared.saveBook()
     }
 
     func tells(_ k: HealthBook.Kind, _ s: ServerKey) -> Binding<Bool> {

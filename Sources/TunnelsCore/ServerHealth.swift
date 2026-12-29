@@ -49,10 +49,14 @@ public struct ServerHealth: Codable, Equatable, Sendable {
     public var restartNeeded: Bool?
     /// Those that run or try to; nil when there is no Docker to ask.
     public var containers: [Container]?
+    /// For what Proxmox tells of (see `ProxmoxReading.Item.health`): whether
+    /// it runs, and whether it is a node.
+    public var up: Bool?
+    public var node: Bool?
 
     public init(system: String? = nil, uptime: TimeInterval? = nil, disk: Disk? = nil, memoryTotalKB: Int? = nil,
                 memoryUsedKB: Int? = nil, load: Double? = nil, cores: Int? = nil, restartNeeded: Bool? = nil,
-                containers: [Container]? = nil) {
+                containers: [Container]? = nil, up: Bool? = nil, node: Bool? = nil) {
         self.system = system
         self.uptime = uptime
         self.disk = disk
@@ -62,6 +66,8 @@ public struct ServerHealth: Codable, Equatable, Sendable {
         self.cores = cores
         self.restartNeeded = restartNeeded
         self.containers = containers
+        self.up = up
+        self.node = node
     }
 
     public var memoryPercent: Int? {
@@ -227,7 +233,7 @@ public struct ServerHealth: Codable, Equatable, Sendable {
 /// What Tunnels remembers of each server's health: the last reading, a week
 /// of its disk, what to tell about, and what was told already.
 public struct HealthBook: Codable, Equatable, Sendable {
-    public enum Kind: String, Codable, CaseIterable, Sendable, CodingKeyRepresentable { case disk, container, restart }
+    public enum Kind: String, Codable, CaseIterable, Sendable, CodingKeyRepresentable { case disk, container, restart, offline, stopped }
 
     /// A disk's use at one time.
     public struct Sample: Codable, Equatable, Sendable {
@@ -253,7 +259,7 @@ public struct HealthBook: Codable, Equatable, Sendable {
         /// The menu says nothing about it until then.
         public var quietUntil: Date?
 
-        public func tells(_ k: Kind) -> Bool { tells[k] ?? (k != .restart) }
+        public func tells(_ k: Kind) -> Bool { tells[k] ?? (k != .restart && k != .stopped) }
     }
 
     public struct Alert: Equatable, Sendable {
@@ -287,14 +293,23 @@ public struct HealthBook: Codable, Equatable, Sendable {
         servers = servers.filter { kept.contains($0.key) }
     }
 
+    /// Those that `belongs` says no to, and those not read for a week.
+    public mutating func keep(now: Date, _ belongs: (String) -> Bool) {
+        servers = servers.filter { belongs($0.key) && $0.value.readAt.map { now.timeIntervalSince($0) < Self.week } ?? true }
+    }
+
     /// A new reading. Returns what the person hears about now: each thing
     /// once, until it has been fine again.
     public mutating func take(_ h: ServerHealth, from s: ServerKey, now: Date) -> [Alert] {
         guard servers[Self.key(s)] != nil || servers.count < Self.most else { return [] }
         var e = self[s]
+        let was = e.latest?.up
         e.latest = h
+        if h.node != nil, h.up == nil { e.latest?.up = was }
         e.readAt = now
-        if let d = h.disk {
+        // Proxmox knows no use of a machine's disk: its memory's week instead.
+        let memory = h.node == nil ? nil : h.memoryTotalKB.flatMap { t in h.memoryUsedKB.map { ServerHealth.Disk(mount: "memory", totalKB: t, usedKB: $0, freeKB: t - $0) } }
+        if let d = h.disk ?? memory {
             // Another disk is the fullest one now: another story.
             if let last = e.samples.last, last.mount != d.mount || last.at > now { e.samples = [] }
             if e.samples.last.map({ now.timeIntervalSince($0.at) >= 3_300 }) ?? true {
@@ -323,6 +338,7 @@ public struct HealthBook: Codable, Equatable, Sendable {
         if let d = h.disk { look(.disk, d.percent > Self.diskFull, d.percent <= Self.diskFine, nil) }
         let loops = Self.keepsRestarting(e)
         look(.container, !loops.isEmpty, loops.isEmpty, loops.first)
+        if let up = h.up { look(h.node == true ? .offline : .stopped, !up && was == true, up, nil) }
         if let r = h.restartNeeded { look(.restart, r, !r, nil) }
         servers[Self.key(s)] = e
         return alerts
@@ -339,6 +355,7 @@ public struct HealthBook: Codable, Equatable, Sendable {
         let e = self[s]
         guard let h = e.latest else { return [] }
         var out: [Kind] = []
+        if h.node == true, h.up == false { out.append(.offline) }
         if let d = h.disk, d.percent > Self.diskFull { out.append(.disk) }
         if !Self.keepsRestarting(e).isEmpty { out.append(.container) }
         return out
@@ -510,6 +527,8 @@ extension Wording {
             return ("\(name): a container keeps restarting", "\(a.detail ?? "One") starts and stops again. Tells you once, not every minute.")
         case .restart:
             return ("\(name) needs a restart", "Its updates wait for one. Tunnels to it come back by themselves after.")
+        case .offline: return ("\(name) is offline", "Proxmox says this node doesn\u{2019}t answer. Tells you once, not every minute.")
+        case .stopped: return ("\(name) stopped", "Proxmox says it doesn\u{2019}t run any more. Tells you once, not every minute.")
         }
     }
 
@@ -519,16 +538,19 @@ extension Wording {
         -> (title: String, body: String)? {
         func short(_ i: Int, _ k: HealthBook.Kind) -> String {
             let s = list[i]
-            return k == .disk ? "\(s.name)’s disk is \(s.health.disk?.percent ?? 0)% full" : "\(s.loops.first ?? "a container") keeps restarting on \(s.name)"
+            return k == .offline ? "\(s.name) is offline" : k == .disk ? "\(s.name)’s disk is \(s.health.disk?.percent ?? 0)% full" : "\(s.loops.first ?? "a container") keeps restarting on \(s.name)"
         }
         var all: [(Int, HealthBook.Kind)] = []
         for (i, s) in list.enumerated() { for k in s.kinds { all.append((i, k)) } }
-        all.sort { ($0.1 == .disk ? 0 : 1, $0.0) < ($1.1 == .disk ? 0 : 1, $1.0) }
+        func rank(_ k: HealthBook.Kind) -> Int { k == .offline ? 0 : k == .disk ? 1 : 2 }
+        all.sort { (rank($0.1), $0.0) < (rank($1.1), $1.0) }
         guard let first = all.first else { return nil }
         let s = list[first.0]
         var body: [String] = []
         let title: String
-        if first.1 == .disk {
+        if first.1 == .offline {
+            title = "\(s.name) is offline"
+        } else if first.1 == .disk {
             title = "\(s.name): disk \(s.health.disk?.percent ?? 0)% full"
             if let d = s.trend?.fullInDays { body.append("Full in about \(d) day\(d == 1 ? "" : "s") at this rate.") }
             else if let d = s.health.disk { body.append("\(gigabytes(d.freeKB)) left.") }
