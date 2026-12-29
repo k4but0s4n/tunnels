@@ -225,10 +225,13 @@ public struct ServerHealth: Codable, Equatable, Sendable {
     }
 
     /// What to type to see how a server is. It only reads, and lists programs
-    /// by name, without their arguments: those can have passwords in them.
+    /// by name, without their arguments: those can have passwords in them. The
+    /// disk is the one that the question is about.
     public static func lookCommand(_ h: ServerHealth) -> String {
-        h.system?.hasPrefix("macOS") == true ? "uptime; df -h /; ps -Ao pid,%cpu,%mem,comm -r | head -n 12"
-            : "uptime; free -h; df -h /; ps -eo pid,%cpu,%mem,comm --sort=-%mem | head -n 12"
+        let mount = h.disk?.plainMount ?? "/"
+        // On a Mac, / is only the system's own part. -c: names, not paths.
+        return h.system?.hasPrefix("macOS") == true ? "uptime; df -h \(mount == "/" ? "/System/Volumes/Data" : mount); ps -Aco pid,%cpu,%mem,comm -r | head -n 12"
+            : "uptime; free -h; df -h \(mount); ps -eo pid,%cpu,%mem,comm --sort=-%mem | head -n 12"
     }
 
     /// What to type to see why a container keeps restarting. Nil when its name

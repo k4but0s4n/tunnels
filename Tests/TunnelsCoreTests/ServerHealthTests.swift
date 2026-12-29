@@ -235,6 +235,14 @@ final class ServerHealthTests: XCTestCase {
             XCTAssertEqual(c?.risk, .looks, s)
             XCTAssertEqual(c?.canBeTyped, true, s)
         }
+        // The disk in the question is the one that the command shows.
+        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /System/Volumes/Data; "))
+        h.system = "Debian 13"
+        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /; "))
+        h.disk?.mount = "/srv/data"
+        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /srv/data; "))
+        h.disk?.mount = "/x; rm -rf y"
+        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /; "))
     }
 
     /// "Full in" counts from what is free now, not from the last hourly sample.
