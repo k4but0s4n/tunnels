@@ -262,7 +262,7 @@ final class ProxmoxModel: ObservableObject {
 
     /// The last reading, ready for the control socket's own thread. An agent
     /// that asks often gets the same again, and Proxmox hears nothing of it.
-    private static let shown = ProxmoxWire.Box<[(server: ProxmoxServer, reading: ProxmoxReading?, readAt: Date?, problem: String?)]>()
+    nonisolated private static let shown = ProxmoxWire.Box<[(server: ProxmoxServer, reading: ProxmoxReading?, readAt: Date?, problem: String?)]>()
 
     private func publish() {
         Self.shown.value = servers.filter(\.agents).map { s in (s, states[s.id]?.reading, states[s.id]?.readAt, states[s.id]?.problem.map(Wording.proxmox)) }

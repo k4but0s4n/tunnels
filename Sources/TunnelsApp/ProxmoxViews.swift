@@ -29,7 +29,12 @@ struct ProxmoxTable: View {
             Button { model.picked = server.id } label: {
                 HStack(spacing: 12) {
                     InfoDot(glyph: st?.problem == nil ? .retry : .alert, kind: st?.problem == nil ? .off : .warn)
-                    TwoLines(server.name, st?.problem.map(Wording.proxmox) ?? "\(server.host):\(server.port)")
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(server.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
+                        Text(st?.problem.map(Wording.proxmox) ?? "\(server.host):\(server.port)").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 0)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
             }
@@ -61,6 +66,12 @@ struct ProxmoxDetails: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var model = ProxmoxModel.shared
     let server: ProxmoxServer
+
+    /// Eight pairs on each line, so no line starts with a colon.
+    private static func inLines(_ pin: String) -> String {
+        let pairs = Proxmox.fingerprint(pin).split(separator: ":")
+        return stride(from: 0, to: pairs.count, by: 8).map { pairs[$0..<min($0 + 8, pairs.count)].joined(separator: ":") }.joined(separator: ":\n")
+    }
 
     var body: some View {
         let st = model.states[server.id], p = st?.problem
@@ -95,7 +106,7 @@ struct ProxmoxDetails: View {
                     VStack(alignment: .leading, spacing: 0) {
                         Fact("Address", "\(server.host):\(server.port)")
                         Fact("Token", server.token, lines: 2)
-                        if let pin = server.pin { Fact("Certificate", Proxmox.fingerprint(pin), lines: 4) } else { Fact("Certificate", "Trusted by this Mac") }
+                        if let pin = server.pin { Fact("Certificate", Self.inLines(pin), lines: 4).padding(.top, 4) } else { Fact("Certificate", "Trusted by this Mac") }
                     }
                     Rule()
                     SwitchLine(title: "Agents may read it", on: Binding(get: { server.agents }, set: { model.setAgents(server, $0) }))
@@ -115,7 +126,10 @@ struct ProxmoxSheet: View {
     @ObservedObject private var model = ProxmoxModel.shared
     @Environment(\.dismiss) private var dismiss
     let draft: ProxmoxModel.Draft
-    @State private var name = "", address = "", token = "", secret = ""
+    @State private var name = ""
+    @State private var address = ""
+    @State private var token = ""
+    @State private var secret = ""
     @State private var agents = false
     @State private var busy = false
     @State private var problem: String?
