@@ -43,8 +43,17 @@ The [changelog](CHANGELOG.md) has the details.
 
 ## Next: 5.0
 
-The features for 5.0 are being chosen. None is decided yet; they will be listed
-here once they are.
+On the Mac first. Linux stays at 4.2 for now.
+
+- **Server health**: disk, memory, load and containers, read over a connection
+  that is open anyway.
+- **More than one way in** to the same server, with one identity and one login
+  limit.
+- **Workspaces**, and picking up where you left off after a restart.
+- **Run on several servers**, one after another, the first one first.
+- **Replace a key everywhere**, never locking you out, with a key check-up.
+- **The same setup on all your computers**, straight from one to the other
+  through Connect, without keys and passwords.
 
 ## AI, on the plan you already have
 

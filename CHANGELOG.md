@@ -11,10 +11,10 @@ Tunnels and how a release is made.
 
 ### Added
 
-- **Server health**, on the Mac: disk, memory, load and failed services of the
-  servers your tunnels are connected to, under **Servers**. It only reads, over
-  the login a tunnel already has, so it never logs in by itself. You are told
-  once when a disk is nearly full, not every minute.
+- **Server health**, on the Mac: the disk, memory, load and containers of your
+  servers, and whether one waits for a restart, under **Servers**. It only
+  reads, over a connection that is open anyway, so it never logs in by itself.
+  You are told once when a disk is nearly full, not every minute.
 - **More than one way in**, on the Mac: a tunnel can have a second way to the
   same server, such as at home and over a VPN. Tunnels takes the one that
   answers, and the same limits on logins hold for all ways together.

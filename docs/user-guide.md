@@ -20,6 +20,7 @@
 - [New ports and Open with](#new-ports-and-open-with)
 - [Traffic](#traffic)
 - [Terminal](#terminal)
+  - [Run on several servers](#run-on-several-servers)
   - [Split view](#split-view)
   - [Type in several sessions](#type-in-several-sessions)
   - [Status and lost connections](#status-and-lost-connections)
@@ -28,6 +29,9 @@
   - [The library](#the-library)
   - [Themes](#themes)
 - [Connect](#connect)
+  - [The same setup on all your computers](#the-same-setup-on-all-your-computers)
+- [Servers](#servers)
+- [Workspaces](#workspaces)
 - [Sharing a port](#sharing-a-port)
 - [Asking an AI](#asking-an-ai)
 - [Shortcuts and widgets](#shortcuts-and-widgets)
@@ -278,6 +282,15 @@ also has its own [login
 limit](staying-unbanned.md#at-most-3-logins-per-server-in-any-10-minutes), so
 each start of the tunnel counts as one login on the jump host and one on the
 server.
+
+## More than one way in
+
+On the Mac, a tunnel can have other ways to the same server: at home by its
+local address, elsewhere over a VPN or a jump host. Tunnels takes the first one
+that fits the network you are on, and the next one when nothing answers. Every
+way has to show the identity you trusted for the server. If one shows another,
+Tunnels stops there and logs in nowhere. A key that was refused is never
+tried on the next way, and all ways share one login limit.
 
 ## Keys
 
@@ -626,6 +639,15 @@ hosts too. If it isn't, Tunnels shows the lines to add. An entry with the host's
 name but another address counts only when your `known_hosts` has the same host
 key for both.
 
+### Run on several servers
+
+On the Mac, **Run on several** under **Snippets** runs one command on a group or
+on the hosts you pick, one after another. Before it starts you see how many
+logins it takes. Equal answers are counted together, and the server that says
+something else is on top. A command that could change something runs on the
+first server only. Look at the answer, then press **Go on with the rest**. When
+one fails, the rest wait.
+
 ### Split view
 
 ![Four sessions in one view, with Ask above them because an AI is connected](images/terminal.png)
@@ -740,6 +762,13 @@ safely on your Mac (one with a line break in it, say) isn't listed.
 one and they all follow. **Known servers** lists `~/.ssh/known_hosts` with
 fingerprints, flags a server whose identity changed, and can forget one.
 
+**Replace a key everywhere…**, on the Mac under **Keys**, swaps an old key for a
+new one. Pick both keys and the servers. One after another, each server gets the
+new key, Tunnels logs in with it once, and only then takes the old one off.
+Your tunnels stay connected. If anything fails, that server keeps the old key and
+the rest wait. **Key check-up** beside it names keys that are short, have no
+passphrase or are used nowhere.
+
 ### Themes
 
 ![The terminal themes in Settings](images/themes.png)
@@ -812,6 +841,48 @@ then `ssh -p 2223 you@127.0.0.1`.
 - **When a computer can't connect, or pairing fails**, and you connected an AI,
   **Explain this** says why. The invitation is never sent to it. See
   [Explain a computer](ai.md#explain-a-computer-under-connect).
+
+### The same setup on all your computers
+
+**Same setup**, at the top of the page, keeps your tunnels, terminal hosts and
+snippets the same on the Macs you paired. Press **Use the same setup…** beside
+one. That computer then shows what would arrive and asks for a yes as well.
+
+- **What arrives is paused**, so nothing logs in until you turn it on. If a key
+  isn't there, choose one of that computer's. If a port is taken, Tunnels offers
+  a free one.
+- **Keys and passwords are never sent.** Each computer uses its own.
+- **Each computer keeps its own on and off.**
+- **Changed on both?** Each keeps its own until you choose under **Latest
+  changes**. You are also asked before a change from there leads a tunnel that
+  is on somewhere else.
+- **Undo** takes a change back, on both, for 30 days.
+- **Save a copy to a file…** writes the setup to a file, without keys and
+  passwords. **Add from a file…** is in the menu beside this Mac.
+
+It goes over the connection you paired, straight from one to the other. Use it
+only with computers of your own: the other one gets your addresses and user
+names. Both need Tunnels 5.0 on a Mac. Not shared: the other ways of a tunnel,
+workspaces, shares, project tunnels, and hosts with a proxy command.
+
+## Servers
+
+On the Mac, **Servers** shows how your servers are: the disk, memory, load and
+containers, and whether one waits for a restart. It is read every minute over
+a connection that a tunnel or session has open. No login is made for it, and
+nothing is installed. When a disk is 85% full, you are told once, and the menu
+shows it until it is better.
+
+## Workspaces
+
+On the Mac, a workspace opens a job in one click: its tunnels, its sessions side
+by side, and its folder. **Save what is open now** makes one from your windows.
+Give it a shortcut from ⌃⌥1 to ⌃⌥9 to open it from any app. You see how many
+logins it takes. A command you add waits at its prompt until you press Return.
+Don't put a password in one.
+
+After a restart, Tunnels offers to bring back the sessions you had open. It keeps
+names, folders and layout, never what a session printed.
 
 ## Sharing a port
 

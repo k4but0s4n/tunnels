@@ -49,6 +49,7 @@ either machine. They can already read what Tunnels can read.
 | **Harmful dependency** | Two Go modules, fixed versions, vendored with checksums. `govulncheck` on each push and weekly. Pinned Go toolchain. Notarized build. | A flaw nobody has found yet. The library had 15 fixed this year. | F |
 | **Changed settings** | `connect.json` is mode 600 and checked in full on load. A bad file turns Connect off; it is set aside, never guessed at. | A program running as the user can edit it. | B |
 | **Secrets in logs** | Tokens and keys have a type that prints as "hidden". Events hold fingerprints only. No traffic is logged. The invitation is pasted at a prompt that shows nothing. | The clipboard holds the invitation until it is replaced; the token has expired by then or been used. | B |
+| **A paired computer changes the setup here** (Mac, 5.0) | Off until a yes on both sides. Its messages carry data only, through the same login: no key, password, proxy command, startup snippet, variable, agent forwarding or share, and one that has any is dropped whole. New tunnels are paused. Changes to a tunnel that is on, to a host with a saved password, or to a snippet that types itself wait for the person, who sees every difference. Many removals at once are asked about. All changes can be undone for 30 days. A list or `setup.json` that can't be read stops the sharing; it never counts as empty. | Whoever controls a computer you said yes to can change a paused tunnel or a snippet's text without asking. You see it under Latest changes, and the login still checks the server's identity and uses only your chosen key. | `SetupTests` |
 | **One device reaching another** | Ports, sessions and limits are kept per key. No operation names another device. A port that Connect opened can't be offered on, and Connect opens none that is offered. | A program on this computer that passes a port on by itself. | C |
 
 ## Limits
@@ -66,6 +67,7 @@ First values, to be confirmed by the tests in stages C and F.
 | Data waiting per stream | 2 MB in the library, so at most 256 MB in total |
 | SSH packet | 256 KB, the library's limit |
 | Control and pairing message | 4 KB |
+| Setup, all of it | 1.4 MB in parts of 6 KB; at most 256 parts and 6 MB a minute, then the session ends |
 | Dead session | Closed after 45 seconds without an answer |
 | Idle stream | No limit by default: a quiet SSH session is normal |
 

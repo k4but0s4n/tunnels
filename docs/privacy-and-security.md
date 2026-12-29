@@ -2,8 +2,9 @@
 
 Tunnels is a client only. It has no server, no account and no telemetry.
 Nothing leaves your Mac except the SSH connections you set up, the check for
-updates, which you can turn off, and questions to an AI, if you connect one
-and ask.
+updates, which you can turn off, questions to an AI, if you connect one
+and ask, and your setup, if you keep the same one on another computer of
+yours.
 
 ## What Tunnels stores
 
@@ -69,6 +70,18 @@ passwords, also to a file only you can read.
   `~/.bashrc` or `~/.zshrc`, adds one line to it, and writes the small file
   that Tunnels showed you. **Remove the command marks** in the host's menu
   takes both out again.
+- On the Mac, one fixed script on a server that only reads how full its disk
+  and memory are, how busy it is and which containers have trouble. It goes
+  over a connection that is open anyway, never logs in and puts nothing there.
+- Your own command on several servers, when you use **Run on several
+  servers**. You see the command, the servers and the number of logins first. One
+  that could change something runs on the first server, and on the rest only
+  when you say so.
+- Two fixed scripts on a server, only in **Replace a key everywhere** and only
+  for the servers you ticked. The first adds the new key's line to
+  `authorized_keys`, with the restrictions of the old one, and keeps a copy of
+  the file. The second takes the old line out, after the new key has logged in by
+  itself. They carry public keys only.
 - `curl` on Linux, to reach the AI you connected. The key is never on
   its command line.
 - `grok`, only if you connected Grok and only when you ask, with all its tools
@@ -110,6 +123,26 @@ terminal host you saved with **Password**, as described above.
 - **A shared connection.** A session goes over an open connection only when it
   would log in the same way itself: same user, server, port, key, jump hosts
   and proxy.
+- **What a server says about its health.** It is read as numbers and names. A
+  number that makes no sense is left out, a name loses its hidden characters,
+  and nothing in it is run.
+- **What a command answers on several servers.** It is shown as plain text and
+  never kept in a file or run.
+- **Another way to a server.** Each way must show the host key that you
+  trusted for that server, before the login. All ways share one login limit,
+  the strictest of them, and a refused key never makes Tunnels try the next way.
+- **A session's folder and command, for a workspace.** The server's shell says
+  them, so it could make them up. A folder is quoted before it reaches a
+  shell. A command is one plain line that you see before it is saved. It waits at
+  the prompt: Tunnels never presses Return.
+- **The setup from another computer.** It comes only from one you paired, and
+  only after a yes on both. It can't hold a key, a password, a proxy command, a
+  snippet that types itself, variables or a share: a setup with one of them is
+  dropped as a whole. New tunnels arrive paused. A change that would lead a
+  running tunnel, or a saved password, to another address waits until you have
+  seen both versions. So does one that turns off **Never shown to AI** or
+  makes a snippet run without asking. If much is removed at once, you are
+  asked first, and each change can be undone for 30 days.
 - **Names and addresses.** A host or user name that ssh could read as an
   option is refused, also in an imported list.
 - **AI agents.** An agent can't answer Tunnels' question for you: on the Mac
