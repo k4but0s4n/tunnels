@@ -38,7 +38,7 @@ final class MonitoredTests: XCTestCase {
         XCTAssertEqual(Monitored.problem(host("a", key: ""), isKnown: all), .noKey)
         var p = SavedHost(host: "a.example.net", port: 22, user: "ops", identity: "")
         p.auth = .password
-        XCTAssertEqual(Monitored.problem(host("a", saved: p), isKnown: { _ in false }), .password, "the first thing to do")
+        XCTAssertEqual(Monitored.problem(host("a", saved: p), isKnown: { _ in false }), .publicPassword, "the first thing to do")
         var hop = host("a")
         hop.server.jump = JumpHost(host: "bastion", user: "me", keyPath: "/k/id")
         XCTAssertNotNil(Monitored.problem(hop, isKnown: { $0.host != "bastion" }), "the way there has to be known too")
@@ -46,12 +46,12 @@ final class MonitoredTests: XCTestCase {
 
     func testWhatToDoAboutIt() {
         typealias R = Monitored.Reason
-        let own: [R] = [.password, .noKey, .unknown], others: [R] = [.touch, .agent("1Password"), .proxy, .notAServer]
+        let own: [R] = [.publicPassword, .noKey, .unknown], others: [R] = [.touch, .agent("1Password"), .proxy, .notAServer]
         XCTAssertEqual(own.map(\.short), ["Needs a key", "Needs a key", "Connect once first"])
         XCTAssertTrue(own.allSatisfy { $0.advice != nil })
         for r in others { XCTAssertNil(r.advice); XCTAssertEqual(r.short, "Nothing open to it") }
-        XCTAssertEqual(R.password.advice?.title, "It needs a key to be read all the time")
-        XCTAssertTrue(R.password.advice!.text.contains("never uses by itself"))
+        XCTAssertEqual(R.publicPassword.advice?.title, "It needs a key to be read all the time")
+        XCTAssertTrue(R.publicPassword.advice!.text.hasPrefix("Tunnels uses a saved password by itself only on your own network."))
         XCTAssertTrue(R.agent("1Password").text.contains("1Password"))
         XCTAssertEqual(Set((own + others).map(\.text)).count, 7)
     }
@@ -67,7 +67,7 @@ final class MonitoredTests: XCTestCase {
             func list() -> HostList.Host { HostList.make(tunnels: [], config: [], up: [], recents: [], saved: [s.resolved([i])]).all[0] }
             var m = Monitored()
             m.add(list())
-            XCTAssertEqual(Monitored.problem(list(), isKnown: { _ in true }), .password)
+            XCTAssertEqual(Monitored.problem(list(), isKnown: { _ in true }), .publicPassword)
             (s.identityID, s.auth, s.identity) = (nil, .key, "/k/tunnels_a")
             XCTAssertNil(Monitored.problem(list(), isKnown: { _ in true }))
             XCTAssertEqual(m.entry(list())?.id, m.list[0].id)

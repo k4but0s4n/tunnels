@@ -709,7 +709,7 @@ there, else a plain shell), so a closed session loses nothing.
 address (or paste an ssh command such as `ssh -J bastion deploy@db -p 2222`),
 a label, group and tags, and how to log in: **Key**, **Password**, **Agent**
 (1Password, Secretive…) or **Security key**. A password is kept in your Mac's
-Keychain, for terminal hosts only; tunnels never use one. Each password login
+Keychain, for terminal hosts, and for monitoring one if you allow it; tunnels never use one. Each password login
 gets one try and counts toward the limit, and **Set up a key** switches the
 host to a key: Tunnels logs in once with the password, adds the key to
 `~/.ssh/authorized_keys` (keeping the others), checks the key with a fresh
@@ -923,11 +923,25 @@ and choose **Monitor in Servers…**, or pick several under **New server**, **Fr
 Terminal List…**. Tunnels then logs in to each once and keeps that connection, and logs in
 again by itself after a break or a restart, one server after the other and within the
 [login limits](staying-unbanned.md). It needs a key that works without a question, and a
-server you connected to before. Others, such as one with a password, are listed and read
-while a session is open. The panel then says what it needs: **Set up a key…** logs in once
-with the password, adds your key and checks it. Monitoring starts by itself after that. That
-takes up to 10 minutes for a server that allows 3 logins in that time, as Tunnels keeps the
-last one for you. If a server refuses the key twice, Tunnels stops and the panel says so. **Stop monitoring** is in the same menus.
+server you connected to before. Others are listed, and read while a session is open. The
+panel then says what they need. If a server refuses the key twice, Tunnels stops and the
+panel says so. **Stop monitoring** is in the same menus.
+
+A server that logs in with a password shows **Needs your OK**:
+
+- **Use the saved password** lets Tunnels log in with the password from your Keychain by
+  itself, to this server only. It is there for servers on your own network: a private
+  address such as 192.168.1.20, or a name such as `nas.lan`. **Monitor in Servers…** has a
+  tick for it for each such server, off until you set it. If the server refuses the
+  password, Tunnels stops after that one try, until you press **Try again** or save another
+  one. When you change the server's address, port or user, it asks again. **Stop using its
+  password** is in the server's menu.
+- **Set up a key…** logs in once with the password, adds your key and checks it. Monitoring
+  starts by itself after that. That takes up to 10 minutes for a server that allows 3 logins
+  in that time, as Tunnels keeps the last one for you. A key is the safer choice: no
+  password goes to the server any more. For a server on the internet it is the only one.
+
+A server that asks for a one-time code besides the password can't be monitored that way.
 
 **New server**, **Find on Your Network…** looks for machines on the Wi-Fi or cable your
 Mac is on. Pick the network and press **Search**. Tunnels opens a connection to port 22

@@ -45,6 +45,9 @@ final class MonitorModel: ObservableObject {
 
     /// Whose identity was accepted. Looked up away from the main thread.
     private var known: Set<ServerKey> = []
+    /// Whose password is in the Keychain. Looked up with it.
+    private var saved: Set<String> = []
+    private let helper = Bundle.main.executablePath ?? ""
     private var lookedAt = Date.distantPast
     private var missing: [UUID: Date] = [:]
     private var lastOpen: [ServerKey: Date] = [:]
@@ -52,6 +55,13 @@ final class MonitorModel: ObservableObject {
     private let store = MonitoredStore()
 
     private init() { if let b = store.load() { book = b } else { broken = true } }
+    func passwordStopped(_ id: UUID, _ why: PasswordLogin.Stop) { change { $0.passwordStopped(id, why) } }
+
+    private func change(_ f: (inout Monitored) -> Void) { var b = book; f(&b); write(b); now() }
+
+    private func problem(_ h: HostList.Host) -> Monitored.Reason? {
+        Monitored.problem(h, book.entry(h), hasPassword: { saved.contains($0) }) { known.contains($0) }
+    }
 
     func has(_ h: HostList.Host) -> Bool { book.entry(h) != nil }
 
@@ -68,25 +78,32 @@ final class MonitorModel: ObservableObject {
     func ask(_ list: [HostList.Host], then: @escaping () -> Void = {}) {
         let new = list.filter { !has($0) }
         guard !new.isEmpty else { return then() }
-        let keys = Set(new.flatMap(\.server.servers))
+        let keys = Set(new.flatMap(\.server.servers)), accounts = Self.accounts(new)
         Task {
             known.formUnion(await Self.accepted(keys))
-            let why = new.map { h in (h.name, Monitored.problem(h) { known.contains($0) }?.text) }
-            let able = why.filter { $0.1 == nil }.map(\.0), not = why.compactMap { n, w in w.map { (name: n, why: $0) } }
-            if !dontAsk || !not.isEmpty {
-                let q = Wording.monitorQuestion(able: able, not: not)
+            saved.formUnion(await Self.inKeychain(accounts))
+            let why = new.map { ($0, problem($0)) }
+            let able = why.filter { $0.1 == nil }.map(\.0.name), passwords = why.filter { $0.1 == .password }.map(\.0)
+            let not = why.compactMap { h, w in w.flatMap { $0 == .password ? nil : (name: h.name, why: $0.text) } }
+            var yes: [HostList.Host] = []
+            if !dontAsk || !not.isEmpty || !passwords.isEmpty {
+                let q = Wording.monitorQuestion(able: able, not: not, passwords: passwords.map(\.name))
                 NSApp.activate()
                 let alert = NSAlert()
                 alert.messageText = q.title
                 alert.informativeText = q.body
-                alert.addButton(withTitle: able.isEmpty ? "Show in Servers" : "Monitor")
+                alert.addButton(withTitle: able.isEmpty && passwords.isEmpty ? "Show in Servers" : "Monitor")
                 alert.addButton(withTitle: "Cancel")
-                alert.showsSuppressionButton = not.isEmpty
+                alert.showsSuppressionButton = not.isEmpty && passwords.isEmpty
+                let ticks = PasswordTicks(passwords)
+                if !passwords.isEmpty { alert.accessoryView = ticks.view }
                 guard alert.runModal() == .alertFirstButtonReturn else { return }
+                yes = ticks.ticked
                 if alert.suppressionButton?.state == .on { dontAsk = true }
             }
             var b = book
             for h in new { b.add(h) }
+            for h in yes { b.usePassword(h) }
             write(b)
             now()
             if has(new[0]) {
@@ -105,10 +122,29 @@ final class MonitorModel: ObservableObject {
 
     func tryAgain(_ h: HostList.Host) {
         guard let e = book.entry(h) else { return }
+        // A password that was refused: once more, because the person says so.
+        if e.stopped != nil { return usePassword(h) }
         for s in h.server.servers { known.remove(s) }
         lookedAt = .distantPast
         if connections.list.contains(where: { $0.id == e.id }) { AppModel.shared.supervisor.reconnect(e.id) }
         now()
+    }
+
+    /// The person's yes for this server, also after a refusal.
+    func usePassword(_ h: HostList.Host) {
+        change { $0.usePassword(h) }
+        // Where the one that stopped is still there.
+        if let id = book.entry(h)?.id, AppModel.shared.supervisor.info(id)?.state.isFailed == true { AppModel.shared.supervisor.reconnect(id) }
+    }
+    func forgetPassword(_ h: HostList.Host) { change { $0.forgetPassword(h) } }
+    /// Another password was typed for this account.
+    func passwordSaved(_ account: String) { saved.insert(account); change { $0.passwordSaved(account) } }
+
+    private static func accounts(_ l: some Sequence<HostList.Host>) -> Set<String> { Set(l.compactMap(\.saved).filter { $0.auth == .password }.map(\.keychainAccount)) }
+
+    /// Only whether it is there: the password isn't read.
+    nonisolated private static func inKeychain(_ l: Set<String>) async -> Set<String> {
+        await Task.detached(priority: .utility) { l.filter { TerminalKeychain.has($0) } }.value
     }
 
     private func now() { HealthModel.shared.refreshAll() }
@@ -139,9 +175,9 @@ final class MonitorModel: ObservableObject {
         var wanted: [UUID: Tunnel] = [:], l: [Monitored.Candidate] = []
         for e in book.list {
             guard let h = hosts[e.id] else { continue }
-            let t = Monitored.connection(e, to: h)
+            let t = Monitored.connection(e, to: h, helper: helper)
             wanted[e.id] = t
-            l.append(candidate(t, isWanted: Monitored.problem(h) { known.contains($0) } == nil, was, info, used, now))
+            l.append(candidate(t, isWanted: problem(h) == nil, was, info, used, now))
         }
         for t in was where wanted[t.id] == nil { wanted[t.id] = t; l.append(candidate(t, isWanted: false, was, info, used, now)) }
         let on = Monitored.running(l)
@@ -166,12 +202,13 @@ final class MonitorModel: ObservableObject {
     }
 
     private func look(_ now: Date) {
-        let keys = Set(hosts.values.flatMap(\.server.servers)).subtracting(known)
-        guard !keys.isEmpty, now.timeIntervalSince(lookedAt) > 30 || now < lookedAt else { return }
+        let keys = Set(hosts.values.flatMap(\.server.servers)).subtracting(known), accounts = Self.accounts(hosts.values).subtracting(saved)
+        guard !keys.isEmpty || !accounts.isEmpty, now.timeIntervalSince(lookedAt) > 30 || now < lookedAt else { return }
         lookedAt = now
         Task {
             let new = await Self.accepted(keys)
-            if !new.isEmpty { known.formUnion(new); self.now() }
+            let there = await Self.inKeychain(accounts)
+            if !new.isEmpty || !there.isEmpty { known.formUnion(new); saved.formUnion(there); self.now() }
         }
     }
 
@@ -184,7 +221,7 @@ final class MonitorModel: ObservableObject {
     /// How a monitored host is. Nil when it isn't one.
     func state(_ h: HostList.Host) -> State? {
         guard let e = book.entry(h) else { return nil }
-        if let w = Monitored.problem(h, isKnown: { known.contains($0) }) { return .listed(w) }
+        if let w = problem(h) { return .listed(w) }
         let k = ServerKey(host: h.server.host, port: h.server.port)
         // Two names of one server have one connection.
         guard let id = connections.list.first(where: { $0.id == e.id })?.id ?? connections.list.first(where: { ServerKey(host: $0.host, port: $0.port) == k })?.id,
@@ -208,6 +245,8 @@ struct MonitorButtons: View {
     var body: some View {
         if list.contains(where: { !model.has($0) }) { Button("Monitor in Servers…") { model.ask(list) } }
         if list.contains(where: model.has) { Button("Stop monitoring") { model.stop(list) } }
+        let own = list.filter { model.book.entry($0)?.usesPassword == true }
+        if !own.isEmpty { Button(own.count == 1 ? "Stop using its password" : "Stop using their passwords") { for h in own { model.forgetPassword(h) } } }
     }
 }
 
@@ -263,15 +302,68 @@ struct MonitorNote: View {
 extension MonitorNote {
     /// Nothing is logged in to before the person presses the sheet's own button.
     @ViewBuilder private func buttons(_ why: Monitored.Reason) -> some View {
-        if why == .password, let own = host.saved.flatMap({ HostsModel.shared.host($0.id) }) {
-            Button("Set up a key…") { HostsModel.shared.keySetup = own }.buttonStyle(.pill(.primary, 28))
+        switch why {
+        case .password:
+            Button("Use the saved password") { MonitorModel.shared.usePassword(host) }.buttonStyle(.pill(.primary, 28)).help("Tunnels logs in with it by itself, to this server only")
+            keySetup(.soft)
+        case .noPassword:
+            edit("Edit host…", .primary)
+            keySetup(.soft)
+        case .publicPassword:
+            keySetup(.primary)
             session(.soft)
-        } else if why == .noKey { Button("Pick a key…") { HostActions.edit(host) }.buttonStyle(.pill(.primary, 28)) }
-        else { session(.primary) }
+        case .stopped(.more):
+            keySetup(.primary)
+            again(.soft)
+        case .stopped:
+            edit("Edit host…", .primary)
+            again(.soft)
+        case .noKey: edit("Pick a key…", .primary)
+        default: session(.primary)
+        }
+    }
+
+    @ViewBuilder private func keySetup(_ k: Pill.Kind) -> some View {
+        if let own = host.saved.flatMap({ HostsModel.shared.host($0.id) }) { Button("Set up a key…") { HostsModel.shared.keySetup = own }.buttonStyle(.pill(k, 28)) }
+    }
+    private func edit(_ title: String, _ k: Pill.Kind) -> some View { Button(title) { HostActions.edit(host) }.buttonStyle(.pill(k, 28)) }
+    private func again(_ k: Pill.Kind) -> some View {
+        Button("Try again") { MonitorModel.shared.tryAgain(host) }.buttonStyle(.pill(k, 28)).help("One login with the saved password")
     }
 
     private func session(_ k: Pill.Kind) -> some View {
         Button("Open a session") { TerminalModel.shared.open(host); MainNav.shared.go(.session) }.buttonStyle(.pill(k, 28)).help("One login")
+    }
+}
+
+/// In the question: the servers whose saved password Tunnels may use, each
+/// with a tick that is off.
+@MainActor
+private final class PasswordTicks {
+    let view: NSView
+    private let boxes: [(HostList.Host, NSButton)]
+    var ticked: [HostList.Host] { boxes.filter { $0.1.state == .on }.map(\.0) }
+
+    init(_ hosts: [HostList.Host]) {
+        boxes = hosts.map { h in
+            let b = NSButton(checkboxWithTitle: "Use the saved password for \(h.name)", target: nil, action: nil)
+            b.state = .off
+            b.toolTip = h.address
+            b.lineBreakMode = .byTruncatingMiddle
+            return (h, b)
+        }
+        let row = 24.0, width = 300.0, all = NSView(frame: NSRect(x: 0, y: 0, width: width, height: row * Double(max(1, hosts.count))))
+        for (i, b) in boxes.enumerated() {
+            b.1.frame = NSRect(x: 0, y: all.frame.height - row * Double(i + 1), width: width, height: row)
+            all.addSubview(b.1)
+        }
+        guard hosts.count > 6 else { view = all; return }
+        let s = NSScrollView(frame: NSRect(x: 0, y: 0, width: width + 16, height: row * 6))
+        s.documentView = all
+        s.hasVerticalScroller = true
+        s.drawsBackground = false
+        all.scroll(NSPoint(x: 0, y: all.frame.height))
+        view = s
     }
 }
 

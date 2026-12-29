@@ -180,6 +180,88 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(sshdLog.components(separatedBy: "Failed publickey").count - 1, 0, sshdLog)
     }
 
+    /// The saved password of a monitored server, with the real ssh and sshd.
+    /// Needs root (it makes a login with a password), as in the container.
+    func testAMonitorsSavedPassword() throws {
+        guard getuid() == 0 else { throw XCTSkip("Needs root, for a login with a password") }
+        let user = "tunnelspw"
+        try sh("useradd -m -s /bin/bash \(user); echo '\(user):right-word' | chpasswd")
+        defer { _ = try? sh("userdel -r \(user)") }
+        try stopSSHD()
+        let config = dir.appendingPathComponent("sshd_config")
+        try String(contentsOf: config, encoding: .utf8).replacingOccurrences(of: "PasswordAuthentication no", with: "PasswordAuthentication yes")
+            .replacingOccurrences(of: "KbdInteractiveAuthentication no", with: "KbdInteractiveAuthentication yes").write(to: config, atomically: true, encoding: .utf8)
+        try startSSHD()
+        let word = dir.appendingPathComponent("word"), asked = dir.appendingPathComponent("asked"), helper = dir.appendingPathComponent("helper")
+        // Stands in for Tunnels, which reads the Keychain of a Mac.
+        try "#!/bin/bash\necho \"$1\" >> '\(asked.path)'\necho '\(PasswordLogin.reading)' >&2\necho '\(PasswordLogin.given)' >&2\ncat '\(word.path)'\n".write(to: helper, atomically: true, encoding: .utf8)
+        try sh("chmod 755 \(helper.path)")
+        func say(_ w: String) throws { try (w + "\n").write(to: word, atomically: true, encoding: .utf8) }
+        func times() -> Int { ((try? String(contentsOf: asked, encoding: .utf8)) ?? "").split(separator: "\n").count }
+        func count(_ s: String) -> Int { sshdLog.components(separatedBy: s).count - 1 }
+        func listed(_ address: String) -> HostList.Host {
+            HostList.make(tunnels: [], config: [], up: [], recents: [], saved: [SavedHost(host: address, port: port, user: user, auth: .password)]).all[0]
+        }
+        func monitored(_ h: HostList.Host) -> Monitored { var m = Monitored(); m.add(h); m.usePassword(h); return m }
+        func connection(_ m: Monitored, _ h: HostList.Host) -> Tunnel { Monitored.connection(m.list[0], to: h, helper: helper.path) }
+        let h = listed("127.0.0.1")
+
+        // The right one: a single login.
+        try say("right-word")
+        var s = makeSupervisor()
+        let first = connection(monitored(h), h)
+        s.apply([first])
+        waitUntil(15, "up") { s.info(first.id)?.state.isUp == true }
+        XCTAssertEqual(times(), 1)
+        XCTAssertTrue(PasswordLogin.isPrompt(try String(contentsOf: asked, encoding: .utf8).trimmingCharacters(in: .newlines)), "ssh's own words")
+        XCTAssertEqual(count("Accepted password for \(user)"), 1, sshdLog)
+        s.shutdown()
+
+        // A wrong one: exactly one try in the server's log.
+        try say("wrong-word")
+        var m = monitored(h)
+        s = makeSupervisor()
+        let stopped = expectation(description: "stopped")
+        s.onPasswordStop = { _, why in XCTAssertEqual(why, .refused); stopped.fulfill() }
+        s.apply([connection(m, h)])
+        wait(for: [stopped], timeout: 15)
+        usleep(2_500_000)
+        XCTAssertEqual(times(), 2)
+        XCTAssertEqual(count("Failed password for \(user)"), 1, sshdLog)
+        XCTAssertEqual(count("Failed keyboard-interactive"), 0, sshdLog)
+        s.shutdown()
+
+        // After a restart it isn't tried again.
+        m.passwordStopped(m.list[0].id, .refused)
+        let store = MonitoredStore(directory: dir.appendingPathComponent("home"))
+        try store.save(m)
+        let again = try XCTUnwrap(store.load())
+        XCTAssertEqual(Monitored.problem(h, again.entry(h), isKnown: { _ in true }), .stopped(.refused))
+        XCTAssertNil(connection(again, h).passwordLogin)
+
+        // Another server answers there: no password goes to it.
+        try say("right-word")
+        try sh("ssh-keygen -q -t ed25519 -N '' -f \(dir.path)/other")
+        let other = try String(contentsOf: dir.appendingPathComponent("other.pub"), encoding: .utf8).split(separator: " ").prefix(2).joined(separator: " ")
+        try sh("ssh-keygen -R '[127.0.0.1]:\(port)'; echo '[127.0.0.1]:\(port) \(other)' >> \(NSHomeDirectory())/.ssh/known_hosts")
+        s = makeSupervisor()
+        let t = connection(monitored(h), h)
+        s.apply([t])
+        waitUntil(15, "failed") { s.info(t.id)?.state.isFailed == true }
+        usleep(1_500_000)
+        XCTAssertEqual(times(), 2, "not even asked for")
+        XCTAssertEqual(count("password for \(user)"), 2, sshdLog)
+        s.shutdown()
+
+        // A public address: never.
+        let far = listed("203.0.113.5"), p = connection(monitored(far), far)
+        s = makeSupervisor()
+        s.apply([p])
+        waitUntil(5, "held") { s.info(p.id)?.lastProblem == Wording.passwordOnlyPrivate }
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: "203.0.113.5", port: port)), 0)
+        XCTAssertEqual(times(), 2)
+    }
+
     func testTestConnection() throws {
         let s = makeSupervisor()
         let e = expectation(description: "test")

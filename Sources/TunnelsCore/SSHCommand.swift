@@ -90,7 +90,9 @@ public struct SSHCommandBuilder: Sendable {
         // key to the one chosen here. Values from ~/.ssh/config are read by
         // the app when the tunnel is created instead.
         a += ["-F", "none"]
-        for o in Self.requiredOptions { a += ["-o", o] }
+        let password = t.isMonitor && mode == .tunnel && t.passwordLogin != nil
+        for o in Self.requiredOptions { a += ["-o", password ? PasswordLogin.options[String(o.prefix { $0 != "=" })] ?? o : o] }
+        if password { for o in PasswordLogin.more { a += ["-o", o] } }
         for o in t.receiver?.options ?? [] { a += ["-o", o] }
         a += Self.identityOptions(t)
         let control = controlPath(for: t)
@@ -112,7 +114,7 @@ public struct SSHCommandBuilder: Sendable {
             // key file makes ssh offer just the matching key from the agent.
             a += ["-o", "IdentityAgent=" + Self.quoteOption(k.socketPath)]
             a += ["-i", k.identityFile.path]
-        } else {
+        } else if !password {
             if appleKeychain { a += ["-o", "UseKeychain=yes", "-o", "AddKeysToAgent=yes"] }
             a += ["-i", t.keyPath]
         }
@@ -279,7 +281,7 @@ extension Tunnel {
     /// identity.
     public func connectionIdentity(saved: SavedHost? = nil) -> String {
         var parts = [user, host.lowercased(), String(port)]
-        if saved?.auth == .password {
+        if saved?.auth == .password || passwordLogin != nil {
             parts.append("password")
         } else if let k = agent {
             parts += ["agent", k.socketPath, k.blob]

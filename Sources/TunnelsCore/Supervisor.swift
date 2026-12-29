@@ -49,6 +49,8 @@ public struct Policy: Sendable {
     /// after a sleep, and this many left for the person on each server.
     public var monitorApart: TimeInterval = 2
     public var monitorLeaves = 1
+    /// A login with a password that nobody watches ends after this long.
+    public var passwordGrace: TimeInterval = 60
 
     public init() {}
     public static let standard = Policy()
@@ -131,6 +133,8 @@ public final class Supervisor {
     private var wayGen = 0
     /// When the next monitored server may be logged in to.
     private var nextMonitor = Date.distantPast
+    /// A saved password isn't tried again by itself. Called on any thread.
+    public var onPasswordStop: ((UUID, PasswordLogin.Stop) -> Void)?
 
     /// Something changed (state, log). Called on the supervisor's queue.
     public var onChange: ((UUID) -> Void)?
@@ -554,7 +558,10 @@ public final class Supervisor {
 
     /// A password host has no key of its own to check, only its jump hosts'.
     private func terminalPreflight(_ t: Tunnel, saved: SavedHost?) -> String? {
-        guard saved?.auth == .password else { return preflight.check(t) }
+        saved?.auth == .password ? jumpPreflight(t) : preflight.check(t)
+    }
+
+    private func jumpPreflight(_ t: Tunnel) -> String? {
         for j in t.jumpChain {
             let hop = Tunnel(name: j.host, host: j.host, port: j.port, user: j.user, keyPath: j.keyPath, forwards: [])
             if let m = preflight.check(hop) { return "Jump host \(j.host): " + m }
@@ -806,7 +813,19 @@ public final class Supervisor {
         }
         r.way = go.way
         r.going = go.tunnel
-        if let m = preflight.check(go.tunnel) {
+        if go.tunnel.passwordLogin != nil {
+            guard r.tunnel.isMonitor, r.tunnel.forwards.isEmpty, r.tunnel.receiver == nil, r.tunnel.shareRelay == nil, r.tunnel.agent == nil else {
+                fail(r, "Tunnels never use a password.")
+                return
+            }
+            // The addresses it goes to now: another way there keeps its server.
+            guard ([ServerKey(host: go.tunnel.host, port: go.tunnel.port)] + go.tunnel.servers).allSatisfy(\.isPrivate) else {
+                r.lastProblem = Wording.passwordOnlyPrivate
+                set(r, .standby(.network))
+                return
+            }
+        }
+        if let m = go.tunnel.passwordLogin == nil ? preflight.check(go.tunnel) : jumpPreflight(go.tunnel) {
             // Nothing was sent to the server.
             fail(r, m)
             return
@@ -864,7 +883,7 @@ public final class Supervisor {
         }
         do {
             r.child = try launcher.launch(
-                path: builder.sshPath, arguments: builder.arguments(for: launched),
+                path: builder.sshPath, arguments: builder.arguments(for: launched), environment: launched.passwordLogin?.environment ?? [:],
                 onLine: { [weak self, q = queue] line in q.async { self?.gotLine(r, gen, line) } },
                 onExit: { [weak self, q = queue] code in q.async { self?.exited(r, gen, code) } })
         } catch {
@@ -874,6 +893,15 @@ public final class Supervisor {
         }
         writePIDs()
         set(r, .connecting)
+        if launched.passwordLogin != nil {
+            // Never taken for up without a word of it: that would hide a refusal.
+            queue.asyncAfter(deadline: .now() + policy.passwordGrace) { [weak self] in
+                guard let self, r.gen == gen, let c = r.child, !r.authenticated else { return }
+                c.terminate()
+                DispatchQueue.global().asyncAfter(deadline: .now() + self.policy.killGrace) { if c.isRunning { c.kill() } }
+            }
+            return
+        }
         queue.asyncAfter(deadline: .now() + policy.upGrace) { [weak self] in
             guard let self, r.gen == gen, r.child != nil, !r.authenticated else { return }
             self.markUp(r)
@@ -985,6 +1013,13 @@ public final class Supervisor {
             r.downSince = r.downSince ?? t
             r.loginsSinceDown = 0
             event(r, .dropped, Wording.problem(reason, tunnel: r.tunnel))
+        }
+
+        if r.tunnel.passwordLogin != nil, let why = PasswordLogin.stop(r.launchLines, reason, authenticated: r.authenticated) {
+            event(r, .refused, nil)
+            fail(r, why.title + ". " + why.text)
+            onPasswordStop?(r.tunnel.id, why)
+            return
         }
 
         switch reason {

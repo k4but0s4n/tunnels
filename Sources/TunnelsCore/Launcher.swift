@@ -92,9 +92,17 @@ public protocol ProcessLauncher {
     /// relay prints its address on stdout); `onExit` is called once,
     /// after the last line (or after a short grace if a grandchild keeps
     /// stderr open). Callbacks come on any thread.
-    func launch(path: String, arguments: [String],
+    /// `environment`: what this child gets besides the usual.
+    func launch(path: String, arguments: [String], environment: [String: String],
                 onLine: @escaping (String) -> Void,
                 onExit: @escaping (Int32) -> Void) throws -> ChildProcess
+}
+
+extension ProcessLauncher {
+    public func launch(path: String, arguments: [String], onLine: @escaping (String) -> Void,
+                       onExit: @escaping (Int32) -> Void) throws -> ChildProcess {
+        try launch(path: path, arguments: arguments, environment: [:], onLine: onLine, onExit: onExit)
+    }
 }
 
 final class SystemChild: ChildProcess {
@@ -201,11 +209,12 @@ public struct SystemLauncher: ProcessLauncher {
         return env
     }
 
-    public func launch(path: String, arguments: [String],
+    public func launch(path: String, arguments: [String], environment: [String: String],
                        onLine: @escaping (String) -> Void,
                        onExit: @escaping (Int32) -> Void) throws -> ChildProcess {
+        let environment = Self.childEnvironment().merging(environment) { $1 }
         #if os(Linux)
-        return try SpawnedChild.launch(path: path, arguments: arguments, environment: Self.childEnvironment(),
+        return try SpawnedChild.launch(path: path, arguments: arguments, environment: environment,
                                        onLine: onLine, onExit: onExit)
         #else
         let p = Process()
@@ -214,7 +223,7 @@ public struct SystemLauncher: ProcessLauncher {
         // Nothing is ever written here; the pipe only stays open.
         let input = Pipe()
         p.standardInput = input
-        p.environment = Self.childEnvironment()
+        p.environment = environment
         let pipe = Pipe()
         p.standardError = pipe
         let joiner = OutputJoiner(onLine: onLine, onExit: onExit)

@@ -81,7 +81,14 @@ passwords, also to a file only you can read.
   over a connection that is open anyway and puts nothing there. Only for a server
   you chose with **Monitor in Servers…** does Tunnels log in for it and keep a
   connection, which forwards nothing and opens no shell. Agents, the command line
-  and scripts can't turn that on.
+  and scripts can't turn that on. It logs in with a key. A **saved password** it uses by
+  itself only after you pressed **Use the saved password** for that server, and only on
+  your own network: a private address, also of each jump host, with an identity you
+  accepted. `ssh` gets the password from Tunnels, which reads it from your Keychain for
+  each login. It is in no argument, setting, file or log. It goes to that server only
+  after its identity was checked. Your yes is for that address, port, user and way
+  there: when one of them changes, also through an import or another computer, it is
+  gone. One refusal stops it until you say so, also after a restart.
 - On the Mac, one fixed script on a server when you close a session that has no
   command marks. It reads the list of processes to see whether a command still
   runs in your session, and changes nothing. Only the name of that program comes

@@ -6,8 +6,9 @@ import Foundation
 ///
 /// It is off until the person turns it on for a server. The connection goes
 /// through the `Supervisor` like a tunnel's: one key, the server's identity
-/// checked, the login limits, two refusals and it stops. It never shows as a
-/// tunnel, and nothing outside the window can start one.
+/// checked, the login limits, two refusals and it stops. On the own network,
+/// after a yes for that server, also a saved password (see `PasswordLogin`).
+/// It never shows as a tunnel, and nothing outside the window can start one.
 public struct Monitored: Codable, Equatable, Sendable {
     public struct Entry: Codable, Equatable, Identifiable, Sendable {
         /// Its connection's.
@@ -16,9 +17,25 @@ public struct Monitored: Codable, Equatable, Sendable {
         /// later gets another id.
         public var host: String
         public var address: String
+        /// The person let Tunnels use the saved password for it.
+        public private(set) var password: PasswordYes?
+        /// It was tried and isn't again, also after a restart.
+        public private(set) var stopped: PasswordLogin.Stop?
+        public var usesPassword: Bool { password != nil }
         public init(id: UUID = UUID(), host: String, address: String) { (self.id, self.host, self.address) = (id, host, address) }
 
         public func find(in list: [HostList.Host]) -> HostList.Host? { list.first { $0.id == host } ?? list.first { $0.address == address } }
+    }
+
+    /// A yes counts for the login it was given for, and no other: when any of
+    /// this changes, by hand, by an import or from another computer, it is gone.
+    public struct PasswordYes: Codable, Equatable, Sendable {
+        let host: String, port: Int, user: String, account: String, jumps: [String]
+        init?(_ h: HostList.Host) {
+            guard let s = h.saved, s.auth == .password else { return nil }
+            (host, port, user, account) = (h.server.host.lowercased(), h.server.port, h.server.user, s.keychainAccount)
+            jumps = h.server.jumpChain.map { "\($0.user)@\($0.host.lowercased()):\($0.port)" }
+        }
     }
 
     public static let most = 200
@@ -38,7 +55,27 @@ public struct Monitored: Codable, Equatable, Sendable {
 
     /// Follows a host whose id or address changed.
     public mutating func follow(_ hosts: [HostList.Host]) {
-        for i in list.indices { if let h = list[i].find(in: hosts) { (list[i].host, list[i].address) = (h.id, h.address) } }
+        for i in list.indices { if let h = list[i].find(in: hosts) {
+            (list[i].host, list[i].address) = (h.id, h.address)
+            if let y = list[i].password, y != PasswordYes(h) { list[i].drop() }
+        } }
+    }
+
+    // MARK: Its saved password
+
+    public mutating func usePassword(_ h: HostList.Host) {
+        guard let i = list.firstIndex(where: { $0.id == entry(h)?.id }), let y = PasswordYes(h) else { return }
+        list[i].allow(y)
+    }
+    public mutating func forgetPassword(_ h: HostList.Host) {
+        if let i = list.firstIndex(where: { $0.id == entry(h)?.id }) { list[i].drop() }
+    }
+    public mutating func passwordStopped(_ id: UUID, _ why: PasswordLogin.Stop) {
+        if let i = list.firstIndex(where: { $0.id == id }) { list[i].stop(why) }
+    }
+    /// The person typed another password for this account.
+    public mutating func passwordSaved(_ account: String) {
+        for i in list.indices where list[i].password?.account == account { list[i].stop(nil) }
     }
 
     // MARK: Its connection
@@ -46,13 +83,19 @@ public struct Monitored: Codable, Equatable, Sendable {
     /// Why Tunnels can't log in there by itself: it is then read only while
     /// something else is open to it.
     public enum Reason: Equatable, Sendable {
-        case password, noKey, unknown
+        /// It logs in with a password: the person hasn't let Tunnels use it,
+        /// it isn't saved, the server isn't on the own network, or it was
+        /// tried and isn't again.
+        case password, noPassword, publicPassword, stopped(PasswordLogin.Stop)
+        case noKey, unknown
         /// A security key, the agent that has the key, a proxy, or not a server.
         case touch, agent(String), proxy, notAServer
 
         public var text: String {
             switch self {
-            case .password: return "It logs in with a password."
+            case .password, .noPassword: return "It logs in with a password."
+            case .publicPassword: return "It logs in with a password. " + Wording.passwordOnlyPrivate
+            case .stopped(let s): return s.title + "."
             case .noKey: return "No key is picked for it yet."
             case .unknown: return "Tunnels doesn\u{2019}t know its identity yet. Connect once in Terminal first."
             case .touch: return "Its key needs a touch."
@@ -65,7 +108,11 @@ public struct Monitored: Codable, Equatable, Sendable {
         /// In the table, while nothing is open to it.
         public var short: String {
             switch self {
-            case .password, .noKey: return "Needs a key"
+            case .password: return "Needs your OK"
+            case .noPassword: return "Needs its password"
+            case .publicPassword, .noKey: return "Needs a key"
+            case .stopped(.refused): return "Password refused"
+            case .stopped: return "Monitoring stopped"
             case .unknown: return "Connect once first"
             default: return "Nothing open to it"
             }
@@ -75,7 +122,10 @@ public struct Monitored: Codable, Equatable, Sendable {
         public var advice: (title: String, text: String)? {
             let key = "It needs a key to be read all the time", until = "Until it has a key, it is read only while a session or tunnel to it is open."
             switch self {
-            case .password: return (key, "It logs in with a password, which Tunnels never uses by itself. " + until)
+            case .password: return ("It logs in with a password", "Tunnels can use the saved password to read it all the time. It is tried once, and if the server refuses it, Tunnels stops until you say so.")
+            case .noPassword: return ("Save its password first", "It logs in with a password, and none is saved for it. Until then it is read only while a session or tunnel to it is open.")
+            case .publicPassword: return (key, Wording.passwordOnlyPrivate + " " + until)
+            case .stopped(let s): return (s.title, s.text)
             case .noKey: return (key, "No key is picked for it yet. " + until)
             case .unknown: return ("Connect to it once first", "Tunnels doesn\u{2019}t know its identity yet. Open a session and check it once. Then Tunnels reads it all the time.")
             default: return nil
@@ -84,10 +134,18 @@ public struct Monitored: Codable, Equatable, Sendable {
     }
 
     /// Nil when Tunnels can log in there by itself. `isKnown`: the identity
-    /// of a server was accepted.
-    public static func problem(_ h: HostList.Host, isKnown: (ServerKey) -> Bool) -> Reason? {
+    /// of a server was accepted. `hasPassword`: the Keychain has that account.
+    public static func problem(_ h: HostList.Host, _ e: Entry? = nil, hasPassword: (String) -> Bool = { _ in true }, isKnown: (ServerKey) -> Bool) -> Reason? {
         let s = h.server
-        if h.saved?.auth == .password { return .password }
+        if let p = h.saved, p.auth == .password {
+            if s.jumpChain.contains(where: { $0.keyPath.hasSuffix("_sk") }) { return .touch }
+            if p.proxy != nil { return .proxy }
+            if !s.servers.allSatisfy(\.isPrivate) { return .publicPassword }
+            if !s.servers.allSatisfy(isKnown) { return .unknown }
+            if !hasPassword(p.keychainAccount) { return .noPassword }
+            guard let y = e?.password, y == PasswordYes(h) else { return .password }
+            return e?.stopped.map(Reason.stopped)
+        }
         if h.saved?.auth == .securityKey || s.keyPath.hasSuffix("_sk") || s.jumpChain.contains(where: { $0.keyPath.hasSuffix("_sk") }) { return .touch }
         if let a = s.agent { return .agent(a.agentName) }
         if h.needsKey { return .noKey }
@@ -97,11 +155,15 @@ public struct Monitored: Codable, Equatable, Sendable {
         return nil
     }
 
-    public static func connection(_ e: Entry, to h: HostList.Host) -> Tunnel {
+    /// `helper`: Tunnels itself, which hands ssh a saved password.
+    public static func connection(_ e: Entry, to h: HostList.Host, helper: String = "") -> Tunnel {
         let s = h.server
         var t = Tunnel(id: e.id, name: h.name, host: s.host, port: s.port, user: s.user, keyPath: s.keyPath, forwards: [], jump: s.jump, networkRule: s.networkRule)
         t.viaJumps = s.viaJumps
         t.isMonitor = true
+        if let p = h.saved, p.auth == .password, !helper.isEmpty, let y = e.password, y == PasswordYes(h), e.stopped == nil {
+            t.passwordLogin = PasswordLogin(account: p.keychainAccount, helper: helper)
+        }
         return t
     }
 
@@ -131,6 +193,12 @@ public struct Monitored: Codable, Equatable, Sendable {
     }
 }
 
+extension Monitored.Entry {
+    fileprivate mutating func allow(_ y: Monitored.PasswordYes) { (password, stopped) = (y, nil) }
+    fileprivate mutating func drop() { (password, stopped) = (nil, nil) }
+    fileprivate mutating func stop(_ why: PasswordLogin.Stop?) { if password != nil { stopped = why } }
+}
+
 public struct MonitoredStore: Sendable {
     private let file: URL
     public init(directory: URL = AppPaths.directory) { file = directory.appendingPathComponent("monitored.json") }
@@ -152,17 +220,23 @@ public struct MonitoredStore: Sendable {
 extension Wording {
     /// Before Tunnels logs in by itself. `able`: those it can; `not`: the
     /// others, with why.
-    public static func monitorQuestion(able: [String], not: [(name: String, why: String)]) -> (title: String, body: String) {
-        let n = able.count
-        let title = n + not.count == 1 ? "Monitor \(able.first ?? not[0].name)?" : "Monitor \(n + not.count) servers?"
+    /// `passwords`: those it can with their saved password, which the person
+    /// ticks one by one.
+    public static func monitorQuestion(able: [String], not: [(name: String, why: String)], passwords: [String] = []) -> (title: String, body: String) {
+        let n = able.count, all = n + not.count + passwords.count
+        let title = all == 1 ? "Monitor \(able.first ?? passwords.first ?? not[0].name)?" : "Monitor \(all) servers?"
         var b: [String] = []
         if n > 0 {
-            let who = n == 1 ? (not.isEmpty ? "it" : able[0]) + " once" : "each of \(n) servers" + " once, one after the other,"
+            let who = n == 1 ? (all == 1 ? "it" : able[0]) + " once" : "each of \(n) servers" + " once, one after the other,"
             b.append("Tunnels logs in to \(who) and keeps \(n == 1 ? "that connection" : "those connections") open to read disk, memory and load every minute, and more often while you look at them. It logs in again by itself after a break or a restart, within the usual limits.")
         }
+        if let p = passwords.first {
+            let one = passwords.count == 1
+            b.append("\(one ? all == 1 ? "It logs" : "\(p) logs" : "\(passwords.count) servers log") in with a password. Tick \(one ? "it" : "those") where Tunnels may use the saved password by itself: it goes to that server only, after its identity was checked, and one refusal stops it. Without a tick \(one ? "it is" : "they are") read only while a session or tunnel is open.")
+        }
         if !not.isEmpty {
-            let why = not.prefix(4).map { not.count == 1 && n == 0 ? $0.why : "\($0.name): \($0.why)" }.joined(separator: "\n") + (not.count > 4 ? "\nand \(not.count - 4) more" : "")
-            b.append((n == 0 ? "Tunnels can\u{2019}t log in by itself, so it is read only while a session or tunnel is open." : "These are read only while a session or tunnel is open:") + "\n" + why)
+            let why = not.prefix(4).map { all == 1 ? $0.why : "\($0.name): \($0.why)" }.joined(separator: "\n") + (not.count > 4 ? "\nand \(not.count - 4) more" : "")
+            b.append((n + passwords.count == 0 ? "Tunnels can\u{2019}t log in by itself, so it is read only while a session or tunnel is open." : "These are read only while a session or tunnel is open:") + "\n" + why)
         }
         return (title, b.joined(separator: "\n\n"))
     }

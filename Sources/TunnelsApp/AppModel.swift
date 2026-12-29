@@ -94,6 +94,10 @@ final class AppModel: ObservableObject {
         supervisor.onNotice = { notice in
             Task { @MainActor in Notifier.shared.post(notice) }
         }
+        // Written down, so that a restart doesn't try it again.
+        supervisor.onPasswordStop = { id, why in
+            Task { @MainActor in MonitorModel.shared.passwordStopped(id, why) }
+        }
         manager.onListChange = { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }

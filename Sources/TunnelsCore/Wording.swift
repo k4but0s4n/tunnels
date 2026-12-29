@@ -300,6 +300,8 @@ public enum Wording {
     /// "counts toward 3 in 10 min" (10 for a server on this Mac's network).
     public static func countsToward(_ limit: Int) -> String { "counts toward \(limit) in 10 min" }
 
+    static let passwordOnlyPrivate = "Tunnels uses a saved password by itself only on your own network."
+
     /// A server that is monitored, while a login to it is left.
     static func monitorWait(_ until: Date, now: Date, used: Int, limit: Int) -> String {
         "It connects by itself in \(duration(until.timeIntervalSince(now))). \(used) of the \(limit) logins allowed in 10 minutes were used, and the last one is kept for you."

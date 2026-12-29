@@ -395,6 +395,8 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// Only there to read how a server is (see `Monitored`): no forwards, in
     /// no list, and never saved.
     public var isMonitor = false
+    /// How such a one logs in without a key. Never saved.
+    public var passwordLogin: PasswordLogin?
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group

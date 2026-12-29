@@ -25,7 +25,9 @@ is published and credits you, unless you would rather not be named.
 For example:
 
 - Tunnels offering a key other than the chosen one, trying a password, or
-  going over the login limit.
+  going over the login limit. A terminal host saved with a password uses it, and
+  so does monitoring one, only after you allowed it for that server.
+- A saved password going to a server that isn't the one it was saved for.
 - A way to make Tunnels accept a changed or unknown host key.
 - Another local user being able to control Tunnels, or read its list.
 - Tunnels storing or logging a passphrase, password or private key.

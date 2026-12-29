@@ -57,8 +57,26 @@ enum TerminalKeychain {
 enum Askpass {
     static func run(account: String) -> Int32 {
         let prompt = CommandLine.arguments.dropFirst().joined(separator: " ")
-        guard SSHCommandBuilder.isPasswordPrompt(prompt), startedByOurSSH(),
-              let password = TerminalKeychain.read(account) else { return 1 }
+        let alone = ProcessInfo.processInfo.environment[PasswordLogin.variable] != nil
+        guard startedByOurSSH() else { return 1 }
+        if alone { return give(prompt, account) }
+        guard SSHCommandBuilder.isPasswordPrompt(prompt), let password = TerminalKeychain.read(account) else { return 1 }
+        FileHandle.standardOutput.write(Data((password + "\n").utf8))
+        return 0
+    }
+
+    /// Nobody watches this login (see `PasswordLogin`): what happens goes to
+    /// ssh's output, for the supervisor. Without an answer ssh would send an
+    /// empty password, a login that fails: it is ended instead.
+    private static func give(_ prompt: String, _ account: String) -> Int32 {
+        func say(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
+        guard PasswordLogin.isPrompt(prompt) else { say(PasswordLogin.another); kill(getppid(), SIGTERM); return 1 }
+        say(PasswordLogin.reading)
+        let ssh = getppid()
+        guard let password = TerminalKeychain.read(account), !password.isEmpty else { if getppid() == ssh { kill(ssh, SIGTERM) }; return 1 }
+        // It took so long that ssh is gone.
+        guard getppid() == ssh else { return 1 }
+        say(PasswordLogin.given)
         FileHandle.standardOutput.write(Data((password + "\n").utf8))
         return 0
     }
@@ -277,6 +295,7 @@ final class HostsModel: ObservableObject {
                 guard TerminalKeychain.save(password, account: r.keychainAccount) else {
                     return "The password couldn't be saved in your Keychain."
                 }
+                MonitorModel.shared.passwordSaved(r.keychainAccount)
             } else if !TerminalKeychain.has(r.keychainAccount) {
                 return "Type the password. It is kept in your Mac's Keychain, never in a file."
             }
@@ -363,7 +382,7 @@ final class HostsModel: ObservableObject {
         var list = identities
         if let n = list.firstIndex(where: { $0.id == i.id }) { list[n] = i } else { list.append(i) }
         try? SavedIdentityStore().save(list)
-        if i.auth == .password, let p = password, !p.isEmpty { TerminalKeychain.save(p, account: i.id.uuidString) }
+        if i.auth == .password, let p = password, !p.isEmpty, TerminalKeychain.save(p, account: i.id.uuidString) { MonitorModel.shared.passwordSaved(i.id.uuidString) }
         if i.auth != .password { TerminalKeychain.delete(i.id.uuidString) }
         reload()
     }

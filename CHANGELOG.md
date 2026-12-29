@@ -103,6 +103,10 @@ Tunnels and how a release is made.
   it needs one, with **Set up a key…** beside it, and the table says **Needs a key** instead
   of "Nothing open to it". Monitoring starts by itself once the key works. When Docker doesn't
   answer your login, the panel says why.
+- **Monitoring with a saved password**, on the Mac: on your own network, a server that logs
+  in with a password can be monitored without a key. **Use the saved password** is off until
+  you press it for a server. Tunnels tries it once: a refusal stops it until you say so.
+  Tunnels themselves still never use a password.
 - **Searching for a container** under **Servers**, on the Mac, shows only the containers that
   fit, also under a server whose row is open, with **Show all** under them. The filter **A
   container needs a look** does the same. Return in the field picks the first one.

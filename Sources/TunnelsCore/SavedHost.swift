@@ -5,8 +5,8 @@ import Foundation
 /// look and behave. Kept in hosts.json. Holds no password or passphrase: a
 /// password lives in the Mac's Keychain under `keychainAccount`.
 ///
-/// Passwords are for terminal hosts only. Tunnels never use them, and a
-/// password login still counts toward the 3 logins in 10 minutes and gets
+/// Passwords are for terminal hosts only, and for monitoring one after a yes
+/// (see `PasswordLogin`). Tunnels never use them, and a password login still counts toward the 3 logins in 10 minutes and gets
 /// one try (NumberOfPasswordPrompts=1), so a wrong password is never
 /// retried against the server.
 public struct SavedHost: Codable, Equatable, Hashable, Sendable, Identifiable {
@@ -296,9 +296,11 @@ extension SSHCommandBuilder {
     /// (`helper`, Tunnels itself) instead of the terminal, and the helper
     /// reads only this host's Keychain item.
     public static func askpassEnvironment(for h: SavedHost, helper: String) -> [String: String] {
-        guard h.auth == .password else { return [:] }
-        return ["SSH_ASKPASS": helper, "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": ":0",
-                askpassAccountVariable: h.keychainAccount]
+        h.auth == .password ? askpassEnvironment(account: h.keychainAccount, helper: helper) : [:]
+    }
+
+    static func askpassEnvironment(account: String, helper: String) -> [String: String] {
+        ["SSH_ASKPASS": helper, "SSH_ASKPASS_REQUIRE": "force", "DISPLAY": ":0", askpassAccountVariable: account]
     }
 
     public static let askpassAccountVariable = "TUNNELS_ASKPASS_ACCOUNT"
