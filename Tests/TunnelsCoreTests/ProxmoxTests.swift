@@ -48,13 +48,20 @@ final class ProxmoxTests: XCTestCase {
         XCTAssertEqual(ProxmoxServer.start(from: .init(id: "x", name: "p", detail: "", tunnelUp: nil, server: s.server, saved: s))?.direct, false)
     }
 
-    /// Nothing here can ask for a change, and only two addresses are asked.
+    /// Nothing here can ask for a change, and only these addresses are asked.
     func testWhatIsAsked() {
         let secret = "12345678-1234-1234-1234-123456789abc"
-        XCTAssertEqual(Proxmox.Ask.allCases.map(\.rawValue), ["/api2/json/access/permissions", "/api2/json/cluster/resources"])
-        for a in Proxmox.Ask.allCases {
+        let all: [Proxmox.Ask] = [.rights, .resources, .node("pve-1"), .disks(node: "pve", vm: 101), .system(node: "pve", vm: 101)]
+        XCTAssertEqual(all.map(\.path), ["/api2/json/access/permissions", "/api2/json/cluster/resources", "/api2/json/nodes/pve-1/status",
+                                         "/api2/json/nodes/pve/qemu/101/agent/get-fsinfo", "/api2/json/nodes/pve/qemu/101/agent/get-osinfo"])
+        // A node's name can't lead to another address.
+        for n in ["", "..", "a/b", "a b", "a\r\nX: y", "a?x", "a%2f", "é", String(repeating: "a", count: 64)] {
+            XCTAssertNil(Proxmox.Ask.node(n).path, n)
+            XCTAssertNil(Proxmox.request(server(), .disks(node: n, vm: 1), secret: secret), n)
+        }
+        for a in all {
             let r = Proxmox.request(server { $0.host = "fd00::1" }, a, secret: secret).map { String(decoding: $0, as: UTF8.self) } ?? ""
-            XCTAssertTrue(r.hasPrefix("GET \(a.rawValue) HTTP/1.1\r\nHost: [fd00::1]:8006\r\nAuthorization: PVEAPIToken="))
+            XCTAssertTrue(r.hasPrefix("GET \(a.path!) HTTP/1.1\r\nHost: [fd00::1]:8006\r\nAuthorization: PVEAPIToken="))
             XCTAssertEqual(r.components(separatedBy: "\r\n\r\n").count, 2)
         }
         XCTAssertNil(Proxmox.request(server { $0.host = "a\r\nb" }, .rights, secret: secret))
@@ -146,6 +153,14 @@ final class ProxmoxTests: XCTestCase {
         XCTAssertEqual(take(vm, 4) + take(item(.machine, "stopped"), 5) + take(item(.machine, "stopped"), 6), [.stopped])
         XCTAssertEqual(b.warnings(k), [], "a machine may be off")
         XCTAssertEqual(b.week(k, now: now.addingTimeInterval(3600)).last, 75, "its memory, as Proxmox knows no use of its disk")
+        // Its disk is known now: a new week, which a missing answer doesn't end.
+        var known = vm
+        known.fullest = .init(mount: "/", totalKB: 100, usedKB: 40, freeKB: 60)
+        XCTAssertTrue(b.weekIsMemory(k))
+        _ = take(known, 7)
+        _ = take(vm, 80)
+        XCTAssertFalse(b.weekIsMemory(k))
+        XCTAssertEqual(b[k].samples.map(\.percent), [40])
         XCTAssertEqual(Wording.healthMenu([(name: "pve", kinds: [.offline], health: ServerHealth(), loops: [], trend: nil)])?.title, "pve is offline")
         b.keep(now: now) { Proxmox.belongs($0, to: [id]) }
         XCTAssertNotNil(b[k].latest)
@@ -164,6 +179,54 @@ final class ProxmoxTests: XCTestCase {
         XCTAssertNil(found("db", l), "two of them")
         XCTAssertNil(found("web", l, .storage))
         XCTAssertNil(found("other", l))
+    }
+
+    func testWhatIsAskedApart() throws {
+        let now = Date(timeIntervalSince1970: 1_000_000), gb = 1_073_741_824
+        func at(_ s: Double) -> Date { now.addingTimeInterval(s) }
+        let r = ProxmoxReading(items: [.init(kind: .node, id: "node/pve", name: "pve", node: "pve", status: "online"),
+                                       .init(kind: .machine, id: "qemu/1", name: "web", node: "pve", number: 1, status: "running"),
+                                       .init(kind: .machine, id: "qemu/2", name: "off", node: "pve", number: 2, status: "stopped"),
+                                       .init(kind: .container, id: "lxc/3", name: "dns", node: "pve", number: 3, status: "running"),
+                                       .init(kind: .machine, id: "qemu/4", name: "odd", node: "../x", number: 4, status: "running")])
+        var x = ProxmoxExtras()
+        let disks = Proxmox.Ask.disks(node: "pve", vm: 1), system = Proxmox.Ask.system(node: "pve", vm: 1)
+        XCTAssertEqual(x.due(r, now: now).map(\.ask), [.node("pve"), disks, system])
+        x.got(Data(#"{"data":{"loadavg":["0.52","0.4","0.3"],"pveversion":"pve-manager/9.0.3/02ab"}}"#.utf8), .node("pve"), id: "node/pve", now: now)
+        x.got(Data(#"{"data":{"result":{"name":"Debian GNU/Linux","version-id":"13","id":"debian"}}}"#.utf8), system, id: "qemu/1", now: now)
+        x.got(Data("""
+        {"data":{"result":[{"mountpoint":"/","type":"ext4","used-bytes":\(30 * gb),"total-bytes":\(100 * gb)},{"mountpoint":"/data","type":"xfs","used-bytes":\(91 * gb),"total-bytes":\(100 * gb)},
+        {"mountpoint":"/snap/x/1","type":"squashfs","used-bytes":5,"total-bytes":5},{"mountpoint":"/boot/efi","type":"vfat","used-bytes":\(2 * gb),"total-bytes":\(2 * gb)},{"mountpoint":"/bad","used-bytes":9,"total-bytes":1},{"name":"x"}]}}
+        """.utf8), disks, id: "qemu/1", now: now)
+        let a = x.added(to: r).items
+        XCTAssertEqual([a[0].load, a[1].load], [0.52, nil])
+        XCTAssertEqual([a[0].system, a[1].system, a[2].system], ["Proxmox 9.0.3", "Debian GNU/Linux 13", nil])
+        XCTAssertEqual(a[1].health.disk?.mount, "/data")
+        XCTAssertEqual(a[1].health.disk?.percent, 91)
+        XCTAssertEqual(x.due(r, now: at(30)).count, 0)
+        XCTAssertEqual(x.due(r, now: at(60)).map(\.ask), [.node("pve")])
+        XCTAssertEqual(x.due(r, now: at(301)).map(\.ask), [.node("pve"), disks])
+        // Without an answer the last one counts for an hour, then none.
+        x.got(nil, disks, id: "qemu/1", now: at(301))
+        XCTAssertNotNil(x.added(to: r).items[1].fullest)
+        x.got(nil, disks, id: "qemu/1", now: at(4_000))
+        XCTAssertNil(x.added(to: r).items[1].fullest)
+        XCTAssertFalse(x.due(r, now: at(5_000)).map(\.ask).contains(disks), "no agent: only now and then")
+        for s in ["", "{}", #"{"data":{"result":{}}}"#, #"{"data":{"result":[]}}"#] { XCTAssertNil(Proxmox.disk(Data(s.utf8)), s); XCTAssertNil(Proxmox.system(Data(s.utf8)), s) }
+        let odd = Proxmox.system(Data("{\"data\":{\"result\":{\"name\":\"A\u{202E}B\"}}}".utf8))
+        XCTAssertFalse(odd.map(SafeText.hasInvisible) ?? false)
+    }
+
+    /// A machine that is also read over SSH is one row; a namesake isn't it.
+    func testTheSameServer() {
+        let gb = 1_073_741_824
+        func h(_ name: String, _ host: String) -> HostList.Host { .init(id: name + host, name: name, detail: "", tunnelUp: nil, server: Tunnel(name: name, host: host, port: 22, user: "me", keyPath: "", forwards: [])) }
+        func inside(_ memory: Double, _ cores: Int) -> ServerHealth { ServerHealth(memoryTotalKB: Int(memory * 1_048_576), cores: cores) }
+        func i(_ id: String, _ name: String, _ k: ProxmoxReading.Item.Kind = .machine) -> ProxmoxReading.Item { .init(kind: k, id: id, name: name, node: "pve", status: "running", cores: 4, memoryOf: 8 * gb) }
+        let r = ProxmoxReading(items: [i("1", "web"), i("2", "db"), i("3", "dns", .container), i("4", "twin"), i("5", "twin")])
+        let web = h("Web", "10.0.0.1"), db = h("db", "10.0.0.2"), dns = h("dns", "10.0.0.3"), twin = h("twin", "10.0.0.4")
+        XCTAssertEqual(r.same([(web, inside(7.7, 4)), (db, inside(7.7, 2)), (dns, inside(8, 16)), (twin, inside(7.7, 4))]).mapValues(\.host), ["1": "10.0.0.1", "3": "10.0.0.3"])
+        XCTAssertEqual(r.same([(web, inside(64, 4)), (db, nil)]).count, 0, "another size, or not read yet")
     }
 
     /// Whatever a server answers is only text and sensible numbers.

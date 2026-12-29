@@ -873,16 +873,19 @@ a connection that a tunnel or session has open. No login is made for it, and
 nothing is installed. When a disk is 85% full, you are told once, and the menu
 shows it until it is better.
 
-**Add Proxmox…** shows a Proxmox server's nodes, machines, containers and
+**New server**, **Proxmox…** shows a Proxmox server's nodes, machines, containers and
 storage below, read every minute. Start from a server in your Terminal list to
 fill in its name and address, or right-click it there and choose **Add as
 Proxmox…**. Of a cluster, add one server: it reports all nodes.
 Click a row for its details, its last week and what to tell you about. Tunnels
 tells you once when a node's, a container's or a storage's disk is over 85%, or a
-node is offline, and, if you turn it on, when a machine stops. How full a VM's own
-disk is, Proxmox doesn't say. **Terminal** and **Files** show for a machine that has the
-same name as a server in your Terminal list. The connection and **Agents may read
-it** are in the **⋯** menu beside the Proxmox server's name. In Proxmox, make a user and an API token for
+node is offline, and, if you turn it on, when a machine stops. A VM's
+disk and system come from the QEMU guest agent in it, on Proxmox 9; without one its
+disk says **Not read**. While a tunnel or session is open to a machine, its row shows
+what it says itself, with its load and containers. For that, a server in your Terminal
+list has the same name, and as many cores and about the same memory. **Terminal** and **Files** show for a
+machine that has the same name as a server in that list. The connection and **Agents
+may read it** are in the **⋯** menu on the right. In Proxmox, make a user and an API token for
 it, and give both the role `PVEAuditor` on `/`. Tunnels refuses a token that can
 do more than read. Compare the certificate once, before the token is sent. For a
 Proxmox that you reach only through SSH, forward its port 8006 with a tunnel and add
