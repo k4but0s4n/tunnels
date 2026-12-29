@@ -107,6 +107,19 @@ final class WaysTests: XCTestCase {
         XCTAssertEqual(sup.info(t.id)?.way?.kind, .jump)
     }
 
+    /// The network settles while the next way is about to be tried: that one
+    /// still comes next, and the dead one isn't dialled again.
+    func testANetworkThatSettlesDoesNotStartOver() {
+        start { $0.waySettle = 0.3; $0.wayPause = 0.8 }
+        fake.setMode("unreachable", for: "100.64.0.7")
+        sup.setWays(book([vpn, hop]))
+        sup.setVPN(on: [vpn.id])
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil { sup.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(hosts(), ["100.64.0.7", "media-1.lan"])
+    }
+
     /// A refused key counts for the server and stops it: no other door.
     func testARefusedKeyStopsThemAll() {
         start()

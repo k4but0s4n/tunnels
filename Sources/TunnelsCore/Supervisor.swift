@@ -302,6 +302,9 @@ public final class Supervisor {
             r.loginsSinceDown = 0
             event(r, .dropped, Wording.wayLeft(w, wifi: networkName), whole: true)
             stopChild(r)
+        // On its way to the next one already: starting over here would dial
+        // the one that didn't answer again.
+        case .waiting(let until, .retry) where !r.tried.isEmpty && until.timeIntervalSince(now()) <= policy.wayPause: return
         case .waiting(_, .retry), .standby(.network): break
         default: return
         }
