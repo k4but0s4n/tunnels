@@ -484,7 +484,10 @@ extension Wording {
     /// "5 of 8 GB"
     public static func memoryLine(_ h: ServerHealth) -> String? {
         guard let t = h.memoryTotalKB, let u = h.memoryUsedKB else { return nil }
-        let a = gigabytes(u), b = gigabytes(t)
+        var a = gigabytes(u)
+        let b = gigabytes(t)
+        // "12 of 12 GB" would say that it is full.
+        if a == b, a.hasSuffix(" GB"), t - u >= 52_429 { a = String(format: "%.1f GB", (Double(u) / 104_857.6).rounded(.down) / 10) }
         return (a.suffix(3) == b.suffix(3) ? String(a.dropLast(3)) : a) + " of " + b
     }
 
