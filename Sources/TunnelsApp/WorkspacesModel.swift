@@ -87,7 +87,7 @@ final class WorkspacesModel: ObservableObject {
     func tunnels(_ w: Workspace) -> [Tunnel] { w.tunnels.compactMap { m in AppModel.shared.tunnels.first { $0.id == m.id && Self.fits($0) } } }
 
     /// Its sessions that are open.
-    func open(_ w: Workspace) -> [TerminalTab] { TerminalModel.shared.tabs.filter { $0.workspace == w.id && $0.isLive } }
+    func openSessions(_ w: Workspace) -> [TerminalTab] { TerminalModel.shared.tabs.filter { $0.workspace == w.id && $0.isLive } }
 
     private func hosts(_ sessions: [Workspace.Session]) -> [UUID: HostList.Host] {
         let list = TerminalModel.shared.hostList().all
@@ -102,7 +102,7 @@ final class WorkspacesModel: ObservableObject {
     }
 
     /// What opening it costs now. One that is open costs only its paused tunnels.
-    func plan(_ w: Workspace) -> OpenPlan { plan(open(w).isEmpty ? w.sessions : [], tunnels: tunnels(w)) }
+    func plan(_ w: Workspace) -> OpenPlan { plan(openSessions(w).isEmpty ? w.sessions : [], tunnels: tunnels(w)) }
 
     /// `seen`: the number of logins was on the screen when it was pressed.
     func open(_ w: Workspace, seen: Bool = false) {
@@ -116,7 +116,7 @@ final class WorkspacesModel: ObservableObject {
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }
         }
-        let app = AppModel.shared, already = open(w)
+        let app = AppModel.shared, already = openSessions(w)
         for id in p.starting { app.resume(id) }
         // Finder shows a folder. It never starts what is in it.
         if let f = w.folder {
@@ -150,10 +150,10 @@ final class WorkspacesModel: ObservableObject {
         return tunnels(w).filter { !$0.paused && !others.contains($0.connectionIdentity()) }
     }
 
-    func canClose(_ w: Workspace) -> Bool { !open(w).isEmpty || !closable(w).isEmpty }
+    func canClose(_ w: Workspace) -> Bool { !openSessions(w).isEmpty || !closable(w).isEmpty }
 
     func close(_ w: Workspace) {
-        let tabs = open(w), pause = closable(w)
+        let tabs = openSessions(w), pause = closable(w)
         let kept = tunnels(w).filter { !$0.paused }.count - pause.count
         var words: [String] = []
         if !tabs.isEmpty { words.append(Wording.count(tabs.count, "session") + (tabs.count == 1 ? " ends" : " end") + ", with what runs in \(tabs.count == 1 ? "it" : "them").") }
