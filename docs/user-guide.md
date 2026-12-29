@@ -874,7 +874,9 @@ nothing is installed. When a disk is 85% full, you are told once, and the menu
 shows it until it is better.
 
 **Add Proxmox…** shows a Proxmox server's nodes, machines, containers and
-storage below, read every minute. In Proxmox, make a user and an API token for
+storage below, read every minute. Start from a server in your Terminal list to
+fill in its name and address, or right-click it there and choose **Add as
+Proxmox…**. Of a cluster, add one server: it reports all nodes. In Proxmox, make a user and an API token for
 it, and give both the role `PVEAuditor` on `/`. Tunnels refuses a token that can
 do more than read. Compare the certificate once, before the token is sent. For a
 Proxmox that you reach only through SSH, forward its port 8006 with a tunnel and add

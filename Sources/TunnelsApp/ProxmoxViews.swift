@@ -138,6 +138,10 @@ struct ProxmoxSheet: View {
     /// Seen, and not trusted by the system: the person compares it.
     @State private var seen: (server: ProxmoxServer, pin: String)?
     @State private var work: Task<Void, Never>?
+    /// The Terminal hosts to start from, and whether SSH reaches the picked
+    /// one only by a detour.
+    @State private var hosts: [HostList.Host] = []
+    @State private var detour = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
@@ -151,8 +155,15 @@ struct ProxmoxSheet: View {
                     .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Tint.side, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             } else {
                 Note("In Proxmox, under Datacenter, Permissions: make a user such as monitor@pve, and an API token for it. Then add the role PVEAuditor on / twice, once for the user and once for the token. Tunnels refuses a token that can do more.")
+                if !hosts.isEmpty {
+                    line("Start from") {
+                        Menu("A server in Terminal") { ForEach(hosts) { h in Button("\(h.name) (\(h.server.host))") { fill(h) } } }.fixedSize()
+                        Spacer(minLength: 0)
+                    }
+                }
                 line("Name") { TextField("Home lab", text: $name) }
                 line("Address") { TextField("192.168.1.10 or 127.0.0.1:8006", text: $address) }
+                if detour { Note("SSH reaches this server through another one, so this address may not answer your Mac. If so, make a tunnel to its port 8006, and enter 127.0.0.1 with the tunnel\u{2019}s port here.") }
                 line("Token ID") { TextField("monitor@pve!tunnels", text: $token) }
                 line("Secret") { SecureField(draft.old == nil ? "Shown once by Proxmox" : "Type it again", text: $secret) }
                 Toggle("AI agents that use Tunnels may read it", isOn: $agents).toggleStyle(.checkbox).font(.system(size: 13))
@@ -172,7 +183,12 @@ struct ProxmoxSheet: View {
         .padding(24)
         .frame(width: 540)
         .onAppear {
-            guard let o = draft.old else { return }
+            guard let o = draft.old else {
+                var seen = Set<String>()
+                hosts = TerminalModel.shared.hostList().all.filter { ProxmoxServer.start(from: $0) != nil && seen.insert($0.id).inserted }
+                if let h = draft.from { fill(h) }
+                return
+            }
             (name, token, agents) = (o.name, o.token, o.agents)
             address = o.host.contains(":") ? "[\(o.host)]:\(o.port)" : "\(o.host):\(o.port)"
         }
@@ -184,6 +200,12 @@ struct ProxmoxSheet: View {
             Text(n).font(.system(size: 13)).foregroundStyle(Tint.dim).frame(width: 72, alignment: .leading)
             c().accessibilityLabel(n)
         }
+    }
+
+    /// Only the name and the address: the token is Proxmox's own.
+    private func fill(_ h: HostList.Host) {
+        guard let s = ProxmoxServer.start(from: h) else { return }
+        (name, address, detour, problem) = (s.name, s.address, !s.direct, nil)
     }
 
     private func next() {

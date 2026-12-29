@@ -68,6 +68,16 @@ public struct ProxmoxServer: Codable, Equatable, Identifiable, Sendable {
         return ConnectService.isHost(host) && (1...65_535).contains(port) ? (host, port) : nil
     }
 
+    /// A Terminal host to fill the form in with: its name and its address,
+    /// never its SSH port or login. `direct` is false when SSH gets there by a
+    /// detour, so the address may not answer this Mac. Nil: no plain address.
+    public static func start(from h: HostList.Host) -> (name: String, address: String, direct: Bool)? {
+        guard ConnectService.isHost(h.server.host) else { return nil }
+        let own = h.name.trimmingCharacters(in: .whitespaces)
+        let name = own.isEmpty || own.count > 60 || SafeText.hasInvisible(own) ? "" : own
+        return (name, h.server.host, h.server.jumpChain.isEmpty && h.saved?.jumps.isEmpty != false && h.saved?.proxy == nil)
+    }
+
     /// user@realm!name, in the letters Proxmox allows.
     static func isToken(_ t: String) -> Bool {
         let bang = t.split(separator: "!", omittingEmptySubsequences: false)
