@@ -41,26 +41,10 @@ Three goals, for every version:
 
 The [changelog](CHANGELOG.md) has the details.
 
-## Next
+## Next: 5.0
 
-Left out since 4.0:
-
-- **Linux: Unlock key in Test connection.** The window there shows only the
-  unlock command. The button, and a message that names it, are written on the
-  branch `claude/copy-unlock` and not merged.
-- **Still to try by hand:** KDE, a screen reader in the Linux window, Connect
-  from Linux to a Mac, and Unlock key on Omarchy, in the Mac's Test connection
-  and from the Mac's notification.
-
-Also next:
-
-- **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
-  new accounts at the moment.
-- **Homebrew's own list** (homebrew/cask), once Tunnels qualifies. Until then
-  it installs from our tap.
-- **A check on real hardware before each release:** lid closed, Wi-Fi off and
-  on, a change of network, a wrong key against a server with fail2ban, a
-  crash and restart.
+The features for 5.0 are being chosen. None is decided yet; they will be listed
+here once they are.
 
 ## AI, on the plan you already have
 
@@ -85,17 +69,30 @@ that failed, a tunnel or a shared link from a sentence, help in the terminal
 that knows the session, and one-click setup for your own agents. See
 [AI in Tunnels](docs/ai.md).
 
-Next:
-
-| Version | Item | Done when |
-|---|---|---|
-| 4.3 | **Ask about your tunnels:** answers from their state and history, and steps with a button each | Each step uses the same code and limits as the normal button |
-
 Claude and Google AI plans can't be used inside another app like this. Their
 owners can use an API key, or use Tunnels from Claude Code or Antigravity.
 
-## Later, if people ask
+## Low priority
 
+Nothing here is planned for a version, and none of it holds up 5.0. It can be
+picked up again if people ask for it.
+
+- **Ask about your tunnels**, planned for 4.3 until now: answers from their
+  state and history, and steps with a button each, through the same code and
+  limits as the normal button.
+- **Linux: Unlock key in Test connection.** The window there shows only the
+  unlock command. The button, and a message that names it, are written on the
+  branch `claude/copy-unlock` and not merged.
+- **Still to try by hand:** KDE, a screen reader in the Linux window, Connect
+  from Linux to a Mac, and Unlock key on Omarchy, in the Mac's Test connection
+  and from the Mac's notification.
+- **A check on real hardware before each release:** lid closed, Wi-Fi off and
+  on, a change of network, a wrong key against a server with fail2ban, a
+  crash and restart.
+- **`tunnels-bin` on the AUR.** The package is ready; the AUR isn't accepting
+  new accounts at the moment.
+- **Homebrew's own list** (homebrew/cask), once Tunnels qualifies. Until then
+  it installs from our tap.
 - **Kubernetes:** forwards that come back when a pod restarts.
 - **Translations** by the community.
 - **Security keys:** say plainly when a key is waiting for a touch.
