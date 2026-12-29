@@ -91,6 +91,10 @@ public struct Monitored: Codable, Equatable, Sendable {
         if let y = PasswordYes(h), entry(h)?.password != y { usePassword(h) }
     }
 
+    /// Whether starting it now is a new yes to use its password: there was
+    /// none, or it was for another address, port, user or way there.
+    public func isNewYes(_ h: HostList.Host) -> Bool { PasswordYes(h).map { entry(h)?.password != $0 } ?? false }
+
     /// Why one that is being added or changed can't be monitored. Its
     /// identity, its password and the person's yes come with it.
     public static func whyNot(_ h: HostList.Host) -> Reason? {

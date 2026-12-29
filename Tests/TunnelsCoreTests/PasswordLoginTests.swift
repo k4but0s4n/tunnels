@@ -140,7 +140,9 @@ final class PasswordLoginTests: XCTestCase {
         XCTAssertEqual(problem(h, m), .stopped(.refused))
         // Another login is another yes.
         var o = h.saved!
+        XCTAssertFalse(m.isNewYes(h))
         o.user = "root"
+        XCTAssertTrue(m.isNewYes(listed(o)))
         m.start(listed(o))
         XCTAssertEqual(m.list.count, 1)
         XCTAssertNil(problem(listed(o), m))

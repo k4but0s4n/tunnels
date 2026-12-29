@@ -955,7 +955,8 @@ A server that logs in with a password, and that you haven't let Tunnels use it f
   **Add and monitor** or **Monitor in Servers…** says so and is that OK too. For several at once there is a
   tick for each, off until you set it. If the server refuses the
   password, Tunnels stops after that one try, until you press **Try again** or save another
-  one. When you change the server's address, port or user, it asks again. **Stop using its
+  one. When you change the server's address, port or user, that OK is gone. In **Edit…** the button then says
+  **Save and monitor**, which is a new one. **Stop using its
   password** is in the server's menu. A session that goes over that connection stays open,
   and the connection ends with it.
 - **Set up a key…** logs in once with the password, adds your key and checks it. Monitoring

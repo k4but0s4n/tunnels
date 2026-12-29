@@ -97,7 +97,7 @@ struct AddServerSheet: View {
                 LinkButton("More options…", action: more).help("The full settings on the Terminal page: jump hosts, proxy, agent and more")
                 Spacer(minLength: 8)
                 Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
-                Button(start.old != nil ? "Save" : monitors ? "Add and monitor" : "Add", action: start.old == nil ? add : save).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(start.old != nil ? (newYes ? "Save and monitor" : "Save") : monitors ? "Add and monitor" : "Add", action: start.old == nil ? add : save).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .textFieldStyle(.roundedBorder)
@@ -121,6 +121,10 @@ struct AddServerSheet: View {
     }
     private var whyNot: Monitored.Reason? { listed.flatMap(Monitored.whyNot) }
     private var monitors: Bool { monitor && whyNot == nil }
+
+    /// Saving a change lets Tunnels use the password for another login than
+    /// before: the button says so.
+    private var newYes: Bool { monitors && listed.map(MonitorModel.shared.book.isNewYes) == true }
 
     private var monitoring: some View {
         let why = whyNot, password = filled.resolved(hosts.identities).auth == .password
