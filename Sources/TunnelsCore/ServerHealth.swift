@@ -123,7 +123,9 @@ public struct ServerHealth: Codable, Equatable, Sendable {
     soon=; ! command -v timeout >/dev/null 2>&1 || soon="timeout 5"
     boxes() {
       f='{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}'
-      list=$($soon "$1" ps -a --format "$f"'|{{json (.Label "com.docker.compose.project")}}' 2>/dev/null) ||
+      p='|{{json (.Label "com.docker.compose.project")}}'
+      case $1 in podman) p='|{{json (index .Labels "com.docker.compose.project")}}' ;; esac
+      list=$($soon "$1" ps -a --format "$f$p" 2>/dev/null) ||
         { [ $? != 124 ] && list=$($soon "$1" ps -a --format "$f" 2>/dev/null); } || return 1
       say "engine $1"
       [ -z "$list" ] || { printf '%s\n' "$list" | grep -e '|Up ' -e '|Restarting '; printf '%s\n' "$list" | grep -v -e '|Up ' -e '|Restarting '; } |

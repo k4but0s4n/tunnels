@@ -74,9 +74,9 @@ final class ContainerTests: XCTestCase {
 
     func testReadsTheirUse() throws {
         let now = Int(try XCTUnwrap(ContainerUse.time("\"2026-12-29T12:00:00Z\"")))
-        let u = try XCTUnwrap(use(["now \(now)", "fact docker \(id)ffff|4|unless-stopped|536870912|\"2026-12-29T09:00:00.123456789Z\"|24 \"2026-12-29T11:57:30Z\" \"2026-12-29T11:58:00Z\" \"2026-12-29T11:58:30Z\" \"2026-12-29T11:59:00Z\" \"2026-12-29T11:59:30Z\"",
+        let u = try XCTUnwrap(use(["now \(now)", "fact docker \(id)ffff|4|unless-stopped|536870912|\"2026-12-29T09:00:00.123456789Z\"", "health docker \(id)ffff|24 \"2026-12-29T11:57:30Z\" \"2026-12-29T11:58:00Z\" \"2026-12-29T11:58:30Z\" \"2026-12-29T11:59:00Z\" \"2026-12-29T11:59:30Z\"",
                                    "use docker \(id)|1.6%|1.1GiB / 94GiB", "fact podman 1a1b2c3d4e5f|0||0|\"2026-12-29T13:00:00+02:00\"", "use podman 1a1b2c3d4e5f|0.00%|96.5MB / 8GB",
-                                   "fact docker 2a1b2c3d4e5f|0|no|0|\"0001-01-01T00:00:00Z\"|0"]))
+                                   "fact docker 2a1b2c3d4e5f|0|no|0|\"0001-01-01T00:00:00Z\""]))
         let a = try XCTUnwrap(u["docker \(id)"]), b = try XCTUnwrap(u["podman 1a1b2c3d4e5f"])
         let c = ServerHealth.Container(name: "litellm", state: .unhealthy, number: id, image: "x/y", project: "llm", ports: [.init(4000), .init(5432, on: "127.0.0.1")])
         XCTAssertEqual(Wording.containerTrouble(c, a), "Its own health check has failed for 12 minutes.")
@@ -100,7 +100,7 @@ final class ContainerTests: XCTestCase {
         After a crash: Starts again by itself
         """)
         // Nonsense is left out, half an answer is none.
-        for bad in ["fact docker \(id)|-1|evil|99999999999999999999|\"x\"|-3 \"y\"", "use docker \(id)|nan|1e999GiB / x", "use docker \(id)|-1%|5XB", "fact docker \(id)|9 9|a|-1|"] {
+        for bad in ["fact docker \(id)|-1|evil|99999999999999999999|\"x\"", "health docker \(id)|-3 \"y\"", "use docker \(id)|nan|1e999GiB / x", "use docker \(id)|-1%|5XB", "fact docker \(id)|9 9|a|-1|"] {
             XCTAssertEqual(use(["now 5"] + [bad])?["docker \(id)"], ContainerUse(), bad)
         }
         XCTAssertEqual(use(["use docker short|1%|1B", "use other \(id)|1%|1B", "", "x"]), [:])
@@ -110,8 +110,8 @@ final class ContainerTests: XCTestCase {
 
     /// The promise under the table: only these fields are ever asked for.
     func testNothingElseIsAsked() throws {
-        let fine: Set<String> = [".ID", ".Id", ".Names", ".Image", ".Status", ".Ports", "json (.Label \"com.docker.compose.project\")", ".RestartCount", ".HostConfig.RestartPolicy.Name", ".HostConfig.Memory",
-                                 "json .State.StartedAt", "if .State.Health", ".State.Health.FailingStreak", "range .State.Health.Log", "json .Start", "end", ".CPUPerc", ".MemUsage"]
+        let fine: Set<String> = [".ID", ".Id", ".Names", ".Image", ".Status", ".Ports", "json (.Label \"com.docker.compose.project\")", "json (index .Labels \"com.docker.compose.project\")", ".RestartCount", ".HostConfig.RestartPolicy.Name", ".HostConfig.Memory",
+                                 "json .State.StartedAt", ".State.Health.FailingStreak", "range .State.Health.Log", "json .Start", "end", ".CPUPerc", ".MemUsage"]
         for script in [ServerHealth.script, ContainerUse.script] {
             let r = try NSRegularExpression(pattern: #"\{\{(.*?)\}\}"#)
             let asked = r.matches(in: script, range: NSRange(script.startIndex..., in: script)).map { String(script[Range($0.range(at: 1), in: script)!]) }
@@ -146,13 +146,16 @@ final class ContainerTests: XCTestCase {
         case "$*" in
           --version) echo "Docker version 29.1.0" ;;
           "ps -aq") echo 0a1b2c3d4e5f; echo 1a1b2c3d4e5f; echo '$(id)' ;;
-          "ps -q") echo 0a1b2c3d4e5f ;;
+          "ps -q"|"ps -q --filter health=unhealthy") echo 0a1b2c3d4e5f ;;
+          *State.Health*) echo '0a1b2c3d4e5f0000|3 "2026-12-29T09:00:00Z"' ;;
           ps*Label*) printf '1a1b2c3d4e5f|old|loki|Exited (0) 3 weeks ago||""\\n0a1b2c3d4e5f|web|nginx|Up 2 hours|0.0.0.0:80->80/tcp|"shop"\\n' ;;
-          *inspect*) printf '0a1b2c3d4e5f0000|2|always|0|"2026-12-29T09:00:00Z"|\\n' ;;
+          *inspect*) printf '0a1b2c3d4e5f0000|2|always|0|"2026-12-29T09:00:00Z"\\n' ;;
           stats*) echo '0a1b2c3d4e5f|1.00%|10MiB / 1GiB' ;;
           *) exit 1 ;;
         esac
         """
+        // As a normal user, also where the tests run as root.
+        try program("id", "echo 501")
         try program("docker", docker)
         try program("podman", "echo 'podman was asked' ; exit 1")
         var l = try XCTUnwrap(ServerHealth.parse(run(ServerHealth.script))?.containers)
@@ -160,6 +163,7 @@ final class ContainerTests: XCTestCase {
         XCTAssertEqual(l.first?.project, "shop")
         let u = try XCTUnwrap(ContainerUse.parse(run(ContainerUse.script)))
         XCTAssertEqual(u["docker 0a1b2c3d4e5f"]?.restarts, 2)
+        XCTAssertEqual(u["docker 0a1b2c3d4e5f"]?.failures, 3)
         XCTAssertEqual(u["docker 0a1b2c3d4e5f"]?.memoryKB, 10_240)
         var asked = try String(contentsOf: dir.appendingPathComponent("asked"), encoding: .utf8)
         XCTAssertFalse(asked.contains("podman") || asked.contains("$(id)"), asked)
@@ -184,7 +188,7 @@ final class ContainerTests: XCTestCase {
         XCTAssertEqual(h.containers?.map(\.id), ["podman mqtt"])
         XCTAssertNotNil(h.uptime)
         asked = try String(contentsOf: dir.appendingPathComponent("asked"), encoding: .utf8)
-        for a in asked.split(separator: "\n") { XCTAssertTrue(["--version", "ps ", "container inspect --format", "stats --no-stream --format"].contains { a.hasPrefix($0) }, String(a)) }
+        for a in asked.split(separator: "\n") { XCTAssertTrue(["-u", "--version", "ps ", "container inspect --format", "stats --no-stream --format"].contains { a.hasPrefix($0) }, String(a)) }
     }
     #endif
 

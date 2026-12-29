@@ -212,7 +212,9 @@ public struct ContainerUse: Equatable, Sendable {
     static let marker = "@@tunnels-boxes "
 
     /// Read by `sh` on the server. Fixed text: nothing goes in it. The numbers
-    /// in `$ids` are the engine's own, from the line before.
+    /// in `$ids` are the engine's own, from the line before. Only one that is
+    /// unhealthy is asked for its checks: Docker gives an error for one
+    /// without any, and nothing else of it.
     public static let script = #"""
     LC_ALL=C; export LC_ALL
     PATH="$PATH:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin"; export PATH
@@ -223,10 +225,10 @@ public struct ContainerUse: Equatable, Sendable {
       ids=$($soon "$1" ps -aq 2>/dev/null | grep '^[0-9a-f]*$' | head -n 200)
       [ -n "$ids" ] || return 0
       f='{{.Id}}|{{.RestartCount}}|{{.HostConfig.RestartPolicy.Name}}|{{.HostConfig.Memory}}|{{json .State.StartedAt}}'
-      h='|{{if .State.Health}}{{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{json .Start}}{{end}}{{end}}'
-      list=$($soon "$1" container inspect --format "$f$h" $ids 2>/dev/null)
-      [ -n "$list" ] || list=$($soon "$1" container inspect --format "$f" $ids 2>/dev/null)
-      [ -z "$list" ] || printf '%s\n' "$list" | cut -c 1-600 | head -n 200 | sed "s/^/@@tunnels-boxes fact $1 /"
+      $soon "$1" container inspect --format "$f" $ids 2>/dev/null | cut -c 1-300 | head -n 200 | sed "s/^/@@tunnels-boxes fact $1 /"
+      ids=$($soon "$1" ps -q --filter health=unhealthy 2>/dev/null | grep '^[0-9a-f]*$' | head -n 200)
+      f='{{.Id}}|{{.State.Health.FailingStreak}}{{range .State.Health.Log}} {{json .Start}}{{end}}'
+      [ -z "$ids" ] || $soon "$1" container inspect --format "$f" $ids 2>/dev/null | cut -c 1-600 | head -n 200 | sed "s/^/@@tunnels-boxes health $1 /"
       ids=$($soon "$1" ps -q 2>/dev/null | grep '^[0-9a-f]*$' | head -n 200)
       [ -n "$ids" ] || return 0
       $long "$1" stats --no-stream --format '{{.ID}}|{{.CPUPerc}}|{{.MemUsage}}' $ids 2>/dev/null | cut -c 1-200 | head -n 200 | sed "s/^/@@tunnels-boxes use $1 /"
@@ -261,6 +263,7 @@ public struct ContainerUse: Equatable, Sendable {
             guard out[key] != nil || out.count < 2 * ServerHealth.mostContainers else { continue }
             var u = out[key] ?? ContainerUse()
             if w[0] == "fact", f.count >= 5 { u.facts(f, now) }
+            if w[0] == "health", f.count >= 2 { u.health(f[1], now) }
             if w[0] == "use", f.count >= 3 {
                 u.cpu = Double(f[1].trimmingCharacters(in: CharacterSet(charactersIn: " %"))).flatMap { (0...1_000_000).contains($0) ? $0 : nil }
                 u.memoryKB = f[2].split(separator: "/").first.flatMap { kilobytes(String($0)) }
@@ -276,10 +279,13 @@ public struct ContainerUse: Equatable, Sendable {
         limitKB = Int(f[3]).flatMap { (0...1_000_000_000_000_000).contains($0) ? ($0 + 1023) / 1024 : nil }
         guard let now else { return }
         up = Self.time(f[4]).flatMap { (0...3_000_000_000).contains(now - $0) ? now - $0 : nil }
-        guard f.count > 5 else { return }
-        let h = f[5].split(separator: " ").map(String.init)
+    }
+
+    private mutating func health(_ s: String, _ now: Double?) {
+        let h = s.split(separator: " ").map(String.init)
         guard let n = h.first.flatMap(Int.init), (1...1_000_000_000).contains(n) else { return }
         failures = n
+        guard let now else { return }
         // The engine keeps the last few checks: before those, as often as these.
         let t = h.dropFirst().compactMap(Self.time)
         guard let last = t.last, t == t.sorted() else { return }
