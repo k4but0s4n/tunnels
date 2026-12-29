@@ -1,66 +1,214 @@
 import SwiftUI
 import TunnelsCore
 
-/// A Proxmox server's nodes, machines and storage, on the Servers page.
+/// A Proxmox server on the Servers page: its nodes, then the machines of each
+/// node, then its storage, each in a table like the other servers'.
 struct ProxmoxTable: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var model = ProxmoxModel.shared
     let server: ProxmoxServer
-    /// The row that was clicked; the details are about the whole server.
-    @State private var row: String?
 
-    private static let columns: [(name: String, share: CGFloat)] = [("Proxmox", 34), ("CPU", 13), ("Memory", 18), ("Disk", 18), ("State", 17)]
+    private static func columns(_ first: String, _ last: String) -> [(name: String, share: CGFloat)] {
+        [(first, 30), ("Disk", 17), ("Memory", 17), ("CPU", 13), (last, 23)]
+    }
+    private static let storage: [(name: String, share: CGFloat)] = [("Storage", 30), ("Disk", 17), ("Used", 30), ("State", 23)]
 
     var body: some View {
-        let st = model.states[server.id], on = model.picked == server.id
-        GroupTitle(title: server.name, text: st?.reading.map(Wording.proxmoxLine) ?? (st?.problem == nil ? "Asking it…" : "Not read")).padding(.top, 6)
+        let st = model.states[server.id]
+        HStack(spacing: 6) {
+            GroupTitle(title: server.name, text: st?.reading.map(Wording.proxmoxLine) ?? (st?.problem == nil ? "Asking it…" : "Not read"))
+            IconMenu(glyph: .more, label: "More for \(server.name)", size: 24) { ProxmoxActions(server: server) }
+        }
+        .padding(.top, 6)
+        if st?.problem != nil || st?.reading?.items.isEmpty != false { status(st) }
         if let r = st?.reading, !r.items.isEmpty {
-            TableCard(columns: Self.columns) {
-                ForEach(r.items) { i in
-                    TableRow(shares: Self.columns.map(\.share), selected: on && i.id == row, action: { model.picked = server.id; row = i.id }) {
-                        TwoLines(i.name, under(i), size: 13.5)
-                        Text(i.isUp ? i.cpu.map { "\($0)%" } ?? "–" : "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(i.isUp ? Tint.text : Tint.dim)
-                        fill(i.isUp ? i.memoryPercent : nil)
-                        fill(i.diskPercent)
-                        Text(i.status.prefix(1).uppercased() + i.status.dropFirst()).font(.system(size: 13, weight: i.isUp ? .semibold : .regular))
-                            .foregroundStyle(i.isUp ? Tint.green : i.kind == .node ? Tint.red : Tint.dim).lineLimit(1)
+            let groups = r.byNode, nodes = r.all(.node), stores = r.all(.storage)
+            if !nodes.isEmpty {
+                TableCard(columns: Self.columns("Node", "Machines")) {
+                    ForEach(nodes) { n in
+                        let own = groups.first { $0.node == n.name }?.items ?? []
+                        row(n, last: n.isUp ? (own.isEmpty ? "None" : "\(own.filter(\.isUp).count) running") : nil)
                     }
                 }
             }
-        } else {
-            Button { model.picked = server.id } label: {
-                HStack(spacing: 12) {
-                    InfoDot(glyph: st?.problem == nil ? .retry : .alert, kind: st?.problem == nil ? .off : .warn)
-                    VStack(alignment: .leading, spacing: 1) {
-                        Text(server.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
-                        Text(st?.problem.map(Wording.proxmox) ?? "\(server.host):\(server.port)").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                            .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
+            ForEach(groups, id: \.node) { g in
+                GroupTitle(title: g.node.isEmpty ? "Machines" : "On \(g.node)", text: Wording.count(g.items.count, "machine") + (model.servers.count > 1 ? ", \(server.name)" : "")).padding(.top, 6)
+                TableCard(columns: Self.columns("Machine", "State")) { ForEach(g.items) { row($0, last: nil) } }
             }
-            .buttonStyle(.plain).whiteCard()
+            if !stores.isEmpty {
+                GroupTitle(title: "Storage", text: "\(stores.count)" + (model.servers.count > 1 ? ", \(server.name)" : "")).padding(.top, 6)
+                TableCard(columns: Self.storage) {
+                    ForEach(stores) { i in
+                        TableRow(shares: Self.storage.map(\.share), selected: picked(i), action: { model.pick(server, i) }) {
+                            TwoLines(i.name, Wording.proxmoxUnder(i), size: 13.5)
+                            fill(i.health.disk?.percent, warns: true)
+                            Text(i.health.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not read").font(.system(size: 13))
+                                .foregroundStyle(i.health.disk == nil ? Tint.dim : Tint.text).lineLimit(1)
+                            state(i)
+                        }
+                    }
+                }
+            }
         }
     }
 
-    private func under(_ i: ProxmoxReading.Item) -> String {
-        switch i.kind {
-        case .node: return "Node" + (i.uptime.map { ", up \(Wording.duration($0))" } ?? "")
-        case .machine: return "VM" + (i.number.map { " \($0)" } ?? "") + " on \(i.node)"
-        case .container: return "Container" + (i.number.map { " \($0)" } ?? "") + " on \(i.node)"
-        case .storage: return "Storage on \(i.node)"
+    private func picked(_ i: ProxmoxReading.Item) -> Bool {
+        if model.picked == nil, HealthModel.shared.servers.isEmpty, let f = model.firstRow { return f.server.id == server.id && f.item.id == i.id }
+        return model.item(server)?.id == i.id
+    }
+
+    private func row(_ i: ProxmoxReading.Item, last: String?) -> some View {
+        let h = i.health
+        return TableRow(shares: Self.columns("", "").map(\.share), selected: picked(i), action: { model.pick(server, i) }) {
+            TwoLines(i.name, Wording.proxmoxUnder(i), size: 13.5)
+            fill(h.disk?.percent, warns: true)
+            fill(h.memoryPercent, warns: false)
+            Text(i.isUp ? i.cpu.map { "\($0)%" } ?? "–" : "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(i.isUp ? Tint.text : Tint.dim)
+            if let last { Text(last).font(.system(size: 13)).foregroundStyle(last == "None" ? Tint.dim : Tint.text).lineLimit(1) } else { state(i) }
         }
     }
 
-    @ViewBuilder private func fill(_ p: Int?) -> some View {
+    private func state(_ i: ProxmoxReading.Item) -> some View {
+        let off = i.kind == .node && !i.isUp
+        return Text(i.status.prefix(1).uppercased() + i.status.dropFirst()).font(.system(size: 13, weight: off ? .semibold : .regular))
+            .foregroundStyle(off ? Tint.amber : i.isUp ? Tint.text : Tint.dim).lineLimit(1)
+    }
+
+    private func status(_ st: ProxmoxModel.State?) -> some View {
+        Button { model.pick(server, nil) } label: {
+            HStack(spacing: 12) {
+                InfoDot(glyph: st?.problem == nil ? .retry : .alert, kind: st?.problem == nil ? .off : .warn)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(server.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
+                    Text(st?.problem.map(Wording.proxmox) ?? "\(server.host):\(server.port)").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                        .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).whiteCard()
+    }
+
+    @ViewBuilder private func fill(_ p: Int?, warns: Bool) -> some View {
         if let p {
+            let warn = warns && p > HealthBook.diskFull
             VStack(alignment: .leading, spacing: 5) {
-                Text("\(p)%").font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(p > HealthBook.diskFull ? Tint.amber : Tint.text)
-                FillBar(percent: p, warn: p > HealthBook.diskFull)
+                Text("\(p)%" + (warn ? " full" : "")).font(.system(size: 12.5, weight: warn ? .semibold : .medium)).monospacedDigit().foregroundStyle(warn ? Tint.amber : Tint.text)
+                FillBar(percent: p, warn: warn)
             }
             .frame(maxWidth: 92)
-        } else { Text("–").font(.system(size: 13)).foregroundStyle(Tint.dim) }
+        } else { Text("Not read").font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
+    }
+}
+
+/// The whole Proxmox server's own menu.
+private struct ProxmoxActions: View {
+    @ObservedObject private var model = ProxmoxModel.shared
+    let server: ProxmoxServer
+    var body: some View {
+        Button("Connection and agents") { model.pick(server, nil) }
+        Button("Read it now") { model.read(server) }.disabled(model.states[server.id]?.busy == true)
+        Button("Change…") { model.adding = .init(old: server) }
+        Divider()
+        Button("Remove \(server.name)…", role: .destructive) { model.askToRemove(server) }
+    }
+}
+
+/// The picked node, machine or storage.
+struct ProxmoxItemDetails: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var model = ProxmoxModel.shared
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+    /// The person's own Terminal host of the same name.
+    @State private var host: HostList.Host?
+
+    var body: some View {
+        let key = item.key(server.id), e = model.book[key], h = item.health
+        let w = model.book.warnings(key)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                InfoDot(glyph: !w.isEmpty ? .alert : item.isUp ? .check : .host, kind: !w.isEmpty ? .warn : item.isUp ? .ok : .off, size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(item.name).font(.system(size: 16, weight: .bold)).help(item.name)
+                    Text(Wording.proxmoxState(item, w)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(!w.isEmpty ? Tint.amber : item.isUp ? Tint.green : Tint.dim)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                IconMenu(glyph: .more, label: "More for \(item.name)", size: 30) { ProxmoxActions(server: server) }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if w.contains(.offline) {
+                        InfoBox { Note("Proxmox says this node doesn\u{2019}t answer. Its machines show as they were last known.", size: 13, color: Tint.text) }
+                    }
+                    if w.contains(.disk), let d = h.disk { diskBox(d, key) }
+                    if model.fresh(server, now: app.now).isEmpty, let at = model.states[server.id]?.readAt { Note("Read \(Wording.ago(at, now: app.now)). \(server.name) can\u{2019}t be read now.") }
+                    if h.disk != nil || h.memoryPercent != nil {
+                        WeekBars(title: h.disk == nil ? "Memory" : "Disk", days: model.book.week(key, now: app.now), first: e.samples.first?.percent, warns: h.disk != nil)
+                        Rule()
+                    }
+                    facts(h)
+                    Rule()
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text("Tell me when").font(.system(size: 12.5, weight: .semibold))
+                        if item.kind != .machine { SwitchLine(title: "\(item.kind == .storage ? "It" : "Disk") is over \(HealthBook.diskFull)%", on: model.tells(.disk, key)) }
+                        if item.kind == .node { SwitchLine(title: "It is offline", on: model.tells(.offline, key)) }
+                        if item.kind == .machine || item.kind == .container { SwitchLine(title: "It stops", on: model.tells(.stopped, key)) }
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            if let host {
+                HStack(spacing: 8) {
+                    Button { TerminalModel.shared.open(host); MainNav.shared.go(.session) } label: { Tag("Terminal", .terminal) }
+                        .help("Opens \(host.name) from your Terminal list: \(host.address)")
+                    Button { TerminalModel.shared.showFiles(host) } label: { Tag("Files", .files) }
+                        .help("The files of \(host.name) in your Terminal list: \(host.address)")
+                }
+                .buttonStyle(.pill())
+            } else if item.kind != .storage {
+                Note("Terminal and Files show here when a server in your Terminal list has the same name.")
+            }
+        }
+        .detailsPanel()
+        .onAppear { host = item.host(in: TerminalModel.shared.allHosts().all) }
+    }
+
+    private func diskBox(_ d: ServerHealth.Disk, _ key: ServerKey) -> some View {
+        InfoBox {
+            (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB)).").bold() + Text(" " + Wording.diskTrend(model.book.trend(key))))
+                .font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            if let host {
+                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28))
+                    .help("On \(host.name) from your Terminal list: \(host.address)")
+                Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
+            }
+        }
+    }
+
+    private func facts(_ h: ServerHealth) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if item.kind == .storage {
+                Fact("Used", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not known")
+                Fact("Where", Wording.proxmoxUnder(item))
+            } else {
+                Fact("Memory", Wording.memoryLine(h) ?? item.memoryOf.map { "\(Wording.gigabytes($0 / 1024)), not in use" } ?? "Not known")
+                let cpu = [item.isUp ? item.cpu.map { "\($0)%" } : nil, item.cores.map { "\($0) core\($0 == 1 ? "" : "s")" }].compactMap { $0 }.joined(separator: ", on ")
+                Fact("CPU", cpu.isEmpty ? "Not known" : cpu)
+                if item.kind == .machine { Fact("Disk", item.diskOf.flatMap { $0 > 0 ? "\(Wording.gigabytes($0 / 1024)), use not known" : nil } ?? "Not known", lines: 2) }
+                else { Fact("Disk", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not known") }
+                Fact("Running", h.uptime.map { "For \(Wording.duration($0))" } ?? (item.isUp ? "Yes" : "No"))
+                if item.kind == .node {
+                    let own = model.states[server.id]?.reading?.byNode.first { $0.node == item.name }?.items ?? []
+                    Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)
+                } else {
+                    Fact("Kind", (item.kind == .machine ? "VM" : "Container") + (item.number.map { " \($0)" } ?? ""))
+                    Fact("Node", item.node.isEmpty ? "Not known" : item.node)
+                }
+            }
+        }
     }
 }
 

@@ -46,6 +46,11 @@ final class MainNav: ObservableObject {
 
     var inSettings: Bool { if case .settings = place { return true }; return false }
 
+    /// Picks it on the Servers page: a server, or something in a Proxmox.
+    func show(server k: ServerKey) {
+        if !ProxmoxModel.shared.pick(k) { server = k; ProxmoxModel.shared.picked = nil }
+    }
+
     func go(_ p: Place) {
         if !inSettings { beforeSettings = place }
         place = p
@@ -198,6 +203,7 @@ private struct Sidebar: View {
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var proxmox = ProxmoxModel.shared
     @ObservedObject private var workspaces = WorkspacesModel.shared
 
     var body: some View {

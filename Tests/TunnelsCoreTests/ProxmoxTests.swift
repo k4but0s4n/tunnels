@@ -104,6 +104,68 @@ final class ProxmoxTests: XCTestCase {
         XCTAssertTrue(t.contains("- container dns: running, on pve1, CPU 3% of 1, memory 50%"), t)
     }
 
+    func testGroupsAndSharedStorage() throws {
+        let r = try XCTUnwrap(Proxmox.resources(Data(#"""
+        {"data":[
+        {"type":"storage","id":"storage/a/nas","node":"a","storage":"nas","status":"unknown","shared":1},
+        {"type":"storage","id":"storage/b/nas","node":"b","storage":"nas","status":"available","disk":5000,"maxdisk":10000,"shared":1},
+        {"type":"storage","id":"storage/a/local","node":"a","storage":"local","status":"available","shared":0},
+        {"type":"storage","id":"storage/b/local","node":"b","storage":"local","status":"available","shared":0},
+        {"type":"qemu","id":"qemu/1","node":"b","name":"web","status":"running"},{"type":"lxc","id":"lxc/2","node":"a","name":"dns","status":"stopped"},
+        {"type":"qemu","id":"qemu/3","node":"gone","name":"x","status":"unknown"},
+        {"type":"node","id":"node/a","node":"a","status":"online"},{"type":"node","id":"node/b","node":"b","status":"online"}]}
+        """#.utf8)))
+        XCTAssertEqual(r.byNode.map { "\($0.node): " + $0.items.map(\.name).joined(separator: ",") }, ["a: dns", "b: web", "gone: x"])
+        let s = r.all(.storage)
+        XCTAssertEqual(s.map(\.name), ["local", "local", "nas"])
+        XCTAssertEqual([s[2].node, s[2].id, s[2].status], ["", "storage/nas", "available"])
+        XCTAssertEqual(s[2].diskPercent, 50)
+        XCTAssertEqual(r.all(.machine).map(\.health.up), [true, nil])
+    }
+
+    /// Told once when a node goes, or a disk fills; a machine's stop only when
+    /// asked for, and never one that was off from the start.
+    func testWarnings() {
+        let gb = 1_073_741_824, now = Date(timeIntervalSince1970: 1_000_000), id = UUID()
+        func item(_ k: ProxmoxReading.Item.Kind, _ status: String, disk: Int? = nil) -> ProxmoxReading.Item {
+            .init(kind: k, id: "\(k)/1", name: "n", node: "n", status: status, memory: 3 * gb, memoryOf: 4 * gb, disk: disk.map { $0 * gb }, diskOf: disk == nil ? nil : 100 * gb)
+        }
+        var b = HealthBook()
+        func take(_ i: ProxmoxReading.Item, _ min: Double) -> [HealthBook.Kind] { b.take(i.health, from: i.key(id), now: now.addingTimeInterval(min * 60)).map(\.kind) }
+        XCTAssertEqual(take(item(.node, "online", disk: 50), 0), [])
+        XCTAssertEqual(take(item(.node, "unknown", disk: 50), 1), [])
+        XCTAssertEqual(take(item(.node, "offline"), 2), [.offline])
+        XCTAssertEqual(b.warnings(item(.node, "offline").key(id)), [.offline])
+        XCTAssertEqual(take(item(.node, "offline"), 3), [])
+        XCTAssertEqual(take(item(.node, "online", disk: 91), 4), [.disk])
+        let vm = item(.machine, "running"), k = vm.key(id)
+        XCTAssertEqual(take(item(.machine, "stopped"), 0), [])
+        XCTAssertEqual(take(vm, 1) + take(item(.machine, "stopped"), 2), [])
+        b.setTells(true, .stopped, for: k)
+        XCTAssertEqual(take(item(.machine, "stopped"), 3), [], "it was off before")
+        XCTAssertEqual(take(vm, 4) + take(item(.machine, "stopped"), 5) + take(item(.machine, "stopped"), 6), [.stopped])
+        XCTAssertEqual(b.warnings(k), [], "a machine may be off")
+        XCTAssertEqual(b.week(k, now: now.addingTimeInterval(3600)).last, 75, "its memory, as Proxmox knows no use of its disk")
+        XCTAssertEqual(Wording.healthMenu([(name: "pve", kinds: [.offline], health: ServerHealth(), loops: [], trend: nil)])?.title, "pve is offline")
+        b.keep(now: now) { Proxmox.belongs($0, to: [id]) }
+        XCTAssertNotNil(b[k].latest)
+        b.keep(now: now) { Proxmox.belongs($0, to: [UUID()]) }
+        XCTAssertNil(b[k].latest)
+    }
+
+    func testTheHostOfAName() {
+        func h(_ name: String, _ host: String) -> HostList.Host { .init(id: name + host, name: name, detail: "", tunnelUp: nil, server: Tunnel(name: name, host: host, port: 22, user: "me", keyPath: "", forwards: [])) }
+        func found(_ n: String, _ l: [HostList.Host], _ k: ProxmoxReading.Item.Kind = .machine) -> String? {
+            ProxmoxReading.Item(kind: k, id: "x", name: n, node: "", status: "running").host(in: l)?.server.host
+        }
+        let l = [h("Web", "10.0.0.1"), h("lab", "pve.lab.internal"), h("db", "10.0.0.2"), h("db", "10.0.0.3")]
+        XCTAssertEqual(found("web", l), "10.0.0.1")
+        XCTAssertEqual(found("pve", l), "pve.lab.internal")
+        XCTAssertNil(found("db", l), "two of them")
+        XCTAssertNil(found("web", l, .storage))
+        XCTAssertNil(found("other", l))
+    }
+
     /// Whatever a server answers is only text and sensible numbers.
     func testHostileAnswers() throws {
         let r = try XCTUnwrap(Proxmox.resources(Data(#"""
