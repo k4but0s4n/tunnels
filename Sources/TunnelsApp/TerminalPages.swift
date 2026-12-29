@@ -821,9 +821,7 @@ struct HostActions: View {
         } else {
             Button("Hide from this list") { hosts.setHidden(true, host) }
         }
-        if let s = host.saved, let own = hosts.host(s.id) {
-            Button("Delete", role: .destructive) { hosts.delete(own) }
-        }
+        Button("Delete…", role: .destructive) { hosts.askToDelete([host]) }
     }
 
     /// The host's settings, beside the list. For a host that isn't saved yet
@@ -908,6 +906,8 @@ private struct HostDetails: View {
             HStack(spacing: 6) {
                 Button { HostActions.edit(host) } label: { Tag("Edit", .edit) }
                 Button { model.showFiles(host) } label: { Tag("Files", .files) }
+                Button { HostsModel.shared.askToDelete([host]) } label: { Icon(.trash, 15) }.buttonStyle(.round(.soft, 32))
+                    .help("Delete \(host.name)").accessibilityLabel("Delete \(host.name)")
                 IconMenu(glyph: .more, label: "More actions", kind: .soft, size: 32) { HostActions(host: host) }
             }
             .buttonStyle(.pill(.soft, 32, wide: true))

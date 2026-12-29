@@ -223,6 +223,13 @@ public struct HostList: Equatable, Sendable {
         return (HostList(sections: shown), all.filter { ids.contains($0.id) })
     }
 
+    /// The entries that only show now that another one is gone: what was
+    /// listed under a saved host, from a tunnel or ~/.ssh/config. Deleting a
+    /// host deletes these too, else it would be back at once.
+    public func uncovered(since before: HostList) -> Set<String> {
+        Set(all.filter { $0.saved == nil }.map(\.id)).subtracting(before.all.map(\.id))
+    }
+
     public var all: [Host] { sections.flatMap(\.hosts) }
 
     /// Hosts whose name or address contains every word of `query`.

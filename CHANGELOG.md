@@ -9,6 +9,13 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Delete any host in the Terminal list**, on the Mac: also a tunnel's server
+  or one from `~/.ssh/config`, and several at once. Before, only a host saved
+  in Tunnels could be deleted, and only with a right-click. Your tunnels, your
+  keys and `~/.ssh/config` stay as they are.
+
 ### Changed
 
 - **One Linux download, with the window.** The one-line installer now adds the

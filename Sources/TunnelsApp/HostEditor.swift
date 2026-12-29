@@ -104,6 +104,10 @@ final class HostsModel: ObservableObject {
     @Published var keySetup: SavedHost?
     /// Hosts put away with "Hide", by their id in the host list.
     @Published private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenHosts") ?? [])
+    /// Hosts that aren't saved in Tunnels (a tunnel's server, one in
+    /// ~/.ssh/config) and were deleted from the Terminal page, by their id
+    /// in the host list. The tunnel and the file stay as they are.
+    @Published private(set) var deleted = Set(UserDefaults.standard.stringArray(forKey: "deletedHosts") ?? [])
     /// Groups folded shut on the Terminal page, lowercased.
     @Published private(set) var folded = Set(UserDefaults.standard.stringArray(forKey: "foldedHostGroups") ?? [])
 
@@ -274,11 +278,44 @@ final class HostsModel: ObservableObject {
         return nil
     }
 
-    func delete(_ h: SavedHost) {
-        try? SavedHostStore().remove(h.id)
-        if h.identityID == nil { TerminalKeychain.delete(h.id.uuidString) }
-        if draft?.id == h.id { draft = nil }
+    /// Asks, then deletes hosts from the Terminal page, wherever they came
+    /// from. It never connects, and sessions that are open stay open.
+    func askToDelete(_ list: [HostList.Host]) {
+        guard !list.isEmpty else { return }
+        let ids = Set(list.map(\.id))
+        let words = Wording.deleteHosts(list, open: TerminalModel.shared.tabs.filter { ids.contains($0.host.id) && $0.isLive }.count)
+        let alert = NSAlert()
+        alert.messageText = words.title
+        alert.informativeText = words.body
+        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        delete(list)
+    }
+
+    private func delete(_ list: [HostList.Host]) {
+        let before = TerminalModel.shared.allHosts()
+        var gone = Set(list.filter { $0.saved == nil }.map(\.id))
+        for s in list.compactMap(\.saved) {
+            // As it is in the file: the list has its identity's login filled in.
+            let own = host(s.id) ?? s
+            do { try SavedHostStore().remove(own.id) } catch {
+                AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+                break
+            }
+            if own.identityID == nil { TerminalKeychain.delete(own.id.uuidString) }
+            if draft?.id == own.id { cancel() }
+        }
+        if let d = draftSource, list.contains(where: { $0.id == d.id }) { cancel() }
         reload()
+        // The tunnel's or ~/.ssh/config's entry it stood for goes with it.
+        gone.formUnion(TerminalModel.shared.allHosts().uncovered(since: before))
+        deleted.formUnion(gone)
+        UserDefaults.standard.set(deleted.sorted(), forKey: "deletedHosts")
+        hidden.subtract(list.map(\.id))
+        UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts")
+        selection.subtract(list.map(\.id))
+        if let h = MainNav.shared.host, list.contains(where: { $0.id == h }) { MainNav.shared.host = nil }
     }
 
     /// Uses a key instead of the password from now on (after key setup).

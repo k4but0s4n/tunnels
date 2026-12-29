@@ -528,6 +528,12 @@ beside the session you have open (**Open as a split**) or shows its files.
 **Hide from this list** puts a host you never open (a Git server, say) under
 **Hidden** at the end of the list; you still find it by typing its name.
 
+**Delete…** takes a host off the list for good, wherever it came from: press
+the bin in its details, or right-click it. With several picked, it deletes them
+all. Tunnels asks first. A saved host's settings and its saved password go;
+your tunnels, your keys and `~/.ssh/config` stay as they are. To have the host
+back, add it with **New host**.
+
 ![Your hosts by group, with their tags, and the selected host on the right](images/hosts.png)
 
 **Filter** in the search field shows only some groups or tags. Tick them in
@@ -694,8 +700,8 @@ to edit, duplicate or delete it. Any host can be edited, also a tunnel's
 server or one from `~/.ssh/config`: your changes are saved in Tunnels, and the
 tunnel and `~/.ssh/config` stay as they are. An entry there without an
 `IdentityFile` says **No key**: Edit fills in your first key, and you can pick
-another before you save. Deleting it takes your changes
-away, and the original is listed again.
+another before you save. Deleting it
+takes it off the list, and leaves the original where it is.
 
 ### Files
 

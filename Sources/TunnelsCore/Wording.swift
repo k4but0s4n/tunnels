@@ -1362,3 +1362,23 @@ extension Wording {
         }
     }
 }
+
+// MARK: - Deleting hosts
+
+extension Wording {
+    /// The question before hosts are deleted from the Terminal page, and what
+    /// it doesn't touch. `open`: their sessions that are open.
+    public static func deleteHosts(_ list: [HostList.Host], open: Int) -> (title: String, body: String) {
+        let one = list.count == 1
+        let title = one ? "Delete \u{201C}\(SafeText.line(list[0].name, limit: 60))\u{201D}?" : "Delete \(list.count) hosts?"
+        var out: [String] = []
+        if list.contains(where: { $0.saved != nil }) {
+            out.append(one ? "Its settings in Tunnels are deleted, and its saved password if it has one." : "Their settings in Tunnels are deleted, and their saved passwords.")
+        } else {
+            out.append(one ? "It is taken off the Terminal list." : "They are taken off the Terminal list.")
+        }
+        out.append("Your tunnels, your keys and ~/.ssh/config stay as they are, and nothing changes on the server\(one ? "" : "s").")
+        if open > 0 { out.append(open == 1 ? "The session that is open stays open." : "The \(open) sessions that are open stay open.") }
+        return (title, out.joined(separator: " "))
+    }
+}

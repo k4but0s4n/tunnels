@@ -79,7 +79,7 @@ final class HealthModel: ObservableObject {
         let hidden = HostsModel.shared.hidden
         var seen = Set<ServerKey>()
         var new: [Server] = []
-        for s in TerminalModel.shared.hostList().sections {
+        for s in TerminalModel.shared.allHosts().sections {
             for h in s.hosts where !hidden.contains(h.id) {
                 let k = ServerKey(host: h.server.host, port: h.server.port)
                 guard !h.isFromConfig || open[k] != nil, seen.insert(k).inserted else { continue }
@@ -117,7 +117,7 @@ final class HealthModel: ObservableObject {
     /// Its groups, as on the Terminal page.
     var groups: [(title: String, servers: [Server])] {
         var order: [String] = [], by: [String: [Server]] = [:]
-        for s in TerminalModel.shared.hostList().sections.map(\.title) + servers.map(\.group) where !order.contains(s) { order.append(s) }
+        for s in TerminalModel.shared.allHosts().sections.map(\.title) + servers.map(\.group) where !order.contains(s) { order.append(s) }
         for s in servers { by[s.group, default: []].append(s) }
         return order.compactMap { g in by[g].map { (g, $0) } }
     }

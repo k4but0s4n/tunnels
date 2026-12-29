@@ -252,7 +252,11 @@ final class TerminalModel: ObservableObject {
     /// The session with the keyboard.
     var active: TerminalTab? { inFront ?? current }
 
-    func hostList() -> HostList {
+    /// Every host, without those deleted from the Terminal page.
+    func hostList() -> HostList { allHosts().hiding(HostsModel.shared.deleted).shown }
+
+    /// Those too: a tunnel's server is still a server.
+    func allHosts() -> HostList {
         let app = AppModel.shared
         let config = SSHConfig.load()
         let fromConfig = config.hostAliases.map { config.tunnel(from: $0).0 }

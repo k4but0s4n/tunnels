@@ -287,6 +287,7 @@ struct HostsActions: View {
         } else {
             Button("Hide from this list") { for h in list { hosts.setHidden(true, h) } }
         }
+        Button("Delete \(list.count) hosts…", role: .destructive) { hosts.askToDelete(list) }
     }
 }
 
@@ -324,6 +325,7 @@ struct HostsDetails: View {
             Rule()
             Text("What you change here goes to all \(list.count). Hosts from ~/.ssh/config are saved in Tunnels; that file stays as it is. Click one host to see its details.")
                 .font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            Button { hosts.askToDelete(list) } label: { Tag("Delete \(list.count) hosts…", .trash) }.buttonStyle(.pill(.soft, 32, wide: true))
         }
         .detailsPanel()
     }
