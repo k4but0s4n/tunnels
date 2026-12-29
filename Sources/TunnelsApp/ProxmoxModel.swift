@@ -1,0 +1,276 @@
+import AppKit
+import CryptoKit
+import Network
+import Security
+import SwiftUI
+import TunnelsCore
+
+/// The secrets of Proxmox tokens, in the login Keychain and nowhere else.
+enum ProxmoxKeychain {
+    private static func query(_ id: UUID) -> [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: ProxmoxServer.keychainService, kSecAttrAccount as String: id.uuidString]
+    }
+    static func save(_ secret: String, for id: UUID) -> Bool {
+        SecItemDelete(query(id) as CFDictionary)
+        var q = query(id)
+        q[kSecValueData as String] = Data(secret.utf8)
+        q[kSecAttrLabel as String] = ProxmoxServer.keychainService
+        q[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlockedThisDeviceOnly
+        return SecItemAdd(q as CFDictionary, nil) == errSecSuccess
+    }
+    static func read(_ id: UUID) -> String? {
+        var q = query(id)
+        q[kSecReturnData as String] = true
+        q[kSecMatchLimit as String] = kSecMatchLimitOne
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
+        return String(data: d, encoding: .utf8)
+    }
+    static func delete(_ id: UUID) { SecItemDelete(query(id) as CFDictionary) }
+}
+
+/// One request over TLS. The certificate is looked at before anything is
+/// sent, and nothing is followed to another address.
+enum ProxmoxWire {
+    struct Certificate: Equatable, Sendable { var sha256: String, trusted: Bool }
+
+    /// Looks at the certificate only: no token is sent.
+    static func look(_ s: ProxmoxServer) async -> Result<Certificate, Proxmox.Problem> {
+        let seen = Box<Certificate>()
+        let r = await run(s, send: nil) { c in seen.value = c; return false }
+        if let c = seen.value { return .success(c) }
+        if case .failure(let p) = r, p != .certificate { return .failure(p) }
+        return .failure(.strange)
+    }
+
+    static func ask(_ s: ProxmoxServer, _ a: Proxmox.Ask, secret: String) async -> Result<Data, Proxmox.Problem> {
+        guard let request = Proxmox.request(s, a, secret: secret) else { return .failure(.refused) }
+        switch await run(s, send: request, allow: { c in s.pin.map { $0 == c.sha256 } ?? c.trusted }) {
+        case .failure(let p): return .failure(p)
+        case .success(let raw):
+            guard let r = Proxmox.answer(raw) else { return .failure(.strange) }
+            return Proxmox.check(status: r.status).map { .failure($0) } ?? .success(r.body)
+        }
+    }
+
+    final class Box<T: Sendable>: @unchecked Sendable {
+        private let lock = NSLock()
+        private var v: T?
+        var value: T? { get { lock.lock(); defer { lock.unlock() }; return v } set { lock.lock(); v = newValue; lock.unlock() } }
+    }
+
+    private final class Run: @unchecked Sendable {
+        // Everything on `queue`.
+        let queue = DispatchQueue(label: "tunnels.proxmox")
+        var cont: CheckedContinuation<Result<Data, Proxmox.Problem>, Never>?
+        var conn: NWConnection?
+        var got = Data(), refused = false
+        func finish(_ r: Result<Data, Proxmox.Problem>) {
+            guard let c = cont else { return }
+            cont = nil
+            conn?.stateUpdateHandler = nil
+            conn?.cancel()
+            conn = nil
+            c.resume(returning: r)
+        }
+        func receive() {
+            conn?.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [self] d, _, done, error in
+                if let d { got += d }
+                if got.count > Proxmox.mostBytes + 65_536 { return finish(.failure(.strange)) }
+                if done || error != nil { return finish(got.isEmpty ? .failure(.unreachable("it closed the connection.")) : .success(got)) }
+                receive()
+            }
+        }
+    }
+
+    private static func run(_ s: ProxmoxServer, send: Data?, allow: @escaping @Sendable (Certificate) -> Bool) async -> Result<Data, Proxmox.Problem> {
+        guard let port = NWEndpoint.Port(rawValue: UInt16(clamping: s.port)), s.port > 0 else { return .failure(.strange) }
+        let r = Run()
+        let tls = NWProtocolTLS.Options()
+        sec_protocol_options_set_min_tls_protocol_version(tls.securityProtocolOptions, .TLSv12)
+        let host = s.host
+        sec_protocol_options_set_verify_block(tls.securityProtocolOptions, { _, trust, done in
+            let t = sec_trust_copy_ref(trust).takeRetainedValue()
+            guard let leaf = (SecTrustCopyCertificateChain(t) as? [SecCertificate])?.first else { r.refused = true; return done(false) }
+            SecTrustSetPolicies(t, SecPolicyCreateSSL(true, host as CFString))
+            let c = Certificate(sha256: SHA256.hash(data: SecCertificateCopyData(leaf) as Data).map { String(format: "%02x", $0) }.joined(), trusted: SecTrustEvaluateWithError(t, nil))
+            let ok = allow(c)
+            if !ok { r.refused = true }
+            done(ok)
+        }, r.queue)
+        let conn = NWConnection(host: NWEndpoint.Host(s.host), port: port, using: NWParameters(tls: tls))
+        return await withCheckedContinuation { cont in
+            r.queue.async {
+                r.cont = cont
+                r.conn = conn
+                conn.stateUpdateHandler = { state in
+                    switch state {
+                    case .ready:
+                        guard let send else { return r.finish(.success(Data())) }
+                        conn.send(content: send, completion: .contentProcessed { e in if e != nil { r.finish(.failure(.unreachable("the connection broke."))) } })
+                        r.receive()
+                    case .failed(let e), .waiting(let e): r.finish(.failure(r.refused ? .certificate : why(e)))
+                    default: break
+                    }
+                }
+                conn.start(queue: r.queue)
+                r.queue.asyncAfter(deadline: .now() + 15) { r.finish(.failure(.unreachable("no answer within 15 s."))) }
+            }
+        }
+    }
+
+    private static func why(_ e: NWError) -> Proxmox.Problem {
+        switch e {
+        case .posix(let c): return .unreachable(c == .ECONNREFUSED ? "nothing listens on that port." : c == .EHOSTUNREACH || c == .ENETUNREACH || c == .ENETDOWN ? "there is no way to it from this network." : "the connection failed.")
+        case .dns: return .unreachable("its name isn\u{2019}t known.")
+        case .tls: return .strange
+        default: return .unreachable("the connection failed.")
+        }
+    }
+}
+
+/// The Proxmox servers under Servers, read once a minute, and what
+/// `tunnels mcp` may pass on of them.
+@MainActor
+final class ProxmoxModel: ObservableObject {
+    static let shared = ProxmoxModel()
+
+    struct State: Equatable {
+        var reading: ProxmoxReading?
+        var readAt: Date?
+        var problem: Proxmox.Problem?
+        var failures = 0
+        var next = Date.distantPast
+        var busy = false
+    }
+
+    @Published private(set) var servers: [ProxmoxServer] = []
+    @Published private(set) var states: [UUID: State] = [:]
+    /// The one whose details show, instead of a server's.
+    @Published var picked: UUID?
+    @Published var adding: Draft?
+    /// `proxmox.json` is there and can't be read: nothing is written over it.
+    @Published private(set) var broken = false
+
+    struct Draft: Identifiable {
+        var id = UUID()
+        /// Being changed, rather than new.
+        var old: ProxmoxServer?
+    }
+
+    private init() {
+        if let l = ProxmoxStore().load() { servers = l } else { broken = true }
+        publish()
+    }
+
+    /// Every second, from the app's clock.
+    func tick(_ now: Date) {
+        for s in servers {
+            let st = states[s.id] ?? State()
+            if !st.busy, now >= st.next, st.problem?.stops != true { read(s) }
+        }
+    }
+
+    func read(_ s: ProxmoxServer) {
+        states[s.id, default: State()].busy = true
+        Task { [weak self] in
+            let r = await Self.read(s)
+            self?.got(r, from: s)
+        }
+    }
+
+    /// What the token may do is asked each time: a role can grow later.
+    private static func read(_ s: ProxmoxServer, secret given: String? = nil) async -> Result<ProxmoxReading, Proxmox.Problem> {
+        let secret: String?
+        if let given { secret = given } else { secret = await Task.detached { ProxmoxKeychain.read(s.id) }.value }
+        guard let secret else { return .failure(.refused) }
+        switch await ProxmoxWire.ask(s, .rights, secret: secret) {
+        case .failure(let p): return .failure(p)
+        case .success(let d): if let p = Proxmox.rights(d) { return .failure(p) }
+        }
+        switch await ProxmoxWire.ask(s, .resources, secret: secret) {
+        case .failure(let p): return .failure(p)
+        case .success(let d): return Proxmox.resources(d).map { .success($0) } ?? .failure(.strange)
+        }
+    }
+
+    private func got(_ r: Result<ProxmoxReading, Proxmox.Problem>, from s: ProxmoxServer) {
+        // Removed or changed meanwhile.
+        guard servers.contains(where: { $0.id == s.id && $0.host == s.host && $0.port == s.port && $0.token == s.token && $0.pin == s.pin }) else { return }
+        var st = states[s.id] ?? State()
+        st.busy = false
+        switch r {
+        case .success(let d): (st.reading, st.readAt, st.problem, st.failures) = (d, Date(), nil, 0)
+        case .failure(let p):
+            st.problem = p
+            st.failures += 1
+            // Another machine may answer there now.
+            if p.stops { st.reading = nil }
+        }
+        st.next = Date().addingTimeInterval(Proxmox.wait(failures: st.failures))
+        states[s.id] = st
+        publish()
+    }
+
+    // MARK: Changing the list
+
+    /// Checks everything before it is kept. Nil when it worked.
+    func add(_ s: ProxmoxServer, secret: String) async -> String? {
+        guard !broken else { return "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read. Nothing was changed." }
+        if let p = s.problem { return p }
+        guard ProxmoxServer.isSecret(secret) else { return "The secret looks like 12345678-1234-1234-1234-123456789abc. Proxmox shows it once, when you make the token." }
+        switch await Self.read(s, secret: secret) {
+        case .failure(let p): return Wording.proxmox(p)
+        case .success(let d):
+            guard ProxmoxKeychain.save(secret, for: s.id) else { return "The token couldn\u{2019}t be saved in your Keychain." }
+            var list = servers
+            if let i = list.firstIndex(where: { $0.id == s.id }) { list[i] = s } else { list.append(s) }
+            guard save(list) else { return "Couldn\u{2019}t save proxmox.json." }
+            states[s.id] = State(reading: d, readAt: Date(), next: Date().addingTimeInterval(Proxmox.every))
+            picked = s.id
+            publish()
+            return nil
+        }
+    }
+
+    func setAgents(_ s: ProxmoxServer, _ on: Bool) {
+        _ = save(servers.map { var x = $0; if x.id == s.id { x.agents = on }; return x })
+        publish()
+    }
+
+    func askToRemove(_ s: ProxmoxServer) {
+        let alert = NSAlert()
+        alert.messageText = "Remove \(s.name)?"
+        alert.informativeText = "Its token is deleted from your Keychain. Nothing changes in Proxmox: delete the token there too, if you don\u{2019}t need it any more."
+        alert.addButton(withTitle: "Remove").hasDestructiveAction = true
+        alert.addButton(withTitle: "Cancel")
+        guard alert.runModal() == .alertFirstButtonReturn, save(servers.filter { $0.id != s.id }) else { return }
+        ProxmoxKeychain.delete(s.id)
+        states[s.id] = nil
+        if picked == s.id { picked = nil }
+        publish()
+    }
+
+    private func save(_ l: [ProxmoxServer]) -> Bool {
+        guard !broken else { return false }
+        do { try ProxmoxStore().save(l) } catch { AppModel.shared.showToast("Couldn\u{2019}t save proxmox.json"); return false }
+        servers = l
+        return true
+    }
+
+    // MARK: For `tunnels mcp`
+
+    /// The last reading, ready for the control socket's own thread. An agent
+    /// that asks often gets the same again, and Proxmox hears nothing of it.
+    private static let shown = ProxmoxWire.Box<[(server: ProxmoxServer, reading: ProxmoxReading?, readAt: Date?, problem: String?)]>()
+
+    private func publish() {
+        Self.shown.value = servers.filter(\.agents).map { s in (s, states[s.id]?.reading, states[s.id]?.readAt, states[s.id]?.problem.map(Wording.proxmox)) }
+    }
+
+    nonisolated static func command() -> ControlResponse {
+        let l = shown.value ?? []
+        guard !l.isEmpty else { return ControlResponse(ok: false, message: "No Proxmox server is shared with agents. The person can add one under Servers in Tunnels, and turn on \u{201C}Agents may read it\u{201D}.") }
+        return ControlResponse(ok: true, message: Wording.proxmoxText(l, now: Date()))
+    }
+}

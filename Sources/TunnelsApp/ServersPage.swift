@@ -6,6 +6,7 @@ struct ServersPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var nav = MainNav.shared
     @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var proxmox = ProxmoxModel.shared
 
     private static let columns: [(name: String, share: CGFloat)] = [("Server", 30), ("Disk", 17), ("Memory", 17), ("Load", 13), ("Containers", 23)]
 
@@ -17,9 +18,11 @@ struct ServersPage: View {
         let read = health.servers.filter { health.fresh($0, now: model.now) != nil }.count
         VStack(spacing: 0) {
             PageBar("Servers", Wording.serversLine(health.servers.count, read: read)) {
+                Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft))
                 Button { model.show(.main(.terminal)); HostsModel.shared.newHost() } label: { Tag("New server", .plus) }.buttonStyle(.pill(.primary))
             }
-            if health.servers.isEmpty {
+            if proxmox.broken { NoteBar(text: "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read, so no Proxmox server shows. It is left as it is.") { EmptyView() }.padding(.horizontal, 24) }
+            if health.servers.isEmpty && proxmox.servers.isEmpty {
                 EmptyNote(glyph: .host, title: "How your servers are",
                           text: "Add a server, or a tunnel to one. While something is open to it, you see its disk, memory, load and containers here, and hear about it before a full disk takes a tunnel down.") {
                     Button("New server") { model.show(.main(.terminal)); HostsModel.shared.newHost() }.buttonStyle(.pill(.primary, 34))
@@ -33,17 +36,21 @@ struct ServersPage: View {
                             .padding(.top, g.title == health.groups.first?.title ? 0 : 6)
                         TableCard(columns: Self.columns) { ForEach(g.servers) { row($0) } }
                     }
+                    ForEach(proxmox.servers) { ProxmoxTable(server: $0) }
                 } details: {
-                    if let s = picked { ServerDetails(server: s).id(s.key) }
+                    if let p = proxmox.servers.first(where: { $0.id == proxmox.picked }) ?? (health.servers.isEmpty ? proxmox.servers.first : nil) {
+                        ProxmoxDetails(server: p).id(p.id)
+                    } else if let s = picked { ServerDetails(server: s).id(s.key) }
                 }
             }
         }
+        .sheet(item: $proxmox.adding) { ProxmoxSheet(draft: $0).foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
     }
 
     private func row(_ s: HealthModel.Server) -> some View {
         let h = health.fresh(s, now: model.now)
         let loops = health.book.loops(s.key)
-        return TableRow(shares: Self.columns.map(\.share), selected: s.key == picked?.key, action: { nav.server = s.key }) {
+        return TableRow(shares: Self.columns.map(\.share), selected: proxmox.picked == nil && s.key == picked?.key, action: { nav.server = s.key; proxmox.picked = nil }) {
             TwoLines(s.name, under(s, h), size: 13.5)
             fill(h?.disk?.percent, warnOver: HealthBook.diskFull)
             fill(h?.memoryPercent, warnOver: nil)

@@ -119,6 +119,7 @@ final class AppModel: ObservableObject {
         manager.extraCommands["connect-devices"] = { incoming.handle($0) }
         let engine = AIModel.shared.engine
         manager.extraCommands["explain"] = { [manager] in AIModel.command($0, manager, engine) }
+        manager.extraCommands["proxmox"] = { _ in ProxmoxModel.command() }
         manager.serviceStatus = { [services] in services.words($0) }
         manager.serviceAnswered = { [services] in services.answered($0) }
         WaysModel.shared.start(supervisor)
@@ -152,6 +153,7 @@ final class AppModel: ObservableObject {
                 OutgoingModel.shared.tick()
                 SetupModel.shared.tick()
                 HealthModel.shared.tick(self.now)
+                ProxmoxModel.shared.tick(self.now)
                 WorkspacesModel.shared.tick(self.now)
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
