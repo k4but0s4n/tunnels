@@ -126,7 +126,10 @@ struct ProxmoxItemDetails: View {
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
-                IconMenu(glyph: .more, label: "More for \(item.name)", size: 30) { ProxmoxActions(server: server) }
+                IconMenu(glyph: .more, label: "More for \(item.name)", size: 30) {
+                    if let host { MonitorButtons(list: [host]); Divider() }
+                    ProxmoxActions(server: server)
+                }
             }
             if let c = chats.chat(key) { ServerChatView(chat: c, about: about) } else {
             ScrollView {

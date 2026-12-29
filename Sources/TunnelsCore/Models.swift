@@ -392,6 +392,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// The server this really is, when it goes another way there (see
     /// `ServerWay`). Never saved.
     var wayOf: ServerKey?
+    /// Only there to read how a server is (see `Monitored`): no forwards, in
+    /// no list, and never saved.
+    public var isMonitor = false
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group

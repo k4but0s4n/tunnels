@@ -20,6 +20,8 @@ final class WorkspacesModel: ObservableObject {
     /// Read at the start, until it is answered. Until then nothing is kept.
     private var last: LastSessions?
     private var kept: [Workspace.View] = []
+    /// The open sessions that a new workspace is made from, by its own ids.
+    private var madeFrom: (workspace: UUID, tabs: [UUID: UUID]) = (UUID(), [:])
     private var keptAt = Date.distantPast
 
     private init() {
@@ -46,6 +48,11 @@ final class WorkspacesModel: ObservableObject {
         var next = book
         next.put(w)
         if let p = write(next) { return p }
+        // What it was made from is this workspace, open now.
+        if madeFrom.workspace == w.id {
+            for s in w.sessions { if let t = TerminalModel.shared.tab(madeFrom.tabs[s.id]), t.workspace.flatMap(find) == nil { t.workspace = w.id } }
+            madeFrom.tabs = [:]
+        }
         MainNav.shared.workspace = w.id
         return nil
     }
@@ -76,8 +83,10 @@ final class WorkspacesModel: ObservableObject {
     static func fits(_ t: Tunnel) -> Bool { !t.isShare && t.shareRelay == nil && t.receiver == nil }
 
     func newFromOpen() {
-        let views = TerminalModel.shared.openViews()
-        draft = Workspace(name: "", tunnels: tunnelsOn.map { .init(id: $0.id, name: $0.name) }, views: views, key: book.freeKey)
+        let open = TerminalModel.shared.openPlaces()
+        let new = Workspace(name: "", tunnels: tunnelsOn.map { .init(id: $0.id, name: $0.name) }, views: open.map(\.view), key: book.freeKey)
+        madeFrom = (new.id, Dictionary(open.flatMap { zip($0.view.sessions.map(\.id), $0.sessions) }, uniquingKeysWith: { a, _ in a }))
+        draft = new
     }
 
     func newEmpty() { draft = Workspace(name: "", key: book.freeKey) }
@@ -86,8 +95,28 @@ final class WorkspacesModel: ObservableObject {
 
     func tunnels(_ w: Workspace) -> [Tunnel] { w.tunnels.compactMap { m in AppModel.shared.tunnels.first { $0.id == m.id && Self.fits($0) } } }
 
-    /// Its sessions that are open.
-    func openSessions(_ w: Workspace) -> [TerminalTab] { TerminalModel.shared.tabs.filter { $0.workspace == w.id && $0.isLive } }
+    private func find(_ id: UUID) -> Workspace? { book.list.first { $0.id == id } }
+
+    /// Its sessions that are open: those opened from it, or a view that has
+    /// the same hosts in the same places (see `Workspace.found`).
+    func openSessions(_ w: Workspace) -> [TerminalTab] {
+        let model = TerminalModel.shared, own = model.tabs.filter { $0.workspace == w.id && $0.isLive }
+        guard own.isEmpty else { return own }
+        let open = model.openPlaces().map { o in var o = o; o.owner = o.owner.flatMap(find)?.id; return o }
+        return w.found(in: open, others: book.list).compactMap { model.tab($0) }
+    }
+
+    /// The workspace that a view in the sidebar belongs to.
+    func workspace(of tabs: [TerminalTab]) -> Workspace? {
+        if let w = tabs.lazy.compactMap({ $0.workspace.flatMap(self.find) }).first { return w }
+        let ids = Set(tabs.map(\.id))
+        return book.list.first { openSessions($0).contains { ids.contains($0.id) } }
+    }
+
+    /// Everything of a view: with a workspace, all that is open of it.
+    func closeAll(_ tabs: [TerminalTab]) {
+        if let w = workspace(of: tabs) { close(w, with: tabs) } else { TerminalModel.shared.askToClose(tabs) }
+    }
 
     private func hosts(_ sessions: [Workspace.Session]) -> [UUID: HostList.Host] {
         let list = TerminalModel.shared.hostList().all
@@ -124,7 +153,13 @@ final class WorkspacesModel: ObservableObject {
             if FileManager.default.fileExists(atPath: f, isDirectory: &folder), folder.boolValue { NSWorkspace.shared.selectFile(nil, inFileViewerRootedAtPath: f) }
         }
         var opened = 0
-        if already.isEmpty { opened = start(w.views, p, from: w.id) } else { TerminalModel.shared.selected = already[0].id }
+        if already.isEmpty { opened = start(w.views, p) { _ in w.id } } else {
+            // From now on it is this workspace, whatever moves in it.
+            for t in already { t.workspace = w.id }
+            // Where the person was in it, if anywhere.
+            if !already.contains(where: { $0.id == TerminalModel.shared.selected }) { TerminalModel.shared.selected = already[0].id }
+            if let t = TerminalModel.shared.current, TerminalModel.shared.isInOwnWindow(t) { DispatchQueue.main.async { TerminalModel.shared.raiseWindow(t) } }
+        }
         var next = book
         if let i = next.list.firstIndex(where: { $0.id == w.id }) {
             next.list[i].used = Date()
@@ -135,7 +170,7 @@ final class WorkspacesModel: ObservableObject {
         app.show(.main(opened > 0 || !already.isEmpty ? .session : .workspaces))
     }
 
-    private func start(_ views: [Workspace.View], _ p: OpenPlan, from: UUID?) -> Int {
+    private func start(_ views: [Workspace.View], _ p: OpenPlan, from: (Int) -> UUID?) -> Int {
         let sessions = views.flatMap(\.sessions)
         let after = Dictionary(uniqueKeysWithValues: p.waitsFor.map { (sessions[$0.key].id, $0.value) })
         return TerminalModel.shared.open(views, hosts: hosts(sessions), after: after, from: from)
@@ -146,27 +181,18 @@ final class WorkspacesModel: ObservableObject {
 
     /// Its tunnels that can pause: not those another session goes over.
     private func closable(_ w: Workspace) -> [Tunnel] {
-        let others = TerminalModel.shared.tabs.filter { $0.workspace != w.id && $0.isLive }.map { $0.host.server.connectionIdentity(saved: $0.host.saved) }
+        let own = Set(openSessions(w).map(\.id))
+        let others = TerminalModel.shared.tabs.filter { !own.contains($0.id) && $0.isLive }.map { $0.host.server.connectionIdentity(saved: $0.host.saved) }
         return tunnels(w).filter { !$0.paused && !others.contains($0.connectionIdentity()) }
     }
 
     func canClose(_ w: Workspace) -> Bool { !openSessions(w).isEmpty || !closable(w).isEmpty }
 
-    func close(_ w: Workspace) {
-        let tabs = openSessions(w), pause = closable(w)
+    /// `with`: sessions that were put beside its own.
+    func close(_ w: Workspace, with more: [TerminalTab] = []) {
+        let own = openSessions(w), tabs = own + more.filter { t in !own.contains { $0 === t } }, pause = closable(w)
         let kept = tunnels(w).filter { !$0.paused }.count - pause.count
-        var words: [String] = []
-        if !tabs.isEmpty { words.append(Wording.count(tabs.count, "session") + (tabs.count == 1 ? " ends" : " end") + ", with what runs in \(tabs.count == 1 ? "it" : "them").") }
-        if !pause.isEmpty { words.append(pause.map(\.name).joined(separator: ", ") + (pause.count == 1 ? " pauses." : " pause.")) }
-        if kept > 0 { words.append("\(Wording.count(kept, "tunnel")) stay\(kept == 1 ? "s" : "") up: another session goes over \(kept == 1 ? "it" : "them").") }
-        let alert = NSAlert()
-        alert.messageText = "Close all of \u{201C}\(w.name)\u{201D}?"
-        alert.informativeText = words.joined(separator: " ")
-        alert.addButton(withTitle: "Close all of it")
-        alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        for t in tabs { TerminalModel.shared.close(t) }
-        for t in pause { AppModel.shared.pause(t.id) }
+        TerminalModel.shared.askToClose(tabs, of: w.name, pausing: pause, staying: kept)
     }
 
     // MARK: After a restart
@@ -186,7 +212,7 @@ final class WorkspacesModel: ObservableObject {
     func plan(_ l: LastSessions) -> OpenPlan { plan(l.views.flatMap(\.sessions), tunnels: tunnelsOn) }
 
     func bringBack(_ l: LastSessions) {
-        let n = start(l.views, plan(l), from: nil)
+        let n = start(l.views, plan(l)) { l.workspace($0).flatMap(self.find)?.id }
         pickUp = nil
         last = nil
         if n > 0 { MainNav.shared.go(.session) }
@@ -210,12 +236,12 @@ final class WorkspacesModel: ObservableObject {
 
     /// Hosts, folders and layout of the open sessions. Never what they printed.
     func remember(at: Date) {
-        let views = TerminalModel.shared.openViews()
+        let open = TerminalModel.shared.openPlaces(), views = open.map(\.view)
         // Not answered yet: what was open then is still the one to ask about.
         guard last == nil || !views.isEmpty && pickUp == nil else { return }
         last = nil
         kept = views
         keptAt = at
-        try? store.saveLast(LastSessions(at: at, views: views))
+        try? store.saveLast(LastSessions(at: at, views: views, from: open.map(\.owner)))
     }
 }

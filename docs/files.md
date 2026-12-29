@@ -18,6 +18,7 @@ The folder can be read only by you (mode 700), and so can each file in it
 | `snippets.json`, `terminal-recents.json` | Your snippets, and the hosts you connected to last (up to 500). Mac only. |
 | `workspaces.json`, `last-sessions.json` | Your workspaces, and the sessions that were open last: names, folders, layout and a command that waits, never what a session printed. Mac only. |
 | `ways.json` | The other ways to reach a server, for a tunnel that has more than one. Mac only. |
+| `monitored.json` | The servers you chose to monitor all the time: which entry of your Terminal list, its user and address. No key and no password. Mac only. |
 | `server-health.json` | The last readings of your servers and a week of how full their disks were. Mac only. |
 | `proxmox-health.json` | The last readings of what your Proxmox servers have, and a week of how full their disks and memory were. Mac only. |
 | `proxmox.json` | Your Proxmox servers: address, the ID of the token, the certificate you confirmed, and whether agents may read it. The token's secret is in the Keychain. Mac only. |

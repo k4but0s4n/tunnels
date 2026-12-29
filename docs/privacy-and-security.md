@@ -73,10 +73,18 @@ passwords, also to a file only you can read.
   takes both out again.
 - On the Mac, one fixed script on a server that only reads how full its disk
   and memory are, how busy it is and which containers have trouble. It goes
-  over a connection that is open anyway, never logs in and puts nothing there.
+  over a connection that is open anyway and puts nothing there. Only for a server
+  you chose with **Monitor in Servers…** does Tunnels log in for it and keep a
+  connection, which forwards nothing and opens no shell. Agents, the command line
+  and scripts can't turn that on.
+- On the Mac, one fixed script on a server when you close a session that has no
+  command marks. It reads the list of processes to see whether a command still
+  runs in your session, and changes nothing. Only the name of that program comes
+  back, and it isn't kept.
 - A search of your own network, on the Mac, only when you press **Search** under
-  **Find on Your Network…**. It tries ports 22 and 8006 of each private address on
-  your Wi-Fi or cable once, at most 254 a network, and closes each connection
+  **Find on Your Network…**. It tries ports 22 and 8006 of each private address of
+  the networks you ticked once, through your Wi-Fi or cable, at most 254 a network and
+  eight networks, and closes each connection
   without sending anything. It then reads which addresses your Mac knows
   (`/usr/sbin/arp -an`) and asks your network for their names. It never logs in,
   never uses a VPN, and doesn't try port 22 of servers you have already. Agents,

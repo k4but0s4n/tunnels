@@ -7,7 +7,8 @@ import Darwin
 /// on. It runs only when the person presses it. It opens a connection to two
 /// ports of each address and closes it again: nothing is sent, and nobody is
 /// logged in. No address outside a home or office network can be asked, nor
-/// one behind a VPN.
+/// one behind a VPN. Another network behind the same router is asked only when
+/// the person typed or ticked it.
 public enum LanSearch {
     public static let ssh = 22, proxmox = 8006
     /// Connections at a time, seconds for each, and seconds between searches.
@@ -32,7 +33,9 @@ public enum LanSearch {
         let first: UInt32, bits: Int
         /// Only the part around this computer, as the whole is too big.
         public let isPart: Bool
-        public var id: String { interface + " " + own }
+        /// Another network, that the router of this one leads to.
+        public var isRouted = false
+        public var id: String { isRouted ? "over " + interface + " " + range : interface + " " + own }
         /// "192.168.1.0/24"
         public var range: String { "\(LanSearch.address(first))/\(bits)" }
         var last: UInt32 { first | (bits >= 32 ? 0 : UInt32.max >> UInt32(bits)) }
@@ -60,6 +63,56 @@ public enum LanSearch {
             return seen.insert(p.range).inserted ? p : nil
         }
     }
+
+    /// Networks that one search asks at most.
+    public static let most = 8
+
+    /// What the person typed for another network: "10.0.20.0/24", "10.0.20.x",
+    /// "10.0.20." or an address in it. Nil: words say why not.
+    public static func range(_ typed: String) -> (range: String?, problem: String?) {
+        let t = typed.trimmingCharacters(in: .whitespaces).lowercased()
+        let parts = t.split(separator: "/", omittingEmptySubsequences: false)
+        let wrong = "Type a network such as 10.0.20.0/24 or 10.0.20.x."
+        guard (1...2).contains(parts.count) else { return (nil, wrong) }
+        var a = String(parts[0])
+        if a.hasSuffix(".x") || a.hasSuffix(".*") { a = String(a.dropLast()) + "0" } else if a.hasSuffix(".") { a += "0" } else if a.filter({ $0 == "." }).count == 2 { a += ".0" }
+        guard let n = number(a) else { return (nil, wrong) }
+        var bits = 24
+        if parts.count == 2 { guard let b = Int(parts[1]), (1...32).contains(b), String(b) == parts[1] else { return (nil, wrong) }; bits = b }
+        guard isHome(n) else { return (nil, "Only home and office networks can be searched: those that start with 10, 172.16 to 172.31, or 192.168.") }
+        guard bits >= 24 else { return (nil, "That is too big for one search. Add a part of it, such as \(address(n & 0xFFFF_FF00))/24.") }
+        guard bits <= 30 else { return (nil, wrong) }
+        return ("\(address(n & (UInt32.max << UInt32(32 - bits))))/\(bits)", nil)
+    }
+
+    /// Another network, over the Wi-Fi or cable that `here` is on. Nil when it
+    /// can't be searched, or is one that this computer is on itself.
+    public static func routed(_ range: String, over here: [Place]) -> Place? {
+        guard let via = here.first, let r = self.range(range).range, r == range else { return nil }
+        let p = r.split(separator: "/")
+        guard let n = number(String(p[0])), let bits = Int(p[1]), !here.contains(where: { $0.first <= n && $0.last >= n | (UInt32.max >> UInt32(bits)) }) else { return nil }
+        return Place(interface: via.interface, own: via.own, first: n, bits: bits, isPart: false, isRouted: true)
+    }
+
+    /// Networks of servers in the person's lists that this computer isn't on,
+    /// with the servers they come from. `servers`: address and name.
+    public static func suggested(_ servers: [(address: String, name: String)], here: [Place], typed: [String]) -> [(range: String, names: [String])] {
+        var out: [String: [String]] = [:]
+        for s in servers {
+            guard let n = number(s.address), isHome(n), let r = range(s.address).range, !typed.contains(r), !here.contains(where: { $0.first <= n && n <= $0.last }) else { continue }
+            if out[r]?.contains(s.name) != true { out[r, default: []].append(s.name) }
+        }
+        return out.sorted { number(String($0.key.split(separator: "/")[0])) ?? 0 < number(String($1.key.split(separator: "/")[0])) ?? 0 }.map { ($0.key, $0.value.sorted()) }
+    }
+
+    /// Whether the network that a search goes over is still there.
+    static func isHere(_ p: Place, _ now: [LocalNetwork]) -> Bool {
+        let l = places(now)
+        return p.isRouted ? l.contains { $0.interface == p.interface && $0.own == p.own } : l.contains(p)
+    }
+
+    /// The connections that a search of these will open.
+    public static func count(_ p: Place, known: Set<String>, asked: Set<String>) -> Int { p.addresses.reduce(0) { $0 + (known.contains($1) || asked.contains($1) ? 1 : 2) } }
 
     public struct Machine: Equatable, Sendable, Identifiable {
         public let address: String
@@ -231,6 +284,9 @@ public enum LanSearch {
         case moved
         /// macOS lets nothing out to the network.
         case blocked
+        /// Another network, and nothing there answered: a firewall may be
+        /// between the two, or there is no such network.
+        case nothing
     }
 
     /// One search. Blocks: not for the main thread. `known`: the addresses of
@@ -239,7 +295,7 @@ public enum LanSearch {
     public static func run(_ place: Place, known: Set<String>, asked: [String: Reply] = [:], wire: Wire = .real, stop: @escaping @Sendable () -> Bool,
                            step: (_ done: Int, _ of: Int, _ found: [Machine]) -> Void) -> (ending: Ending, found: [Machine], asked: [String: Reply]) {
         var found: [String: Machine] = [:], said = asked, count = 0, blocked = 0, answers = 0
-        func here() -> Bool { places(wire.networks()).contains(place) }
+        func here() -> Bool { isHere(place, wire.networks()) }
         func take(_ a: String, _ port: Int, _ r: Reply) {
             switch r {
             case .open(let line):
@@ -274,7 +330,14 @@ public enum LanSearch {
         }
         if stop() { return (.stopped, sorted(found.values), said) }
         guard here() else { return (.moved, sorted(found.values), said) }
-        for a in neighbours(wire.table(), in: place) where found[a] == nil { found[a] = Machine(address: a) }
+        if place.isRouted {
+            // A firewall that says no for each address isn't a machine on each.
+            let no = found.values.filter { !$0.hasSSH && !$0.hasProxmox }
+            if no.count * 10 >= all.count * 8 { for m in no { found[m.address] = nil } }
+        } else {
+            // Only of the own network: through a router nobody else is known.
+            for a in neighbours(wire.table(), in: place) where found[a] == nil { found[a] = Machine(address: a) }
+        }
         let names = Names(), group = DispatchGroup(), q = DispatchQueue(label: "tunnels.names", attributes: .concurrent), room = DispatchSemaphore(value: 8)
         let until = DispatchTime.now() + 4
         for a in found.keys {
@@ -284,6 +347,7 @@ public enum LanSearch {
         // A name server that is slow costs names, not the result.
         _ = group.wait(timeout: until)
         for (a, n) in names.all { found[a]?.name = n }
+        if place.isRouted { return (found.isEmpty ? .nothing : .done, sorted(found.values), said) }
         return (answers == 0 && !jobs.isEmpty && blocked * 10 >= jobs.count * 8 ? .blocked : .done, sorted(found.values), said)
     }
 

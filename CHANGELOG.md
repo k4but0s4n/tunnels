@@ -13,7 +13,8 @@ Tunnels and how a release is made.
 
 - **Server health**, on the Mac: the disk, memory, load and containers of your
   servers, and whether one waits for a restart, under **Servers**. It only
-  reads, over a connection that is open anyway, so it never logs in by itself.
+  reads, over a connection that is open anyway, or one of its own for a server
+  you monitor.
   You are told once when a disk is nearly full, not every minute.
 - **Ask opens by itself from a warning**, on the Mac: **See what takes space** and
   **See its log** under Servers now also open **Ask** beside the terminal, with
@@ -30,6 +31,11 @@ Tunnels and how a release is made.
 - **Find machines on your network**, on the Mac: **New server**, **Find on Your
   Network…** lists what is on your Wi-Fi or cable, with SSH and Proxmox marked, to add
   with a click. Only when you press Search, never over a VPN, and without a login.
+  With several networks at home or at work, type the others, such as 10.0.20.0/24.
+- **Monitor a server all the time**, on the Mac: **Monitor in Servers…** in a host's
+  menu in Terminal, or **New server**, **From Your Terminal List…** for several.
+  Tunnels then keeps one connection to it, after telling you so, and reads it every
+  minute without a tunnel or session. It is off until you turn it on for a server.
 - **Proxmox under Servers**, on the Mac: nodes, VMs, containers and storage of
   your Proxmox servers, read with a token that can only read. Tunnels refuses one
   that can change things. If you allow it, AI agents can read the same through
@@ -50,8 +56,13 @@ Tunnels and how a release is made.
   Linux doesn't have it yet. The ways of a tunnel aren't shared.
 - **Workspaces**, on the Mac: a job's tunnels, sessions side by side and folder,
   opened together with one click or with ⌃⌥1 to ⌃⌥9 from any app. You see how
-  many logins it takes before it opens. A session starts in its folder, and its
+  many logins it takes before it opens. One that is open already is shown, not
+  opened twice. A session starts in its folder, and its
   command waits at the prompt until you press Return.
+- **Close sessions together**, on the Mac: sessions side by side have one button in
+  the sidebar that closes them all, also with ⇧⌘W, and a workspace's tunnels pause
+  with them. When a command still runs in a session, Tunnels says where and asks
+  first, also when you close only that one.
 - **Pick up where you left off**: after a restart, Tunnels offers to bring back
   the sessions that were open, in their folders and layout. It never keeps what
   a session printed.

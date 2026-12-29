@@ -12,6 +12,7 @@ struct ServersPage: View {
     static let columns: [(name: String, share: CGFloat)] = [("Server", 28.5), ("Disk", 17.4), ("Memory", 17.4), ("Load", 14), ("Containers", 22.7)]
 
     @State private var adding: AddServerSheet.Start?
+    @ObservedObject private var monitor = MonitorModel.shared
 
     var body: some View {
         let own = OwnServers.sections(now: model.now), pve = proxmox.servers.map { ($0, proxmox.sections($0, now: model.now)) }
@@ -26,6 +27,7 @@ struct ServersPage: View {
                 Menu {
                     Button("Over SSH…") { adding = .init() }
                     Button("Proxmox…") { proxmox.adding = .init() }
+                    Button("From Your Terminal List…") { monitor.picking = true }
                     Divider()
                     Button("Find on Your Network…") { lan.open = true }
                 } label: { Tag("New server", .plus) }
@@ -36,6 +38,7 @@ struct ServersPage: View {
                 EmptyNote(glyph: .host, title: "How your servers are",
                           text: "Add a server, or a tunnel to one. While something is open to it, you see its disk, memory, load and containers here, and hear about it before a full disk takes a tunnel down.") {
                     Button("New server") { adding = .init() }.buttonStyle(.pill(.primary, 34))
+                    Button("From your Terminal list…") { monitor.picking = true }.buttonStyle(.pill(.soft, 34))
                     Button("Find on your network…") { lan.open = true }.buttonStyle(.pill(.soft, 34))
                     Button("New tunnel") { model.show(.editor(EditorTarget())) }.buttonStyle(.pill(.soft, 34))
                     Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft, 34))
@@ -62,6 +65,7 @@ struct ServersPage: View {
         }
         .sheet(item: $proxmox.adding) { ProxmoxSheet(draft: $0).foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
         .background { Color.clear.sheet(item: $adding) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
+        .background { Color.clear.sheet(isPresented: $monitor.picking) { MonitorPicker().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $lan.open) { LanSheet().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
     }
 
@@ -333,7 +337,7 @@ struct ServerRow: View {
     }
 
     private func under(_ h: ServerHealth?) -> String {
-        guard let h else { return !server.open ? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
+        guard let h else { return !server.open ? MonitorModel.shared.state(server.host)?.short ?? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
         return h.restartNeeded == true ? "Restart needed" : Wording.upFor(h) ?? ""
     }
 }
@@ -381,6 +385,7 @@ private struct ServerActions: View {
             Button("What's on this server…") { model.show(.ports(t.id)) }
             Button("Show its tunnel") { model.reveal(t) }
         }
+        MonitorButtons(list: [server.host])
         Divider()
         Button("Copy its address") { model.copy(server.host.address, toast: "Copied \(server.host.address)") }
     }
@@ -390,6 +395,7 @@ struct ServerDetails: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var chats = ServerChats.shared
+    @ObservedObject private var monitor = MonitorModel.shared
     let server: HealthModel.Server
     /// Where it runs, when it is a row of a Proxmox.
     var place: (server: ProxmoxServer, item: ProxmoxReading.Item)?
@@ -418,14 +424,19 @@ struct ServerDetails: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let h = now, warnings.contains(.disk), let d = h.disk { diskBox(d) }
                     if warnings.contains(.container), let c = health.book.loops(server.key).first { containerBox(c) }
+                    if now == nil, let s = monitor.state(server.host) { MonitorNote(host: server.host, state: s) }
                     if let h = now ?? e.latest {
-                        if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now)). It is read again when a tunnel or session is open to it.") }
+                        if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now))." + (monitor.has(server.host) ? "" : " It is read again when a tunnel or session is open to it.")) }
                         WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent, now: now?.disk?.percent)
                         Rule()
                         facts(h)
                         Rule()
                     } else {
-                        Note(server.open ? "This server hasn’t said how it is yet. It is asked over the connection that is open." : "Its disk, memory and containers show here while a session or a tunnel to it is open. Tunnels never logs in just to look.")
+                        if server.open { Note("This server hasn’t said how it is yet. It is asked over the connection that is open.") }
+                        else if !monitor.has(server.host) {
+                            Note("Its disk, memory and containers show here while a session or a tunnel to it is open, or all the time when you monitor it.")
+                            Button { monitor.ask([server.host]) } label: { Tag("Monitor…", .host) }.buttonStyle(.pill(.soft, 30, wide: true))
+                        }
                         if !server.open {
                             Button { TerminalModel.shared.open(server.host); MainNav.shared.go(.session) } label: { Tag("Connect in Terminal", .terminal) }
                                 .buttonStyle(.pill(.primary, 30)).help("One login")
@@ -454,7 +465,7 @@ struct ServerDetails: View {
     }
 
     private func status(_ w: [HealthBook.Kind], _ h: ServerHealth?) -> String {
-        guard let h else { return server.open ? "Not read yet" : "Nothing open to it" }
+        guard let h else { return server.open ? "Not read yet" : monitor.state(server.host)?.short ?? "Nothing open to it" }
         switch w.first {
         case .disk: return "Disk almost full"
         case .container: return "A container keeps restarting"

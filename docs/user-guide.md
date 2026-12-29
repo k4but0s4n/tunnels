@@ -869,8 +869,7 @@ workspaces, shares, project tunnels, and hosts with a proxy command.
 
 On the Mac, **Servers** shows how your servers are: the disk, memory, load and
 containers, and whether one waits for a restart. It is read every minute over
-a connection that a tunnel or session has open. No login is made for it, and
-nothing is installed. When a disk is 85% full, you are told once, and the menu
+a connection that a tunnel or session has open, and nothing is installed. When a disk is 85% full, you are told once, and the menu
 shows it until it is better. **See what takes space** opens a session with a command
 at the prompt, and **Ask** beside it if you connected an AI: press Return, and Ask
 [explains what it printed](ai.md#in-a-terminal-session).
@@ -884,11 +883,24 @@ connected, answers [questions about a server](ai.md#about-a-server) in the panel
 user, and a key or a password, which goes to your Keychain. It is saved, not logged in
 to. **Connect in Terminal** opens the first session, and then its numbers show.
 
+To read a server all the time, also with nothing open to it, right-click it in Terminal
+and choose **Monitor in Servers…**, or pick several under **New server**, **From Your
+Terminal List…**. Tunnels then logs in to each once and keeps that connection, and logs in
+again by itself after a break or a restart, one server after the other and within the
+[login limits](staying-unbanned.md). It needs a key that works without a question, and a
+server you connected to before. Others, such as one with a password, are listed and read
+while a session is open. If a server refuses the key twice, Tunnels stops and the panel
+says so. **Stop monitoring** is in the same menus.
+
 **New server**, **Find on Your Network…** looks for machines on the Wi-Fi or cable your
 Mac is on. Pick the network and press **Search**. Tunnels opens a connection to port 22
 (SSH) and 8006 (Proxmox) of each address once, sends nothing and logs in nowhere. You
 get the name, the address and what answered, with **Add…** beside it. It never looks
-over a VPN, and of a big network only at the 254 addresses around your Mac. The first
+over a VPN, and of a big network only at the 254 addresses around your Mac. With several networks,
+type the others, such as `10.0.20.0/24`, or tick those that Tunnels suggests from your
+servers' addresses: up to eight at once, each of at most 254 addresses, through your
+router. There, only machines that answer show, and a firewall between the networks can
+hide them all. The first
 time, macOS asks whether Tunnels may find devices on your local network. On a network
 that isn't yours, ask first: a search can look like an attack.
 
@@ -917,7 +929,13 @@ On the Mac, a workspace opens a job in one click: its tunnels, its sessions side
 by side, and its folder. **Save what is open now** makes one from your windows.
 Give it a shortcut from ⌃⌥1 to ⌃⌥9 to open it from any app. You see how many
 logins it takes. A command you add waits at its prompt until you press Return.
-Don't put a password in one.
+Don't put a password in one. When it is open already, **Go to it** shows it.
+
+The **×** above its sessions in the sidebar closes all of them and pauses its tunnels,
+except those that another session needs. Sessions that are only side by side have the same
+button, and ⇧⌘W does it too. When a command still runs, Tunnels names the sessions and asks
+first. Without command marks it looks at your session's processes on the
+server, over the open connection. If it can't tell, it says so and asks as well.
 
 After a restart, Tunnels offers to bring back the sessions you had open. It keeps
 names, folders and layout, never what a session printed.

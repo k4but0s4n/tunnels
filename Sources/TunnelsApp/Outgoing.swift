@@ -40,7 +40,8 @@ final class OutgoingModel: ObservableObject {
         let c = Connector(supervisor: supervisor)
         connector = c
         self.supervisor = supervisor
-        manager.others = { c.tunnels }
+        let monitors = MonitorModel.shared.connections
+        manager.others = { c.tunnels + monitors.list }
         // For `tunnels connect status` and the rest.
         for w in ["reload", "start", "stop", "status", "list", "log", "login"] { manager.extraCommands["connect-" + w] = { c.handle($0) } }
         c.onSetupReady = { id in DispatchQueue.main.async { MainActor.assumeIsolated { SetupModel.shared.ready(id) } } }

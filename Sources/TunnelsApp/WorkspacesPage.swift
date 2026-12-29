@@ -66,7 +66,8 @@ struct WorkspacesPage: View {
             }
             .buttonStyle(.plain)
             .accessibilityAddTraits(on ? .isSelected : [])
-            Button("Open") { model.open(w) }.buttonStyle(.pill(on ? .primary : .soft)).accessibilityLabel("Open \(w.name)")
+            let open = !model.openSessions(w).isEmpty
+            Button(open ? "Go to it" : "Open") { model.open(w) }.buttonStyle(.pill(on ? .primary : .soft)).accessibilityLabel(open ? "Go to \(w.name)" : "Open \(w.name)")
         }
         .padding(14)
         .background(on ? Tint.selected : .clear, in: Rectangle())
@@ -78,7 +79,7 @@ private struct WorkspaceActions: View {
     @ObservedObject private var model = WorkspacesModel.shared
     let workspace: Workspace
     var body: some View {
-        Button("Open") { model.open(workspace) }
+        Button(model.openSessions(workspace).isEmpty ? "Open" : "Go to it") { model.open(workspace) }
         Button("Edit…") { model.draft = workspace }
         Button("Close all of it…") { model.close(workspace) }.disabled(!model.canClose(workspace))
         Divider()

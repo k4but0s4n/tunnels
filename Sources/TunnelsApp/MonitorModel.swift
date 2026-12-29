@@ -1,0 +1,316 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+
+/// The servers that are monitored all the time (see `Monitored`): which, and
+/// how the connection to each is. Only the window turns one on.
+@MainActor
+final class MonitorModel: ObservableObject {
+    static let shared = MonitorModel()
+
+    /// For the supervisor, which asks from any thread.
+    final class Connections: @unchecked Sendable {
+        private let lock = NSLock()
+        private var now: [Tunnel] = []
+        var list: [Tunnel] { lock.lock(); defer { lock.unlock() }; return now }
+        /// False when nothing changed.
+        func set(_ l: [Tunnel]) -> Bool { lock.lock(); defer { lock.unlock() }; if now == l { return false }; now = l; return true }
+    }
+    nonisolated let connections = Connections()
+
+    enum State: Equatable {
+        case up, connecting
+        /// Tunnels can't log in by itself, and why.
+        case listed(String)
+        case waiting(String)
+        case stopped(String)
+
+        var short: String {
+            switch self {
+            case .up: return "Connected"
+            case .connecting: return "Connecting…"
+            case .listed: return "Nothing open to it"
+            case .waiting: return "Waiting to connect"
+            case .stopped: return "Monitoring stopped"
+            }
+        }
+    }
+
+    @Published private(set) var book = Monitored()
+    /// monitored.json can't be read: nothing is written over it.
+    private(set) var broken = false
+    /// "From Your Terminal List…" is open.
+    @Published var picking = false
+    @AppStorage("monitorDontAsk") private var dontAsk = false
+
+    /// Whose identity was accepted. Looked up away from the main thread.
+    private var known: Set<ServerKey> = []
+    private var lookedAt = Date.distantPast
+    private var missing: [UUID: Date] = [:]
+    private var lastOpen: [ServerKey: Date] = [:]
+    private var hosts: [UUID: HostList.Host] = [:]
+    private let store = MonitoredStore()
+
+    private init() { if let b = store.load() { book = b } else { broken = true } }
+
+    func has(_ h: HostList.Host) -> Bool { book.entry(h) != nil }
+
+    private func write(_ b: Monitored) {
+        guard b != book else { return }
+        guard !broken else { AppModel.shared.showToast("monitored.json in Tunnels\u{2019} folder can\u{2019}t be read, so nothing is written over it."); return }
+        do { try store.save(b) } catch { AppModel.shared.showToast("Couldn\u{2019}t save monitored.json: \(error.localizedDescription)"); return }
+        book = b
+    }
+
+    // MARK: On and off
+
+    /// Turns it on, after saying what that costs. `then`: it was.
+    func ask(_ list: [HostList.Host], then: @escaping () -> Void = {}) {
+        let new = list.filter { !has($0) }
+        guard !new.isEmpty else { return then() }
+        let keys = Set(new.flatMap(\.server.servers))
+        Task {
+            known.formUnion(await Self.accepted(keys))
+            let why = new.map { h in (h.name, Monitored.problem(h) { known.contains($0) }) }
+            let able = why.filter { $0.1 == nil }.map(\.0), not = why.compactMap { n, w in w.map { (name: n, why: $0) } }
+            if !dontAsk || !not.isEmpty {
+                let q = Wording.monitorQuestion(able: able, not: not)
+                NSApp.activate()
+                let alert = NSAlert()
+                alert.messageText = q.title
+                alert.informativeText = q.body
+                alert.addButton(withTitle: able.isEmpty ? "Show in Servers" : "Monitor")
+                alert.addButton(withTitle: "Cancel")
+                alert.showsSuppressionButton = not.isEmpty
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+                if alert.suppressionButton?.state == .on { dontAsk = true }
+            }
+            var b = book
+            for h in new { b.add(h) }
+            write(b)
+            now()
+            if has(new[0]) {
+                AppModel.shared.showToast(new.count == 1 ? "\(new[0].name) is under Servers" : "\(new.count) servers are under Servers")
+                then()
+            }
+        }
+    }
+
+    func stop(_ list: [HostList.Host]) {
+        var b = book
+        for h in list { b.remove(h) }
+        write(b)
+        now()
+    }
+
+    func tryAgain(_ h: HostList.Host) {
+        guard let e = book.entry(h) else { return }
+        for s in h.server.servers { known.remove(s) }
+        lookedAt = .distantPast
+        if connections.list.contains(where: { $0.id == e.id }) { AppModel.shared.supervisor.reconnect(e.id) }
+        now()
+    }
+
+    private func now() { HealthModel.shared.refreshAll() }
+
+    // MARK: The connections
+
+    nonisolated private static func accepted(_ keys: Set<ServerKey>) async -> Set<ServerKey> {
+        await Task.detached(priority: .utility) { keys.filter { !HostKeys.knownFingerprints(host: $0.host, port: $0.port).isEmpty } }.value
+    }
+
+    /// `open`: the servers that something else has a connection to.
+    func tick(_ now: Date, open: Set<ServerKey>) {
+        for k in open { lastOpen[k] = now }
+        guard !book.list.isEmpty || !connections.list.isEmpty else { return }
+        let all = TerminalModel.shared.hostList().all
+        var b = book
+        b.follow(all)
+        hosts = [:]
+        for e in b.list {
+            if let h = e.find(in: all) { hosts[e.id] = h; missing[e.id] = nil; continue }
+            // Its host was deleted. A file that is being written has it back.
+            if now.timeIntervalSince(missing[e.id] ?? now) > 60 { b.remove(e.id); missing[e.id] = nil } else { missing[e.id] = missing[e.id] ?? now }
+        }
+        write(b)
+        look(now)
+        let info = AppModel.shared.supervisor, was = connections.list
+        let used = Set(TerminalModel.shared.tabs.filter(\.isLive).compactMap(\.controlPath))
+        var wanted: [UUID: Tunnel] = [:], l: [Monitored.Candidate] = []
+        for e in book.list {
+            guard let h = hosts[e.id] else { continue }
+            let t = Monitored.connection(e, to: h)
+            wanted[e.id] = t
+            l.append(candidate(t, isWanted: Monitored.problem(h) { known.contains($0) } == nil, was, info, used, now))
+        }
+        for t in was where wanted[t.id] == nil { wanted[t.id] = t; l.append(candidate(t, isWanted: false, was, info, used, now)) }
+        let on = Monitored.running(l)
+        if connections.set(l.compactMap { on.contains($0.id) ? wanted[$0.id] : nil }) {
+            let m = AppModel.shared.manager
+            DispatchQueue.global(qos: .utility).async { m.applyAll() }
+            objectWillChange.send()
+        }
+    }
+
+    private func candidate(_ t: Tunnel, isWanted: Bool, _ was: [Tunnel], _ info: Supervisor, _ used: Set<String>, _ now: Date) -> Monitored.Candidate {
+        let k = ServerKey(host: t.host, port: t.port), s = info.info(t.id)?.state
+        var c = Monitored.Candidate(id: t.id, server: k)
+        c.isWanted = isWanted
+        c.isRunning = was.contains { $0.id == t.id }
+        c.isUp = s?.isUp == true
+        c.hasFailed = s?.isFailed == true
+        // A session that comes back in a moment brings its connection.
+        c.isOpenElsewhere = lastOpen[k].map { now.timeIntervalSince($0) < 30 } == true
+        c.isUsed = info.connectionPath(for: t.id).map(used.contains) == true
+        return c
+    }
+
+    private func look(_ now: Date) {
+        let keys = Set(hosts.values.flatMap(\.server.servers)).subtracting(known)
+        guard !keys.isEmpty, now.timeIntervalSince(lookedAt) > 30 || now < lookedAt else { return }
+        lookedAt = now
+        Task {
+            let new = await Self.accepted(keys)
+            if !new.isEmpty { known.formUnion(new); self.now() }
+        }
+    }
+
+    /// The connections that are up, to read over.
+    func ways() -> [ServerKey: (tunnel: Tunnel, path: String)] {
+        let s = AppModel.shared.supervisor
+        return Dictionary(connections.list.compactMap { t in s.connectionPath(for: t.id).map { (ServerKey(host: t.host, port: t.port), (t, $0)) } }, uniquingKeysWith: { a, _ in a })
+    }
+
+    /// How a monitored host is. Nil when it isn't one.
+    func state(_ h: HostList.Host) -> State? {
+        guard let e = book.entry(h) else { return nil }
+        if let w = Monitored.problem(h, isKnown: { known.contains($0) }) { return .listed(w) }
+        let k = ServerKey(host: h.server.host, port: h.server.port)
+        // Two names of one server have one connection.
+        guard let id = connections.list.first(where: { $0.id == e.id })?.id ?? connections.list.first(where: { ServerKey(host: $0.host, port: $0.port) == k })?.id,
+              let i = AppModel.shared.supervisor.info(id) else { return HealthModel.shared.isOpen(k) ? .up : .connecting }
+        switch i.state {
+        case .up: return .up
+        case .failed(let m): return .stopped(m.replacingOccurrences(of: "press Reconnect", with: "press Try again"))
+        case .waiting(_, .loginLimit): return .waiting(i.lastProblem ?? "It waits for the login limit.")
+        case .waiting, .offline, .standby: return .waiting(i.lastProblem ?? "It is tried again by itself.")
+        default: return .connecting
+        }
+    }
+}
+
+// MARK: - Views
+
+/// "Monitor in Servers…" and "Stop monitoring", in a host's menu.
+struct MonitorButtons: View {
+    let list: [HostList.Host]
+    @ObservedObject private var model = MonitorModel.shared
+    var body: some View {
+        if list.contains(where: { !model.has($0) }) { Button("Monitor in Servers…") { model.ask(list) } }
+        if list.contains(where: model.has) { Button("Stop monitoring") { model.stop(list) } }
+    }
+}
+
+/// In a host's panel on the Terminal page.
+struct MonitorLine: View {
+    let host: HostList.Host
+    @ObservedObject private var model = MonitorModel.shared
+    var body: some View {
+        if model.has(host) {
+            HStack(spacing: 6) {
+                Icon(.check, 14).foregroundStyle(Tint.green)
+                Text("Monitored in Servers").font(.system(size: 12.5, weight: .medium)).lineLimit(1)
+                Spacer(minLength: 0)
+                LinkButton("Show") { MainNav.shared.go(.health); MainNav.shared.show(server: ServerKey(host: host.server.host, port: host.server.port)) }
+                LinkButton("Stop") { model.stop([host]) }.accessibilityLabel("Stop monitoring \(host.name)")
+            }
+        } else {
+            Button { model.ask([host]) } label: { Tag("Monitor in Servers…", .host) }.buttonStyle(.pill(.soft, 32, wide: true))
+        }
+    }
+}
+
+/// In a server's panel, when it is monitored and isn't read now.
+struct MonitorNote: View {
+    let host: HostList.Host
+    let state: MonitorModel.State
+    var body: some View {
+        switch state {
+        case .up: EmptyView()
+        case .connecting: Note("Tunnels connects to it in a moment.")
+        case .listed(let why): Note("\(why) It is read while a session or tunnel to it is open.")
+        case .waiting(let why): Note(why)
+        case .stopped(let why):
+            InfoBox {
+                Text("Monitoring stopped").font(.system(size: 13, weight: .semibold))
+                Note(why, size: 12.5, color: Tint.text)
+                Button("Try again") { MonitorModel.shared.tryAgain(host) }.buttonStyle(.pill(.primary, 28))
+            }
+        }
+    }
+}
+
+/// "From Your Terminal List…": pick the hosts to monitor.
+struct MonitorPicker: View {
+    @ObservedObject private var model = MonitorModel.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var picked: Set<String> = []
+
+    var body: some View {
+        let all = TerminalModel.shared.hostList(), left = all.all.filter { !model.has($0) }
+        let shown = all.sections.map { s in (s.title, s.hosts.filter { FindText.matches(text, [$0.name, $0.address, s.title] + $0.tags) }) }.filter { !$0.1.isEmpty }
+        let fits = shown.flatMap(\.1).filter { !model.has($0) }
+        VStack(alignment: .leading, spacing: 14) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Monitor servers from your Terminal list").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Pick those you want under Servers all the time. You see what it costs before Tunnels logs in anywhere.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            }
+            HStack(spacing: 10) {
+                Icon(.search, 15).foregroundStyle(Tint.dim)
+                TextField("", text: $text, prompt: Text("Find in \(Wording.count(all.all.count, "host"))").foregroundColor(Tint.dim)).textFieldStyle(.plain).font(.system(size: 13)).accessibilityLabel("Find a host")
+                if !fits.isEmpty {
+                    let every = fits.allSatisfy { picked.contains($0.id) }
+                    LinkButton(every ? "None" : text.isEmpty ? "All" : "All \(fits.count)") { for h in fits { if every { picked.remove(h.id) } else { picked.insert(h.id) } } }
+                }
+            }
+            .padding(.horizontal, 12).frame(height: 36).background(Tint.well, in: Capsule())
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(shown, id: \.0) { title, hosts in
+                        Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim).padding(EdgeInsets(top: 10, leading: 12, bottom: 4, trailing: 12)).accessibilityAddTraits(.isHeader)
+                        ForEach(hosts) { row($0) }
+                    }
+                    if shown.isEmpty { Text(all.all.isEmpty ? "There is no host in your Terminal list yet." : "No host fits.").font(.system(size: 13)).foregroundStyle(Tint.dim).padding(14) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .frame(height: 340)
+            .whiteCard()
+            HStack(spacing: 8) {
+                Text(picked.isEmpty ? "" : "\(picked.count) picked").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Spacer(minLength: 8)
+                Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
+                Button("Monitor…") { model.ask(left.filter { picked.contains($0.id) }) { dismiss() } }.buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(picked.isEmpty)
+            }
+        }
+        .padding(24)
+        .frame(width: 520)
+    }
+
+    private func row(_ h: HostList.Host) -> some View {
+        let on = model.has(h)
+        return Toggle(isOn: Binding(get: { on || picked.contains(h.id) }, set: { if $0 { picked.insert(h.id) } else { picked.remove(h.id) } })) {
+            HStack(spacing: 8) {
+                Text(h.name).font(.system(size: 13, weight: .medium)).lineLimit(1)
+                Text(h.address).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle)
+                Spacer(minLength: 4)
+                if on { Text("Monitored").font(.system(size: 12)).foregroundStyle(Tint.dim) }
+            }
+            .contentShape(Rectangle())
+        }
+        .toggleStyle(.checkbox).disabled(on)
+        .padding(.horizontal, 12).frame(height: 30)
+        .accessibilityLabel("\(h.name), \(h.address)")
+    }
+}

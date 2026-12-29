@@ -15,6 +15,13 @@ final class LanModel: ObservableObject {
     @Published private(set) var places: [LanSearch.Place] = []
     @Published var ticked: Set<String> = []
     @Published private(set) var names: [String: String] = [:]
+    /// Other networks that the person typed, kept until they remove them.
+    @Published private(set) var typed: [String] = (UserDefaults.standard.stringArray(forKey: "searchNetworks") ?? []).filter { LanSearch.range($0).range == $0 }
+    /// Those of servers in their lists, and which.
+    @Published private(set) var suggested: [(range: String, names: [String])] = []
+    /// Asked in the last search, and those where nothing answered.
+    @Published private(set) var searched: [LanSearch.Place] = []
+    @Published private(set) var silent: [LanSearch.Place] = []
     @Published private(set) var busy = false
     @Published private(set) var progress: (done: Int, of: Int) = (0, 0)
     @Published private(set) var found: [LanSearch.Machine]?
@@ -38,37 +45,74 @@ final class LanModel: ObservableObject {
         guard !busy else { return }
         let new = LanSearch.places(wire.networks())
         names = IncomingModel.networkNames()
+        // Another network is never ticked by itself, also not one from before.
         if new != places { (places, ticked) = (new, Set(new.prefix(1).map(\.id))) }
-        if found != nil { Task { known = await Self.lists() } }
+        refresh()
+    }
+
+    func other(_ range: String) -> LanSearch.Place? { LanSearch.routed(range, over: places) }
+
+    /// All that can be ticked, in the sheet's order.
+    var choices: [LanSearch.Place] { places + (typed + suggested.map(\.range)).compactMap(other) }
+    var chosen: [LanSearch.Place] { choices.filter { ticked.contains($0.id) } }
+
+    /// Adds what was typed, ticked. Else says why not.
+    func add(_ text: String) -> String? {
+        let r = LanSearch.range(text)
+        guard let range = r.range else { return r.problem }
+        guard !places.isEmpty else { return "This Mac is on no home or office network now." }
+        guard let p = other(range) else { return "This Mac is on that network itself: it is in the list above." }
+        if !typed.contains(range) {
+            guard typed.count < LanSearch.most else { return "\(LanSearch.most) networks are enough. Remove one first." }
+            keep(typed + [range])
+        }
+        ticked.insert(p.id)
+        return nil
+    }
+
+    func remove(_ range: String) {
+        if let p = other(range) { ticked.remove(p.id) }
+        keep(typed.filter { $0 != range })
+    }
+
+    private func keep(_ l: [String]) {
+        typed = l
+        UserDefaults.standard.set(l, forKey: "searchNetworks")
+        refresh()
     }
 
     func search() {
-        let l = places.filter { ticked.contains($0.id) }
-        guard !busy, !l.isEmpty, Date() >= next else { return }
-        (busy, found, ending, progress, halt) = (true, [], nil, (0, 0), Halt())
+        let l = chosen
+        guard !busy, !l.isEmpty, l.count <= LanSearch.most, Date() >= next else { return }
+        (busy, found, ending, progress, halt, searched, silent) = (true, [], nil, (0, 0), Halt(), l, [])
         let halt = halt, wire = wire, now = Date()
         asked = asked.filter { now.timeIntervalSince($0.value.at) < 600 }
         let before = asked.mapValues(\.reply)
         Task {
-            known = await Self.lists()
-            let skip = Set(known.ssh.keys)
+            await take(Self.lists())
+            let skip = Set(known.ssh.keys), old = Set(before.keys)
+            let sizes = l.map { LanSearch.count($0, known: skip, asked: old) }, total = sizes.reduce(0, +)
             var all: [LanSearch.Machine] = [], end = LanSearch.Ending.done
-            for p in l where !halt.stopped {
+            for (n, p) in l.enumerated() where !halt.stopped {
+                let past = sizes[..<n].reduce(0, +), sofar = all
                 let r = await Task.detached(priority: .userInitiated) {
                     LanSearch.run(p, known: skip, asked: before, wire: wire, stop: { halt.stopped }) { d, of, m in
-                        if d % 16 == 0 || d == of { Task { @MainActor in LanModel.shared.step(d, of, all + m, halt) } }
+                        if d % 16 == 0 || d == of { Task { @MainActor in LanModel.shared.step(past + d, total, sofar + m, halt) } }
                     }
                 }.value
                 all += r.found
                 for (a, x) in r.asked where asked[a] == nil { asked[a] = (x, now) }
-                if r.ending != .done { end = r.ending }
+                if r.ending == .nothing { silent.append(p) } else if r.ending != .done { end = r.ending }
+                // Not on that network any more, or macOS lets nothing out: the
+                // rest would only say the same.
+                if r.ending == .moved || r.ending == .blocked { break }
             }
             (busy, found, ending, next) = (false, LanSearch.sorted(all), halt.stopped ? .stopped : end, Date().addingTimeInterval(LanSearch.pause))
         }
     }
 
     private func step(_ d: Int, _ of: Int, _ m: [LanSearch.Machine], _ h: Halt) {
-        guard busy, h === halt, d >= progress.done || of != progress.of else { return }
+        guard busy, h === halt, d >= progress.done else { return }
         (progress, found) = ((d, of), m)
     }
 
@@ -88,7 +132,14 @@ final class LanModel: ObservableObject {
         }
     }
 
-    func refresh() { Task { known = await Self.lists() } }
+    func refresh() { Task { await take(Self.lists()) } }
+
+    private func take(_ k: Known) {
+        known = k
+        let l = k.ssh.map { (address: $0.key, name: $0.value) } + k.proxmox.map { a in (address: a, name: k.ssh[a] ?? "Proxmox") }
+        // One that is ticked stays where it is.
+        suggested = LanSearch.suggested(l, here: places, typed: typed)
+    }
 }
 
 struct LanSheet: View {
@@ -99,12 +150,14 @@ struct LanSheet: View {
     @State private var all = true
     @State private var adding: AddServerSheet.Start?
     @State private var proxmox: ProxmoxModel.Draft?
+    @State private var typing = ""
+    @State private var problem: String?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Find machines on your network").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text("Only on the Wi-Fi or cable this Mac is on, never over a VPN, and only when you press Search.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Text("Only through your Wi-Fi or cable, never over a VPN, and only when you press Search.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
             networks
             if model.found == nil {
@@ -122,14 +175,18 @@ struct LanSheet: View {
                 }
             }
             if let f = model.found, !f.isEmpty { list(f) }
-            else if model.found != nil, model.ending == .done { Text("No machine answered.").font(.system(size: 13)).foregroundStyle(Tint.dim) }
+            else if model.found != nil, model.ending == .done, model.silent.isEmpty { Text("No machine answered.").font(.system(size: 13)).foregroundStyle(Tint.dim) }
+            if !model.busy, !model.silent.isEmpty {
+                NoteBar(text: "Nothing at all answered in \(model.silent.map(\.range).joined(separator: ", ")). A firewall between your networks may not let this Mac in there, or there is no such network.") { EmptyView() }
+            }
             HStack(spacing: 8) {
                 let wait = Int(model.next.timeIntervalSince(app.now).rounded(.up))
                 if !model.busy, wait > 0 { Text("Search again in \(wait) s").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Tint.dim) }
+                else if !model.busy, model.found == nil, !model.chosen.isEmpty { Text(cost(model.chosen)).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
                 Spacer(minLength: 8)
                 Button("Close") { model.stop(); dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
                 if model.busy { Button("Stop") { model.stop() }.buttonStyle(.pill(.soft)) }
-                else { Button(model.found == nil ? "Search" : "Search again") { model.search() }.buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(model.ticked.isEmpty || wait > 0) }
+                else { Button(model.found == nil ? "Search" : "Search again") { model.search() }.buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(model.chosen.isEmpty || model.chosen.count > LanSearch.most || wait > 0) }
             }
         }
         .padding(24)
@@ -141,7 +198,7 @@ struct LanSheet: View {
 
     private static func words(_ e: LanSearch.Ending) -> String? {
         switch e {
-        case .done: return nil
+        case .done, .nothing: return nil
         case .stopped: return "Stopped. This is what was found until then."
         case .moved: return "This Mac is on another network now, so the search ended."
         case .blocked: return "macOS may not let Tunnels reach your network. Turn Tunnels on under Privacy & Security, Local Network, and search again."
@@ -154,17 +211,56 @@ struct LanSheet: View {
         } else {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(model.places) { p in
-                    Toggle(isOn: Binding(get: { model.ticked.contains(p.id) }, set: { if $0 { model.ticked.insert(p.id) } else { model.ticked.remove(p.id) } })) {
-                        VStack(alignment: .leading, spacing: 1) {
-                            Text("\(model.names[p.interface] ?? p.interface), \(p.range)").font(.system(size: 13, weight: .medium))
-                            Text("\(p.addresses.count) addresses" + (p.isPart ? ". Your network is bigger: this is the part around this Mac." : "")).font(.system(size: 12)).foregroundStyle(Tint.dim)
-                        }
-                    }
-                    .toggleStyle(.checkbox)
+                    tick(p, "\(model.names[p.interface] ?? p.interface), \(p.range)", "\(p.addresses.count) addresses" + (p.isPart ? ". Your network is bigger: this is the part around this Mac." : ""))
                 }
+                let others = model.typed.compactMap(model.other), more = model.suggested.compactMap { s in model.other(s.range).map { ($0, s.names) } }
+                if !others.isEmpty || !more.isEmpty {
+                    Text("Other networks, through your router").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).padding(.top, 4).accessibilityAddTraits(.isHeader)
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 8) {
+                            ForEach(others) { p in
+                                HStack(spacing: 8) {
+                                    tick(p, p.range, "\(p.addresses.count) addresses")
+                                    Spacer(minLength: 0)
+                                    Button { model.remove(p.range) } label: { Icon(.close, 13) }.buttonStyle(.round(.ghost, 22)).help("Remove \(p.range)").accessibilityLabel("Remove \(p.range)")
+                                }
+                            }
+                            ForEach(more, id: \.0.id) { p, names in tick(p, p.range, "From your lists: " + Wording.names(names)) }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    .frame(height: min(116, CGFloat(others.count + more.count) * 41))
+                }
+                HStack(spacing: 8) {
+                    TextField("Add a network, such as 10.0.20.0/24", text: $typing).textFieldStyle(.roundedBorder).font(.system(size: 13)).frame(width: 270).onSubmit(add).accessibilityLabel("Add a network")
+                    Button("Add", action: add).buttonStyle(.pill(.soft, 28)).disabled(typing.trimmingCharacters(in: .whitespaces).isEmpty)
+                }
+                .padding(.top, 2)
+                if let problem { Text(problem).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.red).fixedSize(horizontal: false, vertical: true) }
+                if model.chosen.contains(where: \.isRouted) { Note("In another network only machines that answer on one of the two ports show. A firewall between your networks can hide them.", size: 12) }
+                if model.chosen.count > LanSearch.most { Text("Pick at most \(LanSearch.most) networks at a time.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.amber) }
             }
             .disabled(model.busy)
         }
+    }
+
+    private func add() {
+        problem = model.add(typing)
+        if problem == nil { typing = "" }
+    }
+
+    private func tick(_ p: LanSearch.Place, _ title: String, _ under: String) -> some View {
+        Toggle(isOn: Binding(get: { model.ticked.contains(p.id) }, set: { if $0 { model.ticked.insert(p.id) } else { model.ticked.remove(p.id) } })) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .medium))
+                Text(under).font(.system(size: 12)).foregroundStyle(Tint.dim).lineLimit(1)
+            }
+        }
+        .toggleStyle(.checkbox)
+    }
+
+    private func cost(_ l: [LanSearch.Place]) -> String {
+        "\(Wording.count(l.count, "network")), \(l.map(\.addresses.count).reduce(0, +)) addresses"
     }
 
     private func list(_ f: [LanSearch.Machine]) -> some View {
@@ -178,17 +274,29 @@ struct LanSheet: View {
             .padding(.horizontal, 12).frame(height: 36).background(Tint.well, in: Capsule())
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(shown) { m in
-                        if m.id != shown.first?.id { Rule() }
-                        row(m)
+                    ForEach(groups(shown), id: \.title) { g in
+                        if !g.title.isEmpty {
+                            Text("\(g.title), \(g.list.count)").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
+                                .frame(maxWidth: .infinity, alignment: .leading).padding(EdgeInsets(top: 10, leading: 12, bottom: 2, trailing: 12)).accessibilityAddTraits(.isHeader)
+                        }
+                        ForEach(g.list) { m in
+                            if m.id != g.list.first?.id { Rule() }
+                            row(m)
+                        }
                     }
                     if shown.isEmpty { Text("No machine fits.").font(.system(size: 13)).foregroundStyle(Tint.dim).padding(14) }
                 }
                 .frame(maxWidth: .infinity)
             }
-            .frame(height: min(320, CGFloat(max(1, shown.count)) * 53 + 2))
+            .frame(height: min(model.typed.isEmpty && model.suggested.isEmpty ? 320 : 200, CGFloat(max(1, shown.count)) * 53 + (model.searched.count > 1 ? CGFloat(groups(shown).count) * 26 : 0) + 2))
             .whiteCard()
         }
+    }
+
+    /// By network, when several were searched.
+    private func groups(_ l: [LanSearch.Machine]) -> [(title: String, list: [LanSearch.Machine])] {
+        guard model.searched.count > 1 else { return l.isEmpty ? [] : [("", l)] }
+        return model.searched.map { p in (p.range, l.filter { p.may($0.address) }) }.filter { !$0.1.isEmpty }
     }
 
     private func row(_ m: LanSearch.Machine) -> some View {

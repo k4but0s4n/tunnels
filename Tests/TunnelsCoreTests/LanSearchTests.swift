@@ -101,6 +101,50 @@ final class LanSearchTests: XCTestCase {
         XCTAssertEqual(LanSearch.run(home, known: [], asked: ["192.168.50.9": .refused], wire: arp, stop: { false }) { _, _, _ in }.ending, .blocked)
     }
 
+    // MARK: Other networks
+
+    func testWhatMayBeTyped() {
+        for (t, r) in ["10.0.20.0/24": "10.0.20.0/24", " 10.0.20.x ": "10.0.20.0/24", "10.0.20.*": "10.0.20.0/24", "10.0.20.": "10.0.20.0/24", "10.0.20": "10.0.20.0/24", "10.0.20.77": "10.0.20.0/24", "172.16.5.9/28": "172.16.5.0/28", "192.168.7.200/25": "192.168.7.128/25"] { XCTAssertEqual(LanSearch.range(t).range, r, t) }
+        for t in ["", "x", "10.0.0.0/8", "10.0.0.0/16", "10.0.20.0/23", "8.8.8.0/24", "100.64.0.0/24", "169.254.1.0/24", "127.0.0.0/24", "172.32.0.0/24", "10.0.20.0/31", "10.0.20.0/0", "10.0.20.0/+24", "10.0.20.0/24/24", "10.0.300.0/24", "10.0", "nas.lan", "10.0.20.0/24; ls"] {
+            let r = LanSearch.range(t)
+            XCTAssertNil(r.range, t)
+            XCTAssertNotNil(r.problem, t)
+        }
+        XCTAssertTrue(LanSearch.range("10.0.20.0/16").problem!.contains("10.0.20.0/24"))
+    }
+
+    func testAnotherNetworkGoesOverTheOwnOne() throws {
+        let p = try XCTUnwrap(LanSearch.routed("10.0.20.0/24", over: [home]))
+        XCTAssertTrue(p.isRouted && p.interface == "en0" && p.addresses.count == 254)
+        XCTAssertTrue(p.may("10.0.20.1"))
+        for a in ["10.0.21.1", "10.0.20.0", "10.0.20.255", "192.168.1.1", "8.8.8.8"] { XCTAssertFalse(p.may(a), a) }
+        XCTAssertNil(LanSearch.routed("10.0.20.0/24", over: []), "on no home network")
+        XCTAssertNil(LanSearch.routed("192.168.1.0/24", over: [home]), "this Mac is on it")
+        for bad in ["8.8.8.0/24", "10.0.0.0/8", "10.0.20.x"] { XCTAssertNil(LanSearch.routed(bad, over: [home]), bad) }
+        let s = LanSearch.suggested([("10.0.30.4", "nas"), ("10.0.20.9", "web"), ("10.0.20.8", "db"), ("10.0.40.1", "x"), ("192.168.1.9", "here"), ("8.8.8.8", "public"), ("bad", "bad")], here: [home], typed: ["10.0.40.0/24"])
+        XCTAssertEqual(s.map(\.range), ["10.0.20.0/24", "10.0.30.0/24"])
+        XCTAssertEqual(s[0].names, ["db", "web"])
+    }
+
+    func testASearchOfAnotherNetwork() throws {
+        let p = try XCTUnwrap(LanSearch.routed("10.0.20.0/24", over: [home])), here = [net("en0", "192.168.1.5")], jobs = Box<[String]>([])
+        let r = LanSearch.run(p, known: ["10.0.20.9"], wire: wire(here, jobs, ["10.0.20.7:22": .open(line: "SSH-2.0-OpenSSH_9.6 Debian"), "10.0.20.8:8006": .refused], table: "? (10.0.20.30) at a:b:c:d:e:f on en0 ifscope [ethernet]"), stop: { false }) { _, of, _ in XCTAssertEqual(of, 507) }
+        XCTAssertEqual(r.ending, .done)
+        XCTAssertEqual(r.found.map(\.address), ["10.0.20.7", "10.0.20.8"], "the Mac's own table says nothing about it")
+        XCTAssertEqual(jobs.with { $0.count }, LanSearch.count(p, known: ["10.0.20.9"], asked: []))
+        XCTAssertTrue(jobs.with { $0.allSatisfy { $0.hasPrefix("10.0.20.") } })
+        // Nothing answers, whatever the reason: never that macOS is in the way.
+        for x in [LanSearch.Reply.silent, .blocked, .refused] {
+            let w = LanSearch.Wire(networks: { here }, ask: { l, _, _, got in l.forEach { got($0.address, $0.port, x) } }, table: { "" }, name: { _ in nil })
+            let e = LanSearch.run(p, known: [], wire: w, stop: { false }) { _, _, _ in }
+            XCTAssertEqual(e.ending, .nothing, "\(x)")
+            XCTAssertTrue(e.found.isEmpty, "a firewall that refuses each address isn't a machine on each")
+        }
+        // The network that it goes over is another one now.
+        XCTAssertEqual(LanSearch.run(p, known: [], wire: wire([net("en0", "192.168.2.5")], jobs, [:]), stop: { false }) { _, _, _ in }.ending, .moved)
+        XCTAssertEqual(LanSearch.run(p, known: [], wire: wire([net("utun3", "192.168.1.5")], jobs, [:]), stop: { false }) { _, _, _ in }.ending, .moved)
+    }
+
     /// A listener on this computer's loopback, on a port that macOS picks.
     private func listener(_ says: String?) throws -> (fd: Int32, port: Int) {
         let fd = socket(AF_INET, SOCK_STREAM, 0)

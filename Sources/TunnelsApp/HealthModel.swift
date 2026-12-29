@@ -2,7 +2,8 @@ import SwiftUI
 import TunnelsCore
 
 /// The servers' health for the window and the menu. It reads over what is
-/// open already and never logs in (see `ServerHealth`).
+/// open already (see `ServerHealth`). Only `MonitorModel` logs in for it, to
+/// servers that the person chose.
 @MainActor
 final class HealthModel: ObservableObject {
     static let shared = HealthModel()
@@ -45,12 +46,16 @@ final class HealthModel: ObservableObject {
     /// At once, after a server was added.
     func refresh() { list() }
 
+    /// What is monitored changed: that is looked at now, too.
+    func refreshAll() { lastLook = .distantPast; tick(Date()) }
+
     // MARK: Reading
 
     /// Every second, from the app's own clock; it looks every few.
     func tick(_ now: Date) {
         guard now.timeIntervalSince(lastLook) >= 4 || now < lastLook else { return }
         lastLook = now
+        MonitorModel.shared.tick(now, open: Set(openWays(monitors: false).keys))
         let ways = openWays()
         for s in ways.keys where open[s] == nil { rounds.forget(s) }
         open = ways
@@ -76,14 +81,18 @@ final class HealthModel: ObservableObject {
     }
 
     /// The connections that are open now, by server.
-    private func openWays() -> [ServerKey: Way] {
+    private func openWays(monitors: Bool = true) -> [ServerKey: Way] {
         var out: [ServerKey: Way] = [:]
         let app = AppModel.shared
         for t in app.tunnels where t.shareRelay == nil && t.receiver == nil && app.state(t.id).isUp {
             let k = ServerKey(host: t.host, port: t.port)
             if out[k] == nil, let p = app.supervisor.connectionPath(for: t.id) { out[k] = Way(tunnel: t, path: p) }
         }
-        for tab in TerminalModel.shared.tabs where tab.phase == .connected {
+        let own = MonitorModel.shared.ways()
+        if monitors { for (k, w) in own where out[k] == nil { out[k] = Way(tunnel: w.tunnel, path: w.path) } }
+        let paths = Set(own.values.map(\.path))
+        // A session over a monitored server's connection isn't another one.
+        for tab in TerminalModel.shared.tabs where tab.phase == .connected && tab.controlPath.map(paths.contains) != true {
             let k = ServerKey(host: tab.host.server.host, port: tab.host.server.port)
             if out[k] == nil, let p = tab.controlPath { out[k] = Way(tunnel: tab.host.server, path: p) }
         }
@@ -91,15 +100,16 @@ final class HealthModel: ObservableObject {
     }
 
     /// Saved hosts and the tunnels' servers. A host that is only in
-    /// ~/.ssh/config is listed while something is open to it.
+    /// ~/.ssh/config is listed while something is open to it, or when it is
+    /// monitored.
     private func list() {
-        let hidden = HostsModel.shared.hidden
+        let hidden = HostsModel.shared.hidden, monitor = MonitorModel.shared
         var seen = Set<ServerKey>()
         var new: [Server] = []
         for s in TerminalModel.shared.allHosts().sections {
-            for h in s.hosts where !hidden.contains(h.id) {
+            for h in s.hosts where !hidden.contains(h.id) || monitor.has(h) {
                 let k = ServerKey(host: h.server.host, port: h.server.port)
-                guard !h.isFromConfig || open[k] != nil, seen.insert(k).inserted else { continue }
+                guard !h.isFromConfig || open[k] != nil || monitor.has(h), seen.insert(k).inserted else { continue }
                 let name = h.saved != nil || h.isFromConfig ? h.name : Wording.shortHost(h.server.host)
                 new.append(Server(key: k, name: name, group: s.title, host: h, open: open[k] != nil))
             }
@@ -125,6 +135,8 @@ final class HealthModel: ObservableObject {
     }
 
     // MARK: For the views
+
+    func isOpen(_ k: ServerKey) -> Bool { open[k] != nil }
 
     func name(_ k: ServerKey) -> String { servers.first { $0.key == k }?.name ?? Wording.shortHost(k.host) }
 

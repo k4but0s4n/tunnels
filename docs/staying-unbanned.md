@@ -66,6 +66,11 @@ the others wait for it. If that login fails, they don't try too. Closing the
 session that logged in doesn't cut off the others: its connection ends with
 the last of them.
 
+A server that you **monitor** (on the Mac) follows them too, with a connection that
+only reads. None is made while a tunnel or session has one, and a session you open goes
+over it. After a start or a sleep they log in two seconds apart, and they leave one login
+of the limit for you.
+
 A terminal host you saved with **Password** is the one exception to "keys
 only". It gets one try per login, which counts toward the limit. Tunnels
 themselves never use a password.

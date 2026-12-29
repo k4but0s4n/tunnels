@@ -212,6 +212,49 @@ public struct Workspace: Codable, Equatable, Identifiable, Sendable {
     }
 }
 
+/// Whether a workspace is open already, though nobody opened it from there.
+extension Workspace {
+    /// A view that is open now, with its sessions in the view's order.
+    public struct OpenView: Sendable {
+        public var view: View
+        public var sessions: [UUID]
+        /// The workspace it was opened from. Nobody else takes it.
+        public var owner: UUID?
+        public init(view: View, sessions: [UUID], owner: UUID?) { (self.view, self.sessions, self.owner) = (view, sessions, owner) }
+    }
+
+    /// The open sessions that are this workspace, or none. All of its views
+    /// have to be there: the same hosts in the same places. Shells change
+    /// folder, so a folder decides only where it could be something else: for
+    /// a session on its own, or when another workspace looks the same.
+    public func found(in open: [OpenView], others: [Workspace]) -> [UUID] {
+        var left = open.filter { $0.owner == nil }, out: [UUID] = []
+        for v in views {
+            let other = others.contains { $0.id != id && $0.views.contains { Self.same($0, v, folders: false) } }
+            let i = left.firstIndex { Self.same($0.view, v, folders: true) } ?? (v.sessions.count > 1 && !other ? left.firstIndex { Self.same($0.view, v, folders: false) } : nil)
+            guard let i else { return [] }
+            out += left.remove(at: i).sessions
+        }
+        return out
+    }
+
+    static func same(_ a: View, _ b: View, folders: Bool) -> Bool {
+        func inOrder(_ v: View) -> [Session] { v.shape.panes.compactMap { v.sessions.indices.contains($0) ? v.sessions[$0] : nil } }
+        func folder(_ s: Session) -> String { s.folder.flatMap { $0.isEmpty || $0 == "~/" ? nil : $0 } ?? "~" }
+        guard a.sessions.count == b.sessions.count, split(a.shape, b.shape) else { return false }
+        return zip(inOrder(a), inOrder(b)).allSatisfy { x, y in (x.host == y.host || x.address == y.address) && (!folders || folder(x) == folder(y)) }
+    }
+
+    /// Divided the same way, wherever the dividers are now.
+    private static func split(_ a: PaneShape, _ b: PaneShape) -> Bool {
+        switch (a, b) {
+        case (.pane, .pane): return true
+        case (.split(let p, _, let a1, let a2), .split(let q, _, let b1, let b2)): return p == q && split(a1, b1) && split(a2, b2)
+        default: return false
+        }
+    }
+}
+
 /// A folder on a server, to start a shell in.
 public struct RemoteFolder: Equatable, Sendable {
     public let path: String
@@ -259,8 +302,11 @@ public struct WorkspaceBook: Codable, Equatable, Sendable {
 public struct LastSessions: Codable, Equatable, Sendable {
     public var at: Date
     public var views: [Workspace.View]
-    public init(at: Date, views: [Workspace.View]) {
+    /// For each view, the workspace it was opened from.
+    public var from: [UUID?]?
+    public init(at: Date, views: [Workspace.View], from: [UUID?]? = nil) {
         self.at = at
+        self.from = from?.count == views.count ? from : nil
         self.views = views.map { v in
             // Commands aren't kept here: nobody looked at them.
             var v = v
@@ -269,6 +315,7 @@ public struct LastSessions: Codable, Equatable, Sendable {
         }
     }
     public var count: Int { views.map(\.sessions.count).reduce(0, +) }
+    public func workspace(_ view: Int) -> UUID? { from.flatMap { $0.count == views.count && $0.indices.contains(view) ? $0[view] : nil } }
 
     public enum Choice: String, CaseIterable, Sendable { case ask, bringBack, startEmpty }
 }
@@ -290,7 +337,8 @@ public struct WorkspaceStore: Sendable {
 
     public func loadLast() -> LastSessions? {
         guard let l: LastSessions = read(last) else { return nil }
-        let ok = LastSessions(at: l.at, views: l.views.filter { v in !v.sessions.isEmpty && v.sessions.allSatisfy { $0.problem == nil } })
+        let fine = l.views.indices.filter { i in !l.views[i].sessions.isEmpty && l.views[i].sessions.allSatisfy { $0.problem == nil } }
+        let ok = LastSessions(at: l.at, views: fine.map { l.views[$0] }, from: fine.map(l.workspace))
         return ok.count == 0 || ok.count > 60 ? nil : ok
     }
 

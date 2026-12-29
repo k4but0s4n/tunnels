@@ -70,11 +70,12 @@ public struct LoginLimiter: Sendable {
     }
 
     /// The earliest time one more attempt may go to every one of `servers`.
-    public func nextAllowed(_ servers: [ServerKey], now: Date) -> Date {
+    /// `keeping`: logins left for the person, by what goes by itself.
+    public func nextAllowed(_ servers: [ServerKey], now: Date, keeping: Int = 0) -> Date {
         var result = now
         for s in each(servers) {
             let recent = (attempts[s] ?? []).filter { now.timeIntervalSince($0) < window }.sorted()
-            let max = limit(for: s)
+            let max = Swift.max(1, limit(for: s) - keeping)
             if recent.count >= max {
                 // The oldest attempt that has to leave the window first.
                 let t = recent[recent.count - max].addingTimeInterval(window)

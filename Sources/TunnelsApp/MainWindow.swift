@@ -372,7 +372,7 @@ private struct SessionList: View {
             ForEach(terminal.layouts) { l in
                 let tabs = inRows(l).compactMap { terminal.tab($0) }
                 if l.isSplit {
-                    VStack(spacing: 0) { ForEach(tabs) { SessionRow(tab: $0, split: l) } }
+                    VStack(spacing: 0) { SessionCardTitle(tabs: tabs); ForEach(tabs) { SessionRow(tab: $0, split: l) } }
                         .padding(3)
                         .background(Tint.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Tint.line))
@@ -383,6 +383,34 @@ private struct SessionList: View {
                 }
             }
         }
+    }
+}
+
+/// Over sessions that are shown together: their workspace, and one button
+/// that closes them all.
+private struct SessionCardTitle: View {
+    let tabs: [TerminalTab]
+    @ObservedObject private var terminal = TerminalModel.shared
+    @ObservedObject private var workspaces = WorkspacesModel.shared
+    @State private var over = false
+
+    var body: some View {
+        let w = workspaces.workspace(of: tabs), name = w?.name ?? "\(tabs.count) together"
+        let looking = tabs.contains { terminal.closing.contains($0.id) }
+        HStack(spacing: 6) {
+            if w != nil { Icon(.workspace, 12) }
+            Text(looking ? "Looking what runs…" : name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            Button { workspaces.closeAll(tabs) } label: { HStack(spacing: 4) { if over { Text("Close all").font(.system(size: 11, weight: .medium)) }; Icon(.close, 12) }.frame(minWidth: 20, minHeight: 20).contentShape(Rectangle()) }
+                .buttonStyle(.plain).disabled(looking)
+                .help(w.map { "Close all of \u{201C}\($0.name)\u{201D}" } ?? "Close all \(tabs.count)")
+                .accessibilityLabel(w.map { "Close all of \($0.name)" } ?? "Close all \(tabs.count) sessions")
+        }
+        .foregroundStyle(Tint.dim)
+        .padding(EdgeInsets(top: 3, leading: 14, bottom: 1, trailing: 8))
+        .contentShape(Rectangle())
+        .onHover { over = $0 }
+        .contextMenu { CloseAllButton(tabs: tabs) }
     }
 }
 
@@ -448,11 +476,11 @@ private struct SessionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(taken ? 0.55 : 1)
+        .opacity(taken || terminal.closing.contains(tab.id) ? 0.55 : 1)
         .overlay { DragSource(tab: tab, click: select).accessibilityHidden(true) }
         .overlay(alignment: split == nil ? .trailing : .topTrailing) {
             if over {
-                Button { terminal.close(tab) } label: { Icon(.close, 13) }
+                Button { terminal.askToClose([tab]) } label: { Icon(.close, 13) }
                     .buttonStyle(.round(.ghost, 22)).padding(.trailing, 6).padding(.top, split == nil ? 0 : 3)
                     .help("Disconnect and close")
                     .accessibilityLabel("Close \(tab.title)")

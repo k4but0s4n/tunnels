@@ -45,6 +45,11 @@ public struct Policy: Sendable {
     public var waySettle: TimeInterval = 3
     public var wayPause: TimeInterval = 1
 
+    /// What only reads how servers are: this long between two logins, also
+    /// after a sleep, and this many left for the person on each server.
+    public var monitorApart: TimeInterval = 2
+    public var monitorLeaves = 1
+
     public init() {}
     public static let standard = Policy()
 }
@@ -124,6 +129,8 @@ public final class Supervisor {
     private var ways: [ServerWays] = []
     private var vpnOn: Set<UUID> = []
     private var wayGen = 0
+    /// When the next monitored server may be logged in to.
+    private var nextMonitor = Date.distantPast
 
     /// Something changed (state, log). Called on the supervisor's queue.
     public var onChange: ((UUID) -> Void)?
@@ -462,7 +469,7 @@ public final class Supervisor {
             if let via = runners.values.map(\.tunnel).filter({ $0.connectionIdentity() == wanted }).lazy
                 .compactMap({ self.openConnection(for: $0) }).first, let cp = builder.controlPath(for: via) {
                 return .reuse(arguments: builder.interactiveArguments(for: t, reuse: cp, command: command, saved: saved),
-                              via: "the \(via.name) tunnel's login", controlPath: cp)
+                              via: via.isMonitor ? "the login that reads this server" : "the \(via.name) tunnel's login", controlPath: cp)
             }
             let master = builder.terminalControlPath(for: t, saved: saved)
             if let m = master, Self.isSocket(m) {
@@ -806,7 +813,13 @@ public final class Supervisor {
         }
         let servers = go.tunnel.servers
         let t0 = now()
-        let next = limiter.nextAllowed(servers, now: t0)
+        // One after the other: those that wake at the same time wait again.
+        if r.tunnel.isMonitor, nextMonitor > t0 {
+            set(r, .waiting(until: nextMonitor, reason: .retry))
+            schedule(r, at: nextMonitor)
+            return
+        }
+        let next = limiter.nextAllowed(servers, now: t0, keeping: r.tunnel.isMonitor ? policy.monitorLeaves : 0)
         if next > t0 {
             r.lastProblem = Wording.loginLimitWait(next, now: t0, servers: servers, limit: limiter.limit(for: servers, now: t0))
             event(r, .waiting, r.lastProblem)
@@ -814,6 +827,7 @@ public final class Supervisor {
             schedule(r, at: next)
             return
         }
+        if r.tunnel.isMonitor { nextMonitor = t0.addingTimeInterval(policy.monitorApart) }
         limiter.record(servers, at: t0)
         r.attemptAt = t0
         r.loginsSinceDown += 1
@@ -896,7 +910,7 @@ public final class Supervisor {
         r.upSince = t
         r.failures.reset()
         r.lastProblem = nil
-        if let down = r.downSince, t.timeIntervalSince(down) >= policy.longDown {
+        if !r.tunnel.isMonitor, let down = r.downSince, t.timeIntervalSince(down) >= policy.longDown {
             onNotice?(Notice(tunnelID: r.tunnel.id, title: "\(r.tunnel.name) is back up",
                              body: "It was down for \(Wording.duration(t.timeIntervalSince(down)))."))
         }
@@ -917,7 +931,7 @@ public final class Supervisor {
     /// connection starts a new baseline.
     private func startWatch(_ r: Runner) {
         // A receiver runs no commands: asking would only be refused.
-        guard r.tunnel.receiver == nil else { return }
+        guard r.tunnel.receiver == nil, !r.tunnel.isMonitor else { return }
         r.watchGen += 1
         r.watch = PortWatch()
         let g = r.watchGen
@@ -1037,7 +1051,8 @@ public final class Supervisor {
         r.lastProblem = message
         event(r, .failed, message)
         set(r, .failed(message: message))
-        onNotice?(Notice(tunnelID: r.tunnel.id, title: "\(r.tunnel.name) stopped", body: message))
+        // The Servers page says it.
+        if !r.tunnel.isMonitor { onNotice?(Notice(tunnelID: r.tunnel.id, title: "\(r.tunnel.name) stopped", body: message)) }
     }
 
     private func pauseRunner(_ r: Runner) {

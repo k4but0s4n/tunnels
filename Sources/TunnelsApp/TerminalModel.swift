@@ -102,6 +102,8 @@ final class TerminalModel: ObservableObject {
     private var passwords: [UUID: PasswordWatch] = [:]
     /// The layouts in a window of their own instead of the main one.
     @Published private(set) var ownWindows: Set<UUID> = []
+    /// Being looked at before they close: whether a command still runs there.
+    @Published var closing: Set<UUID> = []
     @Published var snippets: [Snippet] = SnippetStore().load()
     /// The sessions whose files show beside them, one in each view.
     @Published private(set) var filesOpen: Set<UUID> = []
@@ -300,10 +302,10 @@ final class TerminalModel: ObservableObject {
     /// place. `after`: a tunnel a session goes over, which has to come up
     /// first. Returns how many opened.
     @discardableResult
-    func open(_ views: [Workspace.View], hosts: [UUID: HostList.Host], after: [UUID: UUID] = [:], from workspace: UUID? = nil) -> Int {
+    func open(_ views: [Workspace.View], hosts: [UUID: HostList.Host], after: [UUID: UUID] = [:], from workspace: (Int) -> UUID? = { _ in nil }) -> Int {
         let until = Date().addingTimeInterval(45)
         var opened: [TerminalTab] = [], first: UUID?
-        for v in views {
+        for (place, v) in views.enumerated() {
             var v = v
             for s in v.sessions where hosts[s.id] == nil { v.remove(s.id) }
             let new = v.sessions.compactMap { s -> TerminalTab? in
@@ -311,7 +313,7 @@ final class TerminalModel: ObservableObject {
                 let tab = TerminalTab(host: h)
                 tab.folder = RemoteFolder(s.folder)
                 tab.waits = s.command
-                tab.workspace = workspace
+                tab.workspace = workspace(place)
                 if let t = after[s.id] { tab.after = (t, until) }
                 return tab
             }
@@ -329,7 +331,10 @@ final class TerminalModel: ObservableObject {
 
     /// What is open now, to save: hosts, folders, commands and layout. A
     /// session that waits for the network is still one of them.
-    func openViews() -> [Workspace.View] {
+    func openViews() -> [Workspace.View] { openPlaces().map(\.view) }
+
+    /// Those with their sessions, and the workspace each was opened from.
+    func openPlaces() -> [Workspace.OpenView] {
         layouts.compactMap { l in
             let all = l.sessions.compactMap { tab($0) }
             guard all.count == l.sessions.count else { return nil }
@@ -340,8 +345,10 @@ final class TerminalModel: ObservableObject {
                 return s
             }
             var v = Workspace.View(sessions: saved, shape: l.shape)
-            for (t, s) in zip(all, saved) where !t.isLive && !retries.isWaitingForNetwork(t.id) { v.remove(s.id) }
-            return v.sessions.isEmpty ? nil : v
+            var there = all
+            for (t, s) in zip(all, saved) where !t.isLive && !retries.isWaitingForNetwork(t.id) { v.remove(s.id); there.removeAll { $0 === t } }
+            let owners = Set(there.compactMap(\.workspace))
+            return v.sessions.isEmpty ? nil : .init(view: v, sessions: there.map(\.id), owner: owners.first)
         }
     }
 
@@ -762,8 +769,57 @@ final class TerminalModel: ObservableObject {
     }
 
     /// From the panel: end every tab on this host.
-    func disconnect(hostID: String) {
-        for t in tabs where t.host.id == hostID { close(t) }
+    func disconnect(hostID: String) { askToClose(tabs.filter { $0.host.id == hostID }) }
+
+    /// Closes sessions, after a question when a command still runs in one.
+    /// `name`: the workspace they are; `pausing`: its tunnels that pause too.
+    func askToClose(_ list: [TerminalTab], of name: String? = nil, pausing: [Tunnel] = [], staying: Int = 0) {
+        let list = list.filter { t in tabs.contains { $0 === t } && !closing.contains(t.id) }
+        guard !list.isEmpty || !pausing.isEmpty else { return }
+        let looks = list.map { t in
+            SessionCheck.Session(name: t.title, isUp: t.phase == .connected, kept: reattach(for: t.host) == .off ? nil : reattach(for: t.host).rawValue, hasMarks: t.watch.hasMarks,
+                                 runningSince: t.watch.runningSince, isFull: t.pane?.getTerminal().isCurrentBufferAlternate == true, connection: t.controlPath)
+        }
+        let ids = Set(list.map(\.id))
+        let ways = SessionCheck.connections(looks).compactMap { c in list.first { $0.controlPath == c }.map { (c, $0.host.server) } }
+        let builder = AppModel.shared.supervisor.builder
+        closing.formUnion(ids)
+        Task {
+            let answers = ways.isEmpty ? [:] : await Self.running(ways, builder)
+            defer { closing.subtract(ids) }
+            let v = SessionCheck.verdict(looks, answers: answers, now: Date())
+            if let q = Wording.closing(list.count, of: name, v, pausing: pausing.map(\.name), staying: staying) {
+                NSApp.activate()
+                let alert = NSAlert()
+                alert.messageText = q.title
+                alert.informativeText = q.body
+                let yes = alert.addButton(withTitle: q.button)
+                yes.hasDestructiveAction = true
+                yes.keyEquivalent = ""
+                // Return keeps what runs.
+                alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+            }
+            for t in list { close(t) }
+            for t in pausing { AppModel.shared.pause(t.id) }
+        }
+    }
+
+    /// Asks each server once, over the connection that is open, all at once.
+    private static func running(_ ways: [(path: String, server: Tunnel)], _ builder: SSHCommandBuilder) async -> [String: [String?]] {
+        await withTaskGroup(of: (String, [String?]?).self) { g in
+            for w in ways {
+                g.addTask {
+                    var s = RemoteScript(tunnel: w.server, controlPath: w.path, builder: builder)
+                    s.timeout = SessionCheck.time
+                    let run = s
+                    return (w.path, await Task.detached(priority: .userInitiated) { run.run(SessionCheck.script).flatMap(SessionCheck.parse) }.value)
+                }
+            }
+            var out: [String: [String?]] = [:]
+            for await (p, a) in g { if let a { out[p] = a } }
+            return out
+        }
     }
 
     func close(_ tab: TerminalTab) {

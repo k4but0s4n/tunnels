@@ -383,7 +383,20 @@ struct SessionActions: View {
         MarkButtons(host: tab.host)
         Divider()
         if !tab.isLive { Button("Reconnect") { model.reconnect(tab, byHand: true) } }
-        Button(tab.isLive ? "Disconnect and close" : "Close") { model.close(tab) }
+        Button(tab.isLive ? "Disconnect and close" : "Close") { model.askToClose([tab]) }
+        CloseAllButton(tabs: model.layout(with: tab)?.sessions.compactMap { model.tab($0) } ?? [tab])
+    }
+}
+
+/// "Close all of “Home lab”…", for a view of several or a workspace.
+struct CloseAllButton: View {
+    let tabs: [TerminalTab]
+    var body: some View {
+        if let w = WorkspacesModel.shared.workspace(of: tabs) {
+            Button("Close all of \u{201C}\(w.name)\u{201D}") { WorkspacesModel.shared.closeAll(tabs) }
+        } else if tabs.count > 1 {
+            Button("Close all \(tabs.count)") { WorkspacesModel.shared.closeAll(tabs) }
+        }
     }
 }
 
@@ -818,6 +831,7 @@ struct HostActions: View {
         }
         HostLabelMenus(list: [host])
         MarkButtons(host: host)
+        MonitorButtons(list: [host])
         Divider()
         if hosts.hidden.contains(host.id) {
             Button("Show in the list again") { hosts.setHidden(false, host) }
@@ -914,6 +928,7 @@ private struct HostDetails: View {
                 IconMenu(glyph: .more, label: "More actions", kind: .soft, size: 32) { HostActions(host: host) }
             }
             .buttonStyle(.pill(.soft, 32, wide: true))
+            MonitorLine(host: host)
             Rule()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {

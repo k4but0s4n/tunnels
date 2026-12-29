@@ -4,8 +4,9 @@ import Foundation
 /// whether it waits for a restart.
 ///
 /// It is read with one fixed script that only reads, over a connection that
-/// is already open (see `RemoteScript`): it never logs in and puts nothing on
-/// the server. The answer is the server's, so every part of it is checked:
+/// is already open (see `RemoteScript`): it doesn't log in itself and puts
+/// nothing on the server. Only a server that the person monitors has a
+/// connection for it (see `Monitored`). The answer is the server's, so every part of it is checked:
 /// a number that makes no sense is left out, a name loses its hidden
 /// characters, and nothing in it is ever run.
 public struct ServerHealth: Codable, Equatable, Sendable {
@@ -582,7 +583,7 @@ extension Wording {
     public static func serversLine(_ n: Int, read: Int) -> String {
         n == 0 ? "None yet" : "\(n) server\(n == 1 ? "" : "s")" + (read == 0 ? ", none read now" : ", \(read) read just now")
     }
-    public static let healthNote = "Read every minute over the connection a tunnel or session already has open. No login is made for it, and nothing is installed on the server."
+    public static let healthNote = "Read every minute over the connection a tunnel or session already has open, and over one of its own for servers you monitor. Nothing is installed on the server."
 }
 
 extension Wording {

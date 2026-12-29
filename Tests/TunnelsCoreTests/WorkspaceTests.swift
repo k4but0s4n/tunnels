@@ -168,4 +168,47 @@ final class WorkspaceTests: XCTestCase {
         let l = LastSessions(at: ISO8601DateFormatter().date(from: "2026-12-28T23:12:00Z")!, views: [v, v])
         XCTAssertEqual(Wording.closedWith(l, now: now, calendar: cal, locale: us).replacingOccurrences(of: "\u{202F}", with: " "), "Tunnels closed yesterday at 6:12 PM with 4 sessions open.")
     }
+
+    // MARK: Open already
+
+    private func view(_ hosts: [String], _ shape: PaneShape? = nil, folder: String? = nil) -> Workspace.View {
+        Workspace.View(sessions: hosts.map { Workspace.Session(host: "config:" + $0, name: $0, address: "root@" + $0, folder: folder) }, shape: shape)
+    }
+    private func open(_ v: Workspace.View, _ owner: UUID? = nil) -> Workspace.OpenView { .init(view: v, sessions: v.sessions.map { _ in UUID() }, owner: owner) }
+
+    func testAnOpenViewIsRecognised() {
+        let lab = Workspace(name: "Lab", views: [view(["a", "b", "c", "d"], folder: "~/x")]), mine = open(view(["a", "b", "c", "d"], folder: "/var/log"))
+        XCTAssertEqual(lab.found(in: [open(view(["z"])), mine], others: [lab]), mine.sessions, "its shells went elsewhere since")
+        XCTAssertEqual(lab.found(in: [open(view(["a", "b", "c", "d"]), UUID())], others: [lab]), [], "another workspace's isn't taken")
+        XCTAssertEqual(lab.found(in: [open(view(["a", "b", "d", "c"]))], others: [lab]), [], "other places")
+        XCTAssertEqual(lab.found(in: [open(view(["a", "b", "c"]))], others: [lab]), [])
+        // The dividers may have moved.
+        let two = Workspace(name: "Two", views: [view(["a", "b"])])
+        XCTAssertFalse(two.found(in: [open(view(["a", "b"], .split(across: true, fraction: 0.2, .pane(0), .pane(1))))], others: [two]).isEmpty)
+        XCTAssertTrue(two.found(in: [open(view(["a", "b"], .split(across: false, fraction: 0.5, .pane(0), .pane(1))))], others: [two]).isEmpty)
+        // Two that look the same: only the folder can tell.
+        let web = Workspace(name: "Web", views: [view(["a", "b"], folder: "~/web")]), api = Workspace(name: "API", views: [view(["a", "b"], folder: "~/api")])
+        XCTAssertTrue(web.found(in: [open(view(["a", "b"], folder: "~/api"))], others: [web, api]).isEmpty)
+        XCTAssertFalse(api.found(in: [open(view(["a", "b"], folder: "~/api"))], others: [web, api]).isEmpty)
+        // One session: a shell somewhere else on that host is something else.
+        let one = Workspace(name: "One", views: [view(["a"], folder: "~/web")])
+        XCTAssertTrue(one.found(in: [open(view(["a"]))], others: [one]).isEmpty)
+        XCTAssertFalse(one.found(in: [open(view(["a"], folder: "~/web"))], others: [one]).isEmpty)
+        // All of its views, each once.
+        let both = Workspace(name: "Both", views: [view(["a", "b"]), view(["a", "b"])])
+        XCTAssertTrue(both.found(in: [open(view(["a", "b"]))], others: [both]).isEmpty)
+        XCTAssertEqual(both.found(in: [open(view(["a", "b"])), open(view(["a", "b"]))], others: [both]).count, 4)
+        XCTAssertTrue(Workspace(name: "Tunnels only").found(in: [mine], others: []).isEmpty)
+    }
+
+    func testTheWorkspaceIsKeptForARestart() throws {
+        let s = WorkspaceStore(directory: dir), id = UUID()
+        var bad = view(["x"])
+        bad.sessions[0].folder = "relative"
+        try s.saveLast(LastSessions(at: Date(), views: [bad, view(["a", "b"]), view(["c"])], from: [nil, id, nil]))
+        let l = try XCTUnwrap(s.loadLast())
+        XCTAssertEqual(l.views.count, 2)
+        XCTAssertEqual([l.workspace(0), l.workspace(1), l.workspace(2)], [id, nil, nil])
+        XCTAssertNil(LastSessions(at: Date(), views: [view(["a"])], from: []).from)
+    }
 }

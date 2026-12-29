@@ -47,6 +47,11 @@ struct AppCommands: Commands {
                 if terminal.together != nil { terminal.stopTyping() } else { Asking.shared.typeTogether() }
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
+            Button("Close All Sessions Shown Together") {
+                if let tab = session { WorkspacesModel.shared.closeAll(terminal.layout(with: tab)?.sessions.compactMap { terminal.tab($0) } ?? [tab]) }
+            }
+            .keyboardShortcut("w", modifiers: [.command, .shift])
+            .disabled(session == nil)
         }
         CommandGroup(replacing: .sidebar) {
             Button(nav.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") { nav.sidebarHidden.toggle() }
