@@ -48,6 +48,48 @@ final class AITerminalTests: XCTestCase {
         XCTAssertTrue(sent().last??.hasSuffix("The readings:\nDisk /: 40% full") == true)
     }
 
+    /// A follow-up that failed is no part of what the AI is told was said,
+    /// neither with the next one nor when it is sent again.
+    func testAfterATurnThatFailed() throws {
+        let good = json("Fine", "It is fine.", [])
+        let web = FakeWeb { _, n in n == 2 ? FakeWeb.Reply(status: 500, lines: ["down"]) : FakeWeb.responses(good) }
+        let e = AIEngine(web: web, secrets: AISecretsInMemory(["k": "sk-test"]))
+        var l = AILines(session: "one", asked: "how is it?", server: nil, on: host(), tunnels: [])
+        _ = try l.ask(e, key)
+        l.look("two")
+        XCTAssertThrowsError(try l.ask(e, key, followUp: "and the disk?")) { XCTAssertEqual($0 as? AIProblem, .busy) }
+        let failed = l
+        func sent() -> [String] { (web.asked.last?.object["input"] as? [[String: Any]] ?? []).map { $0["content"] as? String ?? "" } }
+        // Another question in its place.
+        l.look("three")
+        _ = try l.ask(e, key, followUp: "and the memory?")
+        XCTAssertEqual(sent().count, 3)
+        XCTAssertFalse(sent().joined().contains("disk"), sent().joined())
+        XCTAssertFalse(sent().joined().contains("two"))
+        // The same again: once, with the session as it is now.
+        l = failed
+        l.look("four")
+        _ = try l.ask(e, key, followUp: "and the disk?")
+        XCTAssertEqual(sent().count, 3)
+        XCTAssertEqual(sent().joined().components(separatedBy: "disk").count, 2)
+        XCTAssertTrue(sent()[2].hasSuffix("The session, newest last:\nfour"), sent()[2])
+    }
+
+    func testHowLongEachIsWaitedFor() throws {
+        XCTAssertEqual(AIAccount(kind: .apple).limit, 120)
+        for a in [AIAccount(kind: .chatgpt), AIAccount(kind: .grok)] + [.claude, .gemini, .openai, .xai].map({ AIAccount(kind: .key, provider: $0) }) { XCTAssertEqual(a.limit, 180, a.name) }
+        let own = ["http://192.168.7.5:1234/v1", "https://llm.example.com/v1"].map { AIAccount(id: "k", kind: .key, provider: .compatible, address: $0, model: "m") }
+        for a in own + [AIAccount(kind: .ollama, model: "m")] {
+            XCTAssertEqual(a.limit, 600, a.name)
+            let web = FakeWeb { _, _ in FakeWeb.Reply(status: 500, lines: []) }
+            XCTAssertThrowsError(try AIEngine(web: web, secrets: AISecretsInMemory([:])).ask(AIQuestion(instructions: "", messages: []), a))
+            XCTAssertEqual(web.asked.first?.timeout, 600)
+        }
+        let a = AIAccount(kind: .ollama)
+        XCTAssertEqual([29, 45, 125].map { Wording.AI.waiting(a, $0) }, ["Asking…", "Still waiting for Ollama, 45 s", "Still waiting for Ollama, 2 min 5 s"])
+        XCTAssertTrue(Wording.AI.problem(AIProblem.nothing(after: 599.5, limit: a.limit), a).contains("10 minutes"))
+    }
+
     func testNoCommandSaysWhy() throws {
         var l = AILines(session: "", asked: "make coffee", server: nil, on: host(), tunnels: [])
         XCTAssertEqual(try l.ask(engine(json("", "One command can’t do that.", [])).0, key).text, "One command can’t do that.")

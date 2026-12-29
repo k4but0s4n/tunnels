@@ -17,9 +17,9 @@ public struct AIRequest: Sendable {
         self.timeout = timeout
     }
 
-    static func json(_ url: URL, _ headers: [String: String], _ body: [String: Any]) -> AIRequest {
+    static func json(_ url: URL, _ headers: [String: String], _ body: [String: Any], timeout: Int) -> AIRequest {
         AIRequest(url: url, headers: headers.merging(["Content-Type": "application/json"]) { a, _ in a },
-                  body: try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]))
+                  body: try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]), timeout: timeout)
     }
 
     static func form(_ url: URL, _ fields: [String: String]) -> AIRequest {

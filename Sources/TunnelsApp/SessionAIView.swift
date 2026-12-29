@@ -97,6 +97,8 @@ struct SessionAIBox: View {
         }
         .onChange(of: sentence) { _, s in if shell.stage == .asks { ai.drafts[tab.id] = s } }
         .onChange(of: question) { _, s in if shell.stage != .asks { ai.drafts[tab.id] = s } }
+        // A follow-up that was stopped is back in the field.
+        .onChange(of: ai.drafts[tab.id]) { _, d in if hasField, shell.stage == .answer, question.isEmpty, let d, !d.isEmpty { question = d } }
         .onChange(of: typing || here) { _, on in if on { ai.hasKeyboard(tab, terminal: false) } }
         // Someone typing in the terminal keeps typing there.
         .onChange(of: shell.busy) { _, busy in if !busy, here, shell.answer != nil { typing = true } }
@@ -279,14 +281,17 @@ struct SessionAIBox: View {
         }
         if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
         if shell.busy {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(Wording.AI.asking).font(.system(size: 13)).foregroundStyle(Tint.dim)
-                Spacer(minLength: 4)
-                LinkButton("Stop") { ai.stopShell(tab) }
-            }
+            AIWaiting(account: shell.account, since: shell.since) { ai.stopShell(tab) }
         }
-        if let p = shell.problem { AIProblemText(problem: p, account: shell.account, again: shell.answer == nil ? { ai.againShell(tab) } : nil) }
+        if let p = shell.problem {
+            AIProblemText(problem: p, account: shell.account) { if shell.answer == nil { ai.againShell(tab) } else { again() } }
+        } else if shell.isUnanswered { AIUnanswered { again() } }
+    }
+
+    /// Its words may be back in the field: they go now.
+    private func again() {
+        if question == shell.more.last?.question { question = "" }
+        ai.tryAgain(tab)
     }
 
     private func words(_ s: String, bold: Bool = false) -> some View { AIWords(s, bold: bold) }
@@ -364,21 +369,54 @@ struct AIQuestionBubble: View {
     }
 }
 
+/// "Asking…", and after half a minute how long it has been. The seconds are
+/// for the eye: they are not read aloud.
+struct AIWaiting: View {
+    let account: AIAccount
+    let since: Date
+    let stop: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            TimelineView(.periodic(from: since, by: 1)) { t in
+                let s = max(0, Int(t.date.timeIntervalSince(since)))
+                Text(Wording.AI.waiting(account, s)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(s < 30 ? Wording.AI.asking : Wording.AI.waiting(account))
+            }
+            Spacer(minLength: 4)
+            LinkButton("Stop", action: stop)
+        }
+    }
+}
+
+/// Under a follow-up that was stopped. Nothing goes by itself.
+struct AIUnanswered: View {
+    let again: () -> Void
+    var body: some View {
+        Text(Wording.AI.noAnswerYet).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+        Button(action: again) { Tag("Try again", .retry) }.buttonStyle(.pill())
+    }
+}
+
 struct AIProblemText: View {
     let problem: AIProblem
     let account: AIAccount
-    let again: (() -> Void)?
+    let again: () -> Void
     var body: some View {
         AIWords(Wording.AI.title(problem), bold: true)
         AIWords(Wording.AI.problem(problem, account))
-        if problem == .limitReached, account.kind == .chatgpt {
-            Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
-        } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(problem) {
-            Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
-        } else if let again {
-            Button(action: again) { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
+        HStack(spacing: 8) {
+            if problem == .limitReached, account.kind == .chatgpt {
+                Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
+                retry(.soft)
+            } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(problem) {
+                Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
+                retry(.soft)
+            } else { retry(.primary) }
         }
     }
+
+    private func retry(_ kind: Pill.Kind) -> some View { Button(action: again) { Tag("Try again", .retry) }.buttonStyle(.pill(kind)) }
 }
 
 /// A question to press, before the first one.

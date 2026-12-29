@@ -97,6 +97,10 @@ final class AIModel: ObservableObject {
         var isAsk = true
         var answer: AIShellAnswer?
         var more: [(question: String, answer: AIShellAnswer?)] = []
+        /// The newest follow-up as it goes, until it is answered.
+        var asked: String?
+        /// It failed or was stopped, and waits for "Try again".
+        var isUnanswered: Bool { !busy && stage == .answer && asked != nil && more.last.map { $0.answer == nil } == true }
         /// Shown with the newest answer; and the exact text, before it reads.
         var earlier = false, exact = false
         /// A suggested command that may run, and those that did.
@@ -104,7 +108,7 @@ final class AIModel: ObservableObject {
         var ran: Set<String> = []
         /// The last command that can be seen.
         var last: String?
-        var busy = false
+        var busy = false, since = Date()
         var problem: AIProblem?
         var cancel = AICancel()
     }
@@ -508,8 +512,7 @@ final class AIModel: ObservableObject {
         guard let s = shells[tab.id], let w = s.watch, reads(tab, s.account) == true, !s.busy, s.answer != nil else { return }
         shells[tab.id]?.watch = nil
         shells[tab.id]?.ran.insert(w.command)
-        shells[tab.id]?.more.append((Wording.AI.after(w.command), nil))
-        begin(tab, AITerminal.ran(w.command))
+        add(tab, Wording.AI.after(w.command), AITerminal.ran(w.command))
     }
 
     // MARK: Asking
@@ -612,8 +615,8 @@ final class AIModel: ObservableObject {
         shells[tab.id]?.waiting = nil
         shells[tab.id]?.exact = false
         if s.answer == nil { drafts[tab.id] = nil; shells[tab.id]?.stage = .asks; return }
-        shells[tab.id]?.more.removeAll { $0.answer == nil }
         shells[tab.id]?.stage = .answer
+        giveBack(tab)
     }
 
     /// "Explain these lines…": they are shown first, by the same rule as a
@@ -666,13 +669,38 @@ final class AIModel: ObservableObject {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, let s = shells[tab.id], s.answer != nil, !s.busy else { return }
         shells[tab.id]?.watch = nil
-        shells[tab.id]?.more.append((q, nil))
-        begin(tab, q)
+        add(tab, q, q)
+    }
+
+    /// One more turn. One that got no answer goes: it was never part of what
+    /// the AI is told was said.
+    private func add(_ tab: TerminalTab, _ question: String, _ words: String) {
+        shells[tab.id]?.more.removeAll { $0.answer == nil }
+        shells[tab.id]?.more.append((question, nil))
+        shells[tab.id]?.asked = words
+        shells[tab.id]?.problem = nil
+        begin(tab, words)
+    }
+
+    /// "Try again" under a follow-up without an answer: with the session as it
+    /// is now, and what has to be asked first is asked again.
+    func tryAgain(_ tab: TerminalTab) {
+        guard !linesAreKept(tab), let s = shells[tab.id], s.isUnanswered, let words = s.asked else { return }
+        shells[tab.id]?.problem = nil
+        begin(tab, words)
+    }
+
+    /// The words of a follow-up that was stopped, unless something else is
+    /// being typed. A command's result has none of the person's.
+    private func giveBack(_ tab: TerminalTab) {
+        guard let s = shells[tab.id], let words = s.asked, s.more.last?.question == words, drafts[tab.id]?.isEmpty != false else { return }
+        drafts[tab.id] = words
+        objectWillChange.send()
     }
 
     private func runShell(_ id: UUID, _ followUp: String? = nil) {
         guard var s = shells[id], !s.busy else { return }
-        (s.stage, s.busy, s.problem, s.cancel) = (.answer, true, nil, AICancel())
+        (s.stage, s.busy, s.since, s.problem, s.cancel) = (.answer, true, Date(), nil, AICancel())
         shells[id] = s
         let engine = self.engine, asked = s
         Task {
@@ -690,22 +718,22 @@ final class AIModel: ObservableObject {
             case .success(let (who, lines, a)):
                 shells[id]?.account = who
                 shells[id]?.lines = lines
+                shells[id]?.asked = nil
                 if followUp == nil { shells[id]?.answer = a } else { shells[id]?.more[now.more.count - 1].answer = a }
                 AccessibilityNotification.Announcement(a.title.isEmpty ? a.text : a.title).post()
             case .failure(let p):
-                if followUp != nil { shells[id]?.more.removeLast() }
                 shells[id]?.problem = p
             }
         }
     }
 
-    /// Stops a question. What was answered before stays.
+    /// Stops a question. What was answered before stays, and so does a follow-up.
     func stopShell(_ tab: TerminalTab) {
         guard let s = shells[tab.id] else { return }
         s.cancel.cancel()
         shells[tab.id]?.busy = false
         shells[tab.id]?.cancel = AICancel()
-        if s.answer != nil { shells[tab.id]?.more.removeAll { $0.answer == nil } } else { drafts[tab.id] = nil; shells[tab.id]?.stage = s.isAsk ? .asks : .shows }
+        if s.answer != nil { giveBack(tab) } else { drafts[tab.id] = nil; shells[tab.id]?.stage = s.isAsk ? .asks : .shows }
     }
 
     /// `tunnels explain`, which asks this app. On the socket's own thread.

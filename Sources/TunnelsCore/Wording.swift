@@ -1088,6 +1088,12 @@ extension Wording {
 
         // The answer
         public static let asking = "Asking…"
+        /// Beside Stop: after half a minute it says who is waited for.
+        public static func waiting(_ a: AIAccount, _ seconds: Int) -> String {
+            seconds < 30 ? asking : "\(waiting(a)), " + (seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min \(seconds % 60) s")
+        }
+        public static func waiting(_ a: AIAccount) -> String { "Still waiting for \(a.name)" }
+        public static let noAnswerYet = "Stopped before an answer."
         public static let shows = "What shows this"
         public static let tryThis = "Try this"
         public static let canBeWrong = "AI can be wrong. Nothing was changed."

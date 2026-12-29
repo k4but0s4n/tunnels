@@ -103,8 +103,12 @@ Tunnels and how a release is made.
   left it. It went to the panel, so Return didn't run the command at the prompt and
   Esc closed the chat. What you were typing in Ask is still there, and the session
   shows **Done** or **Needs you** when Ask went on while you were elsewhere.
-- **An AI that takes longer than Tunnels waits** is called too slow, in place of
-  "could not be reached", or of Ollama not being installed.
+- **A slow model of your own**, in Ollama or on a server of yours, gets 10 minutes
+  for an answer, not 3. An AI that takes longer than Tunnels waits is called too
+  slow, in place of "could not be reached", or of Ollama not being installed. On
+  the Mac, Ask shows how long it has been waiting.
+- **A follow-up that fails stays in the chat**, on the Mac, with the reason and
+  **Try again**. It vanished, and so did one that was stopped.
 
 ## [4.2.0] - 2026-12-28
 

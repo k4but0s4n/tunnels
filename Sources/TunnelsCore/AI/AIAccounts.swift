@@ -126,6 +126,17 @@ public struct AIAccount: Codable, Equatable, Sendable, Identifiable {
         return a
     }
 
+    /// How long to wait for a whole answer, in seconds. A model of the
+    /// person's own may be slow, wherever it runs.
+    public var limit: Int {
+        switch kind {
+        case .apple: return 120
+        case .ollama: return 600
+        case .key where provider == .compatible: return 600
+        default: return 180
+        }
+    }
+
     /// The question never leaves this computer.
     public var isLocal: Bool { kind == .apple || kind == .ollama }
 

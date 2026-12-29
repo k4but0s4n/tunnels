@@ -53,7 +53,11 @@ final class ServerChats: ObservableObject {
         var lines: AILines?
         var answer: AIShellAnswer?
         var more: [(question: String, answer: AIShellAnswer?)] = []
-        var earlier = false, busy = false
+        /// A stopped follow-up's words, for the field.
+        var back: String?
+        var earlier = false, busy = false, since = Date()
+        /// The newest follow-up failed or was stopped, and waits for "Try again".
+        var isUnanswered: Bool { !busy && stage == .answer && more.last.map { $0.answer == nil } == true }
         var problem: AIProblem?
         var cancel = AICancel()
         /// Back in the panel, with the chat kept until you quit.
@@ -113,6 +117,8 @@ final class ServerChats: ObservableObject {
         chats[a.id]?.problem = nil
         if c.answer != nil {
             chats[a.id]?.lines?.look(a.text)
+            // One without an answer was never part of what the AI is told was said.
+            chats[a.id]?.more.removeAll { $0.answer == nil }
             chats[a.id]?.more.append((q, nil))
             return run(a, q)
         }
@@ -168,6 +174,21 @@ final class ServerChats: ObservableObject {
 
     func again(_ a: About) { if chats[a.id]?.busy == false, may(a) { begin(a) } }
 
+    /// "Try again" under a follow-up without an answer, with the readings as
+    /// they are now.
+    func tryAgain(_ a: About) {
+        guard let c = chats[a.id], c.isUnanswered, let q = c.more.last?.question, may(a) else { return }
+        chats[a.id]?.lines?.look(a.text)
+        run(a, q)
+    }
+
+    /// The words of a stopped follow-up, once.
+    func takeBack(_ k: Key) -> String? {
+        guard let b = chats[k]?.back else { return nil }
+        chats[k]?.back = nil
+        return b
+    }
+
     /// The person saw what goes, and that is what goes.
     func allow(_ a: About) {
         guard let c = chats[a.id], c.stage == .allow, may(a) else { return }
@@ -189,7 +210,7 @@ final class ServerChats: ObservableObject {
         // Busy while the saved passwords are read, which never go.
         let cancel = AICancel()
         var wait = c
-        (wait.busy, wait.problem, wait.cancel, wait.stage) = (true, nil, cancel, .answer)
+        (wait.busy, wait.since, wait.problem, wait.cancel, wait.stage) = (true, Date(), nil, cancel, .answer)
         chats[a.id] = wait
         Task {
             let known = await AIModel.passwords()
@@ -203,7 +224,7 @@ final class ServerChats: ObservableObject {
     private func run(_ a: About, _ followUp: String?) {
         guard var c = chats[a.id], !c.busy, let start = c.lines, allowed[a.id]?.contains(c.account.id) == true else { return }
         let cancel = AICancel(), engine = ai.engine, who = c.account
-        (c.stage, c.busy, c.problem, c.cancel) = (.answer, true, nil, cancel)
+        (c.stage, c.busy, c.since, c.problem, c.cancel, c.back) = (.answer, true, Date(), nil, cancel, nil)
         chats[a.id] = c
         Task {
             let r = await ai.work { () -> (AIAccount, AILines, AIShellAnswer) in
@@ -222,18 +243,17 @@ final class ServerChats: ObservableObject {
                 if followUp == nil { chats[a.id]?.answer = answer } else { chats[a.id]?.more[now.more.count - 1].answer = answer }
                 AccessibilityNotification.Announcement(answer.title.isEmpty ? answer.text : answer.title).post()
             case .failure(let p):
-                if followUp != nil { chats[a.id]?.more.removeLast() }
                 chats[a.id]?.problem = p
             }
         }
     }
 
-    /// What was answered before stays.
+    /// What was answered before stays, and so does a follow-up.
     func stop(_ k: Key) {
         guard var c = chats[k], c.busy else { return }
         c.cancel.cancel()
         (c.busy, c.cancel) = (false, AICancel())
-        if c.answer != nil { c.more.removeAll { $0.answer == nil } } else { c.stage = .asks }
+        if c.answer != nil { c.back = c.isUnanswered ? c.more.last?.question : nil } else { c.stage = .asks }
         chats[k] = c
     }
 }
@@ -293,13 +313,23 @@ struct ServerChatView: View {
         }
         .environment(\.aiScreen, true)
         .onExitCommand { model.close(about.id) }
-        .onAppear { if chat.stage == .asks { typing = true }; model.take(about) }
+        .onAppear { if chat.stage == .asks { typing = true }; giveBack(); model.take(about) }
+        .onChange(of: chat.back) { giveBack() }
         .accessibilityElement(children: .contain).accessibilityLabel(Wording.AI.ask)
     }
 
     private func send() {
         model.ask(about, text)
         text = ""
+    }
+
+    /// A follow-up that was stopped is back in the field, unless something
+    /// else is being typed.
+    private func giveBack() { if let b = model.takeBack(about.id), text.isEmpty { text = b } }
+
+    private func again() {
+        if text == chat.more.last?.question { text = "" }
+        model.tryAgain(about)
     }
 
     private func otherServer(_ o: ServerChats.Other) -> some View {
@@ -357,14 +387,11 @@ struct ServerChatView: View {
             }
         }
         if chat.busy {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(Wording.AI.asking).font(.system(size: 13)).foregroundStyle(Tint.dim)
-                Spacer(minLength: 4)
-                LinkButton("Stop") { model.stop(about.id) }
-            }
+            AIWaiting(account: chat.account, since: chat.since) { model.stop(about.id) }
         }
-        if let p = chat.problem { AIProblemText(problem: p, account: chat.account, again: chat.answer == nil ? { model.again(about) } : nil) }
+        if let p = chat.problem {
+            AIProblemText(problem: p, account: chat.account) { if chat.answer == nil { model.again(about) } else { again() } }
+        } else if chat.isUnanswered { AIUnanswered { again() } }
     }
 
     private func command(_ c: AIShellAnswer.Command, _ question: String) -> some View {

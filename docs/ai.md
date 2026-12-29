@@ -261,9 +261,14 @@ new login.
 
 On the Mac, Ask goes on while you look at another session or page, and when a
 command from it ends there. The session shows **Done** when the answer is in, or
-**Needs you** when Ask waits for your choice. Tunnels waits up to 3 minutes for
-an answer, and 2 for Apple's model. Closing the panel or the session, or **Stop**,
+**Needs you** when Ask waits for your choice. Closing the panel or the session, or **Stop**,
 ends it.
+
+Tunnels waits up to 3 minutes for an answer, 10 for a model of your own (Ollama,
+or a server whose address you typed), and 2 for Apple's model. On the Mac, Ask
+says how long it has been waiting after half a minute. A follow-up that failed or
+was stopped stays in the chat with **Try again**, which sends it with the session
+or the readings as they are then. Nothing is sent again by itself.
 
 **Explain these lines…** is in the right-click menu when you have selected
 something. You see what is sent first, and can edit it: only the lines you
