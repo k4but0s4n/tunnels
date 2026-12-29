@@ -158,6 +158,7 @@ final class ServerHealthTests: XCTestCase {
         let box = Wording.healthMenu([(name: "metrics-1", kinds: [.container], health: grafana, loops: ["grafana"], trend: nil),
                                       (name: "db-staging", kinds: [.disk], health: disk(73), loops: [], trend: .init(grewKB: 6 * gb, over: 604_800, fullInDays: 8))])
         XCTAssertEqual(box?.title, "db-staging: disk 92% full")
+        XCTAssertEqual(box?.first, 1, "Open goes to the one in the title")
         XCTAssertEqual(box?.body, "Full in about 8 days at this rate. Also: grafana keeps restarting on metrics-1.")
         XCTAssertNil(Wording.healthMenu([]))
         let n = Wording.health(.init(server: db, kind: .disk, detail: nil), name: "db-staging", disk(73))

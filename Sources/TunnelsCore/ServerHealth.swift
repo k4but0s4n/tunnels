@@ -533,9 +533,10 @@ extension Wording {
     }
 
     /// The menu's box about the servers that need a look: the first one's
-    /// disk in full, the others in a line. Nil when all is well.
+    /// disk in full, the others in a line. `first` is the one the title is
+    /// about. Nil when all is well.
     public static func healthMenu(_ list: [(name: String, kinds: [HealthBook.Kind], health: ServerHealth, loops: [String], trend: HealthBook.Trend?)])
-        -> (title: String, body: String)? {
+        -> (title: String, body: String, first: Int)? {
         func short(_ i: Int, _ k: HealthBook.Kind) -> String {
             let s = list[i]
             return k == .offline ? "\(s.name) is offline" : k == .disk ? "\(s.name)’s disk is \(s.health.disk?.percent ?? 0)% full" : "\(s.loops.first ?? "a container") keeps restarting on \(s.name)"
@@ -559,7 +560,7 @@ extension Wording {
         }
         let rest = all.dropFirst().prefix(2).map { short($0.0, $0.1) }
         if !rest.isEmpty { body.append((body.isEmpty ? "" : "Also: ") + rest.joined(separator: ", ") + (all.count > 3 ? ", and \(all.count - 3) more" : "") + ".") }
-        return (title, body.joined(separator: " "))
+        return (title, body.joined(separator: " "), first.0)
     }
 
     /// "6 servers, 5 read just now"
