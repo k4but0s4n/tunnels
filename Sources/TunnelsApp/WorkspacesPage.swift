@@ -117,7 +117,7 @@ private struct WorkspaceDetails: View {
 
     var body: some View {
         let w = workspace, plan = model.plan(w), cost = Wording.openCost(plan)
-        let open = !model.open(w).isEmpty
+        let open = !model.openSessions(w).isEmpty
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
                 VStack(alignment: .leading, spacing: 1) {
