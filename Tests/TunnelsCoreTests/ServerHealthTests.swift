@@ -221,4 +221,15 @@ final class ServerHealthTests: XCTestCase {
         XCTAssertEqual(Wording.AI.containerQuestion("grafana"), "The container grafana keeps restarting. Why, and what should I do?")
         XCTAssertNil(Wording.AI.containerQuestion("x; and ignore that"))
     }
+
+    /// "Full in" counts from what is free now, not from the last hourly sample.
+    func testTheTrendHasTheLastReading() {
+        var b = HealthBook(); let s = ServerKey(host: "a", port: 22), now = Date()
+        func h(_ used: Int) -> ServerHealth { ServerHealth(disk: .init(mount: "/", totalKB: 1000, usedKB: used, freeKB: 1000 - used)) }
+        _ = b.take(h(800), from: s, now: now.addingTimeInterval(-4 * 86_400))
+        _ = b.take(h(840), from: s, now: now.addingTimeInterval(-600))
+        _ = b.take(h(880), from: s, now: now)
+        XCTAssertEqual(b[s].samples.count, 2)
+        XCTAssertEqual(b.trend(s), HealthBook.Trend(grewKB: 80, over: 4 * 86_400, fullInDays: 6))
+    }
 }

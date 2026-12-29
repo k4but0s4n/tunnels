@@ -389,8 +389,11 @@ public struct HealthBook: Codable, Equatable, Sendable {
     /// How the disk changed. Nil with less than a day of samples: too short
     /// to say anything.
     public func trend(_ s: ServerKey) -> Trend? {
-        let l = self[s].samples
-        guard let a = l.first, let b = l.last, b.at.timeIntervalSince(a.at) >= 86_400 else { return nil }
+        let e = self[s], l = e.samples
+        guard let a = l.first, var b = l.last else { return nil }
+        // A sample is kept about once an hour; the last reading is newer.
+        if let d = e.latest?.disk, d.mount == b.mount, let at = e.readAt, at > b.at { b = Sample(at: at, mount: d.mount, percent: d.percent, usedKB: d.usedKB, freeKB: d.freeKB) }
+        guard b.at.timeIntervalSince(a.at) >= 86_400 else { return nil }
         let grew = b.usedKB - a.usedKB, over = b.at.timeIntervalSince(a.at)
         var days: Int?
         if grew > 0, b.freeKB >= 0 {
