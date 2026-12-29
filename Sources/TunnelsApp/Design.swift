@@ -398,3 +398,219 @@ struct EmptyNote<Actions: View>: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
+
+// MARK: - Parts of the 5.0 pages
+
+extension Tint {
+    static let okBar = pair(0x4f9a6b, 0x6fbf8c)
+    static let warnBar = pair(0xc27a12, 0xe0a54a)
+}
+
+/// An icon in a round, coloured field: how something is, or what it is.
+struct InfoDot: View {
+    enum Kind { case ok, warn, bad, blue, off }
+    let glyph: Glyph
+    let kind: Kind
+    var size: CGFloat = 30
+
+    static func colours(_ k: Kind) -> (front: Color, back: Color) {
+        switch k {
+        case .ok: return (Tint.green, Tint.greenBack)
+        case .warn: return (Tint.amber, Tint.amberBack)
+        case .bad: return (Tint.red, Tint.redBack)
+        case .blue: return (Tint.blueText, Tint.blueBack)
+        case .off: return (Tint.dim, Tint.line)
+        }
+    }
+
+    var body: some View {
+        let c = Self.colours(kind)
+        Icon(glyph, (size / 2).rounded(.down), weight: 2.2).foregroundStyle(c.front)
+            .frame(width: size, height: size).background(c.back, in: Circle())
+            .accessibilityHidden(true)
+    }
+}
+
+/// "Only reads", "VPN": a word in a coloured capsule.
+struct WordTag: View {
+    let text: String
+    var kind: InfoDot.Kind = .blue
+    init(_ text: String, _ kind: InfoDot.Kind = .blue) { self.text = text; self.kind = kind }
+    var body: some View {
+        let c = InfoDot.colours(kind)
+        Text(text).font(.system(size: 12, weight: .semibold)).foregroundStyle(kind == .off ? Tint.text : c.front).lineLimit(1)
+            .padding(.horizontal, 9).padding(.vertical, 3).background(c.back, in: Capsule())
+            .fixedSize()
+    }
+}
+
+/// A coloured box in the details: what is wrong, or a promise.
+struct InfoBox<Content: View>: View {
+    var kind: InfoDot.Kind = .warn
+    @ViewBuilder let content: Content
+    var body: some View {
+        VStack(alignment: .leading, spacing: 9) { content }
+            .padding(.vertical, 12).padding(.horizontal, 13)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(InfoDot.colours(kind).back, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .accessibilityElement(children: .contain)
+    }
+}
+
+/// Text that explains, in full.
+struct Note: View {
+    let text: String
+    var size: CGFloat = 12.5
+    var color = Tint.dim
+    init(_ text: String, size: CGFloat = 12.5, color: Color = Tint.dim) { self.text = text; self.size = size; self.color = color }
+    var body: some View {
+        Text(text).font(.system(size: size)).lineSpacing(3).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// "Tell me when": a dim line with its switch.
+struct SwitchLine: View {
+    let title: String
+    @Binding var on: Bool
+    var body: some View {
+        HStack {
+            Text(title).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            Spacer(minLength: 8)
+            Toggle(title, isOn: $on).toggleStyle(Switch())
+        }
+    }
+}
+
+/// How full something is.
+struct FillBar: View {
+    let percent: Int
+    var warn = false
+    var body: some View {
+        GeometryReader { g in
+            Capsule().fill(Tint.line)
+                .overlay(alignment: .leading) { Capsule().fill(warn ? Tint.warnBar : Tint.okBar).frame(width: g.size.width * CGFloat(min(max(percent, 0), 100)) / 100) }
+        }
+        .frame(height: 6)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Cells side by side, each with its share of the width.
+struct Columns: Layout {
+    let shares: [CGFloat]
+    var pad: CGFloat = 12
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 600
+        let h = zip(subviews, shares).map { v, s in v.sizeThatFits(.init(width: max(0, w * s / total - 2 * pad), height: nil)).height }.max() ?? 0
+        return CGSize(width: w, height: h)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = b.minX
+        for (v, s) in zip(subviews, shares) {
+            let w = b.width * s / total
+            v.place(at: CGPoint(x: x + pad, y: b.midY), anchor: .leading, proposal: .init(width: max(0, w - 2 * pad), height: b.height))
+            x += w
+        }
+    }
+
+    private var total: CGFloat { max(shares.reduce(0, +), 1) }
+}
+
+/// A white card with a line of column names over its rows.
+struct TableCard<Rows: View>: View {
+    let columns: [(name: String, share: CGFloat)]
+    @ViewBuilder let rows: Rows
+    var body: some View {
+        VStack(spacing: 0) {
+            Columns(shares: columns.map(\.share)) {
+                ForEach(columns.indices, id: \.self) { i in
+                    Text(columns[i].name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).lineLimit(1)
+                }
+            }
+            .padding(.vertical, 9)
+            .accessibilityHidden(true)
+            rows
+        }
+        .whiteCard()
+    }
+}
+
+/// A row of a table: a line above it, and blue when it is picked.
+struct TableRow<Cells: View>: View {
+    let shares: [CGFloat]
+    var selected = false
+    var action: (() -> Void)?
+    @ViewBuilder let cells: Cells
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rule()
+            if let action {
+                Button(action: action) { content.contentShape(Rectangle()) }.buttonStyle(.plain)
+                    .accessibilityAddTraits(selected ? .isSelected : [])
+            } else { content }
+        }
+    }
+
+    private var content: some View {
+        Columns(shares: shares) { cells }.padding(.vertical, 11).background(selected ? Tint.selected : .clear)
+    }
+}
+
+/// A name and a dim line under it.
+struct TwoLines: View {
+    let title: String
+    let text: String
+    var size: CGFloat = 14
+    var sub: CGFloat = 12.5
+    init(_ title: String, _ text: String, size: CGFloat = 14, sub: CGFloat = 12.5) { self.title = title; self.text = text; self.size = size; self.sub = sub }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(title).font(.system(size: size, weight: .semibold)).foregroundStyle(Tint.text)
+            if !text.isEmpty { Text(text).font(.system(size: sub)).foregroundStyle(Tint.dim) }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// A group's name over its table: "Work  5 servers".
+struct GroupTitle: View {
+    let title: String
+    let text: String
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
+            Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+        }
+        .lineLimit(1).padding(.horizontal, 4)
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// A page's list, which scrolls, with a dim note at the foot of the window.
+struct PageBody<Main: View, Details: View>: View {
+    let note: String
+    var spacing: CGFloat = 10
+    @ViewBuilder let main: Main
+    @ViewBuilder let details: Details
+    var body: some View {
+        HStack(alignment: .top, spacing: 0) {
+            GeometryReader { g in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: spacing) {
+                        main
+                        Spacer(minLength: 12)
+                        if !note.isEmpty { Note(note).padding(.horizontal, 4).padding(.bottom, 4) }
+                    }
+                    .padding(EdgeInsets(top: 8, leading: 24, bottom: 12, trailing: 18))
+                    .frame(minHeight: g.size.height, alignment: .top)
+                }
+            }
+            details
+        }
+    }
+}

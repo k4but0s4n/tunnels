@@ -71,6 +71,8 @@ final class ServerHealthTests: XCTestCase {
         let a = try XCTUnwrap(AICommand(c("/")))
         XCTAssertEqual(a.risk, .looks)
         XCTAssertTrue(a.canBeTyped)
+        XCTAssertEqual(ServerHealth.logCommand("grafana-1"), "docker logs --tail 100 grafana-1")
+        for bad in ["", "-f", "a b", "a;id", "$(id)", "a\nb", "é"] { XCTAssertNil(ServerHealth.logCommand(bad), bad) }
     }
 
     /// The script only reads: no word in it writes, and it works in a plain sh.

@@ -148,6 +148,7 @@ final class AppModel: ObservableObject {
                 guard let self else { return }
                 self.now = Date()
                 OutgoingModel.shared.tick()
+                HealthModel.shared.tick(self.now)
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
                 if Int(self.now.timeIntervalSince1970) % 60 == 0 { WidgetBridge.shared.update(self) }
@@ -179,6 +180,7 @@ final class AppModel: ObservableObject {
         server?.stop()
         pathMonitor?.cancel()
         history.save()
+        HealthModel.shared.save()
         supervisor.shutdown()
         IncomingModel.shared.shutdown()
     }
@@ -280,6 +282,13 @@ final class AppModel: ObservableObject {
     /// prompt. Not in one that is open: something may be running there.
     func openTyping(_ command: String, on id: UUID) {
         guard let h = server(id) else { return }
+        show(.main(nil))
+        TerminalModel.shared.open(h).typed = command
+        MainNav.shared.go(.session)
+    }
+
+    /// The same for a host.
+    func openTyping(_ command: String, on h: HostList.Host) {
         show(.main(nil))
         TerminalModel.shared.open(h).typed = command
         MainNav.shared.go(.session)
@@ -1087,6 +1096,13 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         deliver(title: w.title, body: w.body, category: "session", id: nil, extra: ["session": session.uuidString], replacing: Self.request(session))
     }
 
+    /// A server's disk, a container or a restart: told once.
+    func post(_ a: HealthBook.Alert, name: String, _ h: ServerHealth) {
+        let w = Wording.health(a, name: name, h)
+        deliver(title: w.title, body: w.body, category: "health", id: nil, extra: ["health": a.server.host, "port": String(a.server.port)],
+                replacing: "health-\(a.server)-\(a.kind.rawValue)")
+    }
+
     /// The person is looking at the session: its notification has done its job.
     func withdraw(session: UUID) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.request(session)])
@@ -1118,8 +1134,16 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let isUpdate = response.notification.request.content.userInfo["update"] != nil
         let session = response.notification.request.content.userInfo["session"] as? String
         let isOffer = response.notification.request.content.userInfo["connect"] != nil
+        let info = response.notification.request.content.userInfo
+        let server = (info["health"] as? String).flatMap { h in (info["port"] as? String).flatMap(Int.init).map { ServerKey(host: h, port: $0) } }
         Task { @MainActor in
             let model = AppModel.shared
+            if let server {
+                MainNav.shared.server = server
+                model.show(.main(.health))
+                completionHandler()
+                return
+            }
             if isOffer {
                 model.show(.main(.connect))
                 completionHandler()

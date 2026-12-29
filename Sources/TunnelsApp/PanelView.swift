@@ -25,6 +25,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     UpdateLine()
                     if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
+                    HealthBox()
                     ForEach(needsYou) { StoppedBox(tunnel: $0) }
                     ForEach(noAnswer) { NoAnswerBox(tunnel: $0) }
                     if let t = model.justRemoved {

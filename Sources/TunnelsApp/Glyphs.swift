@@ -8,7 +8,8 @@ enum Glyph: String {
     case tunnel, terminal, share, files, host, laptop, key, snippets, shield, gear, sliders, plus, search, funnel, check, retry, pause, warning, open, copy,
          split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, eye, log, edit, enter, play, more,
          lock, clock, offline, bolt, qr, trash, download, grip,
-         file, upload, newFolder, up, here, robot
+         file, upload, newFolder, up, here, robot,
+         workspace, home, hop, arrow, alert
 
     private var shapes: String {
         switch self {
@@ -63,6 +64,11 @@ enum Glyph: String {
         case .up: return #"<path d="M12 19V5M6 11l6-6 6 6"/>"#
         case .here: return #"<path d="M4 5v9a2 2 0 0 0 2 2h13M15 12l4 4-4 4"/>"#
         case .robot: return #"<rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4M9 13v.01M15 13v.01M2 13v2M22 13v2"/>"#
+        case .workspace: return #"<rect x="3" y="4" width="8" height="16" rx="2"/><rect x="14" y="4" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="6" rx="2"/>"#
+        case .home: return #"<path d="m4 11 8-7 8 7"/><path d="M6 10v10h12V10"/>"#
+        case .hop: return #"<circle cx="5" cy="12" r="2.200"/><circle cx="12" cy="12" r="2.200"/><circle cx="19" cy="12" r="2.200"/><path d="M7.200 12h2.600M14.200 12h2.600"/>"#
+        case .arrow: return #"<path d="M4 12h15"/><path d="m14 7 5 5-5 5"/>"#
+        case .alert: return #"<path d="M12 6v7"/><path d="M12 17.500h.01"/>"#
         case .grip: return #"<path d="M9 6h.01M9 12h.01M9 18h.01M15 6h.01M15 12h.01M15 18h.01"/>"#
         case .download: return #"<path d="M12 4v11"/><path d="m7.500 11 4.500 4.500 4.500-4.500"/><path d="M5 20h14"/>"#
         }

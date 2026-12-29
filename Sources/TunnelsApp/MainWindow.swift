@@ -20,6 +20,8 @@ final class MainNav: ObservableObject {
         /// Computers used from here, and those that use this Mac.
         case connect
         case shares, keys, snippets, servers
+        /// How the servers are.
+        case health
         case settings(SettingsPage)
     }
 
@@ -30,6 +32,7 @@ final class MainNav: ObservableObject {
     @Published var tunnel: UUID?
     @Published var share: UUID?
     @Published var host: String?
+    @Published var server: ServerKey?
     @AppStorage("sidebarHidden") var sidebarHidden = false
     /// As the person dragged it; `SidebarWidth.fitted` says what fits.
     @AppStorage("sidebarWidth") var sidebarWidth = SidebarWidth.usual
@@ -106,6 +109,7 @@ struct MainWindow: View {
         case .keys: KeychainPage()
         case .snippets: SnippetsPage()
         case .servers: KnownHostsPage()
+        case .health: ServersPage()
         case .settings(let p): SettingsContent(page: p)
         }
     }
@@ -181,6 +185,7 @@ private struct Sidebar: View {
     @ObservedObject private var incoming = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var updates = Updates.shared
+    @ObservedObject private var health = HealthModel.shared
 
     var body: some View {
         let links = model.tunnels.filter(\.isShare)
@@ -196,6 +201,7 @@ private struct Sidebar: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     row(.tunnel, "Tunnels", model.upLine, .tunnels)
+                    row(.host, "Servers", health.sidebarHint, .health)
                     row(.terminal, "Terminal", open == 0 ? "" : "\(open) open", .terminal)
                     if !terminal.tabs.isEmpty {
                         SessionList().padding(.leading, 14)

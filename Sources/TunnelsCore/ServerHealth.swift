@@ -213,6 +213,15 @@ public struct ServerHealth: Codable, Equatable, Sendable {
         if !fine || !place.hasPrefix("/") || place.contains("..") { place = "/" }
         return "du -xh -d 1 \(place) 2>/dev/null | sort -h | tail -n 15"
     }
+
+    /// What to type to see why a container keeps restarting. Nil when its name
+    /// isn't one that Docker gives.
+    public static func logCommand(_ container: String) -> String? {
+        let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+        guard let first = container.first, letters.contains(first), container.count <= 60,
+              container.allSatisfy({ (letters + "_.-").contains($0) }) else { return nil }
+        return "docker logs --tail 100 \(container)"
+    }
 }
 
 /// What Tunnels remembers of each server's health: the last reading, a week

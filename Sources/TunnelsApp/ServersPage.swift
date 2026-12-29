@@ -1,0 +1,231 @@
+import SwiftUI
+import TunnelsCore
+
+/// How the servers are: a table for each group, and the picked one's details.
+struct ServersPage: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var nav = MainNav.shared
+    @ObservedObject private var health = HealthModel.shared
+
+    private static let columns: [(name: String, share: CGFloat)] = [("Server", 30), ("Disk", 17), ("Memory", 17), ("Load", 13), ("Containers", 23)]
+
+    private var picked: HealthModel.Server? {
+        health.servers.first { $0.key == nav.server } ?? health.servers.first { !health.book.warnings($0.key).isEmpty } ?? health.servers.first
+    }
+
+    var body: some View {
+        let read = health.servers.filter { health.fresh($0, now: model.now) != nil }.count
+        VStack(spacing: 0) {
+            PageBar("Servers", Wording.serversLine(health.servers.count, read: read)) {
+                Button { model.show(.main(.terminal)); HostsModel.shared.newHost() } label: { Tag("New server", .plus) }.buttonStyle(.pill(.primary))
+            }
+            if health.servers.isEmpty {
+                EmptyNote(glyph: .host, title: "How your servers are",
+                          text: "Add a server, or a tunnel to one. While something is open to it, you see its disk, memory, load and containers here, and hear about it before a full disk takes a tunnel down.") {
+                    Button("New server") { model.show(.main(.terminal)); HostsModel.shared.newHost() }.buttonStyle(.pill(.primary, 34))
+                    Button("New tunnel") { model.show(.editor(EditorTarget())) }.buttonStyle(.pill(.soft, 34))
+                }
+            } else {
+                PageBody(note: Wording.healthNote) {
+                    ForEach(health.groups, id: \.title) { g in
+                        GroupTitle(title: g.title == HostList.noGroup && health.groups.count == 1 ? "All servers" : g.title,
+                                   text: "\(g.servers.count) server\(g.servers.count == 1 ? "" : "s")")
+                            .padding(.top, g.title == health.groups.first?.title ? 0 : 6)
+                        TableCard(columns: Self.columns) { ForEach(g.servers) { row($0) } }
+                    }
+                } details: {
+                    if let s = picked { ServerDetails(server: s).id(s.key) }
+                }
+            }
+        }
+    }
+
+    private func row(_ s: HealthModel.Server) -> some View {
+        let h = health.fresh(s, now: model.now)
+        let loops = health.book.loops(s.key)
+        return TableRow(shares: Self.columns.map(\.share), selected: s.key == picked?.key, action: { nav.server = s.key }) {
+            TwoLines(s.name, under(s, h), size: 13.5)
+            fill(h?.disk?.percent, warnOver: HealthBook.diskFull)
+            fill(h?.memoryPercent, warnOver: nil)
+            Text(h?.load.map { String(format: "%.1f", $0) } ?? "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(h == nil ? Tint.dim : Tint.text)
+            Text(h.map { Wording.containersLine($0, loops: loops) } ?? "Not read")
+                .font(.system(size: h != nil && !loops.isEmpty ? 12.5 : 13, weight: h != nil && !loops.isEmpty ? .semibold : .regular))
+                .foregroundStyle(h == nil ? Tint.dim : !loops.isEmpty ? Tint.amber : (h?.containers ?? []).isEmpty ? Tint.dim : Tint.text)
+                .lineLimit(1)
+        }
+        .contextMenu { ServerActions(server: s) }
+    }
+
+    private func under(_ s: HealthModel.Server, _ h: ServerHealth?) -> String {
+        guard let h else { return !s.open ? "Nothing open to it" : health.book[s.key].readAt == nil ? "Asking it…" : "No answer just now" }
+        return h.restartNeeded == true ? "Restart needed" : Wording.upFor(h) ?? ""
+    }
+
+    @ViewBuilder private func fill(_ percent: Int?, warnOver: Int?) -> some View {
+        if let percent {
+            let warn = warnOver.map { percent > $0 } ?? false
+            VStack(alignment: .leading, spacing: 5) {
+                Text("\(percent)%" + (warn ? " full" : "")).font(.system(size: 12.5, weight: warn ? .semibold : .medium)).monospacedDigit()
+                    .foregroundStyle(warn ? Tint.amber : Tint.text)
+                FillBar(percent: percent, warn: warn)
+            }
+            .frame(maxWidth: 92)
+        } else {
+            Text("Not read").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+        }
+    }
+}
+
+private struct ServerActions: View {
+    @EnvironmentObject private var model: AppModel
+    let server: HealthModel.Server
+    var body: some View {
+        Button("Open a terminal") { model.show(.main(nil)); TerminalModel.shared.open(server.host); MainNav.shared.go(.session) }
+        Button("Files") { TerminalModel.shared.showFiles(server.host) }
+        if let t = server.host.tunnel(in: model.tunnels) {
+            Button("What's on this server…") { model.show(.ports(t.id)) }
+            Button("Show its tunnel") { model.reveal(t) }
+        }
+        Divider()
+        Button("Copy its address") { model.copy(server.host.address, toast: "Copied \(server.host.address)") }
+    }
+}
+
+private struct ServerDetails: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var health = HealthModel.shared
+    let server: HealthModel.Server
+
+    var body: some View {
+        let e = health.book[server.key], now = health.fresh(server, now: model.now)
+        let warnings = now == nil ? [] : health.book.warnings(server.key)
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                InfoDot(glyph: warnings.isEmpty ? (now == nil ? .host : .check) : .alert, kind: warnings.isEmpty ? (now == nil ? .off : .ok) : .warn, size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(server.name).font(.system(size: 16, weight: .bold)).help(server.host.address)
+                    Text(status(warnings, now)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(warnings.isEmpty ? (now == nil ? Tint.dim : Tint.green) : Tint.amber)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                IconMenu(glyph: .more, label: "More for \(server.name)", size: 30) { ServerActions(server: server) }
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if let h = now, warnings.contains(.disk), let d = h.disk { diskBox(d) }
+                    if warnings.contains(.container), let c = health.book.loops(server.key).first { containerBox(c) }
+                    if let h = now ?? e.latest {
+                        if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now)). It is read again when a tunnel or session is open to it.") }
+                        week
+                        Rule()
+                        facts(h)
+                        Rule()
+                    } else {
+                        Note(server.open ? "This server hasn’t said how it is yet. It is asked over the connection that is open." : "Open a tunnel or a session to it, and its disk, memory and containers show here. Tunnels never logs in just to look.")
+                        Rule()
+                    }
+                    VStack(alignment: .leading, spacing: 9) {
+                        Text("Tell me when").font(.system(size: 12.5, weight: .semibold))
+                        SwitchLine(title: "Disk is over \(HealthBook.diskFull)%", on: health.tells(.disk, server.key))
+                        SwitchLine(title: "A container keeps restarting", on: health.tells(.container, server.key))
+                        SwitchLine(title: "A restart is needed", on: health.tells(.restart, server.key))
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            HStack(spacing: 8) {
+                Button { TerminalModel.shared.open(server.host); MainNav.shared.go(.session) } label: { Tag("Terminal", .terminal) }
+                    .help(server.open ? "Over the connection that is open: no new login" : "One login")
+                Button { TerminalModel.shared.showFiles(server.host) } label: { Tag("Files", .files) }
+            }
+            .buttonStyle(.pill())
+        }
+        .detailsPanel()
+    }
+
+    private func status(_ w: [HealthBook.Kind], _ h: ServerHealth?) -> String {
+        guard let h else { return server.open ? "Not read yet" : "Nothing open to it" }
+        switch w.first {
+        case .disk: return "Disk almost full"
+        case .container: return "A container keeps restarting"
+        default: return h.restartNeeded == true ? "Restart needed" : "All well"
+        }
+    }
+
+    private func diskBox(_ d: ServerHealth.Disk) -> some View {
+        InfoBox {
+            (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold()
+                + Text(" " + Wording.diskTrend(health.book.trend(server.key))))
+                .font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            Button { model.openTyping(ServerHealth.spaceCommand(d), on: server.host) } label: { Tag("See what takes space", .enter) }
+                .buttonStyle(.pill(.primary, 28))
+            Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
+        }
+    }
+
+    private func containerBox(_ name: String) -> some View {
+        InfoBox {
+            (Text(name).bold() + Text(" starts and stops again. Its log says why.")).font(.system(size: 13)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
+            if let c = ServerHealth.logCommand(name) {
+                Button { model.openTyping(c, on: server.host) } label: { Tag("See its log", .enter) }.buttonStyle(.pill(.primary, 28))
+                Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
+            }
+        }
+    }
+
+    @ViewBuilder private var week: some View {
+        let days = health.book.week(server.key, now: model.now)
+        let known = days.compactMap { $0 }
+        if let a = known.first, let b = known.last {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack {
+                    Text("Disk, last 7 days").font(.system(size: 12.5, weight: .semibold))
+                    Spacer()
+                    Text(known.count == 1 ? "\(b)%" : "\(health.book[server.key].samples.first?.percent ?? a)% → \(b)%").font(.system(size: 12.5)).monospacedDigit().foregroundStyle(Tint.dim)
+                }
+                HStack(alignment: .bottom, spacing: 4) {
+                    ForEach(days.indices, id: \.self) { i in
+                        RoundedRectangle(cornerRadius: 3)
+                            .fill(days[i].map { $0 > HealthBook.diskFull ? Tint.warnBar : Tint.okBar } ?? Tint.line)
+                            .frame(height: days[i].map { max(4, CGFloat($0) * 0.52) } ?? 4)
+                    }
+                }
+                .frame(height: 48, alignment: .bottom)
+            }
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Disk, last 7 days: from \(a)% to \(b)%")
+        }
+    }
+
+    private func facts(_ h: ServerHealth) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            Fact("Memory", Wording.memoryLine(h) ?? "Not known")
+            Fact("Load", Wording.loadLine(h) ?? "Not known")
+            Fact("System", Wording.systemLine(h) ?? "Not known")
+            Fact("Updates", h.restartNeeded.map { $0 ? "Restart needed" : "No restart needed" } ?? "Not known")
+            Fact("Containers", (h.containers ?? []).isEmpty ? "None" : (h.containers ?? []).map(\.name).joined(separator: ", "), lines: 3)
+        }
+    }
+}
+
+/// In the menu: the servers that need a look.
+struct HealthBox: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var health = HealthModel.shared
+
+    var body: some View {
+        if let w = health.menu(now: model.now) {
+            InfoBox {
+                HStack(spacing: 8) {
+                    Icon(.host, 16).foregroundStyle(Tint.amber)
+                    Text(w.title).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                }
+                if !w.body.isEmpty { Note(w.body, color: Tint.text) }
+                HStack(spacing: 8) {
+                    Button("Open") { MainNav.shared.server = w.servers.first; model.show(.main(.health)) }.buttonStyle(.pill(.primary, 26))
+                    Button("Remind me tomorrow") { health.remindTomorrow(w.servers) }.buttonStyle(.pill(.soft, 26))
+                }
+            }
+        }
+    }
+}
