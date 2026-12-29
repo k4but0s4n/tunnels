@@ -230,6 +230,29 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertFalse(log.contains("Accepted") || log.contains("Failed publickey") || log.contains("Postponed"), log)
     }
 
+    /// "Run on several": over an open connection without a login, and one
+    /// that is counted only when it was agreed to.
+    func testRunningACommandOverTheOpenConnection() throws {
+        let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let s = Supervisor(builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        s.watchPorts = false
+        let t = tunnel(key: "good", forwards: [.local(18092, port)])
+        guard case .refused = s.scriptPlan(for: t, mayLogIn: false) else { return XCTFail("it would have logged in") }
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 0)
+        guard case .login(let alone, _) = s.scriptPlan(for: t, mayLogIn: true) else { return XCTFail("one login") }
+        let a = ServerRun().run("echo \"it's $((1 + 1))\"; exit 4", .login(arguments: alone, environment: [:]), tunnel: t, limit: 20)
+        XCTAssertEqual([a.text, a.problem], ["it's 2", nil])
+        XCTAssertEqual(a.code, 4)
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 1)
+        s.apply([t])
+        waitUntil(10, "up") { s.openWay(for: t) == .tunnel }
+        guard case .reuse(let over, _, _) = s.scriptPlan(for: t, mayLogIn: false) else { return XCTFail("over the tunnel") }
+        XCTAssertEqual(ServerRun().run("echo over", .over(arguments: over), tunnel: t, limit: 20).text, "over")
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 2)
+    }
+
     /// The health of a server is read over a tunnel's connection: no login.
     func testHealthOverTheOpenConnection() throws {
         let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"

@@ -18,6 +18,10 @@ Tunnels and how a release is made.
 - **Pick up where you left off**: after a restart, Tunnels offers to bring back
   the sessions that were open, in their folders and layout. It never keeps what
   a session printed.
+- **Run on several servers**, on the Mac: one command on a group or on the hosts
+  you pick, one after another. The server that answers something else is on top.
+  A command that could change something runs on the first server only, until you
+  press **Go on with the rest**, and a failure stops it. Under **Snippets**.
 - **Delete any host in the Terminal list**, on the Mac: also a tunnel's server
   or one from `~/.ssh/config`, and several at once. Before, only a host saved
   in Tunnels could be deleted, and only with a right-click. Your tunnels, your

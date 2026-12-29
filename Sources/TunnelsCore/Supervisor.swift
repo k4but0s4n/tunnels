@@ -471,6 +471,22 @@ public final class Supervisor {
         }
     }
 
+    /// How a command is run on `t`'s server without a terminal: over an open
+    /// connection, or, only when `mayLogIn`, with one login that is counted
+    /// here. The command itself goes in as the input of `sh`.
+    public func scriptPlan(for t: Tunnel, saved: SavedHost? = nil, mayLogIn: Bool) -> TerminalPlan {
+        let open: (String, String)? = sync {
+            let wanted = t.connectionIdentity(saved: saved)
+            if let via = runners.values.map(\.tunnel).first(where: { $0.connectionIdentity() == wanted && openConnection(for: $0) != nil }),
+               let cp = builder.controlPath(for: via) { return (cp, via.name) }
+            if let m = builder.terminalControlPath(for: t, saved: saved), Self.isSocket(m) { return (m, "an open session") }
+            return nil
+        }
+        if let (cp, via) = open { return .reuse(arguments: builder.scriptArguments(for: t, over: cp), via: via, controlPath: cp) }
+        guard mayLogIn else { return .refused("Its connection closed meanwhile. Trying again takes a login") }
+        return singleLogin(for: t, command: "sh", saved: saved)
+    }
+
     /// One login of its own that runs `command` (no terminal) and ends,
     /// never over a shared connection: setting up a key uses it to check the
     /// new key really works. Counted toward the login limit like any other.

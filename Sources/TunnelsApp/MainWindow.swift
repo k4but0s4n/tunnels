@@ -23,6 +23,8 @@ final class MainNav: ObservableObject {
         /// How the servers are.
         case health
         case workspaces
+        /// One command on several servers, under Snippets.
+        case runMany
         case settings(SettingsPage)
     }
 
@@ -115,6 +117,7 @@ struct MainWindow: View {
         case .servers: KnownHostsPage()
         case .health: ServersPage()
         case .workspaces: WorkspacesPage()
+        case .runMany: RunManyPage()
         case .settings(let p): SettingsContent(page: p)
         }
     }
@@ -245,7 +248,7 @@ private struct Sidebar: View {
     }
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {
-        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p, color: color) { nav.go(p) }
+        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p || p == .snippets && nav.place == .runMany, color: color) { nav.go(p) }
     }
 }
 
