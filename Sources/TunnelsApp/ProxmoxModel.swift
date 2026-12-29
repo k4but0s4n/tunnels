@@ -156,6 +156,8 @@ final class ProxmoxModel: ObservableObject {
         var id = UUID()
         /// Being changed, rather than new.
         var old: ProxmoxServer?
+        /// The Terminal host the form is filled in from.
+        var from: HostList.Host?
     }
 
     private init() {

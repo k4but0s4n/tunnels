@@ -18,7 +18,8 @@ Tunnels and how a release is made.
 - **Proxmox under Servers**, on the Mac: nodes, VMs, containers and storage of
   your Proxmox servers, read with a token that can only read. Tunnels refuses one
   that can change things. If you allow it, AI agents can read the same through
-  `tunnels mcp`, with the new tool `proxmox_status`.
+  `tunnels mcp`, with the new tool `proxmox_status`. A server in your Terminal
+  list fills in the name and address.
 - **More than one way in**, on the Mac: a tunnel can have a second way to the
   same server, such as at home and over a VPN. Tunnels takes the one that
   answers, and the same limits on logins hold for all ways together.

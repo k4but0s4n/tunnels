@@ -30,6 +30,24 @@ final class ProxmoxTests: XCTestCase {
         for s in ["", "http://pve", "a b", "pve:x", "pve:0", "[::1", "me@pve", "[::1]x"] { XCTAssertNil(p(s), s) }
     }
 
+    func testStartsFromATerminalHost() {
+        func start(_ name: String, _ host: String, _ f: (inout Tunnel) -> Void = { _ in }) -> String? {
+            var t = Tunnel(name: name, host: host, port: 2222, user: "root", keyPath: "", forwards: [])
+            f(&t)
+            return ProxmoxServer.start(from: .init(id: "config:" + name, name: name, detail: "", tunnelUp: nil, server: t)).map { "\($0.name)|\($0.address)|\($0.direct)" }
+        }
+        XCTAssertEqual(start("pve1", "192.168.1.10"), "pve1|192.168.1.10|true")
+        XCTAssertEqual(start("v6", "fd00::1"), "v6|fd00::1|true")
+        XCTAssertEqual(ProxmoxServer.place("fd00::1")?.port, 8006)
+        XCTAssertEqual(start("in\u{200B}visible", "pve"), "|pve|true")
+        XCTAssertNil(start("odd", "a b"))
+        XCTAssertEqual(start("far", "10.0.0.2") { $0.jump = JumpHost(host: "gate", port: 22, user: "me", keyPath: "") }, "far|10.0.0.2|false")
+        var s = SavedHost(from: Tunnel(name: "p", host: "10.0.0.3", port: 22, user: "root", keyPath: "", forwards: []), name: "p")
+        XCTAssertEqual(ProxmoxServer.start(from: .init(id: "x", name: "p", detail: "", tunnelUp: nil, server: s.server, saved: s))?.direct, true)
+        s.proxy = SavedHost.Proxy.command("nc %h %p")
+        XCTAssertEqual(ProxmoxServer.start(from: .init(id: "x", name: "p", detail: "", tunnelUp: nil, server: s.server, saved: s))?.direct, false)
+    }
+
     /// Nothing here can ask for a change, and only two addresses are asked.
     func testWhatIsAsked() {
         let secret = "12345678-1234-1234-1234-123456789abc"

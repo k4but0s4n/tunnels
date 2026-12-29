@@ -27,6 +27,7 @@ struct ServersPage: View {
                           text: "Add a server, or a tunnel to one. While something is open to it, you see its disk, memory, load and containers here, and hear about it before a full disk takes a tunnel down.") {
                     Button("New server") { model.show(.main(.terminal)); HostsModel.shared.newHost() }.buttonStyle(.pill(.primary, 34))
                     Button("New tunnel") { model.show(.editor(EditorTarget())) }.buttonStyle(.pill(.soft, 34))
+                    Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft, 34))
                 }
             } else {
                 PageBody(note: Wording.healthNote) {
