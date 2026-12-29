@@ -211,6 +211,15 @@ public final class Supervisor {
         }
     }
 
+    /// A line for the receiver at the other end of a connector that is up.
+    func send(_ line: Data, to id: UUID) -> Bool {
+        sync {
+            guard let r = runners[id], r.tunnel.receiver != nil, r.state.isUp, let c = r.child else { return false }
+            c.send(line)
+            return true
+        }
+    }
+
     /// Kills the child and tries again now (still within the login limit).
     public func reconnect(_ id: UUID) {
         sync {
@@ -857,6 +866,8 @@ public final class Supervisor {
 
     private func gotLine(_ r: Runner, _ gen: Int, _ line: String) {
         guard gen == r.gen else { return }
+        // Not for the log: a part of the setup, that only Connect reads.
+        if r.tunnel.receiver != nil, line.hasPrefix(ConnectorMessage.setupStart) { onReceiverLine?(r.tunnel.id, line); return }
         let stamp = Self.timeFormatter.string(from: now())
         r.log.append("\(stamp) \(line)")
         r.launchLines.append(line)

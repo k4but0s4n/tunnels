@@ -49,6 +49,16 @@ public final class Incoming: @unchecked Sendable {
     }
 
     public var onChange: ((Snapshot) -> Void)?
+    /// The setup, over the connection of a computer that is paired. With
+    /// `sharesSetup` off, nobody is told that this computer can.
+    public var sharesSetup = false
+    public var onSetupPart: ((UUID, Data) -> Void)?
+    public func sendSetup(_ parts: [Data], to id: UUID) -> Bool {
+        sync {
+            guard let s = receiver.sessions.first(where: { $0.value.device == id.uuidString })?.key else { return false }
+            return receiver.sendSetup(parts, session: s)
+        }
+    }
     /// Ports that the person's own tunnels use, for choosing free ones.
     public var otherPorts: () -> Set<Int> = { [] }
 
@@ -197,6 +207,7 @@ public final class Incoming: @unchecked Sendable {
         now.on = true
         var s = ReceiverSettings(identity: identity, listen: file.incoming.listen, devices: devices)
         s.everyNetwork = file.incoming.everyNetwork
+        s.setup = sharesSetup
         // Said at once: what was listening before is gone.
         now.receiver = .starting
         receiver.start(s)
@@ -460,7 +471,11 @@ public final class Incoming: @unchecked Sendable {
             a.count += skipped
             log.add(a)
             saveLogSoon()
-        case .listening, .devices, .failed:
+        case .setup(let device, let session, let part):
+            guard let i = index(device), receiver.sessions[session] != nil else { return }
+            onSetupPart?(file.incoming.computers[i].id, part)
+            return
+        case .listening, .devices, .failed, .setupNext:
             break
         }
         tell()

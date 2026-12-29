@@ -247,9 +247,9 @@ private struct RunDetails: View {
                     InfoDot(glyph: calm ? .check : .alert, kind: calm ? .ok : .warn, size: 40)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(t.title).font(.system(size: 16, weight: .bold))
-                        if !t.text.isEmpty { Text(t.text).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
+                        if !t.text.isEmpty { Text(t.text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true) }
                     }
-                    .lineLimit(1)
+                    .lineLimit(2)
                 }
             } else {
                 Text("Nothing has run yet").font(.system(size: 16, weight: .bold))
@@ -285,7 +285,7 @@ private struct RunDetails: View {
             }
         case .failed(let i)?:
             InfoBox {
-                bold(names[i], " didn\u{2019}t work, so it stopped there.")
+                if case .failed = l.states[i] { bold(names[i], " didn\u{2019}t work, so it stopped there.") } else { bold(names[i], " worked now.") }
                 goOn(left)
             }
         case .stopped?:

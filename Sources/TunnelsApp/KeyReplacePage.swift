@@ -19,6 +19,8 @@ final class KeyReplaceModel: ObservableObject {
     /// The name of a key being made in Terminal, and those made here.
     private var making: String?
     private var made: Set<String> = []
+    /// Used nowhere when they were picked.
+    private var fresh: Set<String> = []
     /// Everything as it was at the start.
     private var before: KeyUses?
 
@@ -48,6 +50,7 @@ final class KeyReplaceModel: ObservableObject {
     func pick(new k: SSHKeyFile) {
         guard !isRunning, k.path != old?.path else { return }
         new = k
+        if count(k) == 0 { fresh.insert(k.path) }
         restart()
     }
 
@@ -102,7 +105,7 @@ final class KeyReplaceModel: ObservableObject {
     /// Whole words about a key, and its colour.
     func tag(_ k: SSHKeyFile, isNew: Bool) -> (String, InfoDot.Kind) {
         let f = KeyFacts(publicKey: k.publicKey)
-        if isNew, made.contains(k.path) || count(k) == 0 { return (f.name + ", new", .ok) }
+        if isNew, made.contains(k.path) || fresh.contains(k.path) { return (f.name + ", new", .ok) }
         let year = Self.date(k).map { ", from \(Calendar.current.component(.year, from: $0))" } ?? ""
         return (f.name + year, f.isWeak ? .warn : .ok)
     }
@@ -194,6 +197,7 @@ final class KeyReplaceModel: ObservableObject {
 
     private func got(_ s: KeyRollout.State, _ i: Int) {
         rollout.finished(i, s)
+        look()
         step()
     }
 }
@@ -277,9 +281,8 @@ struct KeyReplacePage: View {
                 InfoDot(glyph: d.0, kind: d.1, size: 26)
                 VStack(alignment: .leading, spacing: 0) {
                     Text(w.title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text)
-                    if !w.text.isEmpty { Text(w.text).font(.system(size: 12)).foregroundStyle(Tint.dim).help(w.text) }
+                    if !w.text.isEmpty { Text(w.text).font(.system(size: 12)).foregroundStyle(Tint.dim).lineLimit(2).fixedSize(horizontal: false, vertical: true).help(w.text) }
                 }
-                .lineLimit(1)
             }
             HStack(spacing: 8) {
                 switch s {
@@ -319,7 +322,7 @@ private struct KeyCheckUp: View {
                     box
                     ForEach(model.checks) { c in
                         Button { if let k = hosts.keys.first(where: { $0.path == c.path }) { model.show(k) } } label: { check(c) }
-                            .buttonStyle(.plain).disabled(model.isRunning || model.rollout.started && !model.rollout.isDone)
+                            .buttonStyle(.plain).allowsHitTesting(!model.isRunning && (!model.rollout.started || model.rollout.isDone))
                             .help("Replace this key")
                     }
                     if model.checks.isEmpty { Note("No keys in ~/.ssh yet.") }
@@ -359,13 +362,15 @@ private struct KeyCheckUp: View {
             } else {
                 switch r.pause {
                 case .first?: InfoBox(kind: .blue) { Note("The first one is done. Look at it if you like, then go on.", color: Tint.text) }
-                case .failed(let i)?: InfoBox { Note("\(model.accounts[i].name) didn\u{2019}t work, so it stopped there. You can go on with the others.", color: Tint.text) }
+                case .failed(let i)?: InfoBox { Note(model.accounts[i].name + (Self.isFailed(r.states[i]) ? " didn\u{2019}t work, so it stopped there. You can go on with the others." : " worked now. Go on with the others."), color: Tint.text) }
                 case .stopped?: InfoBox { Note(r.isRunning ? "It stops after this server." : "Stopped. Every server still lets you in.", color: Tint.text) }
                 case nil: if r.isDone, !model.inConfig.isEmpty { InfoBox { config } }
                 }
             }
         }
     }
+
+    private static func isFailed(_ s: KeyRollout.State) -> Bool { if case .failed = s { return true }; return false }
 
     @ViewBuilder private var config: some View {
         let c = model.inConfig

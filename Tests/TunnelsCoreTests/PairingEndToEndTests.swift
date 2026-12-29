@@ -237,6 +237,72 @@ final class PairingEndToEndTests: XCTestCase {
 
     func free() throws -> Int { let l = try ControlLikeListener(); defer { l.close() }; return l.port }
 
+    /// The setup of one computer reaches the other over the connection that
+    /// is there, in both directions, large ones too, and into no log.
+    func testTheSetupGoesOverTheConnection() throws {
+        incoming.sharesSetup = true
+        try on()
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [.ssh])
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        try incoming.approve(incoming.snapshot.asking!, ports: [free()])
+        waitUntil(10, "paired") { a.result != nil && incoming.snapshot.computers.count == 1 }
+        let c = incoming.snapshot.computers[0].id, m = try XCTUnwrap(a.paired).id, d = Daemon(linux, supervisor())
+        defer { d.sup.shutdown() }
+        let q = DispatchQueue(label: "test")
+        var here: [Snippet] = [], there: [Snippet] = []
+        func make(_ name: String, _ dir: URL, _ get: @escaping () -> [Snippet], _ set: @escaping ([Snippet]) -> Void, _ send: @escaping (UUID, [Data]) -> Bool) -> SetupSync {
+            SetupSync(store: SetupStore(url: dir.appendingPathComponent("setup.json")), here: .init(name: name, system: "Mac", read: { (get().compactMap { SetupItem($0) }, []) }, put: { take in
+                var l = get()
+                for (k, i) in take {
+                    l.removeAll { "snippet:" + $0.id.uuidString == k }
+                    if case .snippet(let s)? = i?.value { l.append(s) }
+                }
+                set(l)
+                return true
+            }, look: { _, _ in false }, keys: SetupKeys { _ in nil }, portUser: { _ in nil }), send: send)
+        }
+        let one = make("My Mac", mac, { here }, { here = $0 }) { [incoming] in incoming!.sendSetup($1, to: $0) }
+        let two = make("omarchy", linux, { there }, { there = $0 }) { d.connector.sendSetup($1, to: $0) }
+        incoming.onSetupPart = { id, p in q.async { one.got(p, from: id, name: "omarchy") } }
+        d.connector.onSetupPart = { id, p in q.async { two.got(p, from: id, name: "My Mac") } }
+        d.connector.onSetupReady = { id in q.async { two.linked(id, name: "My Mac") } }
+        d.connector.reload()
+        d.sup.reconnect(m)
+        // About 900 KB, far more than any buffer on the way.
+        q.sync { here = (0..<60).map { Snippet(name: "S\($0)", command: "echo " + String(repeating: "x", count: 15_000)) } }
+        waitUntil(15, "hello") { q.sync { one.isLinked(c) } }
+        q.sync { one.turnOn(c, name: "omarchy") }
+        waitUntil(15, "asked") { q.sync { two.arrivals[m]?.count == 60 } }
+        q.sync { two.turnOn(m, name: "My Mac", adding: two.arrivals[m]!, asked: two.arrivals[m]!) }
+        waitUntil(15, "in step") { q.sync { one.status(c) == .inStep && two.status(m) == .inStep } }
+        q.sync { there[0].name = "Changed"; two.changedHere() }
+        waitUntil(15, "back") { q.sync { here.contains { $0.name == "Changed" } } }
+        XCTAssertFalse((d.sup.info(m)?.log ?? []).contains { $0.contains("\"setup\":\"") }, "in the log")
+        XCTAssertEqual(d.sup.info(m)?.state.isUp, true)
+        // It starts again: both know at once where they were.
+        incoming.shutdown()
+        q.sync { one.unlinked(c); two.unlinked(m) }
+        try incoming.startIfOn()
+        waitUntil(20, "again") { q.sync { one.status(c) == .inStep && two.status(m) == .inStep } }
+    }
+
+    /// With a computer whose Tunnels can't do it, nothing is sent at all.
+    func testNoSetupWithAnOlderTunnels() throws {
+        try on()
+        let a = Attempt(try incoming.invite(host: "127.0.0.1"), in: linux, services: [.ssh])
+        waitUntil(10, "the question") { incoming.snapshot.asking != nil }
+        try incoming.approve(incoming.snapshot.asking!, ports: [free()])
+        waitUntil(10, "paired") { a.result != nil }
+        let d = Daemon(linux, supervisor())
+        defer { d.sup.shutdown() }
+        var ready = false
+        d.connector.onSetupReady = { _ in ready = true }
+        d.connector.reload()
+        waitUntil(10, "connected") { !incoming.snapshot.connected.isEmpty }
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertFalse(ready)
+    }
+
     func testTheServiceKeepsUpWithBothSides() throws {
         let ssh = try EchoService(greeting: "SSH-2.0-a\r\n"), web = try EchoService(greeting: "web:")
         defer { ssh.close(); web.close() }

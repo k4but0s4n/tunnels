@@ -50,6 +50,11 @@ public final class Receiver {
     private var lists = 0
     private var current: State = .off
     private var open: [UInt64: Session] = [:]
+    /// Parts of the setup that wait. One at a time is in the pipe, which
+    /// must have room for a new list of computers at any moment.
+    private var parts: [(session: UInt64, part: Data)] = []
+    private var partSent = false
+    private static let mostParts = 1000
     /// Ended runs that may not be gone yet.
     private var ending: [PipedChild] = []
 
@@ -135,6 +140,27 @@ public final class Receiver {
         }
     }
 
+    /// Parts of the setup, for one session.
+    func sendSetup(_ parts: [Data], session: UInt64) -> Bool {
+        sync {
+            // What waits for it is about an older setup.
+            self.parts.removeAll { $0.session == session }
+            guard open[session] != nil, self.parts.count + parts.count <= Self.mostParts else { return false }
+            self.parts += parts.map { (session, $0) }
+            nextPart()
+            return true
+        }
+    }
+
+    private func nextPart() {
+        while !partSent, !parts.isEmpty {
+            let n = parts.removeFirst()
+            guard open[n.session] != nil else { continue }
+            guard let p = process, p.send(ReceiverSettings.setupLine(n.part, session: n.session)) else { return retry("ended") }
+            partSent = true
+        }
+    }
+
     /// Closes the invitation and refuses a computer that waits.
     func cancelInvitation() { sync { _ = process?.send(ReceiverSettings.uninviteLine) } }
 
@@ -202,6 +228,8 @@ public final class Receiver {
         listeningSince = nil
         unconfirmed = 0
         open = [:]
+        parts = []
+        partSent = false
         ending.removeAll { !$0.isRunning }
         guard let p = process else { return }
         process = nil
@@ -229,6 +257,11 @@ public final class Receiver {
             open[session] = Session(device: device, from: from)
         case .disconnected(_, let session, _):
             open[session] = nil
+        case .setupNext:
+            guard partSent else { return fail("bad-message") }
+            partSent = false
+            nextPart()
+            return
         case .failed(let reason):
             onEvent?(e)
             // Wrong settings stay wrong. Everything else may pass.
@@ -236,7 +269,7 @@ public final class Receiver {
         case .devices:
             guard unconfirmed > 0 else { return fail("bad-message") }
             unconfirmed -= 1
-        case .refused, .service, .offer, .invited, .invitationClosed, .pairing, .paired, .pairingEnded:
+        case .refused, .service, .offer, .invited, .invitationClosed, .pairing, .paired, .pairingEnded, .setup:
             break
         }
         onEvent?(e)

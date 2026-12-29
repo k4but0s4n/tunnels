@@ -340,7 +340,7 @@ extension Wording {
         if !c.different.isEmpty { title = c.different.count == 1 ? "1 is different" : "\(c.different.count) are different" }
         else if answered == 0 { title = c.failed.isEmpty ? "Running" : "No answer" }
         else if answered == 1 { title = "1 answer" }
-        else if c.same.count == answered { title = "All \(answered) the same" }
+        else if c.same.count == answered { title = answered == 2 ? "Both the same" : "All \(answered) the same" }
         else { title = "\(answered) answers" }
         return (title, rest.joined(separator: ", "))
     }

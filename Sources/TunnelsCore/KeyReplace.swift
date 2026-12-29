@@ -469,7 +469,8 @@ public struct KeyRollout: Equatable, Sendable {
 
     public mutating func goOn() {
         guard !isRunning else { return }
-        if pause == .first { agreed = true }
+        // Stopped at the first one, or after it: it was looked at too.
+        if pause == .first || done > 0 { agreed = true }
         pause = nil
     }
 
