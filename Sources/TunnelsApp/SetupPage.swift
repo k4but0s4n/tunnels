@@ -100,9 +100,10 @@ struct SetupPage: View {
         case .asks, .waitsForYes, .toChoose, .waiting: kind = .warn
         }
         if kind == .warn { glyph = .retry }
-        if old { kind = .off; glyph = .laptop }
+        let no = c.status == .asks && c.declined
+        if old || no { kind = .off; glyph = .laptop }
         return line(kind: kind, glyph: glyph, name: c.name, text: where_(c),
-                    status: old ? "Needs Tunnels 5.0 there" : c.status == .off ? "" : Wording.setupStatus(c.status, new: c.new, last: c.last, now: app.now)) {
+                    status: old ? "Needs Tunnels 5.0 there" : c.status == .off ? "" : no ? "On there, off here" : Wording.setupStatus(c.status, new: c.new, last: c.last, now: app.now)) {
             if !old {
                 if c.status == .off { Button("Use the same setup…") { model.turnOn(c) }.buttonStyle(.pill(.soft, 28)) }
                 else if c.status == .asks || c.new > 0 { Button("Look…") { model.look(at: c) }.buttonStyle(.pill(.soft, 28)) }
