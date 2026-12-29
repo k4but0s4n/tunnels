@@ -11,6 +11,13 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Workspaces**, on the Mac: a job's tunnels, sessions side by side and folder,
+  opened together with one click or with ⌃⌥1 to ⌃⌥9 from any app. You see how
+  many logins it takes before it opens. A session starts in its folder, and its
+  command waits at the prompt until you press Return.
+- **Pick up where you left off**: after a restart, Tunnels offers to bring back
+  the sessions that were open, in their folders and layout. It never keeps what
+  a session printed.
 - **Delete any host in the Terminal list**, on the Mac: also a tunnel's server
   or one from `~/.ssh/config`, and several at once. Before, only a host saved
   in Tunnels could be deleted, and only with a right-click. Your tunnels, your

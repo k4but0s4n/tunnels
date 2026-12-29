@@ -150,6 +150,7 @@ final class AppModel: ObservableObject {
                 self.now = Date()
                 OutgoingModel.shared.tick()
                 HealthModel.shared.tick(self.now)
+                WorkspacesModel.shared.tick(self.now)
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
                 if Int(self.now.timeIntervalSince1970) % 60 == 0 { WidgetBridge.shared.update(self) }
@@ -182,6 +183,7 @@ final class AppModel: ObservableObject {
         pathMonitor?.cancel()
         history.save()
         HealthModel.shared.save()
+        WorkspacesModel.shared.remember(at: Date())
         supervisor.shutdown()
         IncomingModel.shared.shutdown()
     }

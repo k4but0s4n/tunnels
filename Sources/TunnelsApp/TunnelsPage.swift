@@ -409,7 +409,12 @@ struct TunnelDetails: View {
 
     @ViewBuilder private var recent: some View {
         let mine = model.info[tunnel.id]?.events ?? []
-        let events = Array((way == nil ? mine : mine.filter { $0.kind != .started }).suffix(3).reversed())
+        let last = (way == nil ? mine : mine.filter { $0.kind != .started }).suffix(3)
+        // The newest first; what happened within one minute reads in its order.
+        let events = last.enumerated().sorted { a, b in
+            let x = Int(a.element.date.timeIntervalSince1970 / 60), y = Int(b.element.date.timeIntervalSince1970 / 60)
+            return x == y ? a.offset < b.offset : x > y
+        }.map(\.element)
         if !events.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Text(way != nil && events.allSatisfy { Calendar.current.isDateInToday($0.date) } ? "Today" : "Recently").font(.system(size: 12.5, weight: .semibold))
@@ -465,7 +470,9 @@ private struct ForwardFact: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            Fact(name, address).help(Wording.describe(forward))
+            // Its local address doesn't change with the way to the server.
+            Fact(name, address + (only && forward.kind != .remote && WaysModel.shared.book.ways(for: tunnel) != nil ? ", the same whichever way" : ""), lines: 2)
+                .help(Wording.describe(forward))
             if forward.kind != .remote, model.state(tunnel.id).isUp, let n = model.traffic[tunnel.id]?.perPort[forward.listenPort], n > 0 {
                 Text(Wording.forwardConnections(n)).font(.system(size: 11.5)).foregroundStyle(Tint.dim).fixedSize()
             }

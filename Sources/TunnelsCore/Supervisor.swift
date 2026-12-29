@@ -432,6 +432,16 @@ public final class Supervisor {
 
     /// The running tunnel to the same server and account whose shared
     /// connection is there to use. On the queue.
+    /// Whether a session on `t`'s server needs no login now, and whose
+    /// connection it would go over. Only looks: nothing is counted.
+    public func openWay(for t: Tunnel, saved: SavedHost? = nil) -> OpenPlan.Way? {
+        sync {
+            let wanted = t.connectionIdentity(saved: saved)
+            if runners.values.contains(where: { $0.tunnel.connectionIdentity() == wanted && openConnection(for: $0.tunnel) != nil }) { return .tunnel }
+            return builder.terminalControlPath(for: t, saved: saved).map(Self.isSocket) == true ? .session : nil
+        }
+    }
+
     /// How the built-in terminal reaches `t`'s server: over a running
     /// tunnel's connection to the same server and user (no login), or with
     /// one new login that counts toward the limit (recorded here), or not

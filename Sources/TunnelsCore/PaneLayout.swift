@@ -49,6 +49,36 @@ public struct PaneLayout: Equatable, Sendable, Identifiable {
         focus = session
     }
 
+    /// A view as a workspace has it: `sessions` in the order of `shape`'s
+    /// numbers. Nil when the shape isn't about just these.
+    public init?(_ shape: PaneShape, sessions: [UUID], id: UUID = UUID()) {
+        guard !sessions.isEmpty, sessions.count <= Self.most, shape.panes.sorted() == Array(sessions.indices) else { return nil }
+        func node(_ s: PaneShape) -> Node {
+            switch s {
+            case .pane(let i): return .pane(sessions[i])
+            case .split(let across, let f, let a, let b):
+                return .split(id: UUID(), axis: across ? .across : .down, fraction: f.isFinite ? min(max(f, 0.1), 0.9) : 0.5, node(a), node(b))
+            }
+        }
+        self.id = id
+        root = node(shape)
+        focus = sessions[0]
+    }
+
+    /// The view without its sessions: their numbers are places in `sessions`.
+    public var shape: PaneShape {
+        var n = -1
+        func shape(_ x: Node) -> PaneShape {
+            switch x {
+            case .pane: n += 1; return .pane(n)
+            case .split(_, let axis, let f, let a, let b):
+                let first = shape(a)
+                return .split(across: axis == .across, fraction: f, first, shape(b))
+            }
+        }
+        return shape(root)
+    }
+
     // MARK: What is in it
 
     /// The sessions, from the top left on.

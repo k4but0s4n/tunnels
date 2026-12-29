@@ -37,6 +37,14 @@ final class TerminalTab: ObservableObject, Identifiable {
     var fromSplit = false
     /// A command an AI suggested: put at the first prompt, never run.
     var typed: String?
+    /// The folder its shell starts in, and a command of a workspace that
+    /// waits at the first prompt. Tunnels never presses Return for it.
+    var folder: RemoteFolder?
+    var waits: String?
+    /// The workspace it was opened from.
+    var workspace: UUID?
+    /// It goes over this tunnel, and waits for it until then.
+    var after: (tunnel: UUID, until: Date)?
     /// "Ubuntu 24.04", once "Ask" looked.
     var serverKind: String?
     /// Whether an AI, by its id, reads this session with each question. Nobody
@@ -228,6 +236,8 @@ final class TerminalModel: ObservableObject {
         letGo(tab)
         let fresh = TerminalTab(host: tab.host)
         fresh.fromSplit = tab.fromSplit
+        fresh.folder = tab.folder
+        fresh.workspace = tab.workspace
         fresh.everConnected = tab.everConnected
         fresh.tries = byHand ? 0 : tab.tries + 1
         // Its files stay, with what didn't finish and what is being edited.
@@ -280,6 +290,75 @@ final class TerminalModel: ObservableObject {
         selected = tab.id
         start(tab)
         return tab
+    }
+
+    // MARK: Workspaces
+
+    /// Opens saved views: sessions on hosts that are still there, each in its
+    /// place. `after`: a tunnel a session goes over, which has to come up
+    /// first. Returns how many opened.
+    @discardableResult
+    func open(_ views: [Workspace.View], hosts: [UUID: HostList.Host], after: [UUID: UUID] = [:], from workspace: UUID? = nil) -> Int {
+        let until = Date().addingTimeInterval(45)
+        var opened: [TerminalTab] = [], first: UUID?
+        for v in views {
+            var v = v
+            for s in v.sessions where hosts[s.id] == nil { v.remove(s.id) }
+            let new = v.sessions.compactMap { s -> TerminalTab? in
+                guard let h = hosts[s.id] else { return nil }
+                let tab = TerminalTab(host: h)
+                tab.folder = RemoteFolder(s.folder)
+                tab.waits = s.command
+                tab.workspace = workspace
+                if let t = after[s.id] { tab.after = (t, until) }
+                return tab
+            }
+            guard !new.isEmpty else { continue }
+            for t in new { recents.add(t.host.id) }
+            tabs += new
+            if let l = PaneLayout(v.shape, sessions: new.map(\.id)) { layouts.append(l) } else { layouts += new.map { PaneLayout($0.id) } }
+            first = first ?? new[0].id
+            opened += new
+        }
+        if let first { selected = first }
+        for t in opened { start(t) }
+        return opened.count
+    }
+
+    /// What is open now, to save: hosts, folders, commands and layout. A
+    /// session that waits for the network is still one of them.
+    func openViews() -> [Workspace.View] {
+        layouts.compactMap { l in
+            let all = l.sessions.compactMap { tab($0) }
+            guard all.count == l.sessions.count else { return nil }
+            let saved = all.map { t -> Workspace.Session in
+                var s = Workspace.Session(t.host, says: t.says)
+                s.folder = s.folder ?? t.folder?.path
+                if reattach(for: t.host) != .off { s.command = nil }
+                return s
+            }
+            var v = Workspace.View(sessions: saved, shape: l.shape)
+            for (t, s) in zip(all, saved) where !t.isLive && !retries.isWaitingForNetwork(t.id) { v.remove(s.id) }
+            return v.sessions.isEmpty ? nil : v
+        }
+    }
+
+    /// The sessions that wait for their tunnel: over it once it is up. When it
+    /// doesn't come up, they don't log in by themselves instead.
+    private func lookAtWaiting() {
+        for t in tabs {
+            guard t.phase == .connecting, t.pane == nil, let a = t.after else { continue }
+            let app = AppModel.shared, name = app.tunnels.first { $0.id == a.tunnel }?.name ?? "Its tunnel"
+            let state = app.state(a.tunnel)
+            if state.isUp {
+                t.after = nil
+                start(t)
+            } else if state.isFailed || a.until < Date() || app.tunnels.first(where: { $0.id == a.tunnel })?.paused != false {
+                t.after = nil
+                t.phase = .refused("\(name) isn\u{2019}t up, so this session didn\u{2019}t log in by itself.")
+                objectWillChange.send()
+            }
+        }
     }
 
     // MARK: Splits
@@ -482,6 +561,11 @@ final class TerminalModel: ObservableObject {
 
     private func start(_ tab: TerminalTab) {
         startWatch()
+        if let a = tab.after, !AppModel.shared.state(a.tunnel).isUp {
+            tab.note = "Waiting for the \(AppModel.shared.tunnels.first { $0.id == a.tunnel }?.name ?? "") tunnel"
+            return
+        }
+        tab.after = nil
         let key = serverKey(tab)
         settle(key)
         if let l = leading[key], l != tab.id {
@@ -533,6 +617,7 @@ final class TerminalModel: ObservableObject {
     }
 
     private func look() {
+        lookAtWaiting()
         for k in Array(leading.keys) { settle(k) }
         checkTyping()
         for t in tabs { if let v = t.pane { lookIfConnected(t, v) } }
@@ -714,7 +799,7 @@ final class TerminalModel: ObservableObject {
     func plan(for tab: TerminalTab) -> [String]? {
         let saved = tab.host.saved
         let reattach = reattach(for: tab.host)
-        let command = reattach.command
+        let command = tab.folder == nil ? reattach.command : tab.folder?.start(reattach.command)
         if let h = saved, h.auth == .password, !TerminalKeychain.has(h.keychainAccount) {
             tab.phase = .refused("No password saved for \(h.name). Edit the host and type it: it goes to your Mac's Keychain.")
             return nil
@@ -912,6 +997,11 @@ final class TerminalModel: ObservableObject {
             // Without Return: the person reads it, and runs it or not.
             if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful { pane.sendAlone(safe.text) }
             tab.typed = nil
+            // The person's own, from a workspace. Not into a program that
+            // runs already, such as a kept tmux session, or a password question.
+            if let c = tab.waits.flatMap(AICommand.init), reattach(for: tab.host) == .off,
+               !pane.getTerminal().isCurrentBufferAlternate, !asksForPassword(tab) { pane.sendAlone(c.text) }
+            tab.waits = nil
         }
         guard let id = tab.host.saved?.startupSnippet, let s = snippets.first(where: { $0.id == id }) else { return }
         if s.asksFirst {

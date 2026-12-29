@@ -73,6 +73,7 @@ final class PanelHotkey: ObservableObject {
                     switch which {
                     case 2: AppModel.shared.show(.quickShare)
                     case 3: AppModel.shared.show(.quickConnect)
+                    case 101...109: WorkspacesModel.shared.pressed(Int(which) - 100)
                     default: PanelOpener.toggle()
                     }
                 }
@@ -82,6 +83,28 @@ final class PanelHotkey: ObservableObject {
         apply()
         applyQuickShare()
         applyTerminal()
+        applyWorkspaces(WorkspacesModel.shared.book.list.compactMap(\.key))
+    }
+
+    /// ⌃⌥1 to ⌃⌥9: a workspace each, from any app.
+    private var workspaceRefs: [Int: EventHotKeyRef] = [:]
+    /// Those another app holds already.
+    @Published private(set) var workspacesTaken: Set<Int> = []
+
+    func applyWorkspaces(_ keys: [Int]) {
+        guard handler != nil else { return }
+        for r in workspaceRefs.values { UnregisterEventHotKey(r) }
+        workspaceRefs = [:]
+        var taken = Set<Int>()
+        let codes = [kVK_ANSI_1, kVK_ANSI_2, kVK_ANSI_3, kVK_ANSI_4, kVK_ANSI_5, kVK_ANSI_6, kVK_ANSI_7, kVK_ANSI_8, kVK_ANSI_9]
+        for k in Set(keys) where (1...9).contains(k) {
+            var r: EventHotKeyRef?
+            let id = EventHotKeyID(signature: OSType(0x544E_4C53), id: UInt32(100 + k))
+            if RegisterEventHotKey(UInt32(codes[k - 1]), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &r) == noErr, let r {
+                workspaceRefs[k] = r
+            } else { taken.insert(k) }
+        }
+        workspacesTaken = taken
     }
 
     private func applyTerminal() {

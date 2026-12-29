@@ -22,6 +22,7 @@ final class MainNav: ObservableObject {
         case shares, keys, snippets, servers
         /// How the servers are.
         case health
+        case workspaces
         case settings(SettingsPage)
     }
 
@@ -33,6 +34,7 @@ final class MainNav: ObservableObject {
     @Published var share: UUID?
     @Published var host: String?
     @Published var server: ServerKey?
+    @Published var workspace: UUID?
     @AppStorage("sidebarHidden") var sidebarHidden = false
     /// As the person dragged it; `SidebarWidth.fitted` says what fits.
     @AppStorage("sidebarWidth") var sidebarWidth = SidebarWidth.usual
@@ -95,6 +97,7 @@ struct MainWindow: View {
         .sheet(item: $asking.ask) { AskSheet(ask: $0) }
         .modifier(TogetherSheet(window: nil))
         .modifier(WaysSheetHost())
+        .modifier(WorkspaceSheets())
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .onChange(of: terminal.selected) { _, _ in nav.sessionClosed() }
     }
@@ -111,6 +114,7 @@ struct MainWindow: View {
         case .snippets: SnippetsPage()
         case .servers: KnownHostsPage()
         case .health: ServersPage()
+        case .workspaces: WorkspacesPage()
         case .settings(let p): SettingsContent(page: p)
         }
     }
@@ -187,6 +191,7 @@ private struct Sidebar: View {
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var workspaces = WorkspacesModel.shared
 
     var body: some View {
         let links = model.tunnels.filter(\.isShare)
@@ -203,6 +208,7 @@ private struct Sidebar: View {
                 VStack(alignment: .leading, spacing: 2) {
                     row(.tunnel, "Tunnels", model.upLine, .tunnels)
                     row(.host, "Servers", health.sidebarHint, .health)
+                    row(.workspace, "Workspaces", workspaces.book.list.isEmpty ? "" : "\(workspaces.book.list.count)", .workspaces)
                     row(.terminal, "Terminal", open == 0 ? "" : "\(open) open", .terminal)
                     if !terminal.tabs.isEmpty {
                         SessionList().padding(.leading, 14)

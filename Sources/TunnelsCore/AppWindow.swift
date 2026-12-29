@@ -7,6 +7,8 @@ import Foundation
 /// read from the titles the server's shell sends ("deploy@web-1: ~/app",
 /// "npm run dev") and from the folder it reports.
 public struct SessionTitle: Equatable, Sendable {
+    /// A command's title is cut there.
+    static let longest = 60
     public private(set) var folder: String?
     public private(set) var command: String?
 
@@ -27,7 +29,7 @@ public struct SessionTitle: Equatable, Sendable {
             folder = t
             command = nil
         } else {
-            command = String(t.prefix(60))
+            command = String(t.prefix(Self.longest))
         }
     }
 
@@ -123,7 +125,7 @@ public enum SettingsPage: String, CaseIterable, Sendable, Identifiable {
                                "Notifications: when it's back after a long drop", "Notifications: when an update is available",
                                "Import tunnels", "Export tunnels", "Add servers from ~/.ssh/config"]
         case .appearance: return ["Look: match the Mac, light or dark", "Terminal theme", "Font and size",
-                                  "Keep sessions with tmux or zellij", "Menu bar icon", "Dock icon",
+                                  "Keep sessions with tmux or zellij", "After a restart: bring sessions back", "Menu bar icon", "Dock icon",
                                   "Clicking the menu bar icon"]
         case .shortcuts: return ["Open the menu from any app", "Quick share from any app", "Terminal from any app",
                                  "Shortcuts app and tunnels:// links"]

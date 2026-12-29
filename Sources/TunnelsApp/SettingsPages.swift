@@ -333,6 +333,7 @@ private struct ThemeGallery: View {
 /// The terminal's font, and whether sessions stay on the server.
 private struct TerminalTextRows: View {
     @ObservedObject private var model = TerminalModel.shared
+    @ObservedObject private var workspaces = WorkspacesModel.shared
 
     private var fontWords: String {
         (model.fontName.isEmpty ? "SF Mono" : model.fontName) + ", \(Int(model.fontSize)) pt"
@@ -354,12 +355,25 @@ private struct TerminalTextRows: View {
                 .pickerStyle(.inline).labelsHidden()
             }
         }
-        SetRow("Keep sessions", "Joins the session \"\(Reattach.sessionName)\" on the server when tmux or zellij is there, so lost Wi-Fi loses nothing. A host can have its own choice.",
-               last: true) {
+        SetRow("Keep sessions", "Joins the session \"\(Reattach.sessionName)\" on the server when tmux or zellij is there, so lost Wi-Fi loses nothing. A host can have its own choice.") {
             PickMenu(words(model.reattach)) {
                 Picker("Keep sessions", selection: $model.reattach) { ForEach(Reattach.allCases, id: \.self) { Text(words($0)).tag($0) } }
                     .pickerStyle(.inline).labelsHidden()
             }
+        }
+        SetRow("After a restart", "The sessions that were open when Tunnels closed: hosts, folders and layout. Never what they printed.", last: true) {
+            PickMenu(words(workspaces.choice)) {
+                Picker("After a restart", selection: $workspaces.choice) { ForEach(LastSessions.Choice.allCases, id: \.self) { Text(words($0)).tag($0) } }
+                    .pickerStyle(.inline).labelsHidden()
+            }
+        }
+    }
+
+    private func words(_ c: LastSessions.Choice) -> String {
+        switch c {
+        case .ask: return "Ask me"
+        case .bringBack: return "Bring the sessions back"
+        case .startEmpty: return "Start empty"
         }
     }
 

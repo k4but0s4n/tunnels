@@ -404,6 +404,9 @@ struct EmptyNote<Actions: View>: View {
 extension Tint {
     static let okBar = pair(0x4f9a6b, 0x6fbf8c)
     static let warnBar = pair(0xc27a12, 0xe0a54a)
+    /// The little picture of a workspace: its edge, and the terminals.
+    static let miniEdge = pair(0xdfe3ea, 0x46474d)
+    static let miniPane = pair(0x2a2d3a, 0x17181d)
 }
 
 /// An icon in a round, coloured field: how something is, or what it is.
