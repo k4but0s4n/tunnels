@@ -54,6 +54,7 @@ On the Mac first. Linux stays at 4.2 for now.
 - **Replace a key everywhere**, never locking you out, with a key check-up.
 - **The same setup on all your computers**, straight from one to the other
   through Connect, without keys and passwords.
+- **Proxmox under Servers**, only reading, also for AI agents through MCP.
 
 ## AI, on the plan you already have
 

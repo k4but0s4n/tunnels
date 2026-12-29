@@ -33,6 +33,7 @@ inside Tunnels, see [AI in Tunnels](ai.md).
 | `suggest_tunnel`: a new tunnel, with a reason. You get the filled-in form, check the server and choose the key | **Yes, every time** |
 | `share_port`: a public HTTPS address for a local port, for 1 hour, through the free relay | **Yes, every time** |
 | `list_requests`: the webhook inspector's list for a share | No |
+| `proxmox_status`, on the Mac: the nodes, VMs, containers and storage of your Proxmox servers, only those with **Agents may read it** on. It can't change anything | No |
 
 On the Mac, a window asks: **Allow once**, **Always allow in this project**
 (start only), or **Deny**. The Linux window asks the same, and a notification

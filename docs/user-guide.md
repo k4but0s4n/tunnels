@@ -873,6 +873,14 @@ a connection that a tunnel or session has open. No login is made for it, and
 nothing is installed. When a disk is 85% full, you are told once, and the menu
 shows it until it is better.
 
+**Add Proxmox…** shows a Proxmox server's nodes, machines, containers and
+storage below, read every minute. In Proxmox, make a user and an API token for
+it, and give both the role `PVEAuditor` on `/`. Tunnels refuses a token that can
+do more than read. Compare the certificate once, before the token is sent. For a
+Proxmox that you reach only through SSH, forward its port 8006 with a tunnel and add
+`127.0.0.1` with that port. With **Agents may read it** on, an AI agent that uses
+[Tunnels' MCP server](agents.md) can read the same numbers.
+
 ## Workspaces
 
 On the Mac, a workspace opens a job in one click: its tunnels, its sessions side

@@ -126,6 +126,14 @@ terminal host you saved with **Password**, as described above.
 - **What a server says about its health.** It is read as numbers and names. A
   number that makes no sense is left out, a name loses its hidden characters,
   and nothing in it is run.
+- **A Proxmox server.** Tunnels takes only a token that can't change anything:
+  it asks Proxmox what the token may do, each time, and refuses one with more
+  than reading rights. It has no code to start, stop or change a machine. The
+  token's secret is in your Keychain. It is sent only after the server showed the
+  certificate you confirmed, or one your Mac trusts, and never to another address.
+  A refused token isn't tried again by itself. Names from Proxmox are plain text, and
+  agents are told to treat them as data. Agents see nothing of it until you
+  turn on **Agents may read it**.
 - **What a command answers on several servers.** It is shown as plain text and
   never kept in a file or run.
 - **Another way to a server.** Each way must show the host key that you

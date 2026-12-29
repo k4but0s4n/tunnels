@@ -19,6 +19,7 @@ The folder can be read only by you (mode 700), and so can each file in it
 | `workspaces.json`, `last-sessions.json` | Your workspaces, and the sessions that were open last: names, folders, layout and a command that waits, never what a session printed. Mac only. |
 | `ways.json` | The other ways to reach a server, for a tunnel that has more than one. Mac only. |
 | `server-health.json` | The last readings of your servers and a week of how full their disks were. Mac only. |
+| `proxmox.json` | Your Proxmox servers: address, the ID of the token, the certificate you confirmed, and whether agents may read it. The token's secret is in the Keychain. Mac only. |
 | `setup.json` | Which of your computers keep the same setup, what they share, and its changes in the last 30 days. It holds the tunnels, hosts and snippets that changed, with the paths of your keys, but no key and no password. Mac only. |
 | `open-with.json` | Which app opens each service, and your own rules. |
 | `projects.json` | The `.tunnels.toml` files you approved, and which version of each. |
