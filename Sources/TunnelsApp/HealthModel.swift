@@ -89,6 +89,7 @@ final class HealthModel: ObservableObject {
         }
         let place = Dictionary(new.enumerated().map { ($1.key, $0) }, uniquingKeysWith: { a, _ in a })
         // Those with a warning, then those that are read, in the list's order.
+        let book = book
         new.sort { a, b in
             func rank(_ s: Server) -> Int { !book.warnings(s.key).filter { $0 == .disk }.isEmpty && s.open ? 0 : s.open ? 1 : 2 }
             return (rank(a), place[a.key] ?? 0) < (rank(b), place[b.key] ?? 0)
