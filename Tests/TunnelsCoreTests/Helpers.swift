@@ -63,6 +63,7 @@ final class FakeSSH {
         echo "$$ $*" >> "$d/calls"
         mode=$(head -n1 "$d/mode" 2>/dev/null || echo ok)
         host="${@: -1}"
+        [ ! -f "$d/mode-$host" ] || mode=$(head -n1 "$d/mode-$host")
         case "$mode" in
           ok) echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2; exec sleep 1000 ;;
           drop) echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2; sleep 0.3; echo "Connection to $host closed by remote host." >&2; exit 255 ;;
@@ -98,6 +99,11 @@ final class FakeSSH {
 
     func setMode(_ m: String) {
         try! (m + "\n").write(to: dir.appendingPathComponent("mode"), atomically: true, encoding: .utf8)
+    }
+
+    /// For one address only.
+    func setMode(_ m: String, for host: String) {
+        try! (m + "\n").write(to: dir.appendingPathComponent("mode-" + host), atomically: true, encoding: .utf8)
     }
 
     var calls: [String] {

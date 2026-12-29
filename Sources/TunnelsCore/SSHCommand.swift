@@ -92,6 +92,7 @@ public struct SSHCommandBuilder: Sendable {
         a += ["-F", "none"]
         for o in Self.requiredOptions { a += ["-o", o] }
         for o in t.receiver?.options ?? [] { a += ["-o", o] }
+        a += Self.identityOptions(t)
         let control = controlPath(for: t)
         if mode == .tunnel, let cp = control {
             // This tunnel's connection can carry other sessions to the same
@@ -179,6 +180,14 @@ public struct SSHCommandBuilder: Sendable {
         return a
     }
 
+    /// Going another way to a server: its identity is looked up under the name
+    /// it was trusted by, so anything else that answers is turned away before
+    /// the login.
+    private static func identityOptions(_ t: Tunnel) -> [String] {
+        guard let s = t.wayOf else { return [] }
+        return ["-o", "HostKeyAlias=" + (s.port == 22 ? s.host : "[\(s.host)]:\(s.port)"), "-o", "CheckHostIP=no"]
+    }
+
     private func sessionOptions(for t: Tunnel, reuse: String?, saved: SavedHost? = nil) -> [String] {
         var a: [String] = []
         let changes = saved.map { savedHostOptions($0, reuse: reuse) }
@@ -188,6 +197,7 @@ public struct SSHCommandBuilder: Sendable {
         }
         a += ["-o", "LogLevel=ERROR"]
         for o in t.receiver?.options ?? [] { a += ["-o", o] }
+        a += Self.identityOptions(t)
         if let cp = reuse {
             a += ["-o", "ControlMaster=no", "-o", Self.controlPathOption(cp), "-o", "ProxyCommand=false"]
         }

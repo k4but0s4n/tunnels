@@ -201,6 +201,58 @@ final class RealSSHDTests: XCTestCase {
 
     /// A port list on a server whose tunnel is up goes over the tunnel's
     /// connection: the server sees no second login and the limit is not used.
+    /// Another address for the same server works when it shows the identity
+    /// that was trusted, though that address itself was never trusted. Another
+    /// server there is turned away before any login.
+    func testAnotherWayMustBeTheSameServer() throws {
+        let s = makeSupervisor()
+        let server = ServerKey(host: "127.0.0.1", port: port)
+        var b = WaysBook()
+        b.set(ServerWays(server: server, ways: [ServerWay(name: "Other name", host: "localhost", port: port)]))
+        s.setWays(b)
+        let t = tunnel(key: "good", forwards: [.local(18090, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(s.info(t.id)?.way?.host, "localhost")
+        s.shutdown()
+
+        let other = 22023
+        try sh("sed -e 's/^Port .*/Port \(other)/' -e 's#/host$#/extra1#' -e 's#sshd.pid#other.pid#' \(dir.path)/sshd_config > \(dir.path)/other_config; /usr/sbin/sshd -f \(dir.path)/other_config -E \(dir.path)/other.log")
+        defer { _ = try? sh("kill $(cat \(dir.path)/other.pid)") }
+        waitUntil(5, "the other sshd") { !TunnelValidator.isLocalPortFree(other) }
+        let s2 = makeSupervisor()
+        b.set(ServerWays(server: server, ways: [ServerWay(name: "VPN", host: "127.0.0.1", port: other), ServerWay(name: "Other name", host: "localhost", port: port)]))
+        s2.setWays(b)
+        s2.apply([t])
+        waitUntil(10, "stopped") { s2.info(t.id)?.state.isFailed == true }
+        XCTAssertTrue(s2.info(t.id)?.lastProblem?.contains("did not show the identity") == true, s2.info(t.id)?.lastProblem ?? "")
+        let log = try String(contentsOf: dir.appendingPathComponent("other.log"), encoding: .utf8)
+        XCTAssertFalse(log.contains("Accepted") || log.contains("Failed publickey") || log.contains("Postponed"), log)
+    }
+
+    /// The health of a server is read over a tunnel's connection: no login.
+    func testHealthOverTheOpenConnection() throws {
+        let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let builder = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm)
+        let s = Supervisor(builder: builder)
+        sup = s
+        s.watchPorts = false
+        let t = tunnel(key: "good", forwards: [.local(18091, port)])
+        XCTAssertNil(s.connectionPath(for: t.id))
+        s.apply([t])
+        waitUntil(10, "up") { s.connectionPath(for: t.id) != nil }
+        let script = RemoteScript(tunnel: t, controlPath: try XCTUnwrap(s.connectionPath(for: t.id)), builder: builder)
+        let h = try XCTUnwrap(script.run(ServerHealth.script).flatMap(ServerHealth.parse))
+        XCTAssertNotNil(h.disk)
+        XCTAssertNotNil(h.memoryPercent)
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1, "the tunnel's own login only")
+        s.apply([])
+        waitUntil(5, "gone") { !script.isReady }
+        XCTAssertNil(script.run(ServerHealth.script))
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1)
+    }
+
     func testPortListReusesTheTunnelsLogin() throws {
         var p = Policy()
         p.backoff = Backoff(steps: [0.5, 1])

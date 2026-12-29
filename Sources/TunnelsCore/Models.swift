@@ -389,6 +389,9 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// What a connector offers to its receiver: the command for the session
     /// that carries the news about services. See `ConnectorMessage`.
     public var receiverCommand: String?
+    /// The server this really is, when it goes another way there (see
+    /// `ServerWay`). Never saved.
+    var wayOf: ServerKey?
 
     enum CodingKeys: String, CodingKey {
         case id, name, host, port, user, keyPath, forwards, jump, sshConfigHost, paused, healthCheck, agent, group
@@ -509,7 +512,7 @@ public struct Tunnel: Codable, Hashable, Identifiable, Sendable {
     /// Every server this tunnel logs in to. Each start is one login attempt
     /// on each of them.
     public var servers: [ServerKey] {
-        var s = [ServerKey(host: host, port: port)]
+        var s = [wayOf ?? ServerKey(host: host, port: port)]
         for j in jumpChain { s.append(ServerKey(host: j.host, port: j.port)) }
         return s
     }

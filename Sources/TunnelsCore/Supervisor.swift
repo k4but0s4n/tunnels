@@ -40,6 +40,11 @@ public struct Policy: Sendable {
     /// once. Each waits up to this share longer, never shorter.
     public var receiverJitter: Double = 0.2
 
+    /// More than one way in: how long the network gets to settle before a way
+    /// that no longer fits is left, and the pause before the next way.
+    public var waySettle: TimeInterval = 3
+    public var wayPause: TimeInterval = 1
+
     public init() {}
     public static let standard = Policy()
 }
@@ -77,6 +82,12 @@ public final class Supervisor {
         /// New ports on the server since it came up.
         var watch = PortWatch()
         var watchGen = 0
+        /// The way it goes, those that led nowhere since it was last up, and
+        /// the tunnel as it was started that way.
+        var way: ServerWay?
+        var tried: Set<UUID> = []
+        var going: Tunnel?
+        var loginsSinceDown = 0
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -102,13 +113,17 @@ public final class Supervisor {
     public func loginLimit(for server: ServerKey) -> Int { sync { limiter.limit(for: server) } }
 
     /// The strictest limit among the servers `t` logs in to.
-    public func loginLimit(for t: Tunnel) -> Int { sync { t.servers.map { limiter.limit(for: $0) }.min() ?? limiter.maxAttempts } }
+    public func loginLimit(for t: Tunnel) -> Int { sync { (routed(t)?.tunnel ?? t).servers.map { limiter.limit(for: $0) }.min() ?? limiter.maxAttempts } }
     private var online = true
     private var sleeping = false
     private var shutDown = false
     /// The Wi-Fi name this computer is on (nil: wired, none, or unknown).
     private var networkName: String?
     private let pidFile: URL?
+    /// More than one way to a server, and the ways whose VPN is on.
+    private var ways: [ServerWays] = []
+    private var vpnOn: Set<UUID> = []
+    private var wayGen = 0
 
     /// Something changed (state, log). Called on the supervisor's queue.
     public var onChange: ((UUID) -> Void)?
@@ -119,6 +134,8 @@ public final class Supervisor {
     /// A listing of a tunnel's server came back from the port watch (for
     /// `DockerFollow`). Called on the supervisor's queue.
     public var onPortsSeen: ((UUID, ServerPorts.Listing) -> Void)?
+    /// A way worked. Called on the supervisor's queue.
+    public var onWayWorked: ((UUID, Date) -> Void)?
     /// Lists the ports of up tunnels' servers every 30 s, over their own
     /// connection. Off: nothing is listed by itself.
     public var watchPorts: Bool {
@@ -215,6 +232,7 @@ public final class Supervisor {
             let n = name.flatMap { $0.isEmpty ? nil : $0 }
             guard n != networkName else { return }
             networkName = n
+            waysChanged()
             for id in order {
                 guard let r = runners[id], !r.tunnel.paused, let rule = r.tunnel.networkRule else { continue }
                 let allowed = rule.allows(n)
@@ -224,6 +242,81 @@ public final class Supervisor {
                 }
             }
         }
+    }
+
+    /// The ways to servers that have more than one.
+    public func setWays(_ book: WaysBook) {
+        sync {
+            let new = book.usable
+            guard new != ways else { return }
+            let old = ways
+            ways = new
+            limiter.share(new)
+            for id in order {
+                guard let r = runners[id], !r.tunnel.paused, !shutDown else { continue }
+                let was = old.first { $0.isFor(r.tunnel) }, now = new.first { $0.isFor(r.tunnel) }
+                // Working: only a change of the way it uses starts it again.
+                if was == now || (r.state.isUp && now?.ways.contains { $0 == r.way } ?? (r.way == nil || r.way?.host == r.tunnel.host && r.way?.jumps == r.tunnel.jumpChain)) { continue }
+                if r.state.isUp, was == nil, now?.ways.contains(where: { ServerKey(host: $0.host, port: $0.port) == ServerKey(host: r.tunnel.host, port: r.tunnel.port) && $0.jumps == r.tunnel.jumpChain }) == true { continue }
+                if r.state.isFailed { continue }
+                stopChild(r)
+                r.tried = []
+                r.retries = 0
+                start(r)
+            }
+        }
+    }
+
+    /// The ways whose VPN is on now (see `VPNRoute`).
+    public func setVPN(on: Set<UUID>) {
+        sync {
+            guard on != vpnOn else { return }
+            vpnOn = on
+            waysChanged()
+        }
+    }
+
+    /// Whether a way can be used on this network.
+    public func fits(_ w: ServerWay) -> Bool { sync { w.fits(wifi: networkName, vpnOn: vpnOn) } }
+
+    /// The network changed: a moment later, tunnels whose way no longer fits
+    /// take the next one. One that works stays, also when an earlier way is
+    /// there again: changing would cut what goes over it, and cost a login.
+    private func waysChanged() {
+        wayGen += 1
+        let g = wayGen
+        guard !ways.isEmpty else { return }
+        queue.asyncAfter(deadline: .now() + policy.waySettle) { [weak self] in
+            guard let self, g == self.wayGen, !self.shutDown else { return }
+            for id in self.order { if let r = self.runners[id] { self.lookAtWay(r) } }
+        }
+    }
+
+    private func lookAtWay(_ r: Runner) {
+        guard !r.tunnel.paused, online, !sleeping, ways.contains(where: { $0.isFor(r.tunnel) }) else { return }
+        let ok = r.way?.fits(wifi: networkName, vpnOn: vpnOn) == true
+        switch r.state {
+        case .up, .connecting:
+            guard !ok, let w = r.way else { return }
+            r.downSince = r.downSince ?? now()
+            r.loginsSinceDown = 0
+            event(r, .dropped, Wording.wayLeft(w, wifi: networkName))
+            stopChild(r)
+        case .waiting(_, .retry), .standby(.network): break
+        default: return
+        }
+        r.tried = []
+        r.retries = 0
+        start(r)
+    }
+
+    /// `t` as it is started on this network: the first way that fits and
+    /// wasn't tried yet. Nil when no way fits at all.
+    private func routed(_ t: Tunnel, tried: Set<UUID> = []) -> (tunnel: Tunnel, way: ServerWay?)? {
+        guard let w = ways.first(where: { $0.isFor(t) }) else { return (t, nil) }
+        let fits = w.ways.filter { $0.fits(wifi: networkName, vpnOn: vpnOn) }
+        guard let way = fits.first(where: { !tried.contains($0.id) }) ?? fits.first else { return nil }
+        return (t.going(way), way)
     }
 
     public var currentNetworkName: String? { sync { networkName } }
@@ -255,7 +348,7 @@ public final class Supervisor {
             guard let r = runners[id] else { return nil }
             return RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
                                events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections,
-                               publicURL: r.relayURL, newPorts: r.watch.fresh)
+                               publicURL: r.relayURL, newPorts: r.watch.fresh, way: r.way)
         }
     }
 
@@ -265,7 +358,7 @@ public final class Supervisor {
             for (id, r) in runners {
                 out[id] = RuntimeInfo(state: r.state, lastProblem: r.lastProblem, log: r.log.items,
                                       events: r.events.items, pid: r.child?.pid, connections: r.relay?.openConnections,
-                                      publicURL: r.relayURL, newPorts: r.watch.fresh)
+                                      publicURL: r.relayURL, newPorts: r.watch.fresh, way: r.way)
             }
             return out
         }
@@ -354,6 +447,8 @@ public final class Supervisor {
                 return .reuse(arguments: builder.interactiveArguments(for: t, reuse: m, command: command, saved: saved),
                               via: "an open tab's login", controlPath: m)
             }
+            guard let t = routed(t)?.tunnel else { return .refused(Wording.noWay(ServerKey(host: t.host, port: t.port))) }
+            if t.wayOf != nil, let pre = terminalPreflight(t, saved: saved) { return .refused(pre) }
             let servers = t.servers
             let at = now()
             let next = limiter.nextAllowed(servers, now: at)
@@ -368,6 +463,7 @@ public final class Supervisor {
     /// new key really works. Counted toward the login limit like any other.
     public func singleLogin(for t: Tunnel, command: String, saved: SavedHost? = nil) -> TerminalPlan {
         sync {
+            guard let t = routed(t)?.tunnel else { return .refused(Wording.noWay(ServerKey(host: t.host, port: t.port))) }
             if let pre = terminalPreflight(t, saved: saved) { return .refused(pre) }
             let servers = t.servers
             let at = now()
@@ -382,7 +478,7 @@ public final class Supervisor {
     /// Logins left on a server now, out of the limit (for "Logins this
     /// needs: 2 of your 3 in 10 min").
     public func loginsLeft(_ t: Tunnel) -> Int {
-        sync { let at = now(); return t.servers.map { limiter.limit(for: $0) - limiter.count(for: $0, now: at) }.min().map { max(0, $0) } ?? 0 }
+        sync { let at = now(); return (routed(t)?.tunnel ?? t).servers.map { limiter.limit(for: $0) - limiter.count(for: $0, now: at) }.min().map { max(0, $0) } ?? 0 }
     }
 
     /// A password host has no key of its own to check, only its jump hosts'.
@@ -474,6 +570,10 @@ public final class Supervisor {
     private func login(_ t: Tunnel, command: String?, timeout: TimeInterval,
                        completion: @escaping (TestOutcome) -> Void) {
         do {
+            guard let t = routed(t)?.tunnel else {
+                completion(TestOutcome(ok: false, message: Wording.noWay(ServerKey(host: t.host, port: t.port)), stage: .preflight, reason: nil, lines: []))
+                return
+            }
             if let m = preflight.check(t) {
                 completion(TestOutcome(ok: false, message: m, stage: .preflight, reason: nil, lines: []))
                 return
@@ -626,12 +726,21 @@ public final class Supervisor {
             stopGate(r)
         }
         guard online && !sleeping else { set(r, .offline); return }
-        if let m = preflight.check(r.tunnel) {
+        guard let go = routed(r.tunnel, tried: r.tried) else {
+            r.way = nil
+            r.lastProblem = Wording.noWay(ServerKey(host: r.tunnel.host, port: r.tunnel.port))
+            if r.state != .standby(.network) { event(r, .paused, r.lastProblem) }
+            set(r, .standby(.network))
+            return
+        }
+        r.way = go.way
+        r.going = go.tunnel
+        if let m = preflight.check(go.tunnel) {
             // Nothing was sent to the server.
             fail(r, m)
             return
         }
-        let servers = r.tunnel.servers
+        let servers = go.tunnel.servers
         let t0 = now()
         let next = limiter.nextAllowed(servers, now: t0)
         if next > t0 {
@@ -643,13 +752,14 @@ public final class Supervisor {
         }
         limiter.record(servers, at: t0)
         r.attemptAt = t0
+        r.loginsSinceDown += 1
         r.gen += 1
         let gen = r.gen
         r.launchLines = []
         r.authenticated = false
         r.relayURL = nil
         event(r, .started, nil)
-        var launched = r.tunnel
+        var launched = go.tunnel
         if let relay = r.relay {
             // ssh forwards from inner ports; the relay holds the real ones.
             var maps: [DemandRelay.Mapping] = []
@@ -724,8 +834,12 @@ public final class Supervisor {
             onNotice?(Notice(tunnelID: r.tunnel.id, title: "\(r.tunnel.name) is back up",
                              body: "It was down for \(Wording.duration(t.timeIntervalSince(down)))."))
         }
+        let down = r.downSince
         r.downSince = nil
-        event(r, r.everUp ? .reconnected : .connected, nil)
+        event(r, r.everUp ? .reconnected : .connected, r.way.map { Wording.wayBack($0, after: r.everUp ? down.map(t.timeIntervalSince) : nil, logins: max(1, r.loginsSinceDown)) })
+        r.tried = []
+        r.loginsSinceDown = 0
+        if let w = r.way { onWayWorked?(w.id, t) }
         r.everUp = true
         set(r, .up(since: t))
         startWatch(r)
@@ -778,18 +892,27 @@ public final class Supervisor {
         let wasUpSince = r.upSince
         r.upSince = nil
         let reason = FailureClassifier.classify(lines: r.launchLines, authenticated: r.authenticated, exitCode: code)
-        if !reason.reachedLogin && r.tunnel.jump == nil, let at = r.attemptAt {
+        let going = r.going ?? r.tunnel
+        if !reason.reachedLogin && going.jump == nil, let at = r.attemptAt {
             // ssh never reached the login, so the server saw no attempt.
-            limiter.refund(r.tunnel.servers, at: at)
+            limiter.refund(going.servers, at: at)
+            r.loginsSinceDown = max(0, r.loginsSinceDown - 1)
         }
         if let up = wasUpSince {
             if t.timeIntervalSince(up) >= policy.stableAfter { r.retries = 0 }
             r.downSince = r.downSince ?? t
+            r.loginsSinceDown = 0
             event(r, .dropped, Wording.problem(reason, tunnel: r.tunnel))
         }
 
         switch reason {
         case .hostKeyChanged, .hostKeyUnknown:
+            // Another server answered there: that is no reason to try the
+            // next way, it is one to stop.
+            if let w = r.way, let s = r.going?.wayOf, ServerKey(host: w.host, port: w.port) != s {
+                fail(r, Wording.wayOtherIdentity(w, s))
+                return
+            }
             fail(r, Wording.problem(reason, tunnel: r.tunnel))
         case .loginRefused:
             if r.failures.record(at: t) {
@@ -800,8 +923,32 @@ public final class Supervisor {
                 retry(r, problem: r.tunnel.receiver != nil ? Wording.macRefusedKey : Wording.refusedOnce(retryIn: policy.backoff.delay(forRetry: r.retries)))
             }
         default:
+            if nextWay(r, reason, wasUp: wasUpSince != nil) { return }
             retry(r, problem: Wording.problem(reason, tunnel: r.tunnel))
         }
+    }
+
+    /// This way led nowhere: the next one that fits, after a moment. Only when
+    /// nothing answered, or a jump host on the way broke. A server that said no,
+    /// or hung up, is not asked again through another door.
+    private func nextWay(_ r: Runner, _ reason: ExitReason, wasUp: Bool) -> Bool {
+        guard !wasUp, !r.authenticated, let w = r.way, online, !sleeping, let all = ways.first(where: { $0.isFor(r.tunnel) }) else { return false }
+        switch reason {
+        case .unreachable: break
+        case .other where !w.jumps.isEmpty: break
+        default: return false
+        }
+        r.tried.insert(w.id)
+        guard all.ways.contains(where: { !r.tried.contains($0.id) && $0.fits(wifi: networkName, vpnOn: vpnOn) }) else {
+            // All of them: from the first again, after the usual wait.
+            r.tried = []
+            return false
+        }
+        let at = now().addingTimeInterval(policy.wayPause)
+        r.lastProblem = Wording.problem(reason, tunnel: r.tunnel)
+        set(r, .waiting(until: at, reason: .retry))
+        schedule(r, at: at)
+        return true
     }
 
     private func retry(_ r: Runner, problem: String) {
@@ -812,7 +959,7 @@ public final class Supervisor {
         if r.tunnel.receiver != nil { wait *= 1 + Double.random(in: 0...policy.receiverJitter) }
         r.retries += 1
         let byBackoff = t.addingTimeInterval(wait)
-        let byLimit = limiter.nextAllowed(r.tunnel.servers, now: byBackoff)
+        let byLimit = limiter.nextAllowed((r.going ?? r.tunnel).servers, now: byBackoff)
         let at = max(byBackoff, byLimit)
         set(r, .waiting(until: at, reason: byLimit > byBackoff ? .loginLimit : .retry))
         schedule(r, at: at)

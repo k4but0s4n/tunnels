@@ -62,9 +62,11 @@ public struct RuntimeInfo: Sendable {
     public var publicURL: String?
     /// Ports that started listening on the server while it was up.
     public var newPorts: [SeenPort]
+    /// The way it goes now, when its server has more than one.
+    public var way: ServerWay?
 
     public init(state: TunnelState, lastProblem: String?, log: [String], events: [TunnelEvent], pid: Int32?,
-                connections: Int? = nil, publicURL: String? = nil, newPorts: [SeenPort] = []) {
+                connections: Int? = nil, publicURL: String? = nil, newPorts: [SeenPort] = [], way: ServerWay? = nil) {
         self.state = state
         self.lastProblem = lastProblem
         self.log = log
@@ -73,6 +75,7 @@ public struct RuntimeInfo: Sendable {
         self.connections = connections
         self.publicURL = publicURL
         self.newPorts = newPorts
+        self.way = way
     }
 }
 
