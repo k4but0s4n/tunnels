@@ -106,6 +106,8 @@ final class AIModel: ObservableObject {
         /// A suggested command that may run, and those that did.
         var watch: CommandWatch?
         var ran: Set<String> = []
+        /// The newest answer's command, while it is at the prompt.
+        var atPrompt: String?
         /// The last command that can be seen.
         var last: String?
         var busy = false, since = Date()
@@ -458,7 +460,10 @@ final class AIModel: ObservableObject {
         guard let s = shells[tab.id], let pane = tab.pane else { return }
         let line = pane.lineToCursor, full = pane.getTerminal().isCurrentBufferAlternate
         if !full, let last = ShellPrompt(line)?.last(in: pane.lastRows), last != s.last { shells[tab.id]?.last = last }
-        if !full { watchStart(tab, line) }
+        if !full { watchStart(tab, pane.wholeLine) }
+        let c = (s.more.last { $0.answer != nil }?.answer ?? s.answer)?.commands.first?.text
+        let there = full ? nil : c.flatMap { PromptPut.isThere($0, line: line, after: pane.lineAfterCursor) || pane.lastPut.map { l in l.command == c && l.isOnItsWay(Date()) } == true ? $0 : nil }
+        if there != shells[tab.id]?.atPrompt { shells[tab.id]?.atPrompt = there }
         guard var w = shells[tab.id]?.watch, w.ran else { return }
         let ended = w.ended(line, full: full)
         if w != shells[tab.id]?.watch { shells[tab.id]?.watch = w }
@@ -476,17 +481,21 @@ final class AIModel: ObservableObject {
     func pressedReturn(in pane: TunnelsTerminalView) {
         guard let tab = TerminalModel.shared.tabs.first(where: { $0.pane === pane }), shells[tab.id] != nil else { return }
         // Pressed before the next look at it.
-        watchStart(tab, pane.lineToCursor)
+        let line = pane.wholeLine
+        watchStart(tab, line)
         guard var w = shells[tab.id]?.watch, !w.ran else { return }
-        w.pressedReturn(pane.lineToCursor)
+        w.pressedReturn(line)
         if w.ran { shells[tab.id]?.watch = w }
     }
 
     /// A command from an answer: its output is read when it ends, if this AI
     /// may read the session.
     func putCommand(_ tab: TerminalTab, _ c: AIShellAnswer.Command) {
-        let before = tab.pane?.lineToCursor ?? ""
-        if TerminalModel.shared.put(c.command, in: tab) { watch(tab, CommandWatch(c.text, line: before)) }
+        guard let before = TerminalModel.shared.put(c.command, in: tab) else { return }
+        if shells[tab.id] != nil { shells[tab.id]?.atPrompt = c.text }
+        // Pressed again: what waits for its result goes on waiting.
+        if let w = shells[tab.id]?.watch, w.command == c.text, !w.ran { return }
+        watch(tab, CommandWatch(c.text, line: before))
     }
 
     func copyCommand(_ tab: TerminalTab, _ c: AIShellAnswer.Command) {
@@ -572,9 +581,9 @@ final class AIModel: ObservableObject {
         guard let s = shells[tab.id] else { return }
         let prompt = tab.pane?.lineToCursor ?? "", known = (s.known ?? []) + tab.aiHides
         if followUp != nil {
-            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal, known: known, fine: tab.aiFine)
+            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal, known: known, fine: tab.aiFine, today: Date())
         } else {
-            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal, known: known, fine: tab.aiFine)
+            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal, known: known, fine: tab.aiFine, today: Date())
         }
     }
 

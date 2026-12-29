@@ -913,14 +913,17 @@ final class TerminalModel: ObservableObject {
     }
 
     /// Puts a command that an AI suggested at the prompt of this session
-    /// alone, and never runs it. False when there is no prompt to put it at.
-    func put(_ c: AICommand, in tab: TerminalTab) -> Bool {
-        guard c.canBeTyped, tab.phase == .connected, let pane = tab.pane else { return false }
-        if pane.getTerminal().isCurrentBufferAlternate { AppModel.shared.showToast(Wording.AI.noPrompt); return false }
-        if asksForPassword(tab) { AppModel.shared.showToast(Wording.AI.passwordAsked); return false }
-        pane.sendAlone(c.text)
+    /// alone, and never runs it. Once: pressed again, only the keyboard goes
+    /// there. The line without the command, or nil when it isn't put there.
+    func put(_ c: AICommand, in tab: TerminalTab) -> String? {
+        guard c.canBeTyped, tab.phase == .connected, let pane = tab.pane else { return nil }
+        if pane.getTerminal().isCurrentBufferAlternate { AppModel.shared.showToast(Wording.AI.noPrompt); return nil }
+        if asksForPassword(tab) { AppModel.shared.showToast(Wording.AI.passwordAsked); return nil }
+        let p = PromptPut(c.text, line: pane.lineToCursor, after: pane.lineAfterCursor, last: pane.lastPut, now: Date())
+        if p.act == .type { pane.put(c.text) }
         pane.window?.makeFirstResponder(pane)
-        return true
+        if p.act == .taken { AppModel.shared.showToast(Wording.AI.promptTaken); return nil }
+        return p.before
     }
 
     // MARK: Typing in several sessions
@@ -1054,7 +1057,7 @@ final class TerminalModel: ObservableObject {
         defer {
             // Without Return: the person reads it, and runs it or not.
             if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful {
-                pane.sendAlone(safe.text)
+                pane.put(safe.text)
                 if let q = tab.question, !AIModel.never(tab) { AIModel.shared.openShell(tab, question: q, after: safe.text) }
             }
             (tab.typed, tab.question) = (nil, nil)
@@ -1316,6 +1319,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         MainActor.assumeIsolated {
             if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) }
             if !answering, data.contains(13) { AIModel.shared.pressedReturn(in: self) }
+            if !answering { if data.contains(13) || data.contains(10) { lastPut = nil } else { lastPut?.touched() } }
         }
         super.send(source: source, data: data)
     }
@@ -1335,6 +1339,15 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         alone = true
         defer { alone = was }
         send(bytes)
+    }
+
+    /// What Tunnels put at the prompt last, until Return.
+    private(set) var lastPut: PromptPut.Last?
+
+    /// A command, without Return.
+    func put(_ command: String) {
+        sendAlone(command)
+        lastPut = .init(command, at: Date())
     }
 
     func sendAlone(_ text: String) { sendAlone([UInt8](text.utf8)) }
@@ -1408,20 +1421,40 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         return lines
     }
 
-    /// The text from the start of the line to the cursor, also when it was
-    /// too long for one row.
-    var lineToCursor: String {
-        let t = getTerminal(), at = t.getCursorLocation()
+    /// A command of 300 characters in a narrow split.
+    private static let lineRows = 20
+
+    /// The cursor's row among all that are kept, also while the person has
+    /// scrolled up.
+    private var cursorRow: Int {
+        let t = getTerminal()
         var low = 0, high = Self.keptLines + 4_096
         while low < high {
             let mid = (low + high) / 2
             if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
         }
-        var row = low - t.rows + at.y
+        return low - t.rows + t.getCursorLocation().y
+    }
+
+    /// The rest of the line behind the cursor, also in the rows below.
+    var lineAfterCursor: String {
+        let t = getTerminal(), x = t.getCursorLocation().x, at = cursorRow
+        guard let first = t.bufferLine(atRow: at) else { return "" }
+        var text = x < t.cols ? first.translateToString(trimRight: false, startCol: x, endCol: t.cols) : "", row = at + 1
+        while row - at < Self.lineRows, let l = t.bufferLine(atRow: row), l.isWrapped { text += l.translateToString(trimRight: false); row += 1 }
+        return text.replacingOccurrences(of: "\0", with: " ")
+    }
+    var wholeLine: String { lineToCursor + lineAfterCursor }
+
+    /// The text from the start of the line to the cursor, also when it was
+    /// too long for one row.
+    var lineToCursor: String {
+        let t = getTerminal(), at = t.getCursorLocation()
+        var row = cursorRow
         guard let last = t.bufferLine(atRow: row) else { return "" }
         var text = last.translateToString(trimRight: false, startCol: 0, endCol: min(at.x, t.cols))
         var line = last, rows = 1
-        while line.isWrapped, rows < 4, let before = t.bufferLine(atRow: row - 1) {
+        while line.isWrapped, rows < Self.lineRows, let before = t.bufferLine(atRow: row - 1) {
             text = before.translateToString(trimRight: false) + text
             line = before
             row -= 1

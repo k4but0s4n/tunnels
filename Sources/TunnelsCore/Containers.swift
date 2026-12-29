@@ -174,7 +174,23 @@ public struct ContainerGroup: Equatable, Sendable, Identifiable {
     public var id: String { "\(kind) \(title)" }
     public var look: (text: String, short: String)? { Wording.containersToLookAt(list) }
 
-    /// By Compose project; by engine when a server has both.
+    /// By Compose project; by engine when a server has both. `found`: only
+    /// those are in the boxes, and the titles say of how many.
+    public static func of(_ all: [ServerHealth.Container], found: [ServerHealth.Container]) -> [ContainerGroup] {
+        let ids = Set(found.map(\.id))
+        return of(all).compactMap { g in
+            var g = g
+            let n = g.list.count
+            g.list = g.list.filter { ids.contains($0.id) }
+            if g.list.isEmpty { return nil }
+            if g.list.count < n {
+                g.short = "\(g.list.count) of \(n) containers"
+                g.text = (g.kind == .project ? "Compose project, " : "") + g.short
+            }
+            return g
+        }
+    }
+
     public static func of(_ all: [ServerHealth.Container]) -> [ContainerGroup] {
         func order(_ l: [ServerHealth.Container]) -> [ServerHealth.Container] {
             func rank(_ c: ServerHealth.Container) -> Int { c.needsLook ? 0 : c.isUp ? 1 : 2 }
@@ -361,11 +377,16 @@ extension Wording {
     public static func engines(_ h: ServerHealth) -> [(engine: ServerHealth.Engine, text: String)] {
         let all = h.containers ?? [], both = Set(all.map(\.engine)).count > 1
         return ServerHealth.Engine.allCases.compactMap { e in
-            if h.refused?.contains(e) == true { return (e, "This login may not use \(e.title) there.") }
+            if h.refused?.contains(e) == true { return (e, refused(e)) }
             if h.silent?.contains(e) == true { return (e, "It doesn\u{2019}t answer there.") }
             let l = all.filter { $0.engine == e }, p = Set(l.compactMap(\.project)).count
             return l.isEmpty ? nil : (e, both || p == 0 ? containerCounts(l) : "\(l.count), in \(p) Compose project\(p == 1 ? "" : "s")")
         }
+    }
+
+    /// Docker's socket is there, and this login may not write to it.
+    public static func refused(_ e: ServerHealth.Engine) -> String {
+        e == .docker ? "Docker answers only root and its group there. This login isn\u{2019}t in it." : "This login may not use \(e.title) there."
     }
 
     public static func containerState(_ s: ServerHealth.Container.State) -> String { s.rawValue.prefix(1).uppercased() + s.rawValue.dropFirst() }

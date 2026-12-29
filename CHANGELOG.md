@@ -99,6 +99,18 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **Monitoring a server that has no key**, on the Mac: its panel under **Servers** says that
+  it needs one, with **Set up a key…** beside it, and the table says **Needs a key** instead
+  of "Nothing open to it". Monitoring starts by itself once the key works. When Docker doesn't
+  answer your login, the panel says why.
+- **Searching for a container** under **Servers**, on the Mac, shows only the containers that
+  fit, also under a server whose row is open, with **Show all** under them. The filter **A
+  container needs a look** does the same. Return in the field picks the first one.
+- **Put at the prompt** in **Ask**, on the Mac, types a command once, however often you press
+  it. While it is there the button says **At the prompt**. It types nothing behind something
+  else that waits there.
+- **Ask** tells the AI today's date, on the Mac, so that it no longer takes an old log for
+  one from yesterday. **See the exact text** shows it.
 - **Servers** shows fresher numbers, on the Mac: while the page is on screen, the server
   you picked and those whose containers you opened are read every 10 seconds, and the
   others and Proxmox every 30. The panel says how old its numbers are, and **Read all

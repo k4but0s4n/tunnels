@@ -821,7 +821,9 @@ public final class Supervisor {
         }
         let next = limiter.nextAllowed(servers, now: t0, keeping: r.tunnel.isMonitor ? policy.monitorLeaves : 0)
         if next > t0 {
-            r.lastProblem = Wording.loginLimitWait(next, now: t0, servers: servers, limit: limiter.limit(for: servers, now: t0))
+            let limit = limiter.limit(for: servers, now: t0), used = servers.map { limiter.count(for: $0, now: t0) }.max() ?? 0
+            r.lastProblem = r.tunnel.isMonitor && used < limit ? Wording.monitorWait(next, now: t0, used: used, limit: limit)
+                : Wording.loginLimitWait(next, now: t0, servers: servers, limit: limit)
             event(r, .waiting, r.lastProblem)
             set(r, .waiting(until: next, reason: .loginLimit))
             schedule(r, at: next)

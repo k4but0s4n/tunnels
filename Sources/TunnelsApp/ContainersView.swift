@@ -6,8 +6,8 @@ struct ContainerRows: View {
     @ObservedObject private var health = HealthModel.shared
     let server: HealthModel.Server
     let list: [ServerHealth.Container]
-    /// Only those that fit what is typed in the search field.
-    let filtered: Bool
+    /// Those that the search is about; empty when it isn't about containers.
+    let found: [ServerHealth.Container]
     let pick: (ServerHealth.Container) -> Void
 
     static let columns: [(name: String, share: CGFloat)] = [("Container", 37), ("Type", 18), ("State", 21), ("CPU", 10), ("Memory", 14)]
@@ -17,8 +17,10 @@ struct ContainerRows: View {
     @State private var narrow = false
 
     private var groups: [ContainerGroup] {
-        let of = "boxes \(server.key.host):\(server.key.port)"
-        return HeldRows.shared.keep(ContainerGroup.of(list).map { g in
+        let some = !found.isEmpty && !health.search.isWhole(server.key)
+        // Kept apart, so that all are back as they were after a search.
+        let of = "boxes \(server.key.host):\(server.key.port)" + (some ? " found" : "")
+        return HeldRows.shared.keep((some ? ContainerGroup.of(list, found: found) : ContainerGroup.of(list)).map { g in
             var g = g
             g.list = HeldRows.shared.keep(g.list, "\(of) \(g.id)") { $0.id }
             return g
@@ -46,8 +48,9 @@ struct ContainerRows: View {
                         }
                         .background(Tint.card, in: Self.shape).overlay(Self.shape.strokeBorder(Tint.edge).allowsHitTesting(false))
                     }
-                    if filtered {
-                        HStack { LinkButton("Show all its containers") { health.open(server.key, true) }; Spacer(minLength: 0) }
+                    if !found.isEmpty, found.count < list.count {
+                        let whole = health.search.isWhole(server.key)
+                        HStack { LinkButton(whole ? "Show only what fits" : "Show all \(list.count) containers") { health.search.whole(server.key, !whole) }; Spacer(minLength: 0) }
                     }
                 }
                 .padding(12)

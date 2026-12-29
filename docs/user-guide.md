@@ -902,12 +902,14 @@ the server's row.
 - **Ask**, with an AI connected, answers [questions about it](ai.md#about-a-server).
 
 The search field finds containers and images too, and **Filter** has **A container needs a
-look**. Under **Notify me when** in a server's panel, **A container has a problem** tells you once
+look**. Then only the containers that fit show, also under a server whose row is open, and
+Return in the field picks the first one. **Show all 14 containers** under them shows the
+others too. An empty field brings back the rows as they were. Under **Notify me when** in a server's panel, **A container has a problem** tells you once
 when one keeps restarting or its health check fails.
 
-Tunnels sees what the login may see, and never uses `sudo`. **This login may not use Docker
-there** means that its user isn't allowed to: Docker's group gives a user as much power as
-root, so think before you add one. Of Podman you see that user's own containers. Kubernetes
+Tunnels sees what the login may see, and never uses `sudo`. **Docker answers only root and
+its group there** means that this login isn't allowed to: Docker's group gives a user as
+much power as root, so think before you add one. Of Podman you see that user's own containers. Kubernetes
 isn't read. A name with letters that Docker and Podman don't use gets no commands.
 
 ### Add servers
@@ -922,8 +924,10 @@ Terminal List…**. Tunnels then logs in to each once and keeps that connection,
 again by itself after a break or a restart, one server after the other and within the
 [login limits](staying-unbanned.md). It needs a key that works without a question, and a
 server you connected to before. Others, such as one with a password, are listed and read
-while a session is open. If a server refuses the key twice, Tunnels stops and the panel
-says so. **Stop monitoring** is in the same menus.
+while a session is open. The panel then says what it needs: **Set up a key…** logs in once
+with the password, adds your key and checks it. Monitoring starts by itself after that. That
+takes up to 10 minutes for a server that allows 3 logins in that time, as Tunnels keeps the
+last one for you. If a server refuses the key twice, Tunnels stops and the panel says so. **Stop monitoring** is in the same menus.
 
 **New server**, **Find on Your Network…** looks for machines on the Wi-Fi or cable your
 Mac is on. Pick the network and press **Search**. Tunnels opens a connection to port 22

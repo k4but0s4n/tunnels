@@ -22,6 +22,18 @@ final class AITerminalTests: XCTestCase {
 
     // MARK: Without the session
 
+    func testItKnowsTheDate() throws {
+        var c = DateComponents(); (c.year, c.month, c.day, c.hour) = (2027, 1, 5, 23)
+        let day = try XCTUnwrap(Calendar(identifier: .gregorian).date(from: c))
+        var l = AILines(session: "Oct 23 09:12 app.log", asked: "is it old?", server: "Ubuntu 24.04", on: host(), tunnels: [], today: day)
+        XCTAssertTrue(l.first.hasPrefix("Question: is it old?\nServer: Ubuntu 24.04\nToday: 2027-01-05\n\n"))
+        XCTAssertEqual(l.shown, "Today: 2027-01-05\n\nOct 23 09:12 app.log")
+        l.look("later", today: day.addingTimeInterval(7200))
+        XCTAssertEqual(l.shown, "Today: 2027-01-06\n\nlater")
+        XCTAssertTrue(AILines(readings: "Load: 0.8", asked: "x", on: nil, tunnels: [], today: day).first.contains("\nToday: 2027-01-05\n"))
+        for i in [AILines.sessionInstructions, AILines.readingsInstructions] { XCTAssertTrue(i.contains("Compare every date")) }
+    }
+
     func testAQuestionAlone() throws {
         let (e, web) = engine(json("Show the log", "", [("journalctl -u prometheus -n 30 --no-pager", "Reads the log")]))
         var l = AILines(session: "", asked: "show the log\nof prometheus, password=abc123", server: "Ubuntu 24.04", on: host(), tunnels: [])

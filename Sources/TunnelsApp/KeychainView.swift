@@ -432,7 +432,8 @@ struct KeySetupView: View {
                 GridRow { Text("Server").foregroundStyle(.secondary); Text(resolved.address) }
                 GridRow {
                     Text("Logins this needs").foregroundStyle(.secondary)
-                    Text("2 of your \(left) left in 10 min").foregroundStyle(left < 2 ? Tint.red : Tint.text)
+                    // Its own logins count too, once it began.
+                    if steps.isEmpty { Text("2 of your \(left) left in 10 min").foregroundStyle(left < 2 ? Tint.red : Tint.text) } else { Text("2") }
                 }
             }
             if !steps.isEmpty {

@@ -57,14 +57,52 @@ public struct ServerFilter: Equatable, Sendable {
     }
 
     public func matches(_ e: Entry) -> Bool {
-        (states.isEmpty || !states.isDisjoint(with: e.states)) && (kinds.isEmpty || kinds.contains(e.kind)) && (groups.isEmpty || has(group: e.group))
-            && (FindText.matches(text, e.own) || !found(in: e).isEmpty)
+        guard (states.isEmpty || !states.isDisjoint(with: e.states)) && (kinds.isEmpty || kinds.contains(e.kind)) && (groups.isEmpty || has(group: e.group)) else { return false }
+        return !isAboutContainers(e) || !found(in: e).isEmpty
     }
 
-    /// The containers that the text is about, when it isn't about the server
-    /// itself: "web-1 postgres" finds that one on web-1.
+    private var hasText: Bool { !text.trimmingCharacters(in: .whitespaces).isEmpty }
+    /// The text isn't about the server itself.
+    private func textIsAboutContainers(_ e: Entry) -> Bool { hasText && !FindText.matches(text, e.own) }
+    /// Its row is there only for a container that needs a look.
+    private func looksForTrouble(_ e: Entry) -> Bool { states.contains(.box) && states.subtracting([.box]).isDisjoint(with: e.states) }
+    private func isAboutContainers(_ e: Entry) -> Bool { textIsAboutContainers(e) || looksForTrouble(e) }
+
+    /// The containers that this is about: those that fit the text, when it
+    /// isn't about the server itself, and those that need a look, when that
+    /// is ticked. Both have to fit. Empty: it isn't about containers.
+    /// "web-1 postgres" finds that one on web-1.
     public func found(in e: Entry) -> [ServerHealth.Container] {
-        guard !text.trimmingCharacters(in: .whitespaces).isEmpty, !FindText.matches(text, e.own) else { return [] }
-        return e.boxes.filter { FindText.matches(text, e.own + [$0.name, $0.image ?? "", $0.project ?? ""]) }
+        guard isAboutContainers(e) else { return [] }
+        let typed = textIsAboutContainers(e), bad = looksForTrouble(e)
+        return e.boxes.filter { (!bad || $0.needsLook) && (!typed || FindText.matches(text, e.own + [$0.name, $0.image ?? "", $0.project ?? ""])) }
     }
+}
+
+/// How the found containers of each server show, until the search changes. It
+/// leaves alone which rows are open.
+public struct FoundRows: Equatable, Sendable {
+    private var folded: Set<ServerKey> = [], whole: Set<ServerKey> = []
+    public init() {}
+
+    public func isFolded(_ s: ServerKey) -> Bool { folded.contains(s) }
+    /// All its containers show, not only those that fit.
+    public func isWhole(_ s: ServerKey) -> Bool { whole.contains(s) }
+    public mutating func fold(_ s: ServerKey, _ on: Bool) { if on { folded.insert(s) } else { folded.remove(s) } }
+    public mutating func whole(_ s: ServerKey, _ on: Bool) { if on { whole.insert(s) } else { whole.remove(s) } }
+
+    /// The servers whose containers' use is read, the ones to read often
+    /// first. `opened`: the rows that are open, also those that the search
+    /// hides; `found`: rows with containers that fit. A search adds no more
+    /// than are read often at once.
+    public static func uses(opened: [ServerKey], shown: Set<ServerKey>?, found: [ServerKey]) -> [ServerKey] {
+        guard let shown else { return opened }
+        let on = opened.filter(shown.contains), new = found.filter { !on.contains($0) }.prefix(max(0, HealthPace.mostFast - on.count))
+        return on + new + opened.filter { !shown.contains($0) }
+    }
+}
+
+extension Wording {
+    /// In place of "1 of 32 shown", when only containers were found.
+    public static func containersFound(_ n: Int, on servers: Int) -> String { count(n, "container") + " on " + count(servers, "server") }
 }

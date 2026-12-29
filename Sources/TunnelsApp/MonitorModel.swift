@@ -21,7 +21,7 @@ final class MonitorModel: ObservableObject {
     enum State: Equatable {
         case up, connecting
         /// Tunnels can't log in by itself, and why.
-        case listed(String)
+        case listed(Monitored.Reason)
         case waiting(String)
         case stopped(String)
 
@@ -29,7 +29,7 @@ final class MonitorModel: ObservableObject {
             switch self {
             case .up: return "Connected"
             case .connecting: return "Connecting…"
-            case .listed: return "Nothing open to it"
+            case .listed(let why): return why.short
             case .waiting: return "Waiting to connect"
             case .stopped: return "Monitoring stopped"
             }
@@ -71,7 +71,7 @@ final class MonitorModel: ObservableObject {
         let keys = Set(new.flatMap(\.server.servers))
         Task {
             known.formUnion(await Self.accepted(keys))
-            let why = new.map { h in (h.name, Monitored.problem(h) { known.contains($0) }) }
+            let why = new.map { h in (h.name, Monitored.problem(h) { known.contains($0) }?.text) }
             let able = why.filter { $0.1 == nil }.map(\.0), not = why.compactMap { n, w in w.map { (name: n, why: $0) } }
             if !dontAsk || !not.isEmpty {
                 let q = Wording.monitorQuestion(able: able, not: not)
@@ -238,7 +238,17 @@ struct MonitorNote: View {
         switch state {
         case .up: EmptyView()
         case .connecting: Note("Tunnels connects to it in a moment.")
-        case .listed(let why): Note("\(why) It is read while a session or tunnel to it is open.")
+        case .listed(let why):
+            if let a = why.advice {
+                InfoBox(kind: .off) {
+                    Text(a.title).font(.system(size: 13, weight: .semibold)).fixedSize(horizontal: false, vertical: true)
+                    Note(a.text, size: 12.5, color: Tint.text)
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 8) { buttons(why) }
+                        VStack(alignment: .leading, spacing: 8) { buttons(why) }
+                    }
+                }
+            } else { Note("\(why.text) It is read while a session or tunnel to it is open.") }
         case .waiting(let why): Note(why)
         case .stopped(let why):
             InfoBox {
@@ -247,6 +257,21 @@ struct MonitorNote: View {
                 Button("Try again") { MonitorModel.shared.tryAgain(host) }.buttonStyle(.pill(.primary, 28))
             }
         }
+    }
+}
+
+extension MonitorNote {
+    /// Nothing is logged in to before the person presses the sheet's own button.
+    @ViewBuilder private func buttons(_ why: Monitored.Reason) -> some View {
+        if why == .password, let own = host.saved.flatMap({ HostsModel.shared.host($0.id) }) {
+            Button("Set up a key…") { HostsModel.shared.keySetup = own }.buttonStyle(.pill(.primary, 28))
+            session(.soft)
+        } else if why == .noKey { Button("Pick a key…") { HostActions.edit(host) }.buttonStyle(.pill(.primary, 28)) }
+        else { session(.primary) }
+    }
+
+    private func session(_ k: Pill.Kind) -> some View {
+        Button("Open a session") { TerminalModel.shared.open(host); MainNav.shared.go(.session) }.buttonStyle(.pill(k, 28)).help("One login")
     }
 }
 

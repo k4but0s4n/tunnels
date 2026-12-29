@@ -36,7 +36,12 @@ final class HealthModel: ObservableObject {
     private struct Way { var tunnel: Tunnel; var path: String }
 
     /// What the Servers page shows, until you quit.
-    @Published var filter = ServerFilter()
+    @Published var filter = ServerFilter() { didSet { if filter != oldValue { search = FoundRows() } } }
+    /// How what it found shows.
+    @Published var search = FoundRows()
+    /// The servers that the search shows, and those of them with containers
+    /// that fit; nil without a search.
+    var searched: (shown: Set<ServerKey>, found: [ServerKey])?
     /// The row to scroll to.
     @Published var reveal: ServerKey?
 
@@ -107,7 +112,8 @@ final class HealthModel: ObservableObject {
     }
 
     private var withUses: [ServerKey] {
-        servers.map(\.key).filter { k in open[k] != nil && (isOpened(k) || box?.server == k) && book[k].latest?.containers?.isEmpty == false }
+        func has(_ k: ServerKey) -> Bool { open[k] != nil && book[k].latest?.containers?.isEmpty == false }
+        return FoundRows.uses(opened: servers.map(\.key).filter { has($0) && (isOpened($0) || box?.server == $0) }, shown: searched?.shown, found: searched?.found.filter { has($0) && !search.isFolded($0) } ?? [])
     }
 
     private func script(_ w: Way, longest: Int, timeout: TimeInterval) -> RemoteScript {

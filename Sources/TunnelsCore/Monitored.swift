@@ -43,18 +43,57 @@ public struct Monitored: Codable, Equatable, Sendable {
 
     // MARK: Its connection
 
-    /// Why Tunnels can't log in there by itself, in words: it is then read
-    /// only while something else is open to it. Nil when it can.
-    /// `isKnown`: the identity of a server was accepted.
-    public static func problem(_ h: HostList.Host, isKnown: (ServerKey) -> Bool) -> String? {
+    /// Why Tunnels can't log in there by itself: it is then read only while
+    /// something else is open to it.
+    public enum Reason: Equatable, Sendable {
+        case password, noKey, unknown
+        /// A security key, the agent that has the key, a proxy, or not a server.
+        case touch, agent(String), proxy, notAServer
+
+        public var text: String {
+            switch self {
+            case .password: return "It logs in with a password."
+            case .noKey: return "No key is picked for it yet."
+            case .unknown: return "Tunnels doesn\u{2019}t know its identity yet. Connect once in Terminal first."
+            case .touch: return "Its key needs a touch."
+            case .agent(let a): return "Its key is in \(a), which may ask you each time."
+            case .proxy: return "It goes through a proxy."
+            case .notAServer: return "It isn\u{2019}t a server to log in to."
+            }
+        }
+
+        /// In the table, while nothing is open to it.
+        public var short: String {
+            switch self {
+            case .password, .noKey: return "Needs a key"
+            case .unknown: return "Connect once first"
+            default: return "Nothing open to it"
+            }
+        }
+
+        /// What the person can do about it. Nil when there is nothing.
+        public var advice: (title: String, text: String)? {
+            let key = "It needs a key to be read all the time", until = "Until it has a key, it is read only while a session or tunnel to it is open."
+            switch self {
+            case .password: return (key, "It logs in with a password, which Tunnels never uses by itself. " + until)
+            case .noKey: return (key, "No key is picked for it yet. " + until)
+            case .unknown: return ("Connect to it once first", "Tunnels doesn\u{2019}t know its identity yet. Open a session and check it once. Then Tunnels reads it all the time.")
+            default: return nil
+            }
+        }
+    }
+
+    /// Nil when Tunnels can log in there by itself. `isKnown`: the identity
+    /// of a server was accepted.
+    public static func problem(_ h: HostList.Host, isKnown: (ServerKey) -> Bool) -> Reason? {
         let s = h.server
-        if h.saved?.auth == .password { return "It logs in with a password." }
-        if h.saved?.auth == .securityKey || s.keyPath.hasSuffix("_sk") || s.jumpChain.contains(where: { $0.keyPath.hasSuffix("_sk") }) { return "Its key needs a touch." }
-        if let a = s.agent { return "Its key is in \(a.agentName), which may ask you each time." }
-        if h.needsKey { return "No key is picked for it yet." }
-        if h.saved?.proxy != nil { return "It goes through a proxy." }
-        if s.shareRelay != nil || s.receiver != nil { return "It isn\u{2019}t a server to log in to." }
-        if !s.servers.allSatisfy(isKnown) { return "Tunnels doesn\u{2019}t know its identity yet. Connect once in Terminal first." }
+        if h.saved?.auth == .password { return .password }
+        if h.saved?.auth == .securityKey || s.keyPath.hasSuffix("_sk") || s.jumpChain.contains(where: { $0.keyPath.hasSuffix("_sk") }) { return .touch }
+        if let a = s.agent { return .agent(a.agentName) }
+        if h.needsKey { return .noKey }
+        if h.saved?.proxy != nil { return .proxy }
+        if s.shareRelay != nil || s.receiver != nil { return .notAServer }
+        if !s.servers.allSatisfy(isKnown) { return .unknown }
         return nil
     }
 

@@ -33,15 +33,51 @@ final class MonitoredTests: XCTestCase {
     func testWhoItLogsInToByItself() {
         let all: (ServerKey) -> Bool = { _ in true }
         XCTAssertNil(Monitored.problem(host("a"), isKnown: all))
-        XCTAssertTrue(Monitored.problem(host("a"), isKnown: { _ in false })!.contains("Connect once in Terminal"))
-        XCTAssertTrue(Monitored.problem(host("a", key: "/k/id_ed25519_sk"), isKnown: all)!.contains("touch"))
-        XCTAssertTrue(Monitored.problem(host("a", key: ""), isKnown: all)!.contains("No key"))
+        XCTAssertEqual(Monitored.problem(host("a"), isKnown: { _ in false }), .unknown)
+        XCTAssertEqual(Monitored.problem(host("a", key: "/k/id_ed25519_sk"), isKnown: all), .touch)
+        XCTAssertEqual(Monitored.problem(host("a", key: ""), isKnown: all), .noKey)
         var p = SavedHost(host: "a.example.net", port: 22, user: "ops", identity: "")
         p.auth = .password
-        XCTAssertTrue(Monitored.problem(host("a", saved: p), isKnown: all)!.contains("password"))
+        XCTAssertEqual(Monitored.problem(host("a", saved: p), isKnown: { _ in false }), .password, "the first thing to do")
         var hop = host("a")
         hop.server.jump = JumpHost(host: "bastion", user: "me", keyPath: "/k/id")
         XCTAssertNotNil(Monitored.problem(hop, isKnown: { $0.host != "bastion" }), "the way there has to be known too")
+    }
+
+    func testWhatToDoAboutIt() {
+        typealias R = Monitored.Reason
+        let own: [R] = [.password, .noKey, .unknown], others: [R] = [.touch, .agent("1Password"), .proxy, .notAServer]
+        XCTAssertEqual(own.map(\.short), ["Needs a key", "Needs a key", "Connect once first"])
+        XCTAssertTrue(own.allSatisfy { $0.advice != nil })
+        for r in others { XCTAssertNil(r.advice); XCTAssertEqual(r.short, "Nothing open to it") }
+        XCTAssertEqual(R.password.advice?.title, "It needs a key to be read all the time")
+        XCTAssertTrue(R.password.advice!.text.contains("never uses by itself"))
+        XCTAssertTrue(R.agent("1Password").text.contains("1Password"))
+        XCTAssertEqual(Set((own + others).map(\.text)).count, 7)
+    }
+
+    /// After its key was set up it is the same host in the list, now with a key.
+    func testAKeyThatWasSetUp() {
+        let ops = SavedIdentity(name: "ops", user: "ops")
+        for shared in [false, true] {
+            var s = SavedHost(host: "a.example.net", port: 22, user: "ops", identity: "")
+            s.auth = .password
+            var i = ops; i.auth = .password
+            if shared { s.identityID = i.id }
+            func list() -> HostList.Host { HostList.make(tunnels: [], config: [], up: [], recents: [], saved: [s.resolved([i])]).all[0] }
+            var m = Monitored()
+            m.add(list())
+            XCTAssertEqual(Monitored.problem(list(), isKnown: { _ in true }), .password)
+            (s.identityID, s.auth, s.identity) = (nil, .key, "/k/tunnels_a")
+            XCTAssertNil(Monitored.problem(list(), isKnown: { _ in true }))
+            XCTAssertEqual(m.entry(list())?.id, m.list[0].id)
+        }
+    }
+
+    func testItSaysWhyItWaitsAfterAKeyWasSetUp() {
+        let now = Date()
+        XCTAssertEqual(Wording.monitorWait(now.addingTimeInterval(540), now: now, used: 2, limit: 3),
+                       "It connects by itself in 9 min. 2 of the 3 logins allowed in 10 minutes were used, and the last one is kept for you.")
     }
 
     func testItsConnectionForwardsNothing() {

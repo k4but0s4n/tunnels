@@ -116,7 +116,7 @@ final class ServerChats: ObservableObject {
         guard other == nil else { return }
         chats[a.id]?.problem = nil
         if c.answer != nil {
-            chats[a.id]?.lines?.look(a.text)
+            chats[a.id]?.lines?.look(a.text, today: Date())
             // One without an answer was never part of what the AI is told was said.
             chats[a.id]?.more.removeAll { $0.answer == nil }
             chats[a.id]?.more.append((q, nil))
@@ -178,7 +178,7 @@ final class ServerChats: ObservableObject {
     /// they are now.
     func tryAgain(_ a: About) {
         guard let c = chats[a.id], c.isUnanswered, let q = c.more.last?.question, may(a) else { return }
-        chats[a.id]?.lines?.look(a.text)
+        chats[a.id]?.lines?.look(a.text, today: Date())
         run(a, q)
     }
 
@@ -216,7 +216,7 @@ final class ServerChats: ObservableObject {
             let known = await AIModel.passwords()
             guard chats[a.id]?.cancel === cancel, may(a) else { return }
             chats[a.id]?.busy = false
-            chats[a.id]?.lines = AILines(readings: a.text, asked: c.question, on: a.host, tunnels: AppModel.shared.tunnels, replaceNames: ai.settings.replaceNames, known: known)
+            chats[a.id]?.lines = AILines(readings: a.text, asked: c.question, on: a.host, tunnels: AppModel.shared.tunnels, replaceNames: ai.settings.replaceNames, known: known, today: Date())
             if allowed[a.id]?.contains(c.account.id) == true { run(a, nil) } else { chats[a.id]?.stage = .allow }
         }
     }

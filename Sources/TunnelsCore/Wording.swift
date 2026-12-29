@@ -300,6 +300,11 @@ public enum Wording {
     /// "counts toward 3 in 10 min" (10 for a server on this Mac's network).
     public static func countsToward(_ limit: Int) -> String { "counts toward \(limit) in 10 min" }
 
+    /// A server that is monitored, while a login to it is left.
+    static func monitorWait(_ until: Date, now: Date, used: Int, limit: Int) -> String {
+        "It connects by itself in \(duration(until.timeIntervalSince(now))). \(used) of the \(limit) logins allowed in 10 minutes were used, and the last one is kept for you."
+    }
+
     public static func loginLimitWait(_ until: Date, now: Date, servers: [ServerKey], limit: Int = 3) -> String {
         "Waiting \(duration(until.timeIntervalSince(now))): \(limit) logins to \(servers.map(\.description).joined(separator: ", ")) in the last 10 minutes. The app holds back so the server does not ban this address."
     }
@@ -1052,7 +1057,10 @@ extension Wording {
         }
         public static func linesNote(names: Bool) -> String { "Only what you selected, with \(hidden(names))." }
         static let linesTitle = "What these lines say"
-        public static let putAtPrompt = "Put at the prompt"
+        public static let putAtPrompt = "Put at the prompt", atPrompt = "At the prompt"
+        /// Below a command that is there. `read`: the AI goes on with its output.
+        public static func atPromptText(read: Bool) -> String { "Press Return in the session to run it." + (read ? " The result is read when it ends." : "") }
+        public static let promptTaken = "Something is typed at the prompt already. Run it or clear it first."
         public static let saveSnippet = "Save as a snippet"
         public static let snippetSaved = "Saved in Snippets"
         public static let notRun = "Not run until you press Return"

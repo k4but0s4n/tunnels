@@ -72,7 +72,7 @@ final class ContainerTests: XCTestCase {
         XCTAssertEqual(same?.map(\.engine), [.podman])
         let no = try XCTUnwrap(answer(["refused docker", "silent podman"]))
         XCTAssertEqual(Wording.containersCell(no).line, "Not allowed")
-        XCTAssertEqual(Wording.engines(no).map(\.text), ["This login may not use Docker there.", "It doesn\u{2019}t answer there."])
+        XCTAssertEqual(Wording.engines(no).map(\.text), ["Docker answers only root and its group there. This login isn\u{2019}t in it.", "It doesn\u{2019}t answer there."])
         XCTAssertEqual(Wording.containersCell(try XCTUnwrap(answer(["engine docker"]))).line, "None")
     }
 
@@ -248,5 +248,42 @@ final class ContainerTests: XCTestCase {
         XCTAssertTrue(ServerFilter(text: "litellm").matches(e))
         XCTAssertFalse(ServerFilter(text: "litellm postgres").matches(e), "one container has both words, or none")
         XCTAssertFalse(ServerFilter(text: "mysql").matches(e))
+    }
+
+    func testFindsContainersThatNeedALook() {
+        let boxes: [ServerHealth.Container] = [.init(name: "litellm", state: .unhealthy, project: "llm"), .init(name: "db", state: .running, project: "llm"), .init(name: "cron", state: .restarting)]
+        let e = ServerFilter.Entry(name: "ai-1", boxes: boxes, group: "Lab", kind: .server, states: [.on, .box])
+        func found(_ t: String, _ s: Set<ServerFilter.State>) -> [String] { ServerFilter(text: t, states: s).found(in: e).map(\.name) }
+        XCTAssertEqual(found("", [.box]), ["litellm", "cron"])
+        XCTAssertEqual(found("ai-1", [.box]), ["litellm", "cron"])
+        XCTAssertEqual(found("llm", [.box]), ["litellm"], "both have to fit")
+        XCTAssertFalse(ServerFilter(text: "db", states: [.box]).matches(e))
+        XCTAssertEqual(found("", [.box, .on]), [], "the row is there for the server, too")
+        XCTAssertEqual(found("", [.box, .off]), ["litellm", "cron"])
+        XCTAssertEqual(found("db", [.on]), ["db"])
+        XCTAssertFalse(ServerFilter(states: [.box]).matches(.init(name: "x", group: "Lab", kind: .server, states: [.on])))
+    }
+
+    func testTitlesOfWhatWasFound() {
+        let all: [ServerHealth.Container] = [.init(name: "a", state: .running, project: "llm"), .init(name: "b", state: .running, project: "llm"), .init(name: "c", state: .running), .init(name: "d", state: .running, project: "web")]
+        let g = ContainerGroup.of(all, found: [all[0], all[2]])
+        XCTAssertEqual(g.map(\.text), ["Compose project, 1 of 2 containers", "1 container"])
+        XCTAssertEqual(g.map(\.short), ["1 of 2 containers", "1 container"])
+        XCTAssertEqual(g.flatMap(\.list).map(\.name), ["a", "c"])
+        XCTAssertEqual(ContainerGroup.of(all, found: all), ContainerGroup.of(all))
+        XCTAssertEqual([Wording.containersFound(3, on: 1), Wording.containersFound(1, on: 2)], ["3 containers on 1 server", "1 container on 2 servers"])
+    }
+
+    func testASearchReadsNoMoreThanFour() {
+        let k = (0..<9).map { ServerKey(host: "s\($0)", port: 22) }
+        XCTAssertEqual(FoundRows.uses(opened: [k[0], k[1]], shown: nil, found: []), [k[0], k[1]])
+        XCTAssertEqual(FoundRows.uses(opened: [k[0], k[1]], shown: [k[1], k[2]], found: [k[1], k[2]]), [k[1], k[2], k[0]], "what is on screen first")
+        XCTAssertEqual(FoundRows.uses(opened: [k[0]], shown: Set(k), found: k), Array(k[0...3]))
+        XCTAssertEqual(FoundRows.uses(opened: Array(k[0...4]), shown: Set(k), found: [k[8]]), Array(k[0...4]))
+        var r = FoundRows()
+        r.fold(k[0], true); r.whole(k[1], true)
+        XCTAssertTrue(r.isFolded(k[0]) && r.isWhole(k[1]) && !r.isWhole(k[0]))
+        r.fold(k[0], false); r.whole(k[1], false)
+        XCTAssertEqual(r, FoundRows())
     }
 }

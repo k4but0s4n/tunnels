@@ -232,7 +232,7 @@ struct SessionAIBox: View {
         words(Wording.AI.letItRead(shell.account), bold: true)
         note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
         if let lines = shell.lines { taken(lines) }
-        if shell.exact, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
+        if shell.exact, let lines = shell.lines { CodeBox(text: lines.shown, wide: true) }
         HStack(spacing: 8) {
             Button { ai.allowReading(tab, true) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
             Button(Wording.AI.withoutRead) { ai.allowReading(tab, false) }.buttonStyle(.pill())
@@ -279,7 +279,7 @@ struct SessionAIBox: View {
                 ForEach(a.commands) { command($0, a.title, newest: i == hidden) }
             }
         }
-        if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
+        if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.shown, wide: true) }
         if shell.busy {
             AIWaiting(account: shell.account, since: shell.since) { ai.stopShell(tab) }
         }
@@ -300,7 +300,7 @@ struct SessionAIBox: View {
 
     @ViewBuilder private func command(_ c: AIShellAnswer.Command, _ title: String, newest: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous), deletes = c.command.deletes
-        let watched = shell.watch.flatMap { $0.command == c.text ? $0 : nil }
+        let watched = shell.watch.flatMap { $0.command == c.text ? $0 : nil }, there = shell.atPrompt == c.text
         VStack(alignment: .leading, spacing: 9) {
             mono(c.text)
             // The newest can be run again.
@@ -314,10 +314,10 @@ struct SessionAIBox: View {
                         LinkButton(Wording.AI.readNow) { ai.readResult(tab) }.fixedSize()
                     }
                 } else if c.canBeTyped {
-                    dim(watched != nil ? Wording.AI.whenRun : Wording.AI.does(c))
+                    dim(there ? Wording.AI.atPromptText(read: watched != nil) : watched != nil ? Wording.AI.whenRun : Wording.AI.does(c))
                     HStack(spacing: 8) {
-                        Button { ai.putCommand(tab, c) } label: { Tag(Wording.AI.putAtPrompt, .enter) }
-                            .buttonStyle(.pill(.primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
+                        Button { ai.putCommand(tab, c) } label: { Tag(there ? Wording.AI.atPrompt : Wording.AI.putAtPrompt, there ? .check : .enter) }
+                            .buttonStyle(.pill(there ? .soft : .primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
                         Button { ai.copyCommand(tab, c) } label: { Tag("Copy", .copy) }.buttonStyle(.pill())
                         Button { save(c, title) } label: { Icon(.snippets, 15) }.buttonStyle(.round(.soft, 30)).help(Wording.AI.saveSnippet).accessibilityLabel(Wording.AI.saveSnippet)
                     }

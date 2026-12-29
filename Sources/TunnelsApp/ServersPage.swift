@@ -20,10 +20,12 @@ struct ServersPage: View {
         let filter = health.filter.kept(in: all.map(\.title))
         let shownOwn = own.compactMap { $0.kept(filter) }, shownPve = pve.map { p in (p.0, p.1.compactMap { $0.kept(filter) }) }
         let lines = (shownOwn + shownPve.flatMap(\.1)).flatMap(\.rows), pick = self.pick(all.flatMap(\.rows), lines, filter.isOn)
+        // With a search: the servers over SSH in it, and which containers fit.
+        let found = filter.isOn ? lines.map { (line: $0, boxes: filter.found(in: $0.entry)) } : [], onlyBoxes = !found.isEmpty && found.allSatisfy { !$0.boxes.isEmpty }
         // Nodes and machines are servers too; a storage isn't.
         let servers = all.flatMap(\.rows).filter { $0.entry.kind != .storage }
         VStack(spacing: 0) {
-            PageBar("Servers", filter.isOn ? "\(lines.count) of \(all.flatMap(\.rows).count) shown" : Wording.serversLine(servers.count, read: servers.filter { $0.entry.states.contains(.on) }.count)) {
+            PageBar("Servers", onlyBoxes ? Wording.containersFound(found.reduce(0) { $0 + $1.boxes.count }, on: found.count) : filter.isOn ? "\(lines.count) of \(all.flatMap(\.rows).count) shown" : Wording.serversLine(servers.count, read: servers.filter { $0.entry.states.contains(.on) }.count)) {
                 RefreshServers()
                 Menu {
                     Button("Over SSH…") { adding = .init() }
@@ -45,7 +47,7 @@ struct ServersPage: View {
                     Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft, 34))
                 }
             } else {
-                ServerSearch(filter: filter, sections: all, matching: lines.count).padding(EdgeInsets(top: 8, leading: 24, bottom: 4, trailing: 12))
+                ServerSearch(filter: filter, sections: all, matching: lines.count) { choose(found.first { !$0.boxes.isEmpty }.map { ($0.line, $0.boxes) }) }.padding(EdgeInsets(top: 8, leading: 24, bottom: 4, trailing: 12))
                 ScrollViewReader { scroll in
                     PageBody(note: filter.isOn ? "" : [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote].filter { !$0.isEmpty }.joined(separator: " "), onHover: { HeldRows.shared.on = $0 }) {
                         if filter.isOn, lines.isEmpty {
@@ -59,6 +61,12 @@ struct ServersPage: View {
                         ForEach(shownPve, id: \.0.id) { ProxmoxTable(server: $0.0, sections: $0.1, selected: pick, filtering: filter.isOn, first: shownOwn.isEmpty && $0.0.id == shownPve.first?.0.id) }
                     } details: { details(all.flatMap(\.rows).first { $0.id == pick }, filter.isOn) }
                     .onAppear { health.shownAt = Date(); show(health.reveal, scroll, all) }
+                    .task(id: Searched(on: filter.isOn, shown: found.compactMap { over($0.line)?.key }, found: found.compactMap { $0.boxes.isEmpty ? nil : over($0.line)?.key })) {
+                        // Not for each letter: what containers use costs a server something.
+                        try? await Task.sleep(for: .milliseconds(600))
+                        guard !Task.isCancelled else { return }
+                        health.searched = filter.isOn ? (Set(found.compactMap { over($0.line)?.key }), found.compactMap { $0.boxes.isEmpty ? nil : over($0.line)?.key }) : nil
+                    }
                     .onDisappear { health.looking = nil; HeldRows.shared.on = false }
                     .onChange(of: pick, initial: true) { _, k in health.looking = k }
                     .onChange(of: health.reveal) { _, k in show(k, scroll, all) }
@@ -70,6 +78,26 @@ struct ServersPage: View {
         .background { Color.clear.sheet(item: $adding) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $monitor.picking) { MonitorPicker().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $lan.open) { LanSheet().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
+    }
+
+    private struct Searched: Equatable { var on: Bool, shown: [ServerKey], found: [ServerKey] }
+
+    private func over(_ l: ServerLine) -> HealthModel.Server? {
+        switch l.what {
+        case .own(let s): return s
+        case .item: return proxmox.server(l.id, now: model.now)?.server
+        }
+    }
+
+    /// Return in the search field: the first container that fits.
+    private func choose(_ f: (line: ServerLine, boxes: [ServerHealth.Container])?) {
+        guard let f, let s = over(f.line), let c = ContainerGroup.of(f.line.entry.boxes, found: f.boxes).first?.list.first else { return }
+        switch f.line.what {
+        case .own: nav.server = s.key; proxmox.picked = nil
+        case .item(let p, let i): proxmox.pick(p, i)
+        }
+        health.search.fold(s.key, false)
+        health.box = .init(server: s.key, id: c.id)
     }
 
     @ViewBuilder private func details(_ l: ServerLine?, _ filtering: Bool) -> some View {
@@ -230,22 +258,22 @@ struct ServerTable: View {
 
     @ViewBuilder private func line(_ l: ServerLine, _ s: HealthModel.Server, _ indent: Bool) -> some View {
         let pick = { MainNav.shared.server = s.key; ProxmoxModel.shared.picked = nil; health.box = nil }
-        ServerRow(server: s, indent: indent, opened: l.entry.boxes.isEmpty ? nil : health.isOpened(s.key), selected: l.id == selected && health.boxed(s) == nil, action: pick)
+        ServerRow(server: s, indent: indent, opened: l.entry.boxes.isEmpty ? nil : health.isShown(s.key, l), selected: l.id == selected && health.boxed(s) == nil, toggle: { health.toggle(s.key, l, pick: pick) }, action: pick)
         FoundContainers(line: l, server: s, pick: pick)
     }
 }
 
-/// A server's containers under its row when it is opened, or when the search
-/// field is about one of them.
+/// A server's containers under its row when it is opened. While the search is
+/// about containers, only those that fit, whether or not it is.
 struct FoundContainers: View {
     @ObservedObject private var health = HealthModel.shared
     let line: ServerLine
     let server: HealthModel.Server
     let pick: () -> Void
     var body: some View {
-        let opened = health.isOpened(server.key), found = opened ? [] : health.filter.found(in: line.entry), shown = opened ? line.entry.boxes : found
-        if !shown.isEmpty {
-            ContainerRows(server: server, list: shown, filtered: !found.isEmpty && found.count < line.entry.boxes.count) { c in pick(); health.box = .init(server: server.key, id: c.id) }
+        let all = line.entry.boxes
+        if health.isShown(server.key, line), !all.isEmpty {
+            ContainerRows(server: server, list: all, found: health.filter.found(in: line.entry)) { c in pick(); health.box = .init(server: server.key, id: c.id) }
         }
     }
 }
@@ -254,11 +282,14 @@ extension HealthModel {
     /// The arrow of a row: opening it picks the server, so the panel is about
     /// what is looked at. Closing it leaves what is picked, unless that was
     /// one of the containers that go.
-    func toggle(_ k: ServerKey, pick: () -> Void) {
-        let on = !isOpened(k)
+    /// What a search found is folded for that search only.
+    func toggle(_ k: ServerKey, _ l: ServerLine, pick: () -> Void) {
+        let on = !isShown(k, l)
         if on || box?.server == k { pick() }
-        open(k, on)
+        if filter.found(in: l.entry).isEmpty { open(k, on) } else { search.fold(k, !on) }
     }
+
+    func isShown(_ k: ServerKey, _ l: ServerLine) -> Bool { filter.found(in: l.entry).isEmpty ? isOpened(k) : !search.isFolded(k) }
 }
 
 /// Rows stay where they are while the pointer is over the list, so that a new
@@ -316,6 +347,8 @@ struct ServerSearch: View {
     let filter: ServerFilter
     let sections: [ServerSection]
     let matching: Int
+    /// Return was pressed.
+    let choose: () -> Void
     @State private var open = false
     @FocusState private var typing: Bool
 
@@ -323,7 +356,7 @@ struct ServerSearch: View {
         HStack(spacing: 10) {
             Icon(.search, 16).foregroundStyle(Tint.dim)
             TextField("", text: $health.filter.text, prompt: Text("Find a server, container or image").foregroundColor(Tint.dim))
-                .textFieldStyle(.plain).font(.system(size: 13.5)).focused($typing)
+                .textFieldStyle(.plain).font(.system(size: 13.5)).focused($typing).onSubmit(choose)
                 .help("By name, address, tag, node, system, container or image").accessibilityLabel("Find a server, container or image")
                 .onExitCommand { health.filter.text = ""; typing = false }
             if filter.isOn {
@@ -407,6 +440,7 @@ struct ServerRow: View {
     /// Nil without containers.
     var opened: Bool?
     let selected: Bool
+    var toggle: () -> Void = {}
     let action: () -> Void
 
     static let arrow: CGFloat = 22
@@ -422,7 +456,7 @@ struct ServerRow: View {
         }
         .contextMenu { ServerActions(server: server) }
         .overlay(alignment: .leading) {
-            if let opened { ContainersArrow(name: server.name, open: opened) { health.toggle(server.key, pick: action) }.padding(.leading, 6) }
+            if let opened { ContainersArrow(name: server.name, open: opened, action: toggle).padding(.leading, 6) }
         }
     }
 
@@ -532,7 +566,7 @@ struct ServerDetails: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let h = now, warnings.contains(.disk), let d = h.disk { diskBox(d) }
                     if warnings.contains(.container), let t = health.book.troubles(server.key).first { containerBox(t) }
-                    if now == nil, let s = monitor.state(server.host) { MonitorNote(host: server.host, state: s) }
+                    if now == nil, !(server.open && advises), let s = monitor.state(server.host) { MonitorNote(host: server.host, state: s) }
                     if let h = now ?? e.latest {
                         if now == nil, !server.open, !monitor.has(server.host) { Note("It is read again when a tunnel or session is open to it.") }
                         WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent, now: now?.disk?.percent)
@@ -547,7 +581,7 @@ struct ServerDetails: View {
                             Note("Its disk, memory and containers show here while a session or a tunnel to it is open, or all the time when you monitor it.")
                             Button { monitor.ask([server.host]) } label: { Tag("Monitor…", .host) }.buttonStyle(.pill(.soft, 30, wide: true))
                         }
-                        if !server.open {
+                        if !server.open, !advises {
                             Button { TerminalModel.shared.open(server.host); MainNav.shared.go(.session) } label: { Tag("Connect in Terminal", .terminal) }
                                 .buttonStyle(.pill(.primary, 30)).help("One login")
                         }
@@ -574,6 +608,9 @@ struct ServerDetails: View {
         }
         .detailsPanel()
     }
+
+    /// The box about its monitoring says what to do, and has the buttons.
+    private var advises: Bool { if case .listed(let why)? = monitor.state(server.host) { return why.advice != nil }; return false }
 
     private func status(_ w: [HealthBook.Kind], _ h: ServerHealth?) -> String {
         guard let h else { return server.open ? "Not read yet" : monitor.state(server.host)?.short ?? "Nothing open to it" }
@@ -618,7 +655,8 @@ struct ServerDetails: View {
                 Text(Wording.containersCell(h).line).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1)
             }
             // Kept from before: only names and states.
-            if now { VStack(alignment: .leading, spacing: 0) { ForEach(Wording.engines(h), id: \.engine) { e in Fact(e.engine.title, e.text, lines: 2) } } }
+            if now { VStack(alignment: .leading, spacing: 0) { ForEach(Wording.engines(h).filter { h.refused?.contains($0.engine) != true }, id: \.engine) { e in Fact(e.engine.title, e.text, lines: 2) } } }
+            ForEach(h.refused ?? [], id: \.self) { Note(Wording.refused($0), size: 12.5) }
         }
     }
 

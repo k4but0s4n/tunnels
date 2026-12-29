@@ -705,7 +705,6 @@ extension Wording {
 }
 
 extension Wording {
-    /// "2 min ago", "2 days ago", "yesterday": for a line with more room.
     /// "Read 8 s ago", "Read 2 min ago". `spoken` doesn't change each second.
     public static func readAgo(_ at: Date, now: Date, spoken: Bool = false) -> String {
         let s = max(0, now.timeIntervalSince(at).rounded(.down))
@@ -714,6 +713,7 @@ extension Wording {
     /// So old that something is in the way.
     public static func isOld(_ at: Date, now: Date) -> Bool { now.timeIntervalSince(at) > 120 }
 
+    /// "2 min ago", "2 days ago", "yesterday": for a line with more room.
     public static func agoLong(_ date: Date, now: Date) -> String {
         let s = now.timeIntervalSince(date)
         if s < 60 { return "just now" }

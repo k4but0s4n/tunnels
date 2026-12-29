@@ -216,8 +216,8 @@ private struct ProxmoxNode: View {
 
     /// Containers that run on the node itself.
     @ViewBuilder private func nodeBoxes(_ n: ServerLine, _ own: HealthModel.Server, _ pick: @escaping () -> Void) -> some View {
-        let opened = health.isOpened(own.key)
-        Button { health.toggle(own.key, pick: pick) } label: {
+        let opened = health.isShown(own.key, n)
+        Button { health.toggle(own.key, n, pick: pick) } label: {
             HStack(spacing: 7) {
                 Icon(opened ? .down : .right, 13, weight: 2.2).foregroundStyle(Tint.dim)
                 Text((Wording.proxmoxBoxes(n.entry.boxes) ?? "") + " on the node itself").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
@@ -275,7 +275,7 @@ private struct ProxmoxMachine: View {
         .contextMenu { if let placed { ServerActions(server: placed) } }
         .overlay(alignment: .leading) {
             if let s = own?.server, !boxes.isEmpty {
-                ContainersArrow(name: item.name, open: health.isOpened(s.key)) { health.toggle(s.key) { model.pick(server, item) } }.padding(.leading, indent - 6)
+                ContainersArrow(name: item.name, open: health.isShown(s.key, line)) { health.toggle(s.key, line) { model.pick(server, item) } }.padding(.leading, indent - 6)
             }
         }
         if let s = own?.server { FoundContainers(line: line, server: s) { model.pick(server, item) } }
@@ -295,6 +295,7 @@ private struct ProxmoxMachine: View {
         case .stopped?: return "monitoring stopped"
         case .connecting?: return "reading over SSH…"
         case .up?: return health.book[s.key].readAt == nil ? "reading over SSH…" : "no answer over SSH"
+        case .listed(let r)? where !s.open && r.advice != nil: return r.short.prefix(1).lowercased() + r.short.dropFirst()
         case .listed?, nil: return s.open ? (health.book[s.key].readAt == nil ? "reading over SSH…" : "no answer over SSH") : nil
         }
     }

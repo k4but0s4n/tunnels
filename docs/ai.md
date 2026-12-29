@@ -208,7 +208,9 @@ this log empty?". You get one answer and one command at a time, with what the
 command does and whether it only reads.
 
 **Put at the prompt** writes the command in that session and doesn't press
-Return, so it runs only when you do. When it has ended, the AI reads what it
+Return, so it runs only when you do. Pressed again, it doesn't type the command twice: the
+button says **At the prompt** and only takes you there. When something else is typed at the
+prompt, Tunnels leaves it as it is and says so. After `sudo ` it is typed as you expect. When it has ended, the AI reads what it
 printed and goes on, without another button. **Read it now** does that for a
 command that keeps running. The answers before are behind a link at the top.
 
@@ -220,8 +222,8 @@ the question. Before that you can press **Ask now**. A host with **Never let AI
 read this host** opens without the panel.
 
 **The AI reads the session once you allow it.** With your first question Tunnels
-asks, and **See the exact text** shows what would go: the end of this session,
-at most 200 lines, with addresses and anything that looks like a password
+asks, and **See the exact text** shows what would go: today's date and the end of
+this session, at most 200 lines, with addresses and anything that looks like a password
 replaced. Names stay as they are, such as those of users, servers and
 containers, because the AI needs them to give you a command that works.
 
