@@ -217,7 +217,7 @@ extension SetupItem {
     /// The keys it needs that aren't here, by name.
     public func missingKeys(_ keys: SetupKeys) -> [String] {
         var out: [String] = []
-        for l in logins where l.auth != .password && keys.named(l.key) == nil { if !out.contains(l.key) { out.append(l.key) } }
+        for l in logins where l.auth != .password && !Self.isChosen(l.key) && keys.named(l.key) == nil { if !out.contains(l.key) { out.append(l.key) } }
         return out
     }
 
@@ -241,8 +241,11 @@ extension SetupItem {
     private func path(_ n: Int, _ keys: SetupKeys) -> String {
         guard logins.indices.contains(n) else { return "" }
         let k = logins[n].key
-        return k.hasPrefix("/") || k.hasPrefix("~/") ? k : keys.named(k) ?? ""
+        return Self.isChosen(k) ? k : keys.named(k) ?? ""
     }
+
+    /// One the person picked here: what arrives is a name without a folder.
+    private static func isChosen(_ k: String) -> Bool { k.hasPrefix("/") || k.hasPrefix("~/") }
 
     /// Keeps the keys of the hops that stay.
     private func hops(_ new: [JumpHost], _ old: [JumpHost], _ keys: SetupKeys) -> [JumpHost] {

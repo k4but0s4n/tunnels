@@ -237,6 +237,19 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual([a.status(b), b.status(a)], [.inStep, .inStep])
     }
 
+    /// One that was chosen here is a whole path, and no longer missing.
+    func testAChosenKeyIsNotMissing() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("setup-keys-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let keys = SetupKeys.inFolder(dir.path), path = dir.path + "/mine"
+        let i = SetupItem(Tunnel(name: "Metrics", host: "m.example.com", user: "ops", keyPath: "/there/acme", forwards: [Forward(kind: .local, listenPort: 9090, targetPort: 9090)]))!.sent
+        XCTAssertEqual(i.missingKeys(keys), ["acme"])
+        let chosen = i.using(key: path, for: "acme")
+        XCTAssertEqual(chosen.missingKeys(keys), [])
+        XCTAssertEqual(chosen.tunnel(over: nil, keys)?.keyPath, path)
+    }
+
     /// Very many new ones don't fill the lists by themselves.
     func testManyNewOnesAreLookedAt() {
         let (a, b) = pair()

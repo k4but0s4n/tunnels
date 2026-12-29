@@ -76,7 +76,13 @@ struct SetupPage: View {
 
     private var thisMac: some View {
         let on = model.computers.filter { $0.status != .off && $0.status != .asks }
-        let good = on.allSatisfy { $0.status == .inStep && $0.new == 0 }
+        // Changes that wait for a computer that is away are all here already.
+        let good = on.allSatisfy { c in
+            switch c.status {
+            case .inStep, .waiting, .notConnected: return c.new == 0
+            default: return false
+            }
+        }
         return line(kind: on.isEmpty ? .off : good ? .ok : .warn, glyph: on.isEmpty || good ? .laptop : .retry, name: SetupModel.name, text: "This Mac",
                     status: on.isEmpty ? "" : good ? "In step" : "Not everywhere yet") { EmptyView() } menu: {
             Button("Save a copy to a file…") { model.saveCopy() }
@@ -158,7 +164,7 @@ private struct SetupChanges: View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Latest changes").font(.system(size: 16, weight: .bold)).accessibilityAddTraits(.isHeader)
             ScrollView {
-                LazyVStack(alignment: .leading, spacing: 14) {
+                LazyVStack(alignment: .leading, spacing: 12) {
                     ForEach(model.asked) { box($0) }
                     ForEach(model.changes) { row($0) }
                     if model.asked.isEmpty && model.changes.isEmpty { Note("Nothing changed yet.") }
@@ -205,9 +211,9 @@ private struct SetupChanges: View {
                 Spacer(minLength: 8)
                 if c.canUndo { LinkButton("Undo") { model.undo(c.change) }.accessibilityLabel("Undo: \(c.change.name)") }
             }
-            .frame(minHeight: 24)
+            .frame(minHeight: 30)
             Note("\(Wording.setupChange(c.change)), on \(c.change.by ?? "this Mac"), \(when(c.change.date))")
-            Rule().padding(.top, 10)
+            Rule().padding(.top, 12)
         }
     }
 
@@ -338,7 +344,7 @@ private struct SetupSheet: View {
                 }
                 .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.pill()).fixedSize()
             } else if let port, let free = port.free {
-                Button("Use \(free)") { settle(i, i.using(port: free, for: port.number)) }.buttonStyle(.pill())
+                Button("Use \(String(free))") { settle(i, i.using(port: free, for: port.number)) }.buttonStyle(.pill())
             } else if port == nil {
                 Text("Ready").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.green).fixedSize()
             }
