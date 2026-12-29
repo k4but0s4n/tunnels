@@ -43,6 +43,65 @@ final class HealthModel: ObservableObject {
     }
     func unfold(_ id: String) { if folded.contains(id) { fold(id) } }
 
+    // MARK: Containers
+
+    /// The servers whose containers show under their row, remembered.
+    @Published private(set) var opened = Set(UserDefaults.standard.stringArray(forKey: "openServerRows") ?? [])
+    /// The container whose details show, instead of its server's.
+    @Published var box: Box?
+    /// What containers use: read only while they are on screen, never saved.
+    @Published private(set) var used: [ServerKey: Uses] = [:]
+    private var useRounds = HealthRounds()
+
+    struct Box: Equatable { var server: ServerKey; var id: String }
+    struct Uses: Equatable {
+        var at: Date
+        var all: [String: ContainerUse]
+        subscript(_ c: ServerHealth.Container) -> ContainerUse? { c.number.isEmpty ? nil : all[c.engine.rawValue + " " + c.number] }
+    }
+
+    private static func rowKey(_ k: ServerKey) -> String { "\(k.host):\(k.port)" }
+    func isOpened(_ k: ServerKey) -> Bool { opened.contains(Self.rowKey(k)) }
+    func open(_ k: ServerKey, _ on: Bool) {
+        if on { opened.insert(Self.rowKey(k)) } else { opened.remove(Self.rowKey(k)) }
+        UserDefaults.standard.set(opened.sorted(), forKey: "openServerRows")
+        if on { readUses(Date()) }
+    }
+
+    /// The picked container of this server, while the server lists it.
+    func boxed(_ s: Server) -> ServerHealth.Container? {
+        guard let b = box, b.server == s.key else { return nil }
+        return fresh(s, now: AppModel.shared.now)?.containers?.first { $0.id == b.id }
+    }
+
+    /// Old numbers are not shown as today's.
+    func uses(_ k: ServerKey) -> Uses? { used[k].flatMap { AppModel.shared.now.timeIntervalSince($0.at) < 180 ? $0 : nil } }
+
+    /// Costs a server more than the list does: only for the rows that are open
+    /// and the picked container, and only while the page is on screen.
+    private func readUses(_ now: Date) {
+        used = used.filter { open[$0.key] != nil && now.timeIntervalSince($0.value.at) < 600 }
+        guard MainNav.shared.place == .health, MainNav.isOnScreen else { return }
+        let list = servers.map(\.key).filter { k in (isOpened(k) || box?.server == k) && book[k].latest?.containers?.isEmpty == false }
+        for s in useRounds.due(list.filter { open[$0] != nil }, now: now) {
+            guard let w = open[s] else { useRounds.done(s, answered: false); continue }
+            let script = script(w, longest: 131_072, timeout: 50)
+            Task.detached(priority: .utility) {
+                let u = script.run(ContainerUse.script).flatMap(ContainerUse.parse)
+                await MainActor.run {
+                    HealthModel.shared.useRounds.done(s, answered: u != nil)
+                    if let u { HealthModel.shared.used[s] = Uses(at: Date(), all: u) }
+                }
+            }
+        }
+    }
+
+    private func script(_ w: Way, longest: Int, timeout: TimeInterval) -> RemoteScript {
+        var s = RemoteScript(tunnel: w.tunnel, controlPath: w.path, builder: AppModel.shared.supervisor.builder)
+        (s.longest, s.timeout) = (longest, timeout)
+        return s
+    }
+
     /// At once, after a server was added.
     func refresh() { list() }
 
@@ -57,18 +116,19 @@ final class HealthModel: ObservableObject {
         lastLook = now
         MonitorModel.shared.tick(now, open: Set(openWays(monitors: false).keys))
         let ways = openWays()
-        for s in ways.keys where open[s] == nil { rounds.forget(s) }
+        for s in ways.keys where open[s] == nil { rounds.forget(s); useRounds.forget(s) }
         open = ways
         list()
         let order = servers.map(\.key).filter { ways[$0] != nil }
         for s in rounds.due(order, now: now) {
             guard let w = ways[s] else { rounds.done(s, answered: false); continue }
-            let script = RemoteScript(tunnel: w.tunnel, controlPath: w.path, builder: AppModel.shared.supervisor.builder)
+            let script = script(w, longest: 262_144, timeout: 35)
             Task.detached(priority: .utility) {
                 let h = script.run(ServerHealth.script).flatMap(ServerHealth.parse)
                 await MainActor.run { HealthModel.shared.got(h, from: s) }
             }
         }
+        readUses(now)
         if now.timeIntervalSince(lastSave) > 600 { save() }
     }
 
@@ -166,8 +226,8 @@ final class HealthModel: ObservableObject {
         let list = servers.compactMap { s in fresh(s, now: now).map { (s, $0, book.menuWarnings(s.key, now: now)) } }.filter { !$0.2.isEmpty }
         let pve = ProxmoxModel.shared
         let more = pve.menuWarnings(now: now)
-        guard let w = Wording.healthMenu(list.map { (name: $0.0.name, kinds: $0.2, health: $0.1, loops: book.loops($0.0.key), trend: book.trend($0.0.key)) }
-            + more.map { (name: $0.0.name, kinds: $0.2, health: pve.book[$0.1].latest ?? $0.0.health, loops: [], trend: pve.book.trend($0.1)) }) else { return nil }
+        guard let w = Wording.healthMenu(list.map { (name: $0.0.name, kinds: $0.2, health: $0.1, troubles: book.troubles($0.0.key), trend: book.trend($0.0.key)) }
+            + more.map { (name: $0.0.name, kinds: $0.2, health: pve.book[$0.1].latest ?? $0.0.health, troubles: [], trend: pve.book.trend($0.1)) }) else { return nil }
         var keys = list.map(\.0.key) + more.map(\.1)
         keys.insert(keys.remove(at: w.first), at: 0)
         return (w.title, w.body, keys)

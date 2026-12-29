@@ -875,9 +875,37 @@ at the prompt, and **Ask** beside it if you connected an AI: press Return, and A
 [explains what it printed](ai.md#in-a-terminal-session).
 
 The field at the top, or ⌘F, finds a server by its name, address, group, tag, node, VM
-number or system. **Filter** keeps those that need a look, run, are stopped or weren't
+number, system or containers. **Filter** keeps those that need a look, run, are stopped or weren't
 read, or one kind or group. Click a title to fold its table. **Ask**, with an AI
 connected, answers [questions about a server](ai.md#about-a-server) in the panel.
+
+### Containers
+
+A server with Docker or Podman has an arrow beside its name. Click it to see the containers
+under the row, also the stopped ones: by Compose project, or by engine when it has both. At
+most 200 are listed. How much processor and memory each uses is read only for the servers
+you have open on the page, while the window shows.
+
+Click a container for its image, ports, memory limit, restarts and what it does after a crash.
+When its own health check fails or it keeps restarting, the panel says so on top, and so does
+the server's row.
+
+- **New tunnel to port…** opens the tunnel editor with that port filled in. Nothing starts until
+  you save. A port that the server gives only to itself works too.
+- **Log**, **Shell** and, in the **⋯** menu, **Restart…** open a session with the command at the
+  prompt. You press Return.
+- **Ask**, with an AI connected, answers [questions about it](ai.md#about-a-server).
+
+The search field finds containers and images too, and **Filter** has **A container needs a
+look**. Under **Notify me when** in a server's panel, **A container has a problem** tells you once
+when one keeps restarting or its health check fails.
+
+Tunnels sees what the login may see, and never uses `sudo`. **This login may not use Docker
+there** means that its user isn't allowed to: Docker's group gives a user as much power as
+root, so think before you add one. Of Podman you see that user's own containers. Kubernetes
+isn't read. A name with letters that Docker and Podman don't use gets no commands.
+
+### Add servers
 
 **New server**, **Over SSH…** adds a server without leaving the page: its address, a
 user, and a key or a password, which goes to your Keychain. It is saved, not logged in

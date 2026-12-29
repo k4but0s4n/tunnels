@@ -4,8 +4,8 @@ import Foundation
 /// Of each part any of the picked ones will do; all parts have to fit.
 public struct ServerFilter: Equatable, Sendable {
     public enum State: Int, CaseIterable, Sendable {
-        case warns, on, off, unread
-        public var title: String { ["Needs a look", "Running", "Stopped or offline", "Not read"][rawValue] }
+        case warns, on, off, unread, box
+        public var title: String { ["Needs a look", "Running", "Stopped or offline", "Not read", "A container needs a look"][rawValue] }
     }
     public enum Kind: Int, CaseIterable, Sendable {
         case server, node, machine, container, storage
@@ -17,13 +17,16 @@ public struct ServerFilter: Equatable, Sendable {
         public var name: String
         /// Its address, tags, node, number and system: found by typing them.
         public var also: [String]
+        /// Its containers.
+        public var boxes: [ServerHealth.Container]
         /// The title of the table it is in.
         public var group: String
         public var kind: Kind
         public var states: Set<State>
-        public init(name: String, also: [String] = [], group: String, kind: Kind, states: Set<State>) {
-            (self.name, self.also, self.group, self.kind, self.states) = (name, also, group, kind, states)
+        public init(name: String, also: [String] = [], boxes: [ServerHealth.Container] = [], group: String, kind: Kind, states: Set<State>) {
+            (self.name, self.also, self.boxes, self.group, self.kind, self.states) = (name, also, boxes, group, kind, states)
         }
+        var own: [String] { [name] + also + [group] }
     }
 
     public var text = ""
@@ -55,6 +58,13 @@ public struct ServerFilter: Equatable, Sendable {
 
     public func matches(_ e: Entry) -> Bool {
         (states.isEmpty || !states.isDisjoint(with: e.states)) && (kinds.isEmpty || kinds.contains(e.kind)) && (groups.isEmpty || has(group: e.group))
-            && FindText.matches(text, [e.name] + e.also + [e.group])
+            && (FindText.matches(text, e.own) || !found(in: e).isEmpty)
+    }
+
+    /// The containers that the text is about, when it isn't about the server
+    /// itself: "web-1 postgres" finds that one on web-1.
+    public func found(in e: Entry) -> [ServerHealth.Container] {
+        guard !text.trimmingCharacters(in: .whitespaces).isEmpty, !FindText.matches(text, e.own) else { return [] }
+        return e.boxes.filter { FindText.matches(text, e.own + [$0.name, $0.image ?? "", $0.project ?? ""]) }
     }
 }

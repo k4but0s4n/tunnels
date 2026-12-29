@@ -16,6 +16,13 @@ Tunnels and how a release is made.
   reads, over a connection that is open anyway, or one of its own for a server
   you monitor.
   You are told once when a disk is nearly full, not every minute.
+- **Containers under a server**, on the Mac: open a server's row to see its Docker and
+  Podman containers by Compose project, with their state, processor and memory.
+  A container's panel shows its image, ports, restarts and, when its health check fails or
+  it keeps restarting, why it needs a look. From there: a new tunnel to its port, its log
+  or a shell at the prompt, and **Ask** about it. The search field finds containers
+  and images too, and you can be told when one has a problem. Tunnels only reads, never
+  with `sudo`, and never a container's settings, environment or secrets.
 - **Ask opens by itself from a warning**, on the Mac: **See what takes space** and
   **See its log** under Servers now also open **Ask** beside the terminal, with
   the warning as its question. It is sent only after you pressed Return and the

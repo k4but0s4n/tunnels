@@ -74,7 +74,7 @@ struct ServersPage: View {
             ProxmoxDetails(server: p).id(p.id)
         } else if let l {
             switch l.what {
-            case .own(let s): ServerDetails(server: s).id(s.key)
+            case .own(let s): ServerPanel(server: s)
             case .item(let p, let i): ProxmoxRowDetails(server: p, item: i)
             }
         } else if !filtering, let p = proxmox.servers.first { ProxmoxDetails(server: p).id(p.id) }
@@ -151,7 +151,8 @@ struct ServerSection: Identifiable {
         let health = HealthModel.shared, h = health.fresh(s, now: now)
         var states: Set<ServerFilter.State> = [h == nil ? .unread : .on]
         if h != nil, !health.book.warnings(s.key).isEmpty { states.insert(.warns) }
-        return .init(name: s.name, also: also(s) + [h?.system ?? health.book[s.key].latest?.system].compactMap { $0 }, group: group, kind: .server, states: states)
+        if h?.containers?.contains(where: \.needsLook) == true { states.insert(.box) }
+        return .init(name: s.name, also: also(s) + [h?.system ?? health.book[s.key].latest?.system].compactMap { $0 }, boxes: h?.containers ?? [], group: group, kind: .server, states: states)
     }
 
     static func also(_ s: HealthModel.Server) -> [String] { [s.host.address, s.host.name] + s.host.tags }
@@ -177,8 +178,9 @@ extension ProxmoxModel {
         let warns = fresh(s, now: now).contains { $0.id == i.id } && !kinds(book.warnings(k), k, now).isEmpty || over.map { !HealthModel.shared.book.warnings($0.server.key).isEmpty } == true
         var states: Set<ServerFilter.State> = [i.isUp ? .on : .off]
         if warns { states.insert(.warns) }
+        if over?.health.containers?.contains(where: \.needsLook) == true { states.insert(.box) }
         let kind: ServerFilter.Kind = switch i.kind { case .node: .node; case .machine: .machine; case .container: .container; case .storage: .storage }
-        return .init(name: i.name, also: [i.node, Wording.proxmoxKind(i), i.system ?? "", s.name] + (over.map { OwnServers.also($0.server) } ?? []), group: group, kind: kind, states: states)
+        return .init(name: i.name, also: [i.node, Wording.proxmoxKind(i), i.system ?? "", s.name] + (over.map { OwnServers.also($0.server) } ?? []), boxes: over?.health.containers ?? [], group: group, kind: kind, states: states)
     }
 }
 
@@ -207,17 +209,29 @@ struct ServerTable: View {
         .padding(.top, first ? 0 : GroupTitle.apart)
         if !folded {
             TableCard(columns: section.lines.first?.entry.kind == .storage ? ProxmoxTable.storage : ServersPage.columns) {
-                ForEach(section.lines) { l in line(l).id(l.id) }
+                let indent = section.lines.contains { !$0.entry.boxes.isEmpty }
+                ForEach(section.lines) { l in line(l, indent).id(l.id) }
             }
         }
     }
 
-    @ViewBuilder private func line(_ l: ServerLine) -> some View {
+    @ViewBuilder private func line(_ l: ServerLine, _ indent: Bool) -> some View {
         switch l.what {
-        case .own(let s): ServerRow(server: s, selected: l.id == selected) { MainNav.shared.server = s.key; proxmox.picked = nil }
+        case .own(let s): row(l, s, nil, indent) { MainNav.shared.server = s.key; proxmox.picked = nil; health.box = nil }
         case .item(let p, let i):
-            if let s = proxmox.server(l.id, now: app.now) { ServerRow(server: s.server, name: i.name, machines: l.machines, selected: l.id == selected) { proxmox.pick(p, i) } }
-            else { ProxmoxItemRow(server: p, item: i, machines: l.machines, selected: l.id == selected) }
+            if let s = proxmox.server(l.id, now: app.now) { row(l, s.server, i.name, indent) { proxmox.pick(p, i) } }
+            else { ProxmoxItemRow(server: p, item: i, machines: l.machines, indent: indent, selected: l.id == selected) }
+        }
+    }
+
+    /// A server's row, and its containers when it is opened, or when the
+    /// search field is about one of them.
+    @ViewBuilder private func row(_ l: ServerLine, _ s: HealthModel.Server, _ name: String?, _ indent: Bool, _ pick: @escaping () -> Void) -> some View {
+        let opened = health.isOpened(s.key), found = opened ? [] : health.filter.found(in: l.entry), shown = opened ? l.entry.boxes : found
+        ServerRow(server: s, name: name, machines: l.machines, indent: indent, opened: l.entry.boxes.isEmpty ? nil : opened,
+                  selected: l.id == selected && health.boxed(s) == nil, action: pick)
+        if !shown.isEmpty {
+            ContainerRows(server: s, list: shown, filtered: !found.isEmpty && found.count < l.entry.boxes.count) { c in pick(); health.box = .init(server: s.key, id: c.id) }
         }
     }
 }
@@ -235,9 +249,9 @@ struct ServerSearch: View {
     var body: some View {
         HStack(spacing: 10) {
             Icon(.search, 16).foregroundStyle(Tint.dim)
-            TextField("", text: $health.filter.text, prompt: Text("Find a server by name, address, tag, node or system").foregroundColor(Tint.dim))
+            TextField("", text: $health.filter.text, prompt: Text("Find a server, container or image").foregroundColor(Tint.dim))
                 .textFieldStyle(.plain).font(.system(size: 13.5)).focused($typing)
-                .accessibilityLabel("Find a server")
+                .help("By name, address, tag, node, system, container or image").accessibilityLabel("Find a server, container or image")
                 .onExitCommand { health.filter.text = ""; typing = false }
             if filter.isOn {
                 Button { health.filter = ServerFilter() } label: { Icon(.close, 14).frame(width: 24, height: 24).contentShape(Rectangle()) }
@@ -271,7 +285,7 @@ struct ServerFilterMenu: View {
             ScrollView {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 12) {
-                        column("How it is", ServerFilter.State.allCases.map { s in (s.title, e.filter { $0.states.contains(s) }.count, filter.states.contains(s), { health.filter.toggle(s) }) })
+                        column("How it is", ServerFilter.State.allCases.map { s in (s.title, e.filter { $0.states.contains(s) }.count, filter.states.contains(s), { health.filter.toggle(s) }) }.filter { $0.1 > 0 || $0.2 || $0.0 != ServerFilter.State.box.title })
                         column("What it is", ServerFilter.Kind.allCases.map { k in (k.title, e.filter { $0.kind == k }.count, filter.kinds.contains(k), { health.filter.toggle(k) }) }.filter { $0.1 > 0 || $0.2 })
                     }
                     column("Group", titles.map { t in (t, e.filter { $0.group.lowercased() == t.lowercased() }.count, filter.has(group: t), { health.filter.toggle(group: t) }) })
@@ -318,27 +332,58 @@ struct ServerRow: View {
     /// Proxmox's name for it, when it is a row there, and what runs on a node.
     var name: String?
     var machines: Int?
+    /// Room for the arrow, which some row of the table has.
+    var indent = false
+    /// Nil without containers.
+    var opened: Bool?
     let selected: Bool
     let action: () -> Void
 
+    static let arrow: CGFloat = 22
+
     var body: some View {
-        let h = health.fresh(server, now: model.now), loops = health.book.loops(server.key)
+        let h = health.fresh(server, now: model.now)
         TableRow(shares: ServersPage.columns.map(\.share), selected: selected, action: action) {
-            TwoLines(name ?? server.name, under(h), size: 13.5)
+            TwoLines(name ?? server.name, under(h), size: 13.5).padding(.leading, indent ? Self.arrow : 0)
             FillCell(percent: h?.disk?.percent, warnOver: HealthBook.diskFull)
             FillCell(percent: h?.memoryPercent)
             LoadCell(load: h?.load)
-            if let machines, loops.isEmpty, (h?.containers ?? []).isEmpty { MachinesCell(count: machines) } else { Text(h.map { Wording.containersLine($0, loops: loops) } ?? "Not read")
-                .font(.system(size: h != nil && !loops.isEmpty ? 12.5 : 13, weight: h != nil && !loops.isEmpty ? .semibold : .regular))
-                .foregroundStyle(h == nil ? Tint.dim : !loops.isEmpty ? Tint.amber : (h?.containers ?? []).isEmpty ? Tint.dim : Tint.text)
-                .lineLimit(1) }
+            if let machines, (h?.containers ?? []).isEmpty { MachinesCell(count: machines) } else { ContainersCell(health: h) }
         }
         .contextMenu { ServerActions(server: server) }
+        .overlay(alignment: .leading) {
+            if let opened { ContainersArrow(name: name ?? server.name, open: opened) { health.open(server.key, !opened) }.padding(.leading, 6) }
+        }
     }
 
     private func under(_ h: ServerHealth?) -> String {
         guard let h else { return !server.open ? MonitorModel.shared.state(server.host)?.short ?? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
         return h.restartNeeded == true ? "Restart needed" : Wording.upFor(h) ?? ""
+    }
+}
+
+/// "6 running", and "1 needs a look" under it.
+struct ContainersCell: View {
+    let health: ServerHealth?
+    var body: some View {
+        if let h = health {
+            let c = Wording.containersCell(h), why = Wording.engines(h).filter { h.refused?.contains($0.engine) == true || h.silent?.contains($0.engine) == true }.map { "\($0.engine.title): \($0.text)" }.joined(separator: "\n")
+            let parts = c.line.split(separator: ",", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
+            VStack(alignment: .leading, spacing: 1) {
+                if let l = c.look {
+                    Text(c.line).font(.system(size: 13)).foregroundStyle(Tint.text)
+                    ViewThatFits(in: .horizontal) { Text(l); Text(c.short ?? l) }.font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.amber)
+                } else {
+                    // On two lines where one is too short.
+                    ViewThatFits(in: .horizontal) {
+                        Text(c.line)
+                        VStack(alignment: .leading, spacing: 1) { ForEach(parts, id: \.self) { Text($0) } }
+                    }
+                    .font(.system(size: 13)).foregroundStyle((h.containers ?? []).isEmpty ? Tint.dim : Tint.text)
+                }
+            }
+            .lineLimit(1).help(why.isEmpty ? Wording.containerCounts(h.containers ?? []) + (c.look.map { ", " + $0 } ?? "") : why)
+        } else { Text("Not read").font(.system(size: 13)).foregroundStyle(Tint.dim).lineLimit(1) }
     }
 }
 
@@ -419,17 +464,19 @@ struct ServerDetails: View {
                     if let place { Divider(); ProxmoxActions(server: place.server) }
                 }
             }
-            if let c = chats.chat(server.key) { ServerChatView(chat: c, about: about) } else {
+            if let c = chats.chat(about.id) { ServerChatView(chat: c, about: about) } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if let h = now, warnings.contains(.disk), let d = h.disk { diskBox(d) }
-                    if warnings.contains(.container), let c = health.book.loops(server.key).first { containerBox(c) }
+                    if warnings.contains(.container), let t = health.book.troubles(server.key).first { containerBox(t) }
                     if now == nil, let s = monitor.state(server.host) { MonitorNote(host: server.host, state: s) }
                     if let h = now ?? e.latest {
                         if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now))." + (monitor.has(server.host) ? "" : " It is read again when a tunnel or session is open to it.")) }
                         WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent, now: now?.disk?.percent)
                         Rule()
                         facts(h)
+                        Rule()
+                        containers(h, now != nil)
                         Rule()
                     } else {
                         if server.open { Note("This server hasn’t said how it is yet. It is asked over the connection that is open.") }
@@ -444,10 +491,11 @@ struct ServerDetails: View {
                         Rule()
                     }
                     VStack(alignment: .leading, spacing: 9) {
-                        Text("Tell me when").font(.system(size: 12.5, weight: .semibold))
-                        SwitchLine(title: "Disk is over \(HealthBook.diskFull)%", on: health.tells(.disk, server.key))
-                        SwitchLine(title: "A container keeps restarting", on: health.tells(.container, server.key))
-                        SwitchLine(title: "A restart is needed", on: health.tells(.restart, server.key))
+                        Text("Notify me when").font(.system(size: 12.5, weight: .semibold))
+                        SwitchLine(title: "Its disk is over \(HealthBook.diskFull)%", on: health.tells(.disk, server.key))
+                        SwitchLine(title: "A container has a problem", on: health.tells(.container, server.key))
+                        SwitchLine(title: "It needs a restart after updates", on: health.tells(.restart, server.key))
+                        Note("Only tells you. Tunnels never restarts a server.", size: 12)
                     }
                 }
             }
@@ -468,7 +516,7 @@ struct ServerDetails: View {
         guard let h else { return server.open ? "Not read yet" : monitor.state(server.host)?.short ?? "Nothing open to it" }
         switch w.first {
         case .disk: return "Disk almost full"
-        case .container: return "A container keeps restarting"
+        case .container: return health.book.troubles(server.key).first?.unhealthy == true ? "A container is unhealthy" : "A container keeps restarting"
         default: return h.restartNeeded == true ? "Restart needed" : "All well"
         }
     }
@@ -484,13 +532,30 @@ struct ServerDetails: View {
         }
     }
 
-    private func containerBox(_ name: String) -> some View {
+    private func containerBox(_ t: HealthBook.Trouble) -> some View {
         InfoBox {
-            (Text(name).bold() + Text(" starts and stops again. Its log says why.")).font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
-            if let c = ServerHealth.logCommand(name) {
-                Button { model.openTyping(c, on: server.host, asking: Wording.AI.containerQuestion(name)) } label: { Tag("See its log", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
-                Note("Opens Terminal, with a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
+            (Text(t.name).bold() + Text(t.unhealthy ? " fails its own health check. Its log may say why." : " starts and stops again. Its log says why.")).font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
+            if let c = health.fresh(server, now: model.now)?.containers?.first(where: { $0.name == t.name && $0.needsLook }) {
+                HStack(spacing: 8) {
+                    if let l = c.logCommand { Button { model.openTyping(l, on: server.host, asking: Wording.AI.containerQuestion(c)) } label: { Tag("See its log", .log) }.buttonStyle(.pill(.primary, 28)) }
+                    Button("Details") { health.box = .init(server: server.key, id: c.id) }.buttonStyle(.pill(.soft, 28))
+                }
+                .padding(.top, 2)
+                if c.logCommand != nil { Note("Opens Terminal with a command that only reads. You press Return.", size: 12, color: Tint.text) }
             }
+        }
+    }
+
+    /// How many, and a line for each engine.
+    private func containers(_ h: ServerHealth, _ now: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Text("Containers").font(.system(size: 12.5, weight: .semibold))
+                Spacer(minLength: 8)
+                Text(Wording.containersCell(h).line).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1)
+            }
+            // Kept from before: only names and states.
+            if now { VStack(alignment: .leading, spacing: 0) { ForEach(Wording.engines(h), id: \.engine) { e in Fact(e.engine.title, e.text, lines: 2) } } }
         }
     }
 
@@ -500,7 +565,6 @@ struct ServerDetails: View {
             Fact("Load", Wording.loadLine(h) ?? "Not known")
             Fact("System", Wording.systemLine(h) ?? "Not known")
             Fact("Updates", h.restartNeeded.map { $0 ? "Restart needed" : "No restart needed" } ?? "Not known")
-            Fact("Containers", (h.containers ?? []).isEmpty ? "None" : (h.containers ?? []).map(\.name).joined(separator: ", "), lines: 3)
             if let place {
                 if place.item.kind == .node {
                     let own = ProxmoxModel.shared.states[place.server.id]?.reading?.byNode.first { $0.node == place.item.name }?.items ?? []

@@ -35,16 +35,6 @@ public struct ServerHealth: Codable, Equatable, Sendable {
         }
     }
 
-    public struct Container: Codable, Equatable, Sendable {
-        public enum State: String, Codable, Sendable { case running, restarting, unhealthy }
-        public var name: String
-        public var state: State
-        public init(name: String, state: State) {
-            self.name = name
-            self.state = state
-        }
-    }
-
     /// "Debian 13"
     public var system: String?
     public var uptime: TimeInterval?
@@ -55,8 +45,12 @@ public struct ServerHealth: Codable, Equatable, Sendable {
     public var cores: Int?
     /// Nil when the server doesn't say.
     public var restartNeeded: Bool?
-    /// Those that run or try to; nil when there is no Docker to ask.
+    /// Docker's and Podman's, stopped ones too (see `Containers.swift`); nil
+    /// when neither answered.
     public var containers: [Container]?
+    /// Those that the login may not use, and those that didn't answer.
+    public var refused: [Engine]?
+    public var silent: [Engine]?
     /// For what Proxmox tells of (see `ProxmoxReading.Item.health`): whether
     /// it runs, and whether it is a node.
     public var up: Bool?
@@ -97,7 +91,8 @@ public struct ServerHealth: Codable, Equatable, Sendable {
 
     /// Read by `sh` on the server. Fixed text: nothing goes in it. `df` looks
     /// at local disks only, since a network disk that is gone would hang it,
-    /// and Docker gets a few seconds.
+    /// and Docker and Podman get a few seconds each. A login that never used
+    /// Podman isn't asked for its containers: Podman would make its folders.
     public static let script = #"""
     LC_ALL=C; export LC_ALL
     PATH="$PATH:/usr/sbin:/sbin:/usr/local/bin:/opt/homebrew/bin"; export PATH
@@ -125,13 +120,23 @@ public struct ServerHealth: Codable, Equatable, Sendable {
       fi
     fi
     { df -Pkl 2>/dev/null || df -Pk / 2>/dev/null; } | head -n 200 | sed 's/^/@@tunnels-health disk /'
+    soon=; ! command -v timeout >/dev/null 2>&1 || soon="timeout 5"
+    boxes() {
+      f='{{.ID}}|{{.Names}}|{{.Image}}|{{.Status}}|{{.Ports}}'
+      list=$($soon "$1" ps -a --format "$f"'|{{json (.Label "com.docker.compose.project")}}' 2>/dev/null) ||
+        { [ $? != 124 ] && list=$($soon "$1" ps -a --format "$f" 2>/dev/null); } || return 1
+      say "engine $1"
+      [ -z "$list" ] || { printf '%s\n' "$list" | grep -e '|Up ' -e '|Restarting '; printf '%s\n' "$list" | grep -v -e '|Up ' -e '|Restarting '; } |
+        head -n 200 | cut -c 1-700 | sed "s/^/@@tunnels-health box $1 /"
+    }
     if command -v docker >/dev/null 2>&1; then
-      soon=; ! command -v timeout >/dev/null 2>&1 || soon="timeout 5"
-      if list=$($soon docker ps --format '{{.Names}}|{{.Status}}' 2>/dev/null); then
-        say docker
-        printf '%s\n' "$list" | head -n 200 | sed 's/^/@@tunnels-health box /'
-      fi
+      case "$($soon docker --version 2>/dev/null)" in
+        podman*) ;;
+        *) boxes docker || if [ -S /var/run/docker.sock ] && [ ! -w /var/run/docker.sock ]; then say "refused docker"; else say "silent docker"; fi ;;
+      esac
     fi
+    own="$HOME/.local/share/containers"; [ "$(id -u)" != 0 ] || own=/var/lib/containers
+    if [ -d "$own" ] && command -v podman >/dev/null 2>&1; then boxes podman || say "silent podman"; fi
     say end
     exit 0
 
@@ -143,7 +148,7 @@ public struct ServerHealth: Codable, Equatable, Sendable {
         var h = ServerHealth()
         var begun = false, ended = false
         var name: String?, version: String?
-        var disks: [Disk] = []
+        var disks: [Disk] = [], boxes: [Container] = []
         for raw in output.split(whereSeparator: \.isNewline) where raw.hasPrefix(marker) {
             let line = raw.dropFirst(marker.count)
             let word = line.prefix { $0 != " " }
@@ -161,12 +166,18 @@ public struct ServerHealth: Codable, Equatable, Sendable {
             case "used": h.memoryUsedKB = whole(rest, 0...most)
             case "restart": h.restartNeeded = rest == "yes" ? true : rest == "no" ? false : nil
             case "disk": if let d = disk(rest) { disks.append(d) }
-            case "docker": h.containers = h.containers ?? []
-            case "box": if let c = container(rest), h.containers != nil, h.containers!.count < 200 { h.containers!.append(c) }
+            case "engine": if Engine(rawValue: rest) != nil { h.containers = h.containers ?? [] }
+            case "refused": if let e = Engine(rawValue: rest) { h.refused = [e] }
+            case "silent": if let e = Engine(rawValue: rest), h.silent?.contains(e) != true { h.silent = (h.silent ?? []) + [e] }
+            case "box": if let c = container(rest), h.containers != nil { boxes.append(c) }
             default: break
             }
         }
         guard begun, ended else { return nil }
+        // A "docker" that speaks to Podman lists the same ones again.
+        let podman = Set(boxes.filter { $0.engine == .podman && !$0.number.isEmpty }.map(\.number))
+        var seen = Set<String>()
+        for e in Engine.allCases { for c in boxes.filter({ $0.engine == e }).prefix(mostContainers) where (e == .podman || !podman.contains(c.number)) && seen.insert(c.id).inserted { h.containers!.append(c) } }
         h.system = [name, version].compactMap { $0 }.joined(separator: " ")
         if h.system?.isEmpty == true { h.system = nil }
         if let t = h.memoryTotalKB, let u = h.memoryUsedKB, u > t { h.memoryUsedKB = nil }
@@ -212,26 +223,10 @@ public struct ServerHealth: Codable, Equatable, Sendable {
         return Disk(mount: mount == "/System/Volumes/Data" ? "/" : mount, totalKB: total, usedKB: used, freeKB: free)
     }
 
-    /// "grafana|Restarting (1) 5 seconds ago"
-    static func container(_ line: String) -> Container? {
-        guard let bar = line.firstIndex(of: "|"), let name = ServerPorts.plainName(String(line[..<bar])) else { return nil }
-        let status = line[line.index(after: bar)...].lowercased()
-        return Container(name: String(name.prefix(60)), state: status.hasPrefix("restarting") ? .restarting : status.contains("(unhealthy)") ? .unhealthy : .running)
-    }
-
     /// What to type to see what fills a disk. It only reads. A mount's name
     /// comes from the server, so one that isn't plain is left out of it.
     public static func spaceCommand(_ disk: Disk?) -> String {
         "du -xh -d 1 \(disk?.plainMount ?? "/") 2>/dev/null | sort -h | tail -n 15"
-    }
-
-    /// What to type to see why a container keeps restarting. Nil when its name
-    /// isn't one that Docker gives.
-    public static func logCommand(_ container: String) -> String? {
-        let letters = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
-        guard let first = container.first, letters.contains(first), container.count <= 60,
-              container.allSatisfy({ (letters + "_.-").contains($0) }) else { return nil }
-        return "docker logs --tail 100 \(container)"
     }
 }
 
@@ -261,6 +256,8 @@ public struct HealthBook: Codable, Equatable, Sendable {
         /// The containers seen restarting, and when last.
         var restarting: [String: Date] = [:]
         var restartingReads: [String: Int] = [:]
+        /// The containers whose own check fails, and in how many readings in a row.
+        var unhealthy: [String: Int]?
         /// The menu says nothing about it until then.
         public var quietUntil: Date?
 
@@ -271,6 +268,17 @@ public struct HealthBook: Codable, Equatable, Sendable {
         public var server: ServerKey
         public var kind: Kind
         public var detail: String?
+        /// A container that runs, and whose own check fails.
+        public var unhealthy = false
+        public init(server: ServerKey, kind: Kind, detail: String?, unhealthy: Bool = false) { (self.server, self.kind, self.detail, self.unhealthy) = (server, kind, detail, unhealthy) }
+    }
+
+    /// A container that needs a look.
+    public struct Trouble: Equatable, Sendable {
+        public var name: String
+        public var unhealthy: Bool
+        public init(_ name: String, unhealthy: Bool = false) { (self.name, self.unhealthy) = (name, unhealthy) }
+        public var words: String { "\(name) \(unhealthy ? "is unhealthy" : "keeps restarting")" }
     }
 
     /// Full enough to say so, and empty enough to be able to say it again.
@@ -335,6 +343,13 @@ public struct HealthBook: Codable, Equatable, Sendable {
             e.restartingReads[n] = nil
         }
 
+        // Once can be a hiccup.
+        if let all = h.containers {
+            let was = e.unhealthy ?? [:]
+            let now = all.filter { $0.state == .unhealthy }.prefix(50).map { ($0.name, min(was[$0.name, default: 0] + 1, 1_000)) }
+            e.unhealthy = now.isEmpty ? nil : Dictionary(now, uniquingKeysWith: max)
+        }
+
         var alerts: [Alert] = []
         func look(_ k: Kind, _ isSo: Bool, _ fine: Bool, _ detail: String?) {
             if isSo, e.tells(k), !e.told.contains(k) {
@@ -343,18 +358,22 @@ public struct HealthBook: Codable, Equatable, Sendable {
             } else if fine { e.told.remove(k) }
         }
         if let d = h.disk { look(.disk, d.percent > Self.diskFull, d.percent <= Self.diskFine, nil) }
-        let loops = Self.keepsRestarting(e)
-        look(.container, !loops.isEmpty, loops.isEmpty, loops.first)
+        let bad = Self.troubles(e)
+        look(.container, !bad.isEmpty, bad.isEmpty, bad.first?.name)
+        if let i = alerts.firstIndex(where: { $0.kind == .container }) { alerts[i].unhealthy = bad[0].unhealthy }
         if let up = h.up { look(h.node == true ? .offline : .stopped, !up && was == true, up, nil) }
         if let r = h.restartNeeded { look(.restart, r, !r, nil) }
         servers[Self.key(s)] = e
         return alerts
     }
 
-    private static func keepsRestarting(_ e: Entry) -> [String] { e.restartingReads.filter { $0.value >= 2 }.keys.sorted() }
+    private static func troubles(_ e: Entry) -> [Trouble] {
+        let loops = e.restartingReads.filter { $0.value >= 2 }.keys.sorted()
+        return loops.map { Trouble($0) } + (e.unhealthy ?? [:]).filter { $0.value >= 2 && !loops.contains($0.key) }.keys.sorted().map { Trouble($0, unhealthy: true) }
+    }
 
-    /// The containers that keep restarting.
-    public func loops(_ s: ServerKey) -> [String] { Self.keepsRestarting(self[s]) }
+    /// The containers that keep restarting, then those that are unhealthy.
+    public func troubles(_ s: ServerKey) -> [Trouble] { Self.troubles(self[s]) }
 
     /// What is wrong with it now, the worst first, whether or not the person
     /// wants to be told.
@@ -364,7 +383,7 @@ public struct HealthBook: Codable, Equatable, Sendable {
         var out: [Kind] = []
         if h.node == true, h.up == false { out.append(.offline) }
         if let d = h.disk, d.percent > Self.diskFull { out.append(.disk) }
-        if !Self.keepsRestarting(e).isEmpty { out.append(.container) }
+        if !Self.troubles(e).isEmpty { out.append(.container) }
         return out
     }
 
@@ -405,6 +424,18 @@ public struct HealthBook: Codable, Equatable, Sendable {
         return Trend(grewKB: grew, over: over, fullInDays: days)
     }
 
+    /// As it is kept on disk: of a container only its name and state.
+    var slim: HealthBook {
+        var b = self
+        b.servers = servers.mapValues { e in
+            var e = e
+            let kept = e.latest?.containers?.map { ServerHealth.Container(name: $0.name, state: $0.state, engine: $0.engine) }
+            e.latest?.containers = kept
+            return e
+        }
+        return b
+    }
+
     /// The week is its memory's, for a machine whose disk isn't known.
     public func weekIsMemory(_ s: ServerKey) -> Bool { self[s].samples.last?.mount == "memory" }
 
@@ -435,7 +466,7 @@ public struct HealthStore: Sendable {
         let j = JSONEncoder()
         j.dateEncodingStrategy = .secondsSince1970
         j.outputFormatting = .sortedKeys
-        try AppPaths.writePrivate(try j.encode(b), to: url)
+        try AppPaths.writePrivate(try j.encode(b.slim), to: url)
     }
 }
 
@@ -526,13 +557,6 @@ extension Wording {
         return s + (t.fullInDays.map { " At this rate it is full in about \($0)\u{a0}day\($0 == 1 ? "" : "s")." } ?? "")
     }
 
-    /// The column in the table: "2 running", "grafana restarting", "None".
-    public static func containersLine(_ h: ServerHealth, loops: [String]) -> String {
-        if let n = loops.first { return loops.count == 1 ? "\(n) restarting" : "\(loops.count) restarting" }
-        let n = (h.containers ?? []).count
-        return n == 0 ? "None" : "\(n) running"
-    }
-
     /// A notification about a server, in the person's own name for it.
     public static func health(_ a: HealthBook.Alert, name: String, _ h: ServerHealth) -> (title: String, body: String) {
         switch a.kind {
@@ -540,6 +564,7 @@ extension Wording {
             let d = h.disk
             return ("\(name): disk almost full", (d.map { "\($0.percent)% full, \(gigabytes($0.freeKB)) left. " } ?? "") + "Tells you once, not every minute.")
         case .container:
+            if a.unhealthy { return ("\(name): a container is unhealthy", "\(a.detail ?? "One") fails its own health check. Tells you once, not every minute.") }
             return ("\(name): a container keeps restarting", "\(a.detail ?? "One") starts and stops again. Tells you once, not every minute.")
         case .restart:
             return ("\(name) needs a restart", "Its updates wait for one. Tunnels to it come back by themselves after.")
@@ -551,11 +576,11 @@ extension Wording {
     /// The menu's box about the servers that need a look: the first one's
     /// disk in full, the others in a line. `first` is the one the title is
     /// about. Nil when all is well.
-    public static func healthMenu(_ list: [(name: String, kinds: [HealthBook.Kind], health: ServerHealth, loops: [String], trend: HealthBook.Trend?)])
+    public static func healthMenu(_ list: [(name: String, kinds: [HealthBook.Kind], health: ServerHealth, troubles: [HealthBook.Trouble], trend: HealthBook.Trend?)])
         -> (title: String, body: String, first: Int)? {
         func short(_ i: Int, _ k: HealthBook.Kind) -> String {
             let s = list[i]
-            return k == .offline ? "\(s.name) is offline" : k == .disk ? "\(s.name)’s disk is \(s.health.disk?.percent ?? 0)% full" : "\(s.loops.first ?? "a container") keeps restarting on \(s.name)"
+            return k == .offline ? "\(s.name) is offline" : k == .disk ? "\(s.name)’s disk is \(s.health.disk?.percent ?? 0)% full" : "\((s.troubles.first ?? .init("a container")).words) on \(s.name)"
         }
         var all: [(Int, HealthBook.Kind)] = []
         for (i, s) in list.enumerated() { for k in s.kinds { all.append((i, k)) } }
@@ -572,7 +597,7 @@ extension Wording {
             if let d = s.trend?.fullInDays { body.append("Full in about \(d) day\(d == 1 ? "" : "s") at this rate.") }
             else if let d = s.health.disk { body.append("\(gigabytes(d.freeKB)) left.") }
         } else {
-            title = "\(s.name): \(s.loops.first ?? "a container") keeps restarting"
+            title = "\(s.name): \((s.troubles.first ?? .init("a container")).words)"
         }
         let rest = all.dropFirst().prefix(2).map { short($0.0, $0.1) }
         if !rest.isEmpty { body.append((body.isEmpty ? "" : "Also: ") + rest.joined(separator: ", ") + (all.count > 3 ? ", and \(all.count - 3) more" : "") + ".") }
@@ -583,7 +608,7 @@ extension Wording {
     public static func serversLine(_ n: Int, read: Int) -> String {
         n == 0 ? "None yet" : "\(n) server\(n == 1 ? "" : "s")" + (read == 0 ? ", none read now" : ", \(read) read just now")
     }
-    public static let healthNote = "Read every minute over the connection a tunnel or session already has open, and over one of its own for servers you monitor. Nothing is installed on the server."
+    public static let healthNote = "Read every minute over the connection a tunnel or session already has open, and over one of its own for servers you monitor. Nothing is installed on the server. " + containersNote
 }
 
 extension Wording {

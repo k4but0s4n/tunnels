@@ -20,6 +20,8 @@ enum Tint {
     static let panel = pair(0xfafafc, 0x28292e, (0.94, 0.95))
     static let card = pair(0xffffff, 0x2c2d32)
     static let well = pair(0xf3f4f6, 0x2c2d32)
+    /// Rows inside a row of a card.
+    static let inset = pair(0xf8f9fa, 0x25262a)
     /// The picked part of a segmented choice.
     static let segment = pair(0xffffff, 0x46474d)
     static let text = pair(0x1d1d1f, 0xf2f2f4)
@@ -504,18 +506,30 @@ struct FillBar: View {
 struct Columns: Layout {
     let shares: [CGFloat]
     var pad: CGFloat = 12
+    /// What each column but the first needs. When one would get less, they get
+    /// this with less space between them, and the first column gets the rest.
+    var least: [CGFloat]?
+
+    private func widths(_ w: CGFloat) -> (gap: CGFloat, list: [CGFloat]) {
+        let l = shares.map { w * $0 / total }
+        guard let least, zip(l, least).dropFirst().contains(where: { $0 - 2 * pad < $1 }) else { return (pad, l) }
+        let others = least.dropFirst().map { $0 + 10 }
+        return (5, [max(0, w - others.reduce(0, +))] + others)
+    }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let w = proposal.width ?? 600
-        let h = zip(subviews, shares).map { v, s in v.sizeThatFits(.init(width: max(0, w * s / total - 2 * pad), height: nil)).height }.max() ?? 0
+        let c = widths(w)
+        let h = subviews.indices.map { i in i < c.list.count ? subviews[i].sizeThatFits(.init(width: max(0, c.list[i] - c.gap - (i == 0 ? pad : c.gap)), height: nil)).height : 0 }.max() ?? 0
         return CGSize(width: w, height: h)
     }
 
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         var x = b.minX
-        for (v, s) in zip(subviews, shares) {
-            let w = b.width * s / total
-            v.place(at: CGPoint(x: x + pad, y: b.midY), anchor: .leading, proposal: .init(width: max(0, w - 2 * pad), height: b.height))
+        let c = widths(b.width)
+        for (i, v) in subviews.enumerated() where i < c.list.count {
+            let w = c.list[i], left = i == 0 ? pad : c.gap
+            v.place(at: CGPoint(x: x + left, y: b.midY), anchor: .leading, proposal: .init(width: max(0, w - left - c.gap), height: b.height))
             x += w
         }
     }

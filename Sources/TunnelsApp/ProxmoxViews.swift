@@ -47,6 +47,7 @@ struct ProxmoxItemRow: View {
     let server: ProxmoxServer
     let item: ProxmoxReading.Item
     let machines: Int?
+    var indent = false
     let selected: Bool
 
     var body: some View {
@@ -61,7 +62,7 @@ struct ProxmoxItemRow: View {
             }
         } else {
             TableRow(shares: ServersPage.columns.map(\.share), selected: selected, action: { model.pick(server, item) }) {
-                TwoLines(item.name, Wording.proxmoxUnder(item), size: 13.5)
+                TwoLines(item.name, Wording.proxmoxUnder(item), size: 13.5).padding(.leading, indent ? ServerRow.arrow : 0)
                 FillCell(percent: h.disk?.percent, warnOver: HealthBook.diskFull)
                 FillCell(percent: h.memoryPercent)
                 LoadCell(load: h.load)
@@ -84,7 +85,7 @@ struct ProxmoxRowDetails: View {
     let server: ProxmoxServer
     let item: ProxmoxReading.Item
     var body: some View {
-        if let s = model.server(item.key(server.id), now: app.now) { ServerDetails(server: s.server, place: (server, item)).id(s.server.key) }
+        if let s = model.server(item.key(server.id), now: app.now) { ServerPanel(server: s.server, place: (server, item)) }
         else { ProxmoxItemDetails(server: server, item: item).id(item.key(server.id)) }
     }
 }
@@ -131,7 +132,7 @@ struct ProxmoxItemDetails: View {
                     ProxmoxActions(server: server)
                 }
             }
-            if let c = chats.chat(key) { ServerChatView(chat: c, about: about) } else {
+            if let c = chats.chat(about.id) { ServerChatView(chat: c, about: about) } else {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if w.contains(.offline) {
@@ -147,8 +148,8 @@ struct ProxmoxItemDetails: View {
                     facts(h)
                     Rule()
                     VStack(alignment: .leading, spacing: 9) {
-                        Text("Tell me when").font(.system(size: 12.5, weight: .semibold))
-                        if item.kind != .machine || h.disk != nil { SwitchLine(title: "\(item.kind == .storage ? "It" : "Disk") is over \(HealthBook.diskFull)%", on: model.tells(.disk, key)) }
+                        Text("Notify me when").font(.system(size: 12.5, weight: .semibold))
+                        if item.kind != .machine || h.disk != nil { SwitchLine(title: "\(item.kind == .storage ? "It" : "Its disk") is over \(HealthBook.diskFull)%", on: model.tells(.disk, key)) }
                         if item.kind == .node { SwitchLine(title: "It is offline", on: model.tells(.offline, key)) }
                         if item.kind == .machine || item.kind == .container { SwitchLine(title: "It stops", on: model.tells(.stopped, key)) }
                     }

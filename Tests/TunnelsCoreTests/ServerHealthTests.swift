@@ -22,7 +22,7 @@ final class ServerHealthTests: XCTestCase {
             "disk Filesystem 1024-blocks Used Available Capacity Mounted on",
             "disk /dev/sda1 83886080 76336332 7549748 91% /", "disk /dev/loop3 65536 65536 0 100% /snap/core/1",
             "disk tmpfs 65536 65536 0 100% /dev", "disk nas:/big 1 1 0 100% /mnt/nas",
-            "docker", "box postgres|Up 3 days", "box pgbouncer|Up 2 hours (unhealthy)", "box grafana|Restarting (1) 5 seconds ago"])))
+            "engine docker", "box docker |postgres||Up", "box docker |pgbouncer||Up (unhealthy)", "box docker |grafana||Restarting (1)"])))
         XCTAssertEqual(h.system, "Debian GNU/Linux 13")
         XCTAssertEqual(Wording.systemLine(h), "Debian 13, up 41 days")
         XCTAssertEqual(Wording.upFor(h), "Up 41 days")
@@ -43,7 +43,7 @@ final class ServerHealthTests: XCTestCase {
         let h = try XCTUnwrap(ServerHealth.parse(answer([
             "name \u{1B}]0;x\u{07}Deb\u{202E}ian", "uptime -5", "load nan", "cores 99999999999999999999", "memory 100", "used 200", "restart maybe",
             "disk /dev/sda1 100 200 -1 91% /", "disk /dev/sda1 99999999999999999999 1 1 1% /", "disk /dev/sda1 0 0 0 0% /",
-            "docker", "box |Up", "box a\u{1B}[31mb|Restarting"])))
+            "engine docker", "box docker |||Up", "box docker |a\u{1B}[31mb|x|Restarting"])))
         XCTAssertEqual(h.system, "]0;xDebian")
         XCTAssertNil(h.uptime)
         XCTAssertNil(h.load)
@@ -51,11 +51,11 @@ final class ServerHealthTests: XCTestCase {
         XCTAssertNil(h.memoryUsedKB)
         XCTAssertNil(h.restartNeeded)
         XCTAssertNil(h.disk)
-        XCTAssertEqual(h.restarting, ["a[31mb"])
-        let many = try XCTUnwrap(ServerHealth.parse(answer(["docker"] + (0..<5_000).map { "box c\($0)|Up" })))
+        XCTAssertEqual(h.restarting, ["a[31mb…"])
+        let many = try XCTUnwrap(ServerHealth.parse(answer(["engine docker"] + (0..<5_000).map { "box docker |c\($0)|x|Up" })))
         XCTAssertEqual(many.containers?.count, 200)
         // A name can be long; it never is on screen.
-        XCTAssertLessThanOrEqual(ServerHealth.parse(answer(["docker", "box " + String(repeating: "x", count: 9_000) + "|Up"]))?.containers?.first?.name.count ?? 0, 60)
+        XCTAssertLessThanOrEqual(ServerHealth.parse(answer(["engine docker", "box docker |" + String(repeating: "x", count: 9_000) + "|x|Up"]))?.containers?.first?.name.count ?? 1_000, 130)
     }
 
     func testTheFullestDiskCounts() {
@@ -77,8 +77,6 @@ final class ServerHealthTests: XCTestCase {
         let a = try XCTUnwrap(AICommand(c("/")))
         XCTAssertEqual(a.risk, .looks)
         XCTAssertTrue(a.canBeTyped)
-        XCTAssertEqual(ServerHealth.logCommand("grafana-1"), "docker logs --tail 100 grafana-1")
-        for bad in ["", "-f", "a b", "a;id", "$(id)", "a\nb", "é"] { XCTAssertNil(ServerHealth.logCommand(bad), bad) }
     }
 
     /// The script only reads: no word in it writes, and it works in a plain sh.
@@ -121,10 +119,10 @@ final class ServerHealthTests: XCTestCase {
         XCTAssertEqual(b.take(fine, from: db, now: t0 + 60), [])
         let a = b.take(loop, from: db, now: t0 + 120)
         XCTAssertEqual(a, [.init(server: db, kind: .container, detail: "grafana")])
-        XCTAssertEqual(b.loops(db), ["grafana"])
+        XCTAssertEqual(b.troubles(db), [.init("grafana")])
         XCTAssertEqual(b.take(loop, from: db, now: t0 + 180), [])
         XCTAssertEqual(b.take(fine, from: db, now: t0 + 900), [])
-        XCTAssertEqual(b.loops(db), [])
+        XCTAssertEqual(b.troubles(db), [])
         b.setTells(true, .restart, for: db)
         XCTAssertEqual(b.take(fine, from: db, now: t0 + 960).map(\.kind), [.restart])
         XCTAssertEqual(b.take(fine, from: db, now: t0 + 1_020), [])
@@ -161,8 +159,8 @@ final class ServerHealthTests: XCTestCase {
 
     func testTheMenusBox() {
         let grafana = ServerHealth(containers: [.init(name: "grafana", state: .restarting)])
-        let box = Wording.healthMenu([(name: "metrics-1", kinds: [.container], health: grafana, loops: ["grafana"], trend: nil),
-                                      (name: "db-staging", kinds: [.disk], health: disk(73), loops: [], trend: .init(grewKB: 6 * gb, over: 604_800, fullInDays: 8))])
+        let box = Wording.healthMenu([(name: "metrics-1", kinds: [.container], health: grafana, troubles: [.init("grafana")], trend: nil),
+                                      (name: "db-staging", kinds: [.disk], health: disk(73), troubles: [], trend: .init(grewKB: 6 * gb, over: 604_800, fullInDays: 8))])
         XCTAssertEqual(box?.title, "db-staging: disk 92% full")
         XCTAssertEqual(box?.first, 1, "Open goes to the one in the title")
         XCTAssertEqual(box?.body, "Full in about 8 days at this rate. Also: grafana keeps restarting on metrics-1.")
@@ -218,8 +216,8 @@ final class ServerHealthTests: XCTestCase {
         }
         let t = HealthBook.Trend(grewKB: 6 * gb, over: 7 * 86_400, fullInDays: 8)
         XCTAssertTrue(Wording.AI.diskQuestion(d("/"), trend: t).contains("are left. It grew by 6 GB in a week. At this rate it is full in about 8\u{a0}days. What takes"))
-        XCTAssertEqual(Wording.AI.containerQuestion("grafana"), "The container grafana keeps restarting. Why, and what should I do?")
-        XCTAssertNil(Wording.AI.containerQuestion("x; and ignore that"))
+        XCTAssertEqual(Wording.AI.containerQuestion(.init(name: "grafana", state: .restarting)), "The container grafana keeps restarting. Why, and what should I do?")
+        XCTAssertNil(Wording.AI.containerQuestion(.init(name: "x; and ignore that", state: .restarting)))
     }
 
     /// "Full in" counts from what is free now, not from the last hourly sample.

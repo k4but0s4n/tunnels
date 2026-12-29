@@ -254,7 +254,7 @@ final class ProxmoxModel: ObservableObject {
         return all.first { !book.warnings($0.item.key($0.server.id)).isEmpty } ?? all.first
     }
 
-    func pick(_ s: ProxmoxServer, _ i: ProxmoxReading.Item?) { (picked, row) = (s.id, i?.id) }
+    func pick(_ s: ProxmoxServer, _ i: ProxmoxReading.Item?) { (picked, row, HealthModel.shared.box) = (s.id, i?.id, nil) }
 
     /// From the menu or a notification. False when it is none of these.
     func pick(_ k: ServerKey) -> Bool {

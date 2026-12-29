@@ -303,6 +303,19 @@ final class AppModel: ObservableObject {
         MainNav.shared.go(.session)
     }
 
+    /// A shell in a container, at the prompt. The person pressed Shell and
+    /// Tunnels wrote it, from a plain name, so it doesn't go the way above:
+    /// there an AI's words come too, and a command like this one is refused.
+    func openShell(in c: ServerHealth.Container, on h: HostList.Host) {
+        guard let command = c.shellCommand else { return }
+        show(.main(nil))
+        let terminal = TerminalModel.shared
+        terminal.open(h).waits = command
+        MainNav.shared.go(.session)
+        // Something may run in a session that was kept: nothing is typed there.
+        if terminal.reattach(for: h) != .off { showToast("This host keeps its sessions, so type it yourself: \(command)") }
+    }
+
     /// The window showing this tunnel, or this share.
     func reveal(_ t: Tunnel) {
         if t.isShare { MainNav.shared.share = t.id } else { MainNav.shared.tunnel = t.id }

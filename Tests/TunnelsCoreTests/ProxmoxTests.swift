@@ -161,7 +161,7 @@ final class ProxmoxTests: XCTestCase {
         _ = take(vm, 80)
         XCTAssertFalse(b.weekIsMemory(k))
         XCTAssertEqual(b[k].samples.map(\.percent), [40])
-        XCTAssertEqual(Wording.healthMenu([(name: "pve", kinds: [.offline], health: ServerHealth(), loops: [], trend: nil)])?.title, "pve is offline")
+        XCTAssertEqual(Wording.healthMenu([(name: "pve", kinds: [.offline], health: ServerHealth(), troubles: [], trend: nil)])?.title, "pve is offline")
         b.keep(now: now) { Proxmox.belongs($0, to: [id]) }
         XCTAssertNotNil(b[k].latest)
         b.keep(now: now) { Proxmox.belongs($0, to: [UUID()]) }

@@ -72,7 +72,11 @@ passwords, also to a file only you can read.
   that Tunnels showed you. **Remove the command marks** in the host's menu
   takes both out again.
 - On the Mac, one fixed script on a server that only reads how full its disk
-  and memory are, how busy it is and which containers have trouble. It goes
+  and memory are, how busy it is and which containers it has: of each its name, image,
+  state, ports and Compose project. For a server whose containers you have open on the page,
+  a second one reads their processor and memory use, start time, restarts, memory limit and
+  last health checks' times. Both name the fields they ask for, and never ask for a container's
+  environment, command, mounts, other labels or log. They don't use `sudo`. It goes
   over a connection that is open anyway and puts nothing there. Only for a server
   you chose with **Monitor in Servers…** does Tunnels log in for it and keep a
   connection, which forwards nothing and opens no shell. Agents, the command line

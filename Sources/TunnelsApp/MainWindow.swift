@@ -53,6 +53,7 @@ final class MainNav: ObservableObject {
         if !ProxmoxModel.shared.pick(k) { server = k; ProxmoxModel.shared.picked = nil }
         // Not hidden by what was typed before.
         HealthModel.shared.filter = ServerFilter()
+        HealthModel.shared.box = nil
         HealthModel.shared.reveal = k
     }
 
@@ -60,6 +61,11 @@ final class MainNav: ObservableObject {
         if !inSettings { beforeSettings = place }
         place = p
         finding = false
+    }
+
+    /// The main window is on screen, at least a part of it.
+    static var isOnScreen: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible && $0.occlusionState.contains(.visible) }
     }
 
     /// Opens the window, or brings it to the front.

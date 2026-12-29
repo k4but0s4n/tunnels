@@ -291,8 +291,12 @@ and states. No address, name of the server, user, key or anything from a termina
 A name that isn't made of plain letters is left out. Addresses and passwords in
 your question are replaced, by the same rules as in a session.
 
-Before the first question about a server you see the exact text and which AI gets it.
-**Allow and ask** sends it. Later questions about that server send the newest readings
+A container has its own **Ask**, with its own chat. The AI then gets what the panel shows of
+that container: its name, image, state, ports, processor, memory and restarts, and
+nothing of the server or the other containers. Its settings, environment and log are never read for it.
+
+Before the first question about a server or a container you see the exact text and which AI gets it.
+**Allow and ask** sends it. Later questions there send the newest readings
 with them, until you quit Tunnels. Another AI asks again.
 
 A command in the answer isn't run. **Put in a terminal** opens a session with it at the

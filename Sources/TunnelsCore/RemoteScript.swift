@@ -11,7 +11,8 @@ public struct RemoteScript: Sendable {
     public let builder: SSHCommandBuilder
     public var sshPath = SSHCommandBuilder.systemSSH
     public var timeout: TimeInterval = 20
-    static let longestAnswer = 65_536
+    /// In bytes. 200 containers with long names take more than the usual 64 KB.
+    public var longest = 65_536
 
     public init(tunnel: Tunnel, controlPath: String, builder: SSHCommandBuilder = SSHCommandBuilder()) {
         self.tunnel = tunnel
@@ -25,10 +26,10 @@ public struct RemoteScript: Sendable {
     /// What it printed, or nil when it couldn't run or took too long.
     public func run(_ script: String) -> String? {
         guard isReady else { return nil }
-        return Self.run(sshPath, builder.scriptArguments(for: tunnel, over: controlPath), input: script, timeout: timeout)
+        return Self.run(sshPath, builder.scriptArguments(for: tunnel, over: controlPath), input: script, timeout: timeout, longest: longest)
     }
 
-    static func run(_ path: String, _ arguments: [String], input: String, timeout: TimeInterval) -> String? {
+    static func run(_ path: String, _ arguments: [String], input: String, timeout: TimeInterval, longest longestAnswer: Int = 65_536) -> String? {
         // A file, not a pipe: a server that never reads can't hold us up.
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("tunnels-script-\(UUID().uuidString)")
         guard FileManager.default.createFile(atPath: file.path, contents: Data(input.utf8), attributes: [.posixPermissions: 0o600]) else { return nil }

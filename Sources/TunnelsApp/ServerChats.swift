@@ -10,7 +10,10 @@ import TunnelsCore
 final class ServerChats: ObservableObject {
     static let shared = ServerChats()
 
-    /// The server a question is about, as its panel shows it.
+    /// A chat for each server, and for each container of it.
+    struct Key: Hashable { var server: ServerKey; var box: String? }
+
+    /// The server or the container a question is about, as its panel shows it.
     struct About {
         let key: ServerKey
         /// Its Terminal host; none for a machine that only Proxmox knows.
@@ -20,8 +23,12 @@ final class ServerChats: ObservableObject {
         let kind: ProxmoxReading.Item.Kind?
         let trend: HealthBook.Trend?
         let readAt: Date?
+        /// Then only this container's readings go, and nothing of its server.
+        var box: (container: ServerHealth.Container, use: ContainerUse?)?
 
-        var text: String { ServerReadings.text(health, kind: kind, trend: trend, readAt: readAt) }
+        var id: Key { Key(server: key, box: box?.container.id) }
+        var questions: [String] { box.map { ServerReadings.questions($0.container) } ?? ServerReadings.questions(health) }
+        var text: String { box.map { ServerReadings.text($0.container, $0.use, readAt: readAt) } ?? ServerReadings.text(health, kind: kind, trend: trend, readAt: readAt) }
         /// A host that is no longer there, or got a flag since, counts as now.
         @MainActor var never: Bool {
             if let item, host == nil, let h = item.host(in: TerminalModel.shared.allHosts().all) { return h.neverAI(HostsModel.shared.hosts) }
@@ -46,34 +53,34 @@ final class ServerChats: ObservableObject {
         var last: String { more.last?.question ?? question }
     }
 
-    @Published private(set) var chats: [ServerKey: Chat] = [:]
+    @Published private(set) var chats: [Key: Chat] = [:]
     /// The AIs that may see a server's readings, until you quit.
-    private var allowed: [ServerKey: Set<String>] = [:]
+    private var allowed: [Key: Set<String>] = [:]
     private var ai: AIModel { .shared }
 
-    func chat(_ k: ServerKey) -> Chat? { chats[k].flatMap { $0.isOpen && ai.settings.canUseTerminal ? $0 : nil } }
+    func chat(_ k: Key) -> Chat? { chats[k].flatMap { $0.isOpen && ai.settings.canUseTerminal ? $0 : nil } }
 
     func open(_ a: About) {
         guard ai.settings.canUseTerminal, !a.never, let who = ai.settings.accounts.first else { return }
-        if chats[a.key]?.answer != nil { chats[a.key]?.isOpen = true } else { fresh(a.key, who, a.host) }
+        if chats[a.id]?.answer != nil { chats[a.id]?.isOpen = true } else { fresh(a.id, who, a.host) }
     }
 
-    private func fresh(_ k: ServerKey, _ who: AIAccount, _ host: HostList.Host?) {
+    private func fresh(_ k: Key, _ who: AIAccount, _ host: HostList.Host?) {
         chats[k]?.cancel.cancel()
         chats[k] = Chat(account: who, host: host)
     }
 
-    func close(_ k: ServerKey) {
+    func close(_ k: Key) {
         stop(k)
         chats[k]?.isOpen = false
     }
 
-    func startOver(_ a: About) { if let c = chats[a.key] { fresh(a.key, c.account, a.host) } }
-    func showEarlier(_ k: ServerKey) { chats[k]?.earlier.toggle() }
+    func startOver(_ a: About) { if let c = chats[a.id] { fresh(a.id, c.account, a.host) } }
+    func showEarlier(_ k: Key) { chats[k]?.earlier.toggle() }
 
     /// A server that is gone.
     func drop(_ gone: (ServerKey) -> Bool) {
-        for k in Set(chats.keys).union(allowed.keys) where gone(k) {
+        for k in Set(chats.keys).union(allowed.keys) where gone(k.server) {
             chats[k]?.cancel.cancel()
             chats[k] = nil
             allowed[k] = nil
@@ -81,47 +88,47 @@ final class ServerChats: ObservableObject {
     }
 
     /// Those whose host was shut to AI.
-    func sweep(_ hosts: [SavedHost]) { drop { k in chats[k]?.host?.neverAI(hosts) == true } }
+    func sweep(_ hosts: [SavedHost]) { drop { k in chats.contains { $0.key.server == k && $0.value.host?.neverAI(hosts) == true } } }
 
     // MARK: Asking
 
     func ask(_ a: About, _ question: String) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !q.isEmpty, let c = chats[a.key], !c.busy, c.stage != .allow else { return }
+        guard !q.isEmpty, let c = chats[a.id], !c.busy, c.stage != .allow else { return }
         guard may(a) else { return }
-        chats[a.key]?.problem = nil
+        chats[a.id]?.problem = nil
         if c.answer != nil {
-            chats[a.key]?.lines?.look(a.text)
-            chats[a.key]?.more.append((q, nil))
+            chats[a.id]?.lines?.look(a.text)
+            chats[a.id]?.more.append((q, nil))
             return run(a, q)
         }
-        chats[a.key]?.question = q
+        chats[a.id]?.question = q
         begin(a)
     }
 
     /// Another AI, or another model. After an answer the first question goes to
     /// it, once it may see the readings.
     func use(_ who: AIAccount, _ a: About) {
-        guard let c = chats[a.key], may(a) else { return }
+        guard let c = chats[a.id], may(a) else { return }
         c.cancel.cancel()
         ai.change { s in if let i = s.accounts.firstIndex(where: { $0.id == who.id }) { s.accounts[i] = who } }
         ai.prefer(who)
         var new = Chat(account: who, host: a.host)
         new.question = c.question
-        chats[a.key] = new
+        chats[a.id] = new
         if c.stage != .asks { begin(a) }
     }
 
-    func again(_ a: About) { if chats[a.key]?.busy == false, may(a) { begin(a) } }
+    func again(_ a: About) { if chats[a.id]?.busy == false, may(a) { begin(a) } }
 
     /// The person saw what goes, and that is what goes.
     func allow(_ a: About) {
-        guard let c = chats[a.key], c.stage == .allow, may(a) else { return }
-        allowed[a.key, default: []].insert(c.account.id)
+        guard let c = chats[a.id], c.stage == .allow, may(a) else { return }
+        allowed[a.id, default: []].insert(c.account.id)
         run(a, nil)
     }
 
-    func cancelAllow(_ k: ServerKey) { if chats[k]?.stage == .allow { chats[k]?.stage = .asks } }
+    func cancelAllow(_ k: Key) { if chats[k]?.stage == .allow { chats[k]?.stage = .asks } }
 
     /// Shut to AI while the chat was open: it goes, and nothing is sent.
     private func may(_ a: About) -> Bool {
@@ -131,26 +138,26 @@ final class ServerChats: ObservableObject {
     }
 
     private func begin(_ a: About) {
-        guard let c = chats[a.key] else { return }
+        guard let c = chats[a.id] else { return }
         // Busy while the saved passwords are read, which never go.
         let cancel = AICancel()
         var wait = c
         (wait.busy, wait.problem, wait.cancel, wait.stage) = (true, nil, cancel, .answer)
-        chats[a.key] = wait
+        chats[a.id] = wait
         Task {
             let known = await AIModel.passwords()
-            guard chats[a.key]?.cancel === cancel, may(a) else { return }
-            chats[a.key]?.busy = false
-            chats[a.key]?.lines = AILines(readings: a.text, asked: c.question, on: a.host, tunnels: AppModel.shared.tunnels, replaceNames: ai.settings.replaceNames, known: known)
-            if allowed[a.key]?.contains(c.account.id) == true { run(a, nil) } else { chats[a.key]?.stage = .allow }
+            guard chats[a.id]?.cancel === cancel, may(a) else { return }
+            chats[a.id]?.busy = false
+            chats[a.id]?.lines = AILines(readings: a.text, asked: c.question, on: a.host, tunnels: AppModel.shared.tunnels, replaceNames: ai.settings.replaceNames, known: known)
+            if allowed[a.id]?.contains(c.account.id) == true { run(a, nil) } else { chats[a.id]?.stage = .allow }
         }
     }
 
     private func run(_ a: About, _ followUp: String?) {
-        guard var c = chats[a.key], !c.busy, let start = c.lines, allowed[a.key]?.contains(c.account.id) == true else { return }
+        guard var c = chats[a.id], !c.busy, let start = c.lines, allowed[a.id]?.contains(c.account.id) == true else { return }
         let cancel = AICancel(), engine = ai.engine, who = c.account
         (c.stage, c.busy, c.problem, c.cancel) = (.answer, true, nil, cancel)
-        chats[a.key] = c
+        chats[a.id] = c
         Task {
             let r = await ai.work { () -> (AIAccount, AILines, AIShellAnswer) in
                 var lines = start
@@ -159,23 +166,23 @@ final class ServerChats: ObservableObject {
                 return (who, lines, answer)
             }
             // Stopped, dropped, or asked again meanwhile.
-            guard let now = chats[a.key], now.cancel === cancel else { return }
-            chats[a.key]?.busy = false
+            guard let now = chats[a.id], now.cancel === cancel else { return }
+            chats[a.id]?.busy = false
             switch r {
             case .success(let (who, lines, answer)):
-                chats[a.key]?.account = who
-                chats[a.key]?.lines = lines
-                if followUp == nil { chats[a.key]?.answer = answer } else { chats[a.key]?.more[now.more.count - 1].answer = answer }
+                chats[a.id]?.account = who
+                chats[a.id]?.lines = lines
+                if followUp == nil { chats[a.id]?.answer = answer } else { chats[a.id]?.more[now.more.count - 1].answer = answer }
                 AccessibilityNotification.Announcement(answer.title.isEmpty ? answer.text : answer.title).post()
             case .failure(let p):
-                if followUp != nil { chats[a.key]?.more.removeLast() }
-                chats[a.key]?.problem = p
+                if followUp != nil { chats[a.id]?.more.removeLast() }
+                chats[a.id]?.problem = p
             }
         }
     }
 
     /// What was answered before stays.
-    func stop(_ k: ServerKey) {
+    func stop(_ k: Key) {
         guard var c = chats[k], c.busy else { return }
         c.cancel.cancel()
         (c.busy, c.cancel) = (false, AICancel())
@@ -192,7 +199,7 @@ struct AskAboutServer: View {
     let about: ServerChats.About
     var body: some View {
         if ai.settings.canUseTerminal, !about.never {
-            Button { ServerChats.shared.open(about) } label: { Tag(Wording.AI.ask, .spark) }.help(Wording.AI.askServerHelp)
+            Button { ServerChats.shared.open(about) } label: { Tag(Wording.AI.ask, .spark) }.help(about.box == nil ? Wording.AI.askServerHelp : Wording.AI.askContainerHelp)
         }
     }
 }
@@ -210,7 +217,7 @@ struct ServerChatView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 6) {
-                Button { model.close(about.key) } label: { Tag("Back", .back) }.buttonStyle(.pill(.soft, 28, padding: 11)).help("Back to its readings (Esc)")
+                Button { model.close(about.id) } label: { Tag("Back", .back) }.buttonStyle(.pill(.soft, 28, padding: 11)).help("Back to its readings (Esc)")
                 Spacer(minLength: 4)
                 models
             }
@@ -218,7 +225,7 @@ struct ServerChatView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 12) {
                         switch chat.stage {
-                        case .asks: ForEach(ServerReadings.questions(about.health), id: \.self) { q in AskLine(text: q) { model.ask(about, q) } }
+                        case .asks: ForEach(about.questions, id: \.self) { q in AskLine(text: q) { model.ask(about, q) } }
                         case .allow: allow
                         case .answer: answer
                         }
@@ -230,14 +237,14 @@ struct ServerChatView: View {
                 .onChange(of: chat.earlier) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
             }
             if chat.stage == .asks {
-                note(Wording.AI.askServerGets)
-                AskField(hint: Wording.AI.askServerHint, text: $text, busy: chat.busy, typing: $typing, send: send)
+                note(about.box == nil ? Wording.AI.askServerGets : Wording.AI.askContainerGets)
+                AskField(hint: about.box == nil ? Wording.AI.askServerHint : Wording.AI.askContainerHint, text: $text, busy: chat.busy, typing: $typing, send: send)
             } else if chat.stage == .answer, chat.answer != nil {
                 AskField(hint: Wording.AI.followUp, text: $text, busy: chat.busy, typing: $typing, send: send)
             }
         }
         .environment(\.aiScreen, true)
-        .onExitCommand { model.close(about.key) }
+        .onExitCommand { model.close(about.id) }
         .onAppear { if chat.stage == .asks { typing = true } }
         .accessibilityElement(children: .contain).accessibilityLabel(Wording.AI.ask)
     }
@@ -268,7 +275,7 @@ struct ServerChatView: View {
         note(Wording.AI.seeNote(chat.account))
         HStack(spacing: 8) {
             Button { model.allow(about) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
-            Button("Cancel") { model.cancelAllow(about.key) }.buttonStyle(.pill())
+            Button("Cancel") { model.cancelAllow(about.id) }.buttonStyle(.pill())
         }
     }
 
@@ -276,7 +283,7 @@ struct ServerChatView: View {
         let turns = [(question: chat.question, answer: chat.answer)] + chat.more, hidden = turns.count - 1
         if chat.answer != nil, !chat.busy {
             HStack {
-                if hidden > 0 { LinkButton(chat.earlier ? Wording.AI.onlyNewest : Wording.AI.earlier(hidden)) { model.showEarlier(about.key) } }
+                if hidden > 0 { LinkButton(chat.earlier ? Wording.AI.onlyNewest : Wording.AI.earlier(hidden)) { model.showEarlier(about.id) } }
                 Spacer(minLength: 4)
                 LinkButton("Start over") { model.startOver(about) }
             }
@@ -295,7 +302,7 @@ struct ServerChatView: View {
                 ProgressView().controlSize(.small)
                 Text(Wording.AI.asking).font(.system(size: 13)).foregroundStyle(Tint.dim)
                 Spacer(minLength: 4)
-                LinkButton("Stop") { model.stop(about.key) }
+                LinkButton("Stop") { model.stop(about.id) }
             }
         }
         if let p = chat.problem { AIProblemText(problem: p, account: chat.account, again: chat.answer == nil ? { model.again(about) } : nil) }

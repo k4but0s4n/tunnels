@@ -1058,7 +1058,7 @@ final class TerminalModel: ObservableObject {
                 if let q = tab.question, !AIModel.never(tab) { AIModel.shared.openShell(tab, question: q, after: safe.text) }
             }
             (tab.typed, tab.question) = (nil, nil)
-            // The person's own, from a workspace. Not into a program that
+            // The person's own, from a workspace, or a container's shell. Not into a program that
             // runs already, such as a kept tmux session, or a password question.
             if let c = tab.waits.flatMap(AICommand.init), reattach(for: tab.host) == .off,
                !pane.getTerminal().isCurrentBufferAlternate, !asksForPassword(tab) { pane.sendAlone(c.text) }

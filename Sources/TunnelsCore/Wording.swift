@@ -987,15 +987,17 @@ extension Wording {
                 + (grew.isEmpty ? "" : grew + " ") + blind + "What takes the space, and what can I safely remove?"
         }
         /// Nil when the name isn't one that Docker gives.
-        public static func containerQuestion(_ name: String) -> String? {
-            ServerHealth.logCommand(name) == nil ? nil : "The container \(name) keeps restarting. Why, and what should I do?"
+        public static func containerQuestion(_ c: ServerHealth.Container) -> String? {
+            c.askName.map { "The container \($0) \(c.state == .unhealthy ? "is unhealthy" : "keeps restarting"). Why, and what should I do?" }
         }
         // Ask on the Servers page
         public static let askServerHint = "Ask about this server", askServerHelp = "Ask about this server, here in the panel"
+        public static let askContainerHint = "Ask about this container", askContainerHelp = "Ask about this container, here in the panel"
+        public static let askContainerGets = "It gets your question and what this page shows of the container: its name, image, state and numbers. Nothing of the server. You see it first."
         public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user. You see it first."
         public static func letItSee(_ a: AIAccount) -> String { "Send this to \(a.name)?" }
         public static func seeNote(_ a: AIAccount) -> String {
-            "This is all that goes. Later questions about this server send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
+            "This is all that goes. Later questions here send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
         }
         public static let putCommandNote = "Opens a session with it at the prompt. You press Return."
         public static let noHostForIt = "To run it, copy it into a session on this machine."
