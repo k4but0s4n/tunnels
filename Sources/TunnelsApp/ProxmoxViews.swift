@@ -194,12 +194,13 @@ struct ProxmoxItemDetails: View {
                 Fact("Used", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not known")
                 Fact("Where", Wording.proxmoxUnder(item))
             } else {
-                Fact("Memory", Wording.memoryLine(h) ?? item.memoryOf.map { "\(Wording.gigabytes($0 / 1024)), not in use" } ?? "Not known")
+                let unknown = item.status == "unknown"
+                Fact("Memory", Wording.memoryLine(h) ?? item.memoryOf.map { "\(Wording.gigabytes($0 / 1024))" + (unknown ? ", use not known" : ", not in use") } ?? "Not known")
                 let cpu = [item.isUp ? item.cpu.map { "\($0)%" } : nil, item.cores.map { "\($0) core\($0 == 1 ? "" : "s")" }].compactMap { $0 }.joined(separator: ", on ")
                 Fact("CPU", cpu.isEmpty ? "Not known" : cpu)
                 if item.kind == .machine { Fact("Disk", item.diskOf.flatMap { $0 > 0 ? "\(Wording.gigabytes($0 / 1024)), use not known" : nil } ?? "Not known", lines: 2) }
                 else { Fact("Disk", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not known") }
-                Fact("Running", h.uptime.map { "For \(Wording.duration($0))" } ?? (item.isUp ? "Yes" : "No"))
+                Fact("Running", unknown ? "Not known" : h.uptime.map { "For \(Wording.duration($0))" } ?? (item.isUp ? "Yes" : "No"))
                 if item.kind == .node {
                     let own = model.states[server.id]?.reading?.byNode.first { $0.node == item.name }?.items ?? []
                     Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)
