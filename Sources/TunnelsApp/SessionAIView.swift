@@ -170,12 +170,7 @@ struct SessionAIBox: View {
         }
         VStack(spacing: 8) {
             ForEach((shell.last == nil ? [] : [Wording.AI.askWhatItPrinted]) + Wording.AI.askThis, id: \.self) { q in
-                Button { ai.askShell(tab, q) } label: {
-                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    Text(q).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
-                        .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line)).contentShape(shape)
-                }
-                .buttonStyle(.plain)
+                AskLine(text: q) { ai.askShell(tab, q) }
             }
         }
     }
@@ -280,30 +275,12 @@ struct SessionAIBox: View {
                 LinkButton("Stop") { ai.stopShell(tab) }
             }
         }
-        if let p = shell.problem {
-            words(Wording.AI.title(p), bold: true)
-            words(Wording.AI.problem(p, shell.account))
-            if p == .limitReached, shell.account.kind == .chatgpt {
-                Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
-            } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
-                Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
-            } else if shell.answer == nil {
-                Button { ai.againShell(tab) } label: { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
-            }
-        }
+        if let p = shell.problem { AIProblemText(problem: p, account: shell.account, again: shell.answer == nil ? { ai.againShell(tab) } : nil) }
     }
 
-    private func words(_ s: String, bold: Bool = false) -> some View {
-        Text(s).font(.system(size: 13, weight: bold ? .semibold : .regular)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-    }
-    private func mono(_ s: String) -> some View {
-        Text(verbatim: s).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-    }
-    private func me(_ s: String) -> some View {
-        words(s).padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .frame(maxWidth: .infinity, alignment: .trailing)
-    }
+    private func words(_ s: String, bold: Bool = false) -> some View { AIWords(s, bold: bold) }
+    private func mono(_ s: String) -> some View { AIWords(s, mono: true) }
+    private func me(_ s: String) -> some View { AIQuestionBubble(text: s) }
 
     @ViewBuilder private func command(_ c: AIShellAnswer.Command, _ title: String, newest: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous), deletes = c.command.deletes
@@ -350,5 +327,59 @@ struct SessionAIBox: View {
         m.snippets.append(Snippet(name: title.isEmpty ? c.text : title, command: c.text))
         m.saveSnippets()
         AppModel.shared.showToast(Wording.AI.snippetSaved)
+    }
+}
+
+// MARK: - Shared with Ask on the Servers page
+
+/// What the AI wrote, or a command.
+struct AIWords: View {
+    let text: String
+    var bold = false, mono = false
+    init(_ text: String, bold: Bool = false, mono: Bool = false) { (self.text, self.bold, self.mono) = (text, bold, mono) }
+    var body: some View {
+        Text(verbatim: text).font(mono ? .system(size: 12, weight: .medium, design: .monospaced) : .system(size: 13, weight: bold ? .semibold : .regular))
+            .lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+}
+
+/// What the person asked.
+struct AIQuestionBubble: View {
+    let text: String
+    var body: some View {
+        AIWords(text).padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+struct AIProblemText: View {
+    let problem: AIProblem
+    let account: AIAccount
+    let again: (() -> Void)?
+    var body: some View {
+        AIWords(Wording.AI.title(problem), bold: true)
+        AIWords(Wording.AI.problem(problem, account))
+        if problem == .limitReached, account.kind == .chatgpt {
+            Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
+        } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(problem) {
+            Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
+        } else if let again {
+            Button(action: again) { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
+        }
+    }
+}
+
+/// A question to press, before the first one.
+struct AskLine: View {
+    let text: String
+    let action: () -> Void
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button(action: action) {
+            Text(text).font(.system(size: 13)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
+                .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line)).contentShape(shape)
+        }
+        .buttonStyle(.plain)
     }
 }

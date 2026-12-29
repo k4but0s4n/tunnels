@@ -3,7 +3,8 @@
 Tunnels is a client only. It has no server, no account and no telemetry.
 Nothing leaves your Mac except the SSH connections you set up, the check for
 updates, which you can turn off, questions to an AI, if you connect one
-and ask, and your setup, if you keep the same one on another computer of
+and ask, a search for machines on your own network, when you press
+**Search**, a Proxmox server you added, and your setup, if you keep the same one on another computer of
 yours.
 
 ## What Tunnels stores
@@ -73,6 +74,14 @@ passwords, also to a file only you can read.
 - On the Mac, one fixed script on a server that only reads how full its disk
   and memory are, how busy it is and which containers have trouble. It goes
   over a connection that is open anyway, never logs in and puts nothing there.
+- A search of your own network, on the Mac, only when you press **Search** under
+  **Find on Your Network…**. It tries ports 22 and 8006 of each private address on
+  your Wi-Fi or cable once, at most 254 a network, and closes each connection
+  without sending anything. It then reads which addresses your Mac knows
+  (`/usr/sbin/arp -an`) and asks your network for their names. It never logs in,
+  never uses a VPN, and doesn't try port 22 of servers you have already. Agents,
+  the command line and scripts can't start it. What it finds is forgotten when you quit,
+  except what you add.
 - Your own command on several servers, when you use **Run on several
   servers**. You see the command, the servers and the number of logins first. One
   that could change something runs on the first server, and on the rest only

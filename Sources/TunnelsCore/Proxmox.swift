@@ -202,7 +202,7 @@ public struct ProxmoxReading: Equatable, Sendable {
 }
 
 public enum Proxmox {
-    static func keyStart(_ server: UUID) -> String { "proxmox/\(server.uuidString.lowercased())/" }
+    public static func keyStart(_ server: UUID) -> String { "proxmox/\(server.uuidString.lowercased())/" }
     /// The book keeps only what belongs to these.
     public static func belongs(_ key: String, to servers: [UUID]) -> Bool { servers.contains { key.hasPrefix(keyStart($0)) } }
 

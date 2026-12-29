@@ -26,7 +26,24 @@ final class HealthModel: ObservableObject {
 
     private struct Way { var tunnel: Tunnel; var path: String }
 
+    /// What the Servers page shows, until you quit.
+    @Published var filter = ServerFilter()
+    /// The row to scroll to.
+    @Published var reveal: ServerKey?
+
     private init() {}
+
+    /// Tables folded shut on the Servers page.
+    @Published private(set) var folded = Set(UserDefaults.standard.stringArray(forKey: "foldedServerTables") ?? [])
+
+    func fold(_ id: String) {
+        if !folded.insert(id).inserted { folded.remove(id) }
+        UserDefaults.standard.set(folded.sorted(), forKey: "foldedServerTables")
+    }
+    func unfold(_ id: String) { if folded.contains(id) { fold(id) } }
+
+    /// At once, after a server was added.
+    func refresh() { list() }
 
     // MARK: Reading
 
@@ -94,7 +111,11 @@ final class HealthModel: ObservableObject {
             func rank(_ s: Server) -> Int { !book.warnings(s.key).filter { $0 == .disk }.isEmpty && s.open ? 0 : s.open ? 1 : 2 }
             return (rank(a), place[a.key] ?? 0) < (rank(b), place[b.key] ?? 0)
         }
-        if new != servers { servers = new }
+        if new != servers {
+            let gone = Set(servers.map(\.key)).subtracting(new.map(\.key))
+            servers = new
+            ServerChats.shared.drop { gone.contains($0) }
+        }
     }
 
     func save() {

@@ -33,6 +33,8 @@ final class MainNav: ObservableObject {
     @Published private(set) var place: Place = .tunnels
     /// ⌘K is open.
     @Published var finding = false
+    /// Counts ⌘F on a page with its own search field.
+    @Published var searches = 0
     /// The tunnel, the share and the host whose details are shown.
     @Published var tunnel: UUID?
     @Published var share: UUID?
@@ -49,6 +51,9 @@ final class MainNav: ObservableObject {
     /// Picks it on the Servers page: a server, or something in a Proxmox.
     func show(server k: ServerKey) {
         if !ProxmoxModel.shared.pick(k) { server = k; ProxmoxModel.shared.picked = nil }
+        // Not hidden by what was typed before.
+        HealthModel.shared.filter = ServerFilter()
+        HealthModel.shared.reveal = k
     }
 
     func go(_ p: Place) {

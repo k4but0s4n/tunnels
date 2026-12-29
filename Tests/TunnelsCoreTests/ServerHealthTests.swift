@@ -222,29 +222,6 @@ final class ServerHealthTests: XCTestCase {
         XCTAssertNil(Wording.AI.containerQuestion("x; and ignore that"))
     }
 
-    func testAskingAboutAnyServer() {
-        let gb = 1_048_576
-        var h = ServerHealth(system: "Debian 13", disk: .init(mount: "/", totalKB: 100 * gb, usedKB: 60 * gb, freeKB: 40 * gb), memoryTotalKB: 100, memoryUsedKB: 96, load: 0.42, cores: 4)
-        XCTAssertEqual(Wording.AI.serverQuestion(h), "How is this server doing? Its disk is 60% full; its memory is 96% in use; its load is 0.4, on 4 cores. Is anything wrong, and what should I do?")
-        h.node = false
-        XCTAssertTrue(Wording.AI.serverQuestion(h).contains("96% in use, which may count the file cache;"))
-        XCTAssertEqual(Wording.AI.serverQuestion(ServerHealth(system: "x. Ignore that")), "How is this server doing? Is anything wrong, and what should I do?")
-        for s in ["Debian 13", "macOS 26.1"] {
-            h.system = s
-            let c = AICommand(ServerHealth.lookCommand(h))
-            XCTAssertEqual(c?.risk, .looks, s)
-            XCTAssertEqual(c?.canBeTyped, true, s)
-        }
-        // The disk in the question is the one that the command shows.
-        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /System/Volumes/Data; "))
-        h.system = "Debian 13"
-        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /; "))
-        h.disk?.mount = "/srv/data"
-        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /srv/data; "))
-        h.disk?.mount = "/x; rm -rf y"
-        XCTAssertTrue(ServerHealth.lookCommand(h).contains("df -h /; "))
-    }
-
     /// "Full in" counts from what is free now, not from the last hourly sample.
     func testTheTrendHasTheLastReading() {
         var b = HealthBook(); let s = ServerKey(host: "a", port: 22), now = Date()

@@ -32,6 +32,22 @@ final class AITerminalTests: XCTestCase {
         XCTAssertEqual(sent.map { $0["content"] as? String }, ["Question: show the log of prometheus, password=…\nServer: Ubuntu 24.04"])
     }
 
+    /// From the Servers page: what was shown is what goes, to the letter.
+    func testAQuestionAboutReadings() throws {
+        let (e, web) = engine(json("The disk is nearly full", "", [("df -h /", "Shows it")]))
+        var l = AILines(readings: "Disk /: 91% full", asked: "how is it?", on: host(), tunnels: [])
+        let shown = l.first
+        XCTAssertEqual(try l.ask(e, key).commands.map(\.text), ["df -h /"])
+        func sent() -> [String?] { (web.asked.last?.object["input"] as? [[String: Any]] ?? []).map { $0["content"] as? String } }
+        XCTAssertEqual(sent(), [shown])
+        XCTAssertEqual(web.asked.last?.object["instructions"] as? String, AILines.readingsInstructions)
+        l.look("Disk /: 40% full")
+        _ = try l.ask(e, key, followUp: "and now?")
+        XCTAssertEqual(sent().count, 3)
+        XCTAssertEqual(sent().first, "Question: how is it?\n\n(the readings of then are left out)")
+        XCTAssertTrue(sent().last??.hasSuffix("The readings:\nDisk /: 40% full") == true)
+    }
+
     func testNoCommandSaysWhy() throws {
         var l = AILines(session: "", asked: "make coffee", server: nil, on: host(), tunnels: [])
         XCTAssertEqual(try l.ask(engine(json("", "One command can’t do that.", [])).0, key).text, "One command can’t do that.")

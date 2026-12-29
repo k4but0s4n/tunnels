@@ -18,8 +18,18 @@ Tunnels and how a release is made.
 - **Ask opens by itself from a warning**, on the Mac: **See what takes space** and
   **See its log** under Servers now also open **Ask** beside the terminal, with
   the warning as its question. It is sent only after you pressed Return and the
-  command has ended, and you allowed Ask to read the session. **Ask** beside
-  **Terminal** and **Files** does the same for a server without a warning.
+  command has ended, and you allowed Ask to read the session.
+- **Ask about a server**, on the Mac: **Ask** under Servers answers in the panel,
+  from what Tunnels read of that server. You see the exact text before the first
+  question goes. A command from an answer goes to a session's prompt only when you
+  press **Put in a terminal**.
+- **Find a server**, on the Mac: a search field and filters at the top of Servers,
+  also with ⌘F, over your servers and all of Proxmox. Tables fold.
+- **Add a server over SSH** on the Servers page itself, on the Mac, without going to
+  Terminal.
+- **Find machines on your network**, on the Mac: **New server**, **Find on Your
+  Network…** lists what is on your Wi-Fi or cable, with SSH and Proxmox marked, to add
+  with a click. Only when you press Search, never over a VPN, and without a login.
 - **Proxmox under Servers**, on the Mac: nodes, VMs, containers and storage of
   your Proxmox servers, read with a token that can only read. Tunnels refuses one
   that can change things. If you allow it, AI agents can read the same through

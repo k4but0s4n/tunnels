@@ -91,7 +91,9 @@ enum Askpass {
 final class HostsModel: ObservableObject {
     static let shared = HostsModel()
 
-    @Published private(set) var hosts: [SavedHost] = SavedHostStore().load()
+    @Published private(set) var hosts: [SavedHost] = SavedHostStore().load() {
+        didSet { if hosts != oldValue { ServerChats.shared.sweep(hosts) } }
+    }
     @Published private(set) var identities: [SavedIdentity] = SavedIdentityStore().load()
     @Published private(set) var keys: [SSHKeyFile] = SSHKeys.list()
     /// The host in the editor panel (a copy until saved).
@@ -247,24 +249,7 @@ final class HostsModel: ObservableObject {
     /// Saves the draft; returns a problem in words instead when it can't.
     func saveDraft() -> String? {
         guard var h = draft else { return nil }
-        h.host = h.host.trimmingCharacters(in: .whitespaces)
-        h.user = h.user.trimmingCharacters(in: .whitespaces)
-        h.tags = h.tags.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let r = h.resolved(identities)
-        if let p = r.problem { return p }
-        if r.auth == .password {
-            if !draftPassword.isEmpty {
-                guard TerminalKeychain.save(draftPassword, account: r.keychainAccount) else {
-                    return "The password couldn't be saved in your Keychain."
-                }
-            } else if !TerminalKeychain.has(r.keychainAccount) {
-                return "Type the password. It is kept in your Mac's Keychain, never in a file."
-            }
-        } else if h.identityID == nil && TerminalKeychain.has(h.id.uuidString) {
-            // Switched away from a password: don't keep it around.
-            TerminalKeychain.delete(h.id.uuidString)
-        }
-        do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
+        if let p = store(&h, password: draftPassword) { return p }
         let source = draftSource
         draftPassword = ""
         draft = nil
@@ -275,6 +260,39 @@ final class HostsModel: ObservableObject {
             TerminalModel.shared.saved(source, as: h.resolved(identities))
         }
         MainNav.shared.host = HostList.Host.savedID(h.id)
+        return nil
+    }
+
+    /// Checks a host and writes it to hosts.json, and its password to the
+    /// Keychain; returns a problem in words instead when it can't. It never
+    /// connects.
+    private func store(_ h: inout SavedHost, password: String) -> String? {
+        h.host = h.host.trimmingCharacters(in: .whitespaces)
+        h.user = h.user.trimmingCharacters(in: .whitespaces)
+        h.tags = h.tags.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let r = h.resolved(identities)
+        if let p = r.problem { return p }
+        if r.auth == .password {
+            if !password.isEmpty {
+                guard TerminalKeychain.save(password, account: r.keychainAccount) else {
+                    return "The password couldn't be saved in your Keychain."
+                }
+            } else if !TerminalKeychain.has(r.keychainAccount) {
+                return "Type the password. It is kept in your Mac's Keychain, never in a file."
+            }
+        } else if h.identityID == nil && TerminalKeychain.has(h.id.uuidString) {
+            // Switched away from a password: don't keep it around.
+            TerminalKeychain.delete(h.id.uuidString)
+        }
+        do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
+        return nil
+    }
+
+    /// A new host from the Servers page.
+    func add(_ host: SavedHost, password: String) -> String? {
+        var h = host
+        if let p = store(&h, password: password) { return p }
+        reload()
         return nil
     }
 

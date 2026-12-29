@@ -170,6 +170,8 @@ final class ProxmoxModel: ObservableObject {
         var old: ProxmoxServer?
         /// The Terminal host the form is filled in from.
         var from: HostList.Host?
+        /// A machine found on the network.
+        var found: (name: String, address: String)?
     }
 
     private init() {
@@ -211,7 +213,7 @@ final class ProxmoxModel: ObservableObject {
     }
 
     /// Its warnings, without those that are told over SSH already.
-    private func kinds(_ l: [HealthBook.Kind], _ k: ServerKey, _ now: Date) -> [HealthBook.Kind] { server(k, now: now) == nil ? l : l.filter { $0 != .disk } }
+    func kinds(_ l: [HealthBook.Kind], _ k: ServerKey, _ now: Date) -> [HealthBook.Kind] { server(k, now: now) == nil ? l : l.filter { $0 != .disk } }
 
     /// Those that need a look, for the menu.
     func menuWarnings(now: Date) -> [(item: ProxmoxReading.Item, key: ServerKey, kinds: [HealthBook.Kind])] {
@@ -380,6 +382,7 @@ final class ProxmoxModel: ObservableObject {
         guard alert.runModal() == .alertFirstButtonReturn, save(servers.filter { $0.id != s.id }) else { return }
         ProxmoxKeychain.delete(s.id)
         states[s.id] = nil
+        ServerChats.shared.drop { $0.host.hasPrefix(Proxmox.keyStart(s.id)) }
         if picked == s.id { (picked, row) = (nil, nil) }
         saveBook()
         publish()

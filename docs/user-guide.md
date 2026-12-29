@@ -875,6 +875,23 @@ shows it until it is better. **See what takes space** opens a session with a com
 at the prompt, and **Ask** beside it if you connected an AI: press Return, and Ask
 [explains what it printed](ai.md#in-a-terminal-session).
 
+The field at the top, or ⌘F, finds a server by its name, address, group, tag, node, VM
+number or system. **Filter** keeps those that need a look, run, are stopped or weren't
+read, or one kind or group. Click a title to fold its table. **Ask**, with an AI
+connected, answers [questions about a server](ai.md#about-a-server) in the panel.
+
+**New server**, **Over SSH…** adds a server without leaving the page: its address, a
+user, and a key or a password, which goes to your Keychain. It is saved, not logged in
+to. **Connect in Terminal** opens the first session, and then its numbers show.
+
+**New server**, **Find on Your Network…** looks for machines on the Wi-Fi or cable your
+Mac is on. Pick the network and press **Search**. Tunnels opens a connection to port 22
+(SSH) and 8006 (Proxmox) of each address once, sends nothing and logs in nowhere. You
+get the name, the address and what answered, with **Add…** beside it. It never looks
+over a VPN, and of a big network only at the 254 addresses around your Mac. The first
+time, macOS asks whether Tunnels may find devices on your local network. On a network
+that isn't yours, ask first: a search can look like an attack.
+
 **New server**, **Proxmox…** shows a Proxmox server's nodes, machines, containers and
 storage below, read every minute. Start from a server in your Terminal list to
 fill in its name and address, or right-click it there and choose **Add as

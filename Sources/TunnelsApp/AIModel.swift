@@ -128,7 +128,7 @@ final class AIModel: ObservableObject {
 
     // MARK: Connecting
 
-    private func work<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async -> Result<T, AIProblem> {
+    func work<T: Sendable>(_ f: @escaping @Sendable () throws -> T) async -> Result<T, AIProblem> {
         await Task.detached { do { return .success(try f()) } catch { return .failure(error as? AIProblem ?? .unclear) } }.value
     }
 
@@ -522,7 +522,7 @@ final class AIModel: ObservableObject {
             then()
         }
     }
-    private static func passwords() async -> [String] {
+    static func passwords() async -> [String] {
         await Task.detached { SavedHostStore().passwordAccounts().compactMap(TerminalKeychain.read) }.value
     }
 

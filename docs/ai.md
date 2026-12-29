@@ -214,8 +214,7 @@ command that keeps running. The answers before are behind a link at the top.
 
 **From a warning on Servers**, on the Mac, Ask opens by itself: **See what takes
 space** and **See its log** put a command at the prompt, and the panel shows the
-question that goes with it, such as how full the disk is and what can go. **Ask**
-beside **Terminal** and **Files** asks how any server is doing. Nothing
+question that goes with it, such as how full the disk is and what can go. Nothing
 is sent yet. You press Return, and when the command has ended, Ask goes on with
 the question. Before that you can press **Ask now**. A host with **Never let AI
 read this host** opens without the panel.
@@ -279,6 +278,26 @@ Nothing is put at the prompt while a password is being asked or a program such
 as `vim` fills the window.
 
 The switch **Terminal** in **Settings › AI** hides both.
+
+## About a server
+
+On the Mac, **Ask** under **Servers** answers questions about one server in its panel,
+without opening a session: "How is it doing?", "What can I do about the disk?", or your
+own words.
+
+The AI gets your question and what the page shows of that server: what it is, its
+system, disk, memory, load, whether it waits for a restart, and its containers' names
+and states. No address, name of the server, user, key or anything from a terminal.
+A name that isn't made of plain letters is left out. Addresses and passwords in
+your question are replaced, by the same rules as in a session.
+
+Before the first question about a server you see the exact text and which AI gets it.
+**Allow and ask** sends it. Later questions about that server send the newest readings
+with them, until you quit Tunnels. Another AI asks again.
+
+A command in the answer isn't run. **Put in a terminal** opens a session with it at the
+prompt, and you press Return. One that deletes something can only be copied. The chat
+isn't saved. A host with **Never let AI read this host** has no **Ask**.
 
 ## What is sent
 

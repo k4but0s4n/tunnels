@@ -990,16 +990,15 @@ extension Wording {
         public static func containerQuestion(_ name: String) -> String? {
             ServerHealth.logCommand(name) == nil ? nil : "The container \(name) keeps restarting. Why, and what should I do?"
         }
-        /// About any server, with the numbers on its page.
-        public static func serverQuestion(_ h: ServerHealth) -> String {
-            var l: [String] = []
-            if let d = h.disk { l.append("its disk\(d.plainMount.flatMap { $0 == "/" ? nil : " at \($0)" } ?? "") is \(d.percent)% full") }
-            // From Proxmox, which sees a machine from outside.
-            if let m = h.memoryPercent { l.append("its memory is \(m)% in use" + (h.node == nil ? "" : ", which may count the file cache")) }
-            if let v = loadLine(h) { l.append("its load is \(v)") }
-            let known = l.joined(separator: "; ")
-            return "How is this server doing? " + (known.isEmpty ? "" : known.prefix(1).uppercased() + known.dropFirst() + ". ") + "Is anything wrong, and what should I do?"
+        // Ask on the Servers page
+        public static let askServerHint = "Ask about this server", askServerHelp = "Ask about this server, here in the panel"
+        public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user. You see it first."
+        public static func letItSee(_ a: AIAccount) -> String { "Send this to \(a.name)?" }
+        public static func seeNote(_ a: AIAccount) -> String {
+            "This is all that goes. Later questions about this server send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
         }
+        public static let putCommandNote = "Opens a session with it at the prompt. You press Return."
+        public static let noHostForIt = "To run it, copy it into a session on this machine."
         public static let askNow = "Ask now"
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
         public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {

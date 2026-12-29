@@ -77,7 +77,7 @@ struct HostFilterButton: View {
 }
 
 /// Soft, and blue while a filter is on.
-private struct FilterPill: ButtonStyle {
+struct FilterPill: ButtonStyle {
     let on: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .medium)).lineLimit(1)
