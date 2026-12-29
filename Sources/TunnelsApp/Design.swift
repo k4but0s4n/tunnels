@@ -559,7 +559,7 @@ struct TableRow<Cells: View>: View {
     }
 
     private var content: some View {
-        Columns(shares: shares) { cells }.padding(.vertical, 11).background(selected ? Tint.selected : .clear)
+        Columns(shares: shares) { cells }.padding(.vertical, 11).background(selected ? Tint.selected : .clear, in: Rectangle())
     }
 }
 

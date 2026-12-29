@@ -303,7 +303,7 @@ private struct ServiceRow: View {
                 .help(service.canAllow ? "" : "It can be turned on while \(computer.name) is connected")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(selected ? Tint.selected : .clear)
+        .background(selected ? Tint.selected : .clear, in: Rectangle())
     }
 
     private var route: String {

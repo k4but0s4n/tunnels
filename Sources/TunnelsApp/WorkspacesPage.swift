@@ -69,7 +69,7 @@ struct WorkspacesPage: View {
             Button("Open") { model.open(w) }.buttonStyle(.pill(on ? .primary : .soft)).accessibilityLabel("Open \(w.name)")
         }
         .padding(14)
-        .background(on ? Tint.selected : .clear)
+        .background(on ? Tint.selected : .clear, in: Rectangle())
         .contextMenu { WorkspaceActions(workspace: w) }
     }
 }

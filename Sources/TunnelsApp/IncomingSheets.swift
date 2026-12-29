@@ -130,7 +130,7 @@ private struct Choice: View {
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 14).padding(.vertical, 11)
-            .background(on ? Tint.selected : .clear)
+            .background(on ? Tint.selected : .clear, in: Rectangle())
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

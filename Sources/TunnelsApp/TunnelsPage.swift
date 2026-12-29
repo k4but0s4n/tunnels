@@ -231,7 +231,7 @@ struct TunnelRow: View {
             RunSwitch(tunnel: tunnel)
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(selected ? Tint.selected : .clear)
+        .background(selected ? Tint.selected : .clear, in: Rectangle())
         .contextMenu { TunnelActions(tunnel: tunnel) }
     }
 }
