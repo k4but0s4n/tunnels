@@ -23,7 +23,23 @@ final class AIModel: ObservableObject {
     /// What is open in place of a tunnel's details.
     @Published private(set) var talks: [UUID: Talk] = [:]
     /// "Ask" and "Explain these lines…", by session.
-    @Published private(set) var shells: [UUID: Shell] = [:]
+    @Published private(set) var shells: [UUID: Shell] = [:] {
+        didSet {
+            guard shells.count < oldValue.count else { return }
+            drafts = drafts.filter { shells[$0.key] != nil }
+            inTerminal = inTerminal.filter { shells[$0] != nil }
+        }
+    }
+    /// What is typed in a session's box and not sent. Never in a file.
+    var drafts: [UUID: String] = [:]
+    /// The sessions with "Ask" open whose terminal had the keyboard last.
+    private(set) var inTerminal: Set<UUID> = []
+    func hasKeyboard(_ tab: TerminalTab, terminal: Bool) {
+        guard shells[tab.id] != nil else { return }
+        if terminal { inTerminal.insert(tab.id) } else { inTerminal.remove(tab.id) }
+    }
+    /// The box takes the keyboard when the session comes back.
+    func takesKeyboard(_ tab: TerminalTab) -> Bool { shells[tab.id] != nil && !inTerminal.contains(tab.id) }
     /// The sessions that `follow` looks at.
     private var following: Set<UUID> = []
     /// A model on this Mac that can answer, whether it was connected or not.
@@ -383,7 +399,10 @@ final class AIModel: ObservableObject {
         shells[tab.id]?.cancel.cancel()
         var new = Shell(stage: .asks, account: a, server: tab.serverKind)
         if let question, let command { (new.stage, new.sentence, new.command) = (.starts, question, command) }
+        drafts[tab.id] = nil
         shells[tab.id] = new
+        // Return has to get to the command in the terminal.
+        hasKeyboard(tab, terminal: new.stage == .starts)
         follow(tab)
         learn(tab) {}
         guard tab.serverKind == nil, let cp = tab.controlPath else { return }
@@ -500,6 +519,7 @@ final class AIModel: ObservableObject {
     func askShell(_ tab: TerminalTab, _ sentence: String) {
         let q = sentence.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, shells[tab.id] != nil else { return }
+        drafts[tab.id] = nil
         shells[tab.id]?.sentence = q
         shells[tab.id]?.lines = nil
         begin(tab, nil)
@@ -536,11 +556,13 @@ final class AIModel: ObservableObject {
         if reads != false, shells[tab.id]?.lines?.doubts.isEmpty == false {
             shells[tab.id]?.stage = .doubt
             shells[tab.id]?.waiting = followUp
+            TerminalModel.shared.note(.needsYou, tab.id)
             return
         }
         guard reads == nil, !text.isEmpty else { return runShell(tab.id, followUp) }
         shells[tab.id]?.stage = .allow
         shells[tab.id]?.waiting = followUp
+        TerminalModel.shared.note(.needsYou, tab.id)
     }
 
     private func attach(_ tab: TerminalTab, _ text: String, _ followUp: String?) {
@@ -589,7 +611,7 @@ final class AIModel: ObservableObject {
         if !s.isAsk, s.answer == nil { return closeShell(tab) }
         shells[tab.id]?.waiting = nil
         shells[tab.id]?.exact = false
-        if s.answer == nil { shells[tab.id]?.stage = .asks; return }
+        if s.answer == nil { drafts[tab.id] = nil; shells[tab.id]?.stage = .asks; return }
         shells[tab.id]?.more.removeAll { $0.answer == nil }
         shells[tab.id]?.stage = .answer
     }
@@ -605,7 +627,9 @@ final class AIModel: ObservableObject {
             guard !lines.isEmpty, !Self.never(tab), TerminalModel.shared.tabs.contains(where: { $0 === tab }) else { return }
             let sure = lines.doubts.isEmpty
             shells[tab.id]?.cancel.cancel()
+            drafts[tab.id] = nil
             shells[tab.id] = Shell(stage: sure ? .shows : .doubt, account: a, lines: lines, known: known, picked: sure ? nil : selected, isAsk: false)
+            hasKeyboard(tab, terminal: false)
             follow(tab)
             if sure, !settings.showsFirst(a) { runShell(tab.id) }
         }
@@ -661,6 +685,7 @@ final class AIModel: ObservableObject {
             // Closed, stopped, or asked again meanwhile.
             guard let now = shells[id], now.cancel === asked.cancel else { return }
             shells[id]?.busy = false
+            if case .success = r { TerminalModel.shared.note(.done, id) } else { TerminalModel.shared.note(.needsYou, id) }
             switch r {
             case .success(let (who, lines, a)):
                 shells[id]?.account = who
@@ -680,7 +705,7 @@ final class AIModel: ObservableObject {
         s.cancel.cancel()
         shells[tab.id]?.busy = false
         shells[tab.id]?.cancel = AICancel()
-        if s.answer != nil { shells[tab.id]?.more.removeAll { $0.answer == nil } } else { shells[tab.id]?.stage = s.isAsk ? .asks : .shows }
+        if s.answer != nil { shells[tab.id]?.more.removeAll { $0.answer == nil } } else { drafts[tab.id] = nil; shells[tab.id]?.stage = s.isAsk ? .asks : .shows }
     }
 
     /// `tunnels explain`, which asks this app. On the socket's own thread.
@@ -781,7 +806,7 @@ enum AppleModel {
                 done.signal()
             }
             cancel?.onCancel { task.cancel(); out.set(.failure(.cancelled)); done.signal() }
-            guard done.wait(timeout: .now() + 120) == .success else { task.cancel(); throw AIProblem.busy }
+            guard done.wait(timeout: .now() + 120) == .success else { task.cancel(); throw AIProblem.slow(2) }
             return try out.get()
         }
         #endif

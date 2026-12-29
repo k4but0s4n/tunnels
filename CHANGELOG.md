@@ -97,6 +97,15 @@ Tunnels and how a release is made.
   window can't update itself any more, unless it came from a package: run the
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
 
+### Fixed
+
+- **Coming back to a session with Ask open**, on the Mac: the keyboard is where you
+  left it. It went to the panel, so Return didn't run the command at the prompt and
+  Esc closed the chat. What you were typing in Ask is still there, and the session
+  shows **Done** or **Needs you** when Ask went on while you were elsewhere.
+- **An AI that takes longer than Tunnels waits** is called too slow, in place of
+  "could not be reached", or of Ollama not being installed.
+
 ## [4.2.0] - 2026-12-28
 
 For the Mac and Linux. **Ask** now knows what is in your terminal session, and

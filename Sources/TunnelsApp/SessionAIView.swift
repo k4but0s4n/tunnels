@@ -84,11 +84,20 @@ struct SessionAIBox: View {
         .focusable(shell.stage != .asks).focused($here).focusEffectDisabled()
         .onExitCommand(perform: close)
         .onAppear {
-            sentence = shell.sentence
-            // Return has to get to the command in the terminal.
-            if shell.stage == .starts { return }
-            Task { if shell.stage == .asks { typing = true } else { here = true } }
+            let draft = ai.drafts[tab.id]
+            if shell.stage == .asks { sentence = draft ?? shell.sentence } else { question = draft ?? "" }
+            let to = AskKeyboard.back(inTerminal: !ai.takesKeyboard(tab), hasField: hasField, focused: TerminalModel.shared.layout(with: tab)?.focus == tab.id)
+            Task {
+                if to == .field { typing = true } else if to == .panel { here = true }
+                guard to == .field, draft?.isEmpty == false else { return }
+                // A field that gets the keyboard selects its text: the next key would replace it.
+                try? await Task.sleep(for: .milliseconds(60))
+                if typing, let t = tab.pane?.window?.firstResponder as? NSTextView, t.string == draft { t.setSelectedRange(NSRange(location: (t.string as NSString).length, length: 0)) }
+            }
         }
+        .onChange(of: sentence) { _, s in if shell.stage == .asks { ai.drafts[tab.id] = s } }
+        .onChange(of: question) { _, s in if shell.stage != .asks { ai.drafts[tab.id] = s } }
+        .onChange(of: typing || here) { _, on in if on { ai.hasKeyboard(tab, terminal: false) } }
         // Someone typing in the terminal keeps typing there.
         .onChange(of: shell.busy) { _, busy in if !busy, here, shell.answer != nil { typing = true } }
         .accessibilityElement(children: .contain)
@@ -96,6 +105,7 @@ struct SessionAIBox: View {
     }
 
     private func close() { ai.closeShell(tab) }
+    private var hasField: Bool { shell.stage == .asks || shell.stage == .answer && shell.answer != nil }
 
     /// Which AI and model. After an answer it is asked the same again.
     @ViewBuilder private var models: some View {
@@ -124,6 +134,7 @@ struct SessionAIBox: View {
                 }
             }
             // The newest is at the end.
+            .onAppear { if shell.stage == .answer, shell.earlier || shell.exact { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
             .onChange(of: shell.earlier || shell.exact && shell.stage == .answer) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
         }
     }

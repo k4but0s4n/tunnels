@@ -1207,6 +1207,13 @@ final class TerminalModel: ObservableObject {
         if let notice { Notifier.shared.post(notice, session: tab.id, host: tab.host.name) }
     }
 
+    /// Ask has an answer there, or waits for the person.
+    func note(_ m: SessionWatch.Mark, _ id: UUID) {
+        guard let tab = tab(id) else { return }
+        tab.watch.note(m, watching: isWatched(tab))
+        if tab.mark != tab.watch.mark { tab.mark = tab.watch.mark }
+    }
+
     /// Takes the marks off the sessions now in view.
     func lookedAt() {
         for t in tabs where t.mark != nil && isWatched(t) {

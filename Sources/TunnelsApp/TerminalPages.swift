@@ -1010,6 +1010,8 @@ struct TerminalPane: NSViewRepresentable {
         private weak var pane: NSView?
         private var focused = false
         private var watching: NSKeyValueObservation?
+        /// Just put on the screen, not picked by the person.
+        private var isComing = true
 
         func hold(_ v: NSView?) {
             guard v !== pane || v?.superview !== self else { return }
@@ -1037,6 +1039,8 @@ struct TerminalPane: NSViewRepresentable {
         private func takeKeyboard() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let v = self.pane, v.superview === self, self.focused, !self.hasKeyboard, !MainNav.shared.finding else { return }
+                // It was in "Ask" when the person left.
+                if self.isComing, let tab = self.tab, AIModel.shared.takesKeyboard(tab) { return }
                 v.window?.makeFirstResponder(v)
             }
         }
@@ -1050,12 +1054,16 @@ struct TerminalPane: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             // Moving to another place in the view takes the keyboard away.
+            isComing = true
             if window != nil, focused { takeKeyboard() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in MainActor.assumeIsolated { self?.isComing = false } }
             lookedAt()
             watching = window?.observe(\.firstResponder) { [weak self] _, _ in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        guard let self, self.hasKeyboard, !self.focused, let tab = self.tab else { return }
+                        guard let self, self.hasKeyboard, let tab = self.tab else { return }
+                        AIModel.shared.hasKeyboard(tab, terminal: true)
+                        guard !self.focused else { return }
                         TerminalModel.shared.focus(tab)
                     }
                 }

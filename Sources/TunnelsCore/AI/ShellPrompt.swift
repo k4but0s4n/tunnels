@@ -79,3 +79,19 @@ public struct CommandWatch: Equatable, Sendable {
         return still == 2
     }
 }
+
+/// Where the keyboard goes when a session with "Ask" comes back on the screen.
+public enum AskKeyboard: Equatable, Sendable {
+    /// Return still runs what waits at the prompt.
+    case terminal
+    case field
+    /// No field in it now: Esc closes the panel, and nothing goes to the server.
+    case panel
+
+    /// `inTerminal`: it was there when the person left. `focused`: of the
+    /// sessions side by side, this one has the keyboard; nil otherwise.
+    public static func back(inTerminal: Bool, hasField: Bool, focused: Bool) -> AskKeyboard? {
+        guard focused else { return nil }
+        return inTerminal ? .terminal : hasField ? .field : .panel
+    }
+}

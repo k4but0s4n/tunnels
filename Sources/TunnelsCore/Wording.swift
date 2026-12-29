@@ -1286,6 +1286,7 @@ extension Wording {
             case .limitReached: return limitTitle
             case .signInAgain: return "Sign in again"
             case .cancelled: return "Stopped"
+            case .slow: return "It took too long"
             case .toolsLeft: return "Grok was stopped"
             default: return "No answer"
             }
@@ -1296,7 +1297,8 @@ extension Wording {
             case .cancelled: return "You stopped it."
             case .limitReached:
                 return a.kind == .chatgpt ? limit : "\(a.name) says that there is no usage left for now, or that too much was asked at once." + fine
-            case .unreachable: return "\(a.name) could not be reached, or took too long. Check your network, then try again."
+            case .unreachable: return "\(a.name) could not be reached. Check your network, then try again."
+            case .slow(let m): return "\(a.name) had no full answer after \(count(m, "minute")), so Tunnels stopped waiting. Try again, or choose a faster model."
             case .noCurl: return "Tunnels uses the curl command to reach an AI, and it isn’t installed."
             case .signInAgain: return a.kind == .key ? "\(a.name) did not accept your key. Add it again in Settings, AI." : "\(a.name) no longer accepts this sign-in. Connect it again in Settings, AI."
             case .planNotShared: return "ChatGPT was not allowed to share your plan with Tunnels. Connect it again and allow it, or use another AI."

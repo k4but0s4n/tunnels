@@ -152,6 +152,13 @@ public struct SessionWatch: Equatable, Sendable {
         }
     }
 
+    /// Something of Tunnels' own beside the session: Ask has an answer, or
+    /// waits for the person. Only a mark, no notification.
+    public mutating func note(_ m: Mark, watching: Bool) {
+        guard !watching, mark != .needsYou else { return }
+        mark = m
+    }
+
     /// The person looks at the session.
     public mutating func seen() { mark = nil }
 

@@ -259,6 +259,12 @@ gets only your question there, and **Explain these lines…** is gone.
 Tunnels reads the kind of server over the session's own connection, without a
 new login.
 
+On the Mac, Ask goes on while you look at another session or page, and when a
+command from it ends there. The session shows **Done** when the answer is in, or
+**Needs you** when Ask waits for your choice. Tunnels waits up to 3 minutes for
+an answer, and 2 for Apple's model. Closing the panel or the session, or **Stop**,
+ends it.
+
 **Explain these lines…** is in the right-click menu when you have selected
 something. You see what is sent first, and can edit it: only the lines you
 selected, at most the last 200, with addresses and anything that looks like a

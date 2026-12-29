@@ -5,6 +5,8 @@ public enum AIProblem: Error, Equatable, Sendable {
     case cancelled
     /// No connection, or no answer in time.
     case unreachable
+    /// It was asked, and Tunnels stopped waiting after these minutes.
+    case slow(Int)
     /// Linux without the curl command.
     case noCurl
     /// The plan has no usage left, or the person set a limit for Tunnels.
@@ -30,6 +32,12 @@ public enum AIProblem: Error, Equatable, Sendable {
     case keyring(String)
     /// Anything else, with the HTTP status.
     case refused(Int)
+}
+
+extension AIProblem {
+    /// Nothing came back after `seconds`, of the `limit` it had. A computer
+    /// that isn't there is given up long before.
+    static func nothing(after seconds: TimeInterval, limit: Int) -> AIProblem { seconds >= Double(limit) - 1 ? .slow(max(1, limit / 60)) : .unreachable }
 }
 
 /// An AI the person connected. No secret is in here.
