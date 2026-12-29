@@ -175,15 +175,143 @@ final class ServerHealthTests: XCTestCase {
         let list = (1...6).map { ServerKey(host: "s\($0)", port: 22) }
         XCTAssertEqual(r.due(list, now: t0), Array(list.prefix(4)))
         XCTAssertEqual(r.due(list, now: t0), [], "four at once")
-        r.done(list[0], answered: true)
+        r.done(list[0], answered: true, now: t0 + 1)
         XCTAssertEqual(r.due(list, now: t0 + 1), [list[4]])
-        for s in list { r.done(s, answered: true) }
-        XCTAssertEqual(r.due([list[0]], now: t0 + 30), [])
-        XCTAssertEqual(r.due([list[0]], now: t0 + 60), [list[0]])
+        for s in list { r.done(s, answered: true, now: t0 + 1) }
+        XCTAssertEqual(r.due([list[0]], now: t0 + 60), [], "from the end of the last one")
+        XCTAssertEqual(r.due([list[0]], now: t0 + 61), [list[0]])
+        XCTAssertEqual(r.due([list[0]], now: t0 + 500), [], "never twice at once")
         // One that never answers is asked seldom.
-        for i in 0..<3 { r.done(list[0], answered: false); if i < 2 { XCTAssertEqual(r.due([list[0]], now: t0 + 120 + Double(i) * 60).count, 1) } }
+        for i in 0..<3 { r.done(list[0], answered: false, now: t0 + 61 + Double(i) * 60); if i < 2 { XCTAssertEqual(r.due([list[0]], now: t0 + 121 + Double(i) * 60).count, 1) } }
         XCTAssertEqual(r.due([list[0]], now: t0 + 600), [])
-        XCTAssertEqual(r.due([list[0]], now: t0 + 2_100), [list[0]])
+        // While you look at it, each minute.
+        var seen = r
+        XCTAssertEqual(seen.due([list[0]], HealthPace(onScreen: true, picked: list[0]), now: t0 + 240), [])
+        XCTAssertEqual(seen.due([list[0]], HealthPace(onScreen: true, picked: list[0]), now: t0 + 241), [list[0]])
+        // The page came on screen: another chance at once.
+        seen = r
+        seen.forgive()
+        XCTAssertEqual(seen.due([list[0]], HealthPace(onScreen: true, picked: list[0]), now: t0 + 191), [list[0]])
+        XCTAssertEqual(r.due([list[0]], now: t0 + 1_981), [list[0]])
+    }
+
+    func testPace() {
+        let l = (1...6).map { ServerKey(host: "s\($0)", port: 22) }
+        let on = HealthPace(onScreen: true, picked: l[5], opened: [l[0], l[5], l[1], l[2], l[3]])
+        XCTAssertEqual(on.fast, [l[5], l[0], l[1], l[2]], "four, the picked one first")
+        XCTAssertEqual(l.map { on.wait($0) }, [10, 10, 10, 30, 30, 10])
+        let off = HealthPace(onScreen: false, picked: l[5], opened: l)
+        XCTAssertEqual(off.wait(l[5]), 60)
+        XCTAssertEqual(off.wait(l[5], misses: 3), 1_800)
+        XCTAssertEqual(on.wait(l[5], misses: 3), 60)
+        XCTAssertEqual(on.wait(l[4], misses: 2), 30)
+        let saving = HealthPace(onScreen: true, saving: true, picked: l[0])
+        XCTAssertEqual([saving.wait(l[0]), saving.wait(l[1]), saving.others], [30, 60, 60])
+        // A weak server is left alone.
+        XCTAssertEqual(on.wait(l[5], took: 3), 10)
+        XCTAssertEqual(on.wait(l[5], took: 6), 30)
+        XCTAssertEqual(on.wait(l[5], took: 20), 100)
+        XCTAssertEqual(off.wait(l[5], took: 6), 60)
+    }
+
+    func testRoundsWhileYouLook() {
+        var r = HealthRounds()
+        let l = (1...6).map { ServerKey(host: "s\($0)", port: 22) }, pace = HealthPace(onScreen: true, picked: l[5])
+        XCTAssertEqual(r.due(l, pace, now: t0), [l[0], l[1], l[2], l[3], l[5]], "four that don't answer don't hold up the picked one")
+        r.done(l[5], answered: true, now: t0 + 1)
+        XCTAssertEqual(r.due(l, pace, now: t0 + 10), [])
+        XCTAssertEqual(r.due(l, pace, now: t0 + 11), [l[5]])
+        // Six seconds, so half a minute.
+        r.done(l[5], answered: true, now: t0 + 17)
+        XCTAssertEqual(r.due(l, pace, now: t0 + 46), [])
+        XCTAssertEqual(r.due(l, pace, now: t0 + 47), [l[5]])
+        // Picked now, and older than its pace.
+        for s in l { r.done(s, answered: true, now: t0 + 48) }
+        XCTAssertEqual(r.due([l[1]], pace, now: t0 + 62), [])
+        XCTAssertEqual(r.due([l[1]], HealthPace(onScreen: true, picked: l[1]), now: t0 + 63), [])
+    }
+
+    func testRefresh() {
+        var r = HealthRounds()
+        let l = (1...2).map { ServerKey(host: "s\($0)", port: 22) }
+        XCTAssertEqual(r.due(l, now: t0), l)
+        r.done(l[0], answered: true, now: t0 + 1)
+        r.askNow(l, now: t0 + 2)
+        XCTAssertEqual(r.due(l, now: t0 + 2), [l[0]])
+        // This one was on its way before: it may tell of before, so once more.
+        r.done(l[1], answered: true, now: t0 + 3)
+        XCTAssertEqual(r.due(l, now: t0 + 3), [l[1]])
+        r.done(l[0], answered: false, now: t0 + 4)
+        XCTAssertTrue(r.isAsking)
+        r.done(l[1], answered: true, now: t0 + 4)
+        XCTAssertFalse(r.isAsking)
+        XCTAssertEqual(r.due(l, now: t0 + 5), [], "only once")
+        // One whose connection closed isn't waited for.
+        r.askNow(l, now: t0 + 6)
+        XCTAssertEqual(r.due([], now: t0 + 6), [])
+        XCTAssertFalse(r.isAsking)
+    }
+
+    /// Faster readings show more, and neither tell nor remember more.
+    func testOnlyOneReadingAMinuteCounts() {
+        func boxes(_ s: ServerHealth.Container.State) -> ServerHealth { var h = disk(40); h.containers = [.init(name: "web", state: s)]; return h }
+        var b = HealthBook()
+        XCTAssertEqual(b.take(boxes(.running), from: db, now: t0), [])
+        for s in [10.0, 20, 30] { XCTAssertEqual(b.take(boxes(.unhealthy), from: db, now: t0 + s), []) }
+        XCTAssertEqual(b[db].latest?.containers?.first?.state, .unhealthy, "shown at once")
+        XCTAssertEqual(b[db].readAt, t0 + 30)
+        XCTAssertEqual(b.warnings(db), [])
+        for s in stride(from: 40.0, through: 200, by: 10) { XCTAssertEqual(b.take(boxes(.running), from: db, now: t0 + s), []) }
+        // Two minutes in a row are told, once.
+        var told: [Double] = []
+        for s in stride(from: 210.0, through: 600, by: 10) where !b.take(boxes(.unhealthy), from: db, now: t0 + s).isEmpty { told.append(s) }
+        XCTAssertEqual(told, [300])
+        XCTAssertEqual(b.warnings(db), [.container])
+        // Fine again, or gone: not shown as unhealthy until the next minute.
+        _ = b.take(boxes(.running), from: db, now: t0 + 610)
+        XCTAssertEqual(b.troubles(db), [])
+        XCTAssertEqual(b.warnings(db), [])
+    }
+
+    func testAMachineThatStopsBetweenTwoMinutes() {
+        func h(_ up: Bool) -> ServerHealth { var h = ServerHealth(); (h.up, h.node) = (up, false); return h }
+        var b = HealthBook()
+        b.setTells(true, .stopped, for: db)
+        _ = b.take(h(true), from: db, now: t0)
+        XCTAssertEqual(b.take(h(false), from: db, now: t0 + 30), [])
+        var saved = b.slim
+        XCTAssertEqual(b.take(h(false), from: db, now: t0 + 60).map(\.kind), [.stopped])
+        XCTAssertEqual(b.take(h(false), from: db, now: t0 + 120), [])
+        // The same when Tunnels was quit in between.
+        XCTAssertEqual(saved.take(h(false), from: db, now: t0 + 90).map(\.kind), [.stopped])
+    }
+
+    func testTheWeekIsTheSameAtAnyPace() {
+        func at(_ s: Double) -> ServerHealth { disk(40 + Int(s / 7_200)) }
+        var slow = HealthBook(), fast = HealthBook()
+        for s in stride(from: 0.0, through: 200_000, by: 60) { _ = slow.take(at(s), from: db, now: t0 + s) }
+        for s in stride(from: 0.0, through: 200_000, by: 10) where s <= 199_980 { _ = fast.take(at(s), from: db, now: t0 + s) }
+        XCTAssertEqual(slow[db].samples, fast[db].samples)
+        XCTAssertEqual(slow.trend(db), fast.trend(db))
+        XCTAssertNotNil(slow.trend(db))
+        XCTAssertEqual(slow.week(db, now: t0 + 200_000), fast.week(db, now: t0 + 200_000))
+    }
+
+    func testRowsStayUnderThePointer() {
+        func keep(_ n: String, _ o: String) -> String { String(HeldOrder.keep(Array(n), as: Array(o)) { $0 }) }
+        XCTAssertEqual(keep("cab", "abc"), "abc")
+        XCTAssertEqual(keep("cb", "abc"), "bc", "gone")
+        XCTAssertEqual(keep("cxab", "abc"), "abcx", "after its neighbour")
+        XCTAssertEqual(keep("xabc", "abc"), "xabc")
+        XCTAssertEqual(keep("abc", ""), "abc")
+    }
+
+    func testReadAgo() {
+        XCTAssertEqual([0.4, 8.9, 59.9, 60, 125, 7_200].map { Wording.readAgo(t0, now: t0 + $0) }, ["Read 0 s ago", "Read 8 s ago", "Read 59 s ago", "Read 1 min ago", "Read 2 min ago", "Read 2 h ago"])
+        XCTAssertEqual(Wording.readAgo(t0, now: t0 + 8, spoken: true), "Read less than a minute ago")
+        XCTAssertEqual(Wording.readAgo(t0, now: t0 - 1), "Read 0 s ago")
+        XCTAssertFalse(Wording.isOld(t0, now: t0 + 120))
+        XCTAssertTrue(Wording.isOld(t0, now: t0 + 121))
     }
 
     func testTheFileIsPrivate() throws {
@@ -194,7 +322,7 @@ final class ServerHealthTests: XCTestCase {
         _ = b.take(disk(73), from: db, now: t0)
         b.setTells(true, .restart, for: db)
         try s.save(b)
-        XCTAssertEqual(s.load(), b)
+        XCTAssertEqual(s.load(), b.slim)
         XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: s.url.path)[.posixPermissions] as? Int, 0o600)
         try Data("nonsense".utf8).write(to: s.url)
         XCTAssertEqual(s.load(), HealthBook())

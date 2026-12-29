@@ -75,7 +75,8 @@ passwords, also to a file only you can read.
   and memory are, how busy it is and which containers it has: of each its name, image,
   state, ports and Compose project. For a server whose containers you have open on the page,
   a second one reads their processor and memory use, start time, restarts, memory limit and
-  last health checks' times. Both name the fields they ask for, and never ask for a container's
+  last health checks' times. They run every 10 to 30 seconds while the Servers page is on
+  screen. When it isn't, the first runs every minute and the second not at all. Both name the fields they ask for, and never ask for a container's
   environment, command, mounts, other labels or log. They don't use `sudo`. It goes
   over a connection that is open anyway and puts nothing there. Only for a server
   you chose with **Monitor in Servers…** does Tunnels log in for it and keep a

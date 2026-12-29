@@ -868,8 +868,13 @@ workspaces, shares, project tunnels, and hosts with a proxy command.
 ## Servers
 
 On the Mac, **Servers** shows how your servers are: the disk, memory, load and
-containers, and whether one waits for a restart. It is read every minute over
-a connection that a tunnel or session has open, and nothing is installed. When a disk is 85% full, you are told once, and the menu
+containers, and whether one waits for a restart. It is read over
+a connection that a tunnel or session has open, and nothing is installed. While the page is
+on screen, the server you picked and those whose containers you opened are read every 10
+seconds, up to four of them, and all others every 30 seconds. While it isn't, each is read every
+minute. In Low Power Mode it is 30 seconds and a minute. A server that takes more than 3
+seconds to answer is read less often. The panel says how old its numbers are, in amber after 2 minutes. The round
+arrow at the top, or ⌘R, reads all now: it logs in nowhere. When a disk is 85% full, you are told once, and the menu
 shows it until it is better. **See what takes space** opens a session with a command
 at the prompt, and **Ask** beside it if you connected an AI: press Return, and Ask
 [explains what it printed](ai.md#in-a-terminal-session).
@@ -933,7 +938,7 @@ time, macOS asks whether Tunnels may find devices on your local network. On a ne
 that isn't yours, ask first: a search can look like an attack.
 
 **New server**, **Proxmox…** shows a Proxmox server's nodes, machines, containers and
-storage under **Proxmox**, read every minute. Each node is a box with its machines in it, the
+storage under **Proxmox**, read every 30 seconds while the page is on screen and else every minute. Each node is a box with its machines in it, the
 stopped ones last. The arrow folds it, and a folded node still says when a machine in it needs a
 look. **Fold all** leaves only the nodes. The storage is in a box of its own, at the end. Start from a server in your Terminal list to
 fill in its name and address, or right-click it there and choose **Add as

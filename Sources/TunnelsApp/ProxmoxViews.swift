@@ -427,6 +427,7 @@ struct ProxmoxItemDetails: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(item.name).font(.system(size: 16, weight: .bold)).help(item.name)
                     Text(Wording.proxmoxState(item, w)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(!w.isEmpty ? Tint.amber : item.isUp ? Tint.green : Tint.dim)
+                    ReadAge(at: model.states[server.id]?.readAt)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -443,7 +444,7 @@ struct ProxmoxItemDetails: View {
                         InfoBox { Note("Proxmox says this node doesn\u{2019}t answer. Its machines show as they were last known.", size: 13, color: Tint.text) }
                     }
                     if w.contains(.disk), let d = h.disk { diskBox(d, key) }
-                    if model.fresh(server, now: app.now).isEmpty, let at = model.states[server.id]?.readAt { Note("Read \(Wording.ago(at, now: app.now)). \(server.name) can\u{2019}t be read now.") }
+                    if model.fresh(server, now: app.now).isEmpty { Note("\(server.name) can\u{2019}t be read now.") }
                     facts(h)
                     Rule()
                     if h.disk != nil || h.memoryPercent != nil {
@@ -553,8 +554,8 @@ struct ProxmoxDetails: View {
                 InfoDot(glyph: p != nil ? .alert : st?.reading == nil ? .host : .check, kind: p != nil ? .warn : st?.reading == nil ? .off : .ok, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.name).font(.system(size: 16, weight: .bold))
-                    Text(p != nil ? "Not read" : st?.readAt.map { "Read \(Wording.ago($0, now: app.now))" } ?? "Asking it…")
-                        .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(p != nil ? Tint.amber : st?.reading == nil ? Tint.dim : Tint.green)
+                    Text(p != nil ? "Not read" : st?.readAt.map { Wording.readAgo($0, now: app.now) } ?? "Asking it…")
+                        .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().accessibilityLabel(p != nil ? "Not read" : st?.readAt.map { Wording.readAgo($0, now: app.now, spoken: true) } ?? "Asking it…").foregroundStyle(p != nil ? Tint.amber : st?.reading == nil ? Tint.dim : Tint.green)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -585,7 +586,7 @@ struct ProxmoxDetails: View {
                     SwitchLine(title: "Agents may read it", on: Binding(get: { server.agents }, set: { model.setAgents(server, $0) }))
                     Note("With this on, an AI agent that uses Tunnels (MCP) sees these names and numbers. It can\u{2019}t change anything.")
                     Rule()
-                    Note("Read every minute with a token that can only read. Its secret is in your Keychain.")
+                    Note("Read every 30 seconds while Servers is on screen, and else every minute, with a token that can only read. Its secret is in your Keychain.")
                 }
             }
             .scrollIndicators(.never)

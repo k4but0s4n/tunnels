@@ -43,6 +43,7 @@ struct AppCommands: Commands {
                 if nav.finding { nav.finding = false } else { model.show(.quickConnect) }
             }
             .keyboardShortcut("k")
+            Button("Read All Servers Now") { HealthModel.shared.readAll() }.keyboardShortcut("r").disabled(nav.place != .health)
             Button(terminal.together == nil ? "Type in Several Sessions…" : "Stop Typing in Several Sessions") {
                 if terminal.together != nil { terminal.stopTyping() } else { Asking.shared.typeTogether() }
             }

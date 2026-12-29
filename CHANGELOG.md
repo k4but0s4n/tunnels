@@ -99,6 +99,11 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **Servers** shows fresher numbers, on the Mac: while the page is on screen, the server
+  you picked and those whose containers you opened are read every 10 seconds, and the
+  others and Proxmox every 30. The panel says how old its numbers are, and **Read all
+  now**, or ⌘R, reads all at once. No new login comes of it, and what Tunnels tells you
+  about still goes by one reading a minute.
 - **Coming back to a session with Ask open**, on the Mac: the keyboard is where you
   left it. It went to the panel, so Return didn't run the command at the prompt and
   Esc closed the chat. What you were typing in Ask is still there, and the session

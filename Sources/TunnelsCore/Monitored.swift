@@ -2,7 +2,7 @@ import Foundation
 
 /// The servers that the person wants under Servers all the time. For each of
 /// them Tunnels keeps one connection that forwards nothing and runs no shell,
-/// so that the script of `ServerHealth` can read it every minute.
+/// so that the script of `ServerHealth` can read it all the time.
 ///
 /// It is off until the person turns it on for a server. The connection goes
 /// through the `Supervisor` like a tunnel's: one key, the server's identity
@@ -119,7 +119,7 @@ extension Wording {
         var b: [String] = []
         if n > 0 {
             let who = n == 1 ? (not.isEmpty ? "it" : able[0]) + " once" : "each of \(n) servers" + " once, one after the other,"
-            b.append("Tunnels logs in to \(who) and keeps \(n == 1 ? "that connection" : "those connections") open to read disk, memory and load every minute. It logs in again by itself after a break or a restart, within the usual limits.")
+            b.append("Tunnels logs in to \(who) and keeps \(n == 1 ? "that connection" : "those connections") open to read disk, memory and load every minute, and more often while you look at them. It logs in again by itself after a break or a restart, within the usual limits.")
         }
         if !not.isEmpty {
             let why = not.prefix(4).map { not.count == 1 && n == 0 ? $0.why : "\($0.name): \($0.why)" }.joined(separator: "\n") + (not.count > 4 ? "\nand \(not.count - 4) more" : "")

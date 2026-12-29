@@ -129,7 +129,7 @@ enum ProxmoxWire {
     }
 }
 
-/// The Proxmox servers under Servers, read once a minute, and what
+/// The Proxmox servers under Servers, how they are now, and what
 /// `tunnels mcp` may pass on of them.
 @MainActor
 final class ProxmoxModel: ObservableObject {
@@ -144,7 +144,23 @@ final class ProxmoxModel: ObservableObject {
         var busy = false
         var extras = ProxmoxExtras()
         var asking = false
+        /// When the last reading began, and how long it took.
+        var began = Date.distantPast
+        var took: TimeInterval = 0
+
+        func isDue(_ every: TimeInterval, _ now: Date) -> Bool {
+            // The waits after a failure are its own.
+            guard failures == 0, let at = readAt, now >= at else { return now >= next }
+            return now.timeIntervalSince(at) >= HealthPace.slower(every, took: took)
+        }
     }
+
+    /// Refresh was pressed then, and these aren't read since.
+    private var asked: [UUID: Date] = [:]
+    var isAsking: Bool { !asked.isEmpty }
+
+    /// One that failed keeps its own wait: it has "Try again".
+    func askAll(_ now: Date) { for s in servers where states[s.id]?.problem == nil { asked[s.id] = now } }
 
     @Published private(set) var servers: [ProxmoxServer] = []
     @Published private(set) var states: [UUID: State] = [:]
@@ -189,8 +205,9 @@ final class ProxmoxModel: ObservableObject {
     func tick(_ now: Date) {
         for s in servers {
             let st = states[s.id] ?? State()
-            if !st.busy, now >= st.next, st.problem?.stops != true { read(s) }
+            if !st.busy, asked[s.id] != nil || st.isDue(HealthModel.shared.pace.others, now), st.problem?.stops != true { read(s) }
         }
+        if !asked.isEmpty { asked = asked.filter { a in servers.contains { $0.id == a.key } } }
         if now.timeIntervalSince(savedBook) > 600 { saveBook() }
         if abs(now.timeIntervalSince(lookedInside)) >= 5 { look(now) }
     }
@@ -249,7 +266,7 @@ final class ProxmoxModel: ObservableObject {
     private func keep(_ r: ProxmoxReading, of s: ProxmoxServer) {
         var alerts: [(HealthBook.Alert, ProxmoxReading.Item)] = []
         var b = book
-        let now = Date()
+        let now = states[s.id]?.readAt ?? Date()
         for i in r.items { alerts += b.take(i.health, from: i.key(s.id), now: now).map { ($0, i) } }
         book = b
         for (a, i) in alerts where !kinds([a.kind], i.key(s.id), now).isEmpty { Notifier.shared.post(a, name: i.name, i.health) }
@@ -295,7 +312,7 @@ final class ProxmoxModel: ObservableObject {
     }
 
     func read(_ s: ProxmoxServer) {
-        states[s.id, default: State()].busy = true
+        (states[s.id, default: State()].busy, states[s.id, default: State()].began) = (true, Date())
         Task { [weak self] in
             let r = await Self.read(s)
             self?.got(r, from: s)
@@ -322,6 +339,8 @@ final class ProxmoxModel: ObservableObject {
         guard isStill(s) else { return }
         var st = states[s.id] ?? State()
         st.busy = false
+        st.took = max(0, Date().timeIntervalSince(st.began))
+        if let a = asked[s.id], st.began >= a || r.isFailure { asked[s.id] = nil }
         switch r {
         case .success(let d):
             (st.reading, st.readAt, st.problem, st.failures) = (st.extras.added(to: d), Date(), nil, 0)
@@ -452,4 +471,8 @@ final class ProxmoxModel: ObservableObject {
         guard !l.isEmpty else { return ControlResponse(ok: false, message: "No Proxmox server is shared with agents. The person can add one under Servers in Tunnels, and turn on \u{201C}Agents may read it\u{201D}.") }
         return ControlResponse(ok: true, message: Wording.proxmoxText(l, now: Date()))
     }
+}
+
+private extension Result {
+    var isFailure: Bool { if case .failure = self { return true }; return false }
 }

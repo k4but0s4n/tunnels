@@ -24,6 +24,7 @@ struct ServersPage: View {
         let servers = all.flatMap(\.rows).filter { $0.entry.kind != .storage }
         VStack(spacing: 0) {
             PageBar("Servers", filter.isOn ? "\(lines.count) of \(all.flatMap(\.rows).count) shown" : Wording.serversLine(servers.count, read: servers.filter { $0.entry.states.contains(.on) }.count)) {
+                RefreshServers()
                 Menu {
                     Button("Over SSH…") { adding = .init() }
                     Button("Proxmox…") { proxmox.adding = .init() }
@@ -46,7 +47,7 @@ struct ServersPage: View {
             } else {
                 ServerSearch(filter: filter, sections: all, matching: lines.count).padding(EdgeInsets(top: 8, leading: 24, bottom: 4, trailing: 12))
                 ScrollViewReader { scroll in
-                    PageBody(note: filter.isOn ? "" : [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote].filter { !$0.isEmpty }.joined(separator: " ")) {
+                    PageBody(note: filter.isOn ? "" : [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote].filter { !$0.isEmpty }.joined(separator: " "), onHover: { HeldRows.shared.on = $0 }) {
                         if filter.isOn, lines.isEmpty {
                             HStack(spacing: 6) {
                                 Text("No server fits.").font(.system(size: 13)).foregroundStyle(Tint.dim)
@@ -57,7 +58,9 @@ struct ServersPage: View {
                         ForEach(shownOwn) { s in ServerTable(section: s, selected: pick, first: s.id == shownOwn.first?.id) }
                         ForEach(shownPve, id: \.0.id) { ProxmoxTable(server: $0.0, sections: $0.1, selected: pick, filtering: filter.isOn, first: shownOwn.isEmpty && $0.0.id == shownPve.first?.0.id) }
                     } details: { details(all.flatMap(\.rows).first { $0.id == pick }, filter.isOn) }
-                    .onAppear { show(health.reveal, scroll, all) }
+                    .onAppear { health.shownAt = Date(); show(health.reveal, scroll, all) }
+                    .onDisappear { health.looking = nil; HeldRows.shared.on = false }
+                    .onChange(of: pick, initial: true) { _, k in health.looking = k }
                     .onChange(of: health.reveal) { _, k in show(k, scroll, all) }
                     .onChange(of: all.flatMap(\.rows).map(\.id)) { _, _ in show(health.reveal, scroll, all) }
                 }
@@ -90,6 +93,8 @@ struct ServersPage: View {
         } else { clicked = nav.server }
         if let c = clicked, let l = shown.first(where: { $0.id == c }) ?? shown.first(where: { proxmox.isRow($0.id, c) }) { return l.id }
         if filtering { return shown.first?.id }
+        // It doesn't change by itself under what you read or type.
+        if let k = health.looking, Date().timeIntervalSince(health.shownAt) > 15, all.contains(where: { $0.id == k }) { return k }
         let own = all.filter { if case .own = $0.what { return true }; return false }
         return own.first { $0.entry.states.contains(.warns) }?.id ?? own.first?.id ?? proxmox.firstRow.map { $0.item.key($0.server.id) }
     }
@@ -151,7 +156,8 @@ struct ServerSection: Identifiable {
         return health.groups.compactMap { g in
             let title = g.title == HostList.noGroup && health.groups.count == 1 ? (proxmox ? "Over SSH" : "All servers") : g.title
             let l = g.servers.filter { !placed($0.key) }.map { ServerLine(id: $0.key, entry: entry($0, title, now: now), what: .own($0)) }
-            return l.isEmpty ? nil : ServerSection(id: "ssh " + g.title.lowercased(), title: title, lines: l)
+            let id = "ssh " + g.title.lowercased()
+            return l.isEmpty ? nil : ServerSection(id: id, title: title, lines: HeldRows.shared.keep(l, id) { $0.id })
         }
     }
 
@@ -173,7 +179,7 @@ extension ProxmoxModel {
         let nodes = r.all(.node), groups = Dictionary(r.byNode.map { ($0.node, $0.items) }, uniquingKeysWith: +), storage = r.all(.storage)
         func line(_ i: ProxmoxReading.Item, _ group: String) -> ServerLine { ServerLine(id: i.key(s.id), entry: entry(i, of: s, group, now: now), what: .item(s, i)) }
         // Those that are off come last.
-        func lines(_ l: [ProxmoxReading.Item], _ group: String) -> [ServerLine] { (l.filter(\.isUp) + l.filter { !$0.isUp }).map { line($0, group) } }
+        func lines(_ l: [ProxmoxReading.Item], _ group: String) -> [ServerLine] { HeldRows.shared.keep((l.filter(\.isUp) + l.filter { !$0.isUp }).map { line($0, group) }, "\(s.id) \(group)") { $0.id } }
         let lost = r.byNode.filter { g in !nodes.contains { $0.name == g.node } }.flatMap(\.items)
         return nodes.map { n in ServerSection(id: "\(s.id) on \(n.name)", title: n.name, kind: .node, node: line(n, n.name), lines: lines(groups[n.name] ?? [], n.name)) }
             + (lost.isEmpty ? [] : [ServerSection(id: "\(s.id) machines", title: "Machines", kind: .node, lines: lines(lost, "Machines"))])
@@ -252,6 +258,54 @@ extension HealthModel {
         let on = !isOpened(k)
         if on || box?.server == k { pick() }
         open(k, on)
+    }
+}
+
+/// Rows stay where they are while the pointer is over the list, so that a new
+/// reading doesn't put another one under a click.
+@MainActor final class HeldRows {
+    static let shared = HeldRows()
+    var on = false
+    private var orders: [String: [AnyHashable]] = [:]
+
+    func keep<T, ID: Hashable>(_ l: [T], _ list: String, id: (T) -> ID) -> [T] {
+        if on, let old = orders[list] as? [ID] {
+            let kept = HeldOrder.keep(l, as: old, id: id)
+            orders[list] = kept.map(id)
+            return kept
+        }
+        orders[list] = l.map(id)
+        return l
+    }
+}
+
+/// Reads all now. It turns until they have answered.
+struct RefreshServers: View {
+    @ObservedObject private var health = HealthModel.shared
+    @Environment(\.accessibilityReduceMotion) private var still
+    var body: some View {
+        Button { health.readAll() } label: {
+            TimelineView(.animation(minimumInterval: 1 / 30, paused: !health.refreshing || still)) { t in
+                Icon(.retry, 16).rotationEffect(.degrees(health.refreshing && !still ? -360 * t.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1) : 0))
+            }
+        }
+        .buttonStyle(.round(.ghost, 32)).disabled(health.refreshing)
+        .help("Read all now (⌘R)").accessibilityLabel("Read all now").accessibilityValue(health.refreshing ? "reading" : "")
+    }
+}
+
+/// "Read 8 s ago". A screen reader says it without the seconds.
+struct ReadAge: View {
+    @EnvironmentObject private var model: AppModel
+    let at: Date?
+    /// Nothing is open to it, so nothing is wrong when it is old.
+    var live = true
+    var body: some View {
+        if let at {
+            Text(Wording.readAgo(at, now: model.now)).font(.system(size: 12)).monospacedDigit()
+                .foregroundStyle(live && Wording.isOld(at, now: model.now) ? Tint.amber : Tint.dim)
+                .accessibilityLabel(Wording.readAgo(at, now: model.now, spoken: true))
+        }
     }
 }
 
@@ -463,6 +517,7 @@ struct ServerDetails: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.name).font(.system(size: 16, weight: .bold)).help(server.host.address)
                     Text(status(warnings, now)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(warnings.isEmpty ? (now == nil ? Tint.dim : Tint.green) : Tint.amber)
+                    ReadAge(at: e.readAt, live: server.open)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)
@@ -479,7 +534,7 @@ struct ServerDetails: View {
                     if warnings.contains(.container), let t = health.book.troubles(server.key).first { containerBox(t) }
                     if now == nil, let s = monitor.state(server.host) { MonitorNote(host: server.host, state: s) }
                     if let h = now ?? e.latest {
-                        if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now))." + (monitor.has(server.host) ? "" : " It is read again when a tunnel or session is open to it.")) }
+                        if now == nil, !server.open, !monitor.has(server.host) { Note("It is read again when a tunnel or session is open to it.") }
                         WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent, now: now?.disk?.percent)
                         Rule()
                         facts(h)

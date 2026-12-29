@@ -618,6 +618,7 @@ struct GroupTitle: View {
 struct PageBody<Main: View, Details: View>: View {
     let note: String
     var spacing: CGFloat = 10
+    var onHover: (Bool) -> Void = { _ in }
     @ViewBuilder let main: Main
     @ViewBuilder let details: Details
     var body: some View {
@@ -632,6 +633,7 @@ struct PageBody<Main: View, Details: View>: View {
                     .padding(EdgeInsets(top: 8, leading: 24, bottom: 12, trailing: 18))
                     .frame(minHeight: g.size.height, alignment: .top)
                 }
+                .onHover(perform: onHover)
             }
             details
         }

@@ -16,6 +16,15 @@ struct ContainerRows: View {
     /// The names need the room more than the indent does.
     @State private var narrow = false
 
+    private var groups: [ContainerGroup] {
+        let of = "boxes \(server.key.host):\(server.key.port)"
+        return HeldRows.shared.keep(ContainerGroup.of(list).map { g in
+            var g = g
+            g.list = HeldRows.shared.keep(g.list, "\(of) \(g.id)") { $0.id }
+            return g
+        }, of) { $0.id }
+    }
+
     var body: some View {
         let uses = health.uses(server.key), picked = health.boxed(server)?.id
         VStack(spacing: 0) {
@@ -27,7 +36,7 @@ struct ContainerRows: View {
                 .padding(.horizontal, 12).padding(.vertical, 6).accessibilityHidden(true)
                 Rule()
                 VStack(spacing: 12) {
-                    ForEach(ContainerGroup.of(list)) { g in
+                    ForEach(groups) { g in
                         VStack(spacing: 0) {
                             ContainerGroupTitle(group: g)
                             Rectangle().fill(Tint.edge).frame(height: 1)
@@ -179,6 +188,7 @@ struct ContainerDetails: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(c.name).font(.system(size: 16, weight: .bold)).truncationMode(.middle).help(c.name)
                     Text(Wording.containerState(c.state)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(c.needsLook ? Tint.amber : c.isUp ? Tint.green : Tint.dim)
+                    ReadAge(at: use == nil ? health.book[server.key].readAt : health.uses(server.key)?.at)
                 }
                 .lineLimit(1)
                 Spacer(minLength: 0)

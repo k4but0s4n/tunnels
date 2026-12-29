@@ -24,6 +24,14 @@ final class HealthModel: ObservableObject {
     private var rounds = HealthRounds()
     private var open: [ServerKey: Way] = [:]
     private var lastLook = Date.distantPast, lastSave = Date()
+    /// How often each is read now.
+    private(set) var pace = HealthPace()
+    /// The row whose details show, and since when the page does.
+    var looking: ServerKey?
+    var shownAt = Date.distantPast
+    /// Refresh was pressed, and some aren't read yet.
+    @Published private(set) var refreshing = false
+    private var refreshedAt = Date.distantPast
 
     private struct Way { var tunnel: Tunnel; var path: String }
 
@@ -79,25 +87,27 @@ final class HealthModel: ObservableObject {
     }
 
     /// Old numbers are not shown as today's.
-    func uses(_ k: ServerKey) -> Uses? { used[k].flatMap { AppModel.shared.now.timeIntervalSince($0.at) < 180 ? $0 : nil } }
+    func uses(_ k: ServerKey) -> Uses? { used[k].flatMap { AppModel.shared.now.timeIntervalSince($0.at) < 300 ? $0 : nil } }
 
     /// Costs a server more than the list does: only for the rows that are open
     /// and the picked container, and only while the page is on screen.
     private func readUses(_ now: Date) {
         used = used.filter { open[$0.key] != nil && now.timeIntervalSince($0.value.at) < 600 }
-        guard MainNav.shared.place == .health, MainNav.isOnScreen else { return }
-        let list = servers.map(\.key).filter { k in (isOpened(k) || box?.server == k) && book[k].latest?.containers?.isEmpty == false }
-        for s in useRounds.due(list.filter { open[$0] != nil }, now: now) {
-            guard let w = open[s] else { useRounds.done(s, answered: false); continue }
+        for s in useRounds.due(pace.onScreen ? withUses : [], pace, now: now) {
+            guard let w = open[s] else { useRounds.done(s, answered: false, now: now); continue }
             let script = script(w, longest: 131_072, timeout: 50)
             Task.detached(priority: .utility) {
                 let u = script.run(ContainerUse.script).flatMap(ContainerUse.parse)
                 await MainActor.run {
-                    HealthModel.shared.useRounds.done(s, answered: u != nil)
+                    HealthModel.shared.useRounds.done(s, answered: u != nil, now: Date())
                     if let u { HealthModel.shared.used[s] = Uses(at: Date(), all: u) }
                 }
             }
         }
+    }
+
+    private var withUses: [ServerKey] {
+        servers.map(\.key).filter { k in open[k] != nil && (isOpened(k) || box?.server == k) && book[k].latest?.containers?.isEmpty == false }
     }
 
     private func script(_ w: Way, longest: Int, timeout: TimeInterval) -> RemoteScript {
@@ -114,30 +124,56 @@ final class HealthModel: ObservableObject {
 
     // MARK: Reading
 
-    /// Every second, from the app's own clock; it looks every few.
+    /// Every second, from the app's own clock; which connections are open it
+    /// looks at every few.
     func tick(_ now: Date) {
-        guard now.timeIntervalSince(lastLook) >= 4 || now < lastLook else { return }
+        let on = MainNav.shared.place == .health && MainNav.isOnScreen
+        if on, !pace.onScreen { rounds.forgive(); useRounds.forgive() }
+        let picked = looking.map { ProxmoxModel.shared.placed($0)?.key ?? $0 }
+        pace = HealthPace(onScreen: on, saving: ProcessInfo.processInfo.isLowPowerModeEnabled, picked: picked.flatMap { open[$0] == nil ? nil : $0 }, opened: on ? withUses : [])
+        if now.timeIntervalSince(lastLook) >= 4 || now < lastLook { look(now) }
+        read(now)
+        readUses(now)
+        let busy = rounds.isAsking || useRounds.isAsking || ProxmoxModel.shared.isAsking || abs(now.timeIntervalSince(refreshedAt)) < 3
+        if refreshing != busy { refreshing = busy }
+    }
+
+    /// Refresh: all that can be read now, once. It logs in nowhere, and a
+    /// server whose monitoring stopped stays stopped.
+    func readAll() {
+        guard !refreshing else { return }
+        let now = Date()
+        (refreshing, refreshedAt) = (true, now)
+        rounds.askNow(servers.map(\.key).filter { open[$0] != nil }, now: now)
+        useRounds.askNow(withUses, now: now)
+        ProxmoxModel.shared.askAll(now)
+        read(now)
+        readUses(now)
+    }
+
+    private func look(_ now: Date) {
         lastLook = now
         MonitorModel.shared.tick(now, open: Set(openWays(monitors: false).keys))
         let ways = openWays()
         for s in ways.keys where open[s] == nil { rounds.forget(s); useRounds.forget(s) }
         open = ways
         list()
-        let order = servers.map(\.key).filter { ways[$0] != nil }
-        for s in rounds.due(order, now: now) {
-            guard let w = ways[s] else { rounds.done(s, answered: false); continue }
+        if now.timeIntervalSince(lastSave) > 600 { save() }
+    }
+
+    private func read(_ now: Date) {
+        for s in rounds.due(servers.map(\.key).filter { open[$0] != nil }, pace, now: now) {
+            guard let w = open[s] else { rounds.done(s, answered: false, now: now); continue }
             let script = script(w, longest: 262_144, timeout: 35)
             Task.detached(priority: .utility) {
                 let h = script.run(ServerHealth.script).flatMap(ServerHealth.parse)
                 await MainActor.run { HealthModel.shared.got(h, from: s) }
             }
         }
-        readUses(now)
-        if now.timeIntervalSince(lastSave) > 600 { save() }
     }
 
     private func got(_ h: ServerHealth?, from s: ServerKey) {
-        rounds.done(s, answered: h != nil)
+        rounds.done(s, answered: h != nil, now: Date())
         guard let h else { return }
         let alerts = book.take(h, from: s, now: Date())
         ProxmoxModel.shared.look()

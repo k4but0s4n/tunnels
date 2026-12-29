@@ -262,6 +262,9 @@ public struct HealthBook: Codable, Equatable, Sendable {
         var unhealthy: [String: Int]?
         /// The menu says nothing about it until then.
         public var quietUntil: Date?
+        /// The last reading that counted, with whether it ran then. Never saved.
+        var step: Step?
+        struct Step: Codable, Equatable, Sendable { var at: Date, up: Bool? }
 
         public func tells(_ k: Kind) -> Bool { tells[k] ?? (k != .restart && k != .stopped) }
     }
@@ -286,6 +289,10 @@ public struct HealthBook: Codable, Equatable, Sendable {
     /// Full enough to say so, and empty enough to be able to say it again.
     public static let diskFull = 85, diskFine = 80
     static let week: TimeInterval = 7 * 86_400
+    /// While you look at a server it is read more often than each minute. Of
+    /// those readings only one a minute counts for its week and for what to
+    /// tell; the others change what is shown.
+    static let stepEvery: TimeInterval = 59
     static let most = 500
 
     private var servers: [String: Entry] = [:]
@@ -318,10 +325,16 @@ public struct HealthBook: Codable, Equatable, Sendable {
     public mutating func take(_ h: ServerHealth, from s: ServerKey, now: Date) -> [Alert] {
         guard servers[Self.key(s)] != nil || servers.count < Self.most else { return [] }
         var e = self[s]
-        let was = e.latest?.up
+        let before = e.latest?.up
         e.latest = h
-        if h.node != nil, h.up == nil { e.latest?.up = was }
+        if h.node != nil, h.up == nil { e.latest?.up = before }
         e.readAt = now
+        if let last = e.step?.at, now >= last, now.timeIntervalSince(last) < Self.stepEvery {
+            servers[Self.key(s)] = e
+            return []
+        }
+        let was = e.step.map(\.up) ?? before
+        e.step = .init(at: now, up: h.up ?? was)
         // Proxmox may not know the use of a machine's disk: its memory's week
         // instead, but not when only the last answers are missing.
         let had = e.samples.last.map { $0.mount != "memory" && now.timeIntervalSince($0.at) < 86_400 } ?? false
@@ -375,7 +388,14 @@ public struct HealthBook: Codable, Equatable, Sendable {
     }
 
     /// The containers that keep restarting, then those that are unhealthy.
-    public func troubles(_ s: ServerKey) -> [Trouble] { Self.troubles(self[s]) }
+    /// One that is fine again, or gone, isn't unhealthy any more, also before
+    /// the next reading that counts.
+    public func troubles(_ s: ServerKey) -> [Trouble] { Self.shown(self[s]) }
+
+    private static func shown(_ e: Entry) -> [Trouble] {
+        guard let now = e.latest?.containers else { return troubles(e) }
+        return troubles(e).filter { t in !t.unhealthy || now.contains { $0.name == t.name && $0.state == .unhealthy } }
+    }
 
     /// What is wrong with it now, the worst first, whether or not the person
     /// wants to be told.
@@ -385,7 +405,7 @@ public struct HealthBook: Codable, Equatable, Sendable {
         var out: [Kind] = []
         if h.node == true, h.up == false { out.append(.offline) }
         if let d = h.disk, d.percent > Self.diskFull { out.append(.disk) }
-        if !Self.troubles(e).isEmpty { out.append(.container) }
+        if !Self.shown(e).isEmpty { out.append(.container) }
         return out
     }
 
@@ -433,6 +453,9 @@ public struct HealthBook: Codable, Equatable, Sendable {
             var e = e
             let kept = e.latest?.containers?.map { ServerHealth.Container(name: $0.name, state: $0.state, engine: $0.engine) }
             e.latest?.containers = kept
+            // What the next start compares with is the last one that counted.
+            if let up = e.step?.up { e.latest?.up = up }
+            e.step = nil
             return e
         }
         return b
@@ -472,40 +495,108 @@ public struct HealthStore: Sendable {
     }
 }
 
-/// When each server is read: every minute while something is open to it, a
-/// few at a time, and seldom when it doesn't answer the question.
+/// How often each server is read: often while you look at it, every minute
+/// while you don't.
+public struct HealthPace: Equatable, Sendable {
+    public static let fast: TimeInterval = 10, shown: TimeInterval = 30, usual: TimeInterval = 60, seldom: TimeInterval = 1_800
+    /// So many are read fast at once, the picked one first.
+    public static let mostFast = 4
+
+    /// The Servers page is on screen.
+    public var onScreen: Bool
+    /// Low Power Mode.
+    public var saving: Bool
+    /// The picked server, and those whose containers are open.
+    public private(set) var fast: Set<ServerKey>
+
+    public init(onScreen: Bool = false, saving: Bool = false, picked: ServerKey? = nil, opened: [ServerKey] = []) {
+        (self.onScreen, self.saving) = (onScreen, saving)
+        var l = [picked].compactMap { $0 }
+        for s in opened where !l.contains(s) { l.append(s) }
+        fast = onScreen ? Set(l.prefix(Self.mostFast)) : []
+    }
+
+    /// Of a server that isn't looked at itself, and of a Proxmox server.
+    public var others: TimeInterval { onScreen && !saving ? Self.shown : Self.usual }
+
+    /// From the end of a reading to the next one. One that took long is left
+    /// alone for longer, so that a weak server isn't kept busy by it.
+    public func wait(_ s: ServerKey, misses: Int = 0, took: TimeInterval = 0) -> TimeInterval {
+        let usual = misses >= 3 ? (onScreen ? Self.usual : Self.seldom) : fast.contains(s) ? (saving ? Self.shown : Self.fast) : others
+        return Self.slower(usual, took: took)
+    }
+
+    public static func slower(_ wait: TimeInterval, took: TimeInterval) -> TimeInterval { took > 3 ? max(wait, took * 5) : wait }
+}
+
+/// When each server is read, over the connections that are open: never twice
+/// at the same time, and only a few at once.
 public struct HealthRounds: Sendable {
-    public static let every: TimeInterval = 60, seldom: TimeInterval = 1_800
     public static let atOnce = 4
-    private var last: [ServerKey: Date] = [:]
-    private var misses: [ServerKey: Int] = [:]
-    private var busy: Set<ServerKey> = []
+    private struct Last: Sendable { var began: Date, ended: Date, misses = 0 }
+    private var last: [ServerKey: Last] = [:]
+    private var busy: [ServerKey: Date] = [:]
+    /// The person pressed Refresh then, and these aren't read since.
+    private var asked: [ServerKey: Date] = [:]
 
     public init() {}
 
-    /// Those of `open` to read now.
-    public mutating func due(_ open: [ServerKey], now: Date) -> [ServerKey] {
-        var out: [ServerKey] = []
-        for s in open where busy.count < Self.atOnce && !busy.contains(s) {
-            let wait = misses[s, default: 0] >= 3 ? Self.seldom : Self.every
-            // A second early rather than a tick late.
-            if let l = last[s], now >= l, now.timeIntervalSince(l) < wait - 1 { continue }
-            busy.insert(s)
-            last[s] = now
+    public var isAsking: Bool { !asked.isEmpty }
+
+    /// Those of `open` to read now. The ones you look at don't wait until
+    /// others have answered.
+    public mutating func due(_ open: [ServerKey], _ pace: HealthPace = HealthPace(), now: Date) -> [ServerKey] {
+        if !asked.isEmpty { let there = Set(open); asked = asked.filter { there.contains($0.key) } }
+        var out: [ServerKey] = [], room = Self.atOnce - busy.keys.filter { !pace.fast.contains($0) }.count
+        for s in open where busy[s] == nil && isDue(s, pace, now) {
+            if !pace.fast.contains(s) {
+                guard room > 0 else { continue }
+                room -= 1
+            }
+            busy[s] = now
             out.append(s)
         }
         return out
     }
 
-    public mutating func done(_ s: ServerKey, answered: Bool) {
-        busy.remove(s)
-        misses[s] = answered ? 0 : misses[s, default: 0] + 1
+    private func isDue(_ s: ServerKey, _ pace: HealthPace, _ now: Date) -> Bool {
+        guard asked[s] == nil, let l = last[s], now >= l.ended else { return true }
+        return now.timeIntervalSince(l.ended) >= pace.wait(s, misses: l.misses, took: l.ended.timeIntervalSince(l.began))
+    }
+
+    public mutating func done(_ s: ServerKey, answered: Bool, now: Date) {
+        let began = busy.removeValue(forKey: s) ?? now
+        // What was on its way when Refresh was pressed may be from before.
+        if let a = asked[s], began >= a { asked[s] = nil }
+        last[s] = Last(began: min(began, now), ended: now, misses: answered ? 0 : (last[s]?.misses ?? 0) + 1)
     }
 
     /// Its connection is a new one: ask again as if for the first time.
-    public mutating func forget(_ s: ServerKey) {
-        misses[s] = nil
-        last[s] = nil
+    public mutating func forget(_ s: ServerKey) { last[s] = nil }
+
+    /// You look at them again: those that didn't answer get another chance.
+    public mutating func forgive() { for s in last.keys { last[s]?.misses = 0 } }
+
+    /// All of them now, whatever their pace.
+    public mutating func askNow(_ open: [ServerKey], now: Date) {
+        forgive()
+        for s in open { asked[s] = now }
+    }
+}
+
+/// Keeps the rows where they are while the pointer is over them: what is new
+/// comes after its neighbour, and what is gone goes.
+public enum HeldOrder {
+    public static func keep<T, ID: Hashable>(_ new: [T], as old: [ID], id: (T) -> ID) -> [T] {
+        let by = Dictionary(new.map { (id($0), $0) }, uniquingKeysWith: { a, _ in a })
+        var out = old.filter { by[$0] != nil }
+        let there = Set(out)
+        var before: ID?
+        for x in new.map(id) {
+            if !there.contains(x) { out.insert(x, at: before.flatMap { out.firstIndex(of: $0) }.map { $0 + 1 } ?? 0) }
+            before = x
+        }
+        return out.compactMap { by[$0] }
     }
 }
 
@@ -606,15 +697,23 @@ extension Wording {
         return (title, body.joined(separator: " "), first.0)
     }
 
-    /// "6 servers, 5 read just now"
+    /// "6 servers, 5 read"
     public static func serversLine(_ n: Int, read: Int) -> String {
-        n == 0 ? "None yet" : "\(n) server\(n == 1 ? "" : "s")" + (read == 0 ? ", none read now" : ", \(read) read just now")
+        n == 0 ? "None yet" : "\(n) server\(n == 1 ? "" : "s")" + (read == 0 ? ", none read now" : ", \(read) read")
     }
-    public static let healthNote = "Read every minute over the connection a tunnel or session already has open, and over one of its own for servers you monitor. Nothing is installed on the server. " + containersNote
+    public static let healthNote = "Read every 10 to 30 seconds while this page is on screen, and else every minute, over the connection a tunnel or session already has open, and over one of its own for servers you monitor. Nothing is installed on the server. " + containersNote
 }
 
 extension Wording {
     /// "2 min ago", "2 days ago", "yesterday": for a line with more room.
+    /// "Read 8 s ago", "Read 2 min ago". `spoken` doesn't change each second.
+    public static func readAgo(_ at: Date, now: Date, spoken: Bool = false) -> String {
+        let s = max(0, now.timeIntervalSince(at).rounded(.down))
+        return spoken && s < 60 ? "Read less than a minute ago" : s < 86_400 ? "Read \(duration(s)) ago" : "Read \(agoLong(at, now: now))"
+    }
+    /// So old that something is in the way.
+    public static func isOld(_ at: Date, now: Date) -> Bool { now.timeIntervalSince(at) > 120 }
+
     public static func agoLong(_ date: Date, now: Date) -> String {
         let s = now.timeIntervalSince(date)
         if s < 60 { return "just now" }
