@@ -990,6 +990,16 @@ extension Wording {
         public static func containerQuestion(_ name: String) -> String? {
             ServerHealth.logCommand(name) == nil ? nil : "The container \(name) keeps restarting. Why, and what should I do?"
         }
+        /// About any server, with the numbers on its page.
+        public static func serverQuestion(_ h: ServerHealth) -> String {
+            var l: [String] = []
+            if let d = h.disk { l.append("its disk\(d.plainMount.flatMap { $0 == "/" ? nil : " at \($0)" } ?? "") is \(d.percent)% full") }
+            // From Proxmox, which sees a machine from outside.
+            if let m = h.memoryPercent { l.append("its memory is \(m)% in use" + (h.node == nil ? "" : ", which may count the file cache")) }
+            if let v = loadLine(h) { l.append("its load is \(v)") }
+            let known = l.joined(separator: "; ")
+            return "How is this server doing? " + (known.isEmpty ? "" : known.prefix(1).uppercased() + known.dropFirst() + ". ") + "Is anything wrong, and what should I do?"
+        }
         public static let askNow = "Ask now"
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
         public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {

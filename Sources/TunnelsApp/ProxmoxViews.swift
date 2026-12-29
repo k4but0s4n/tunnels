@@ -169,6 +169,7 @@ struct ProxmoxItemDetails: View {
                         .help("Opens \(host.name) from your Terminal list: \(host.address)")
                     Button { TerminalModel.shared.showFiles(host) } label: { Tag("Files", .files) }
                         .help("The files of \(host.name) in your Terminal list: \(host.address)")
+                    if item.isUp { AskAboutServer(host: host, health: h) }
                 }
                 .buttonStyle(.pill(padding: 14))
             } else if item.kind != .storage {

@@ -214,7 +214,8 @@ command that keeps running. The answers before are behind a link at the top.
 
 **From a warning on Servers**, on the Mac, Ask opens by itself: **See what takes
 space** and **See its log** put a command at the prompt, and the panel shows the
-question that goes with it, such as how full the disk is and what can go. Nothing
+question that goes with it, such as how full the disk is and what can go. **Ask**
+beside **Terminal** and **Files** asks how any server is doing. Nothing
 is sent yet. You press Return, and when the command has ended, Ask goes on with
 the question. Before that you can press **Ask now**. A host with **Never let AI
 read this host** opens without the panel.

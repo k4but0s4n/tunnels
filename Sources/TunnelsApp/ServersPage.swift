@@ -195,6 +195,7 @@ struct ServerDetails: View {
                 Button { TerminalModel.shared.open(server.host); MainNav.shared.go(.session) } label: { Tag("Terminal", .terminal) }
                     .help(server.open ? "Over the connection that is open: no new login" : "One login")
                 Button { TerminalModel.shared.showFiles(server.host) } label: { Tag("Files", .files) }
+                AskAboutServer(host: server.host, health: now ?? e.latest ?? ServerHealth())
             }
             .buttonStyle(.pill(padding: 14))
         }
@@ -245,6 +246,23 @@ struct ServerDetails: View {
                 }
                 Fact("Runs as", Wording.proxmoxKind(place.item))
             }
+        }
+    }
+}
+
+/// "Ask", for any server: a session with a command that only looks at the
+/// prompt, and the question beside it. Only once an AI is connected, and not
+/// for a host that no AI may read.
+struct AskAboutServer: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var ai = AIModel.shared
+    @ObservedObject private var hosts = HostsModel.shared
+    let host: HostList.Host
+    let health: ServerHealth
+    var body: some View {
+        if ai.settings.canUseTerminal, !host.neverAI(hosts.hosts) {
+            Button { model.openTyping(ServerHealth.lookCommand(health), on: host, asking: Wording.AI.serverQuestion(health)) } label: { Tag(Wording.AI.ask, .spark) }
+                .help("Asks how \(host.name) is doing. Puts a command that only reads at the prompt. You press Return.")
         }
     }
 }

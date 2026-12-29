@@ -18,7 +18,8 @@ Tunnels and how a release is made.
 - **Ask opens by itself from a warning**, on the Mac: **See what takes space** and
   **See its log** under Servers now also open **Ask** beside the terminal, with
   the warning as its question. It is sent only after you pressed Return and the
-  command has ended, and you allowed Ask to read the session.
+  command has ended, and you allowed Ask to read the session. **Ask** beside
+  **Terminal** and **Files** does the same for a server without a warning.
 - **Proxmox under Servers**, on the Mac: nodes, VMs, containers and storage of
   your Proxmox servers, read with a token that can only read. Tunnels refuses one
   that can change things. If you allow it, AI agents can read the same through
