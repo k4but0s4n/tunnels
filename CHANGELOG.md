@@ -15,6 +15,10 @@ Tunnels and how a release is made.
   servers, and whether one waits for a restart, under **Servers**. It only
   reads, over a connection that is open anyway, so it never logs in by itself.
   You are told once when a disk is nearly full, not every minute.
+- **Ask opens by itself from a warning**, on the Mac: **See what takes space** and
+  **See its log** under Servers now also open **Ask** beside the terminal, with
+  the warning as its question. It is sent only after you pressed Return and the
+  command has ended, and you allowed Ask to read the session.
 - **Proxmox under Servers**, on the Mac: nodes, VMs, containers and storage of
   your Proxmox servers, read with a token that can only read. Tunnels refuses one
   that can change things. If you allow it, AI agents can read the same through

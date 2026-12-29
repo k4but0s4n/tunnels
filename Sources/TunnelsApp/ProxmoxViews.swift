@@ -184,7 +184,7 @@ struct ProxmoxItemDetails: View {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold() + Text(" " + Wording.diskTrend(model.book.trend(key))))
                 .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             if let host {
-                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
+                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host, asking: Wording.AI.diskQuestion(d, trend: model.book.trend(key))) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
                     .help("On \(host.name) from your Terminal list: \(host.address)")
                 Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
             }

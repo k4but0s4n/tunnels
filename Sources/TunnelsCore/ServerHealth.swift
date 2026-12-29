@@ -25,6 +25,13 @@ public struct ServerHealth: Codable, Equatable, Sendable {
 
         /// As `df` counts it: the space kept for root is neither used nor free.
         public var percent: Int { ServerHealth.percent(usedKB, of: usedKB + freeKB, up: true) }
+
+        /// Where it is, when that is a plain path: only then does it become part
+        /// of a command, or of a question to an AI.
+        var plainMount: String? {
+            let fine = mount.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-").contains($0) }
+            return fine && mount.hasPrefix("/") && !mount.contains("..") && mount.count <= 100 ? mount : nil
+        }
     }
 
     public struct Container: Codable, Equatable, Sendable {
@@ -214,10 +221,7 @@ public struct ServerHealth: Codable, Equatable, Sendable {
     /// What to type to see what fills a disk. It only reads. A mount's name
     /// comes from the server, so one that isn't plain is left out of it.
     public static func spaceCommand(_ disk: Disk?) -> String {
-        var place = disk?.mount ?? "/"
-        let fine = place.unicodeScalars.allSatisfy { CharacterSet(charactersIn: "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789/_.-").contains($0) }
-        if !fine || !place.hasPrefix("/") || place.contains("..") { place = "/" }
-        return "du -xh -d 1 \(place) 2>/dev/null | sort -h | tail -n 15"
+        "du -xh -d 1 \(disk?.plainMount ?? "/") 2>/dev/null | sort -h | tail -n 15"
     }
 
     /// What to type to see why a container keeps restarting. Nil when its name

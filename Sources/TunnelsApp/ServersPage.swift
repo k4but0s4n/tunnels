@@ -205,7 +205,7 @@ struct ServerDetails: View {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold()
                 + Text(" " + Wording.diskTrend(health.book.trend(server.key))))
                 .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
-            Button { model.openTyping(ServerHealth.spaceCommand(d), on: server.host) } label: { Tag("See what takes space", .enter) }
+            Button { model.openTyping(ServerHealth.spaceCommand(d), on: server.host, asking: Wording.AI.diskQuestion(d, trend: health.book.trend(server.key))) } label: { Tag("See what takes space", .enter) }
                 .buttonStyle(.pill(.primary, 28)).padding(.top, 2)
             Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
         }
@@ -215,7 +215,7 @@ struct ServerDetails: View {
         InfoBox {
             (Text(name).bold() + Text(" starts and stops again. Its log says why.")).font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             if let c = ServerHealth.logCommand(name) {
-                Button { model.openTyping(c, on: server.host) } label: { Tag("See its log", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
+                Button { model.openTyping(c, on: server.host, asking: Wording.AI.containerQuestion(name)) } label: { Tag("See its log", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
                 Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
             }
         }

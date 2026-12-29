@@ -37,6 +37,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     var fromSplit = false
     /// A command an AI suggested: put at the first prompt, never run.
     var typed: String?
+    /// What Ask opens with once that command is there.
+    var question: String?
     /// The folder its shell starts in, and a command of a workspace that
     /// waits at the first prompt. Tunnels never presses Return for it.
     var folder: RemoteFolder?
@@ -995,8 +997,11 @@ final class TerminalModel: ObservableObject {
     func startup(_ tab: TerminalTab, pane: TunnelsTerminalView) {
         defer {
             // Without Return: the person reads it, and runs it or not.
-            if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful { pane.sendAlone(safe.text) }
-            tab.typed = nil
+            if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful {
+                pane.sendAlone(safe.text)
+                if let q = tab.question, !AIModel.never(tab) { AIModel.shared.openShell(tab, question: q, after: safe.text) }
+            }
+            (tab.typed, tab.question) = (nil, nil)
             // The person's own, from a workspace. Not into a program that
             // runs already, such as a kept tmux session, or a password question.
             if let c = tab.waits.flatMap(AICommand.init), reattach(for: tab.host) == .off,

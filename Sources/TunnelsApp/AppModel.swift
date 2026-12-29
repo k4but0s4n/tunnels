@@ -295,10 +295,11 @@ final class AppModel: ObservableObject {
         MainNav.shared.go(.session)
     }
 
-    /// The same for a host.
-    func openTyping(_ command: String, on h: HostList.Host) {
+    /// The same for a host. With a question, Ask opens beside it.
+    func openTyping(_ command: String, on h: HostList.Host, asking question: String? = nil) {
         show(.main(nil))
-        TerminalModel.shared.open(h).typed = command
+        let tab = TerminalModel.shared.open(h)
+        (tab.typed, tab.question) = (command, question)
         MainNav.shared.go(.session)
     }
 

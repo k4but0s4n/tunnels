@@ -977,6 +977,18 @@ extension Wording {
         public static let askThis = ["What should I do next?", "What is running on this server?"]
         /// "Explain these lines…", as a question.
         public static func explain(lines n: Int) -> String { n == 1 ? "Explain this line" : "Explain these \(n) lines" }
+        /// From a warning on Servers. Only numbers and plain names: a question is
+        /// the person's own, so a server's words never get into it.
+        public static func diskQuestion(_ d: ServerHealth.Disk, trend: HealthBook.Trend? = nil) -> String {
+            let place = d.plainMount.flatMap { $0 == "/" ? nil : " at \($0)" } ?? "", grew = Wording.diskTrend(trend)
+            return "This server's disk\(place) is \(d.percent)% full: \(gigabytes(d.freeKB)) of \(gigabytes(d.totalKB)) are left. "
+                + (grew.isEmpty ? "" : grew + " ") + "What takes the space, and what can I safely remove?"
+        }
+        /// Nil when the name isn't one that Docker gives.
+        public static func containerQuestion(_ name: String) -> String? {
+            ServerHealth.logCommand(name) == nil ? nil : "The container \(name) keeps restarting. Why, and what should I do?"
+        }
+        public static let askNow = "Ask now"
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
         public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {
             let kind = server.map { " and the kind of server (\($0))" } ?? ""

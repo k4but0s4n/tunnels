@@ -57,13 +57,16 @@ final class AIModel: ObservableObject {
 
     /// What is open beside a session's terminal.
     struct Shell {
-        /// The question is being written, the lines are shown before they are
+        /// A question from Servers waits for the command at the prompt, the
+        /// question is being written, the lines are shown before they are
         /// sent, the person says whether something is a password, or chooses
         /// whether it reads the session, or it was asked.
-        enum Stage { case asks, shows, doubt, allow, answer }
+        enum Stage { case starts, asks, shows, doubt, allow, answer }
         var stage: Stage
         var account: AIAccount
         var sentence = ""
+        /// What a question from Servers waits for, at the prompt.
+        var command: String?
         /// "Ubuntu 24.04", once it is known.
         var server: String?
         /// Selected lines, or the session's; nil before a question.
@@ -373,10 +376,14 @@ final class AIModel: ObservableObject {
     // MARK: In a session
 
     /// "Ask": opens the box for a sentence.
-    func openShell(_ tab: TerminalTab) {
+    /// `question`: one from Servers. It goes when `command`, which is put at
+    /// the prompt, was run by the person and has ended. Nothing goes before.
+    func openShell(_ tab: TerminalTab, question: String? = nil, after command: String? = nil) {
         guard settings.canUseTerminal, let a = settings.accounts.first else { return }
         shells[tab.id]?.cancel.cancel()
-        shells[tab.id] = Shell(stage: .asks, account: a, server: tab.serverKind)
+        var new = Shell(stage: .asks, account: a, server: tab.serverKind)
+        if let question, let command { (new.stage, new.sentence, new.command) = (.starts, question, command) }
+        shells[tab.id] = new
         follow(tab)
         learn(tab) {}
         guard tab.serverKind == nil, let cp = tab.controlPath else { return }
@@ -385,7 +392,7 @@ final class AIModel: ObservableObject {
         Task {
             guard let kind = await Task.detached(operation: { AITerminal.kind(r.run(AITerminal.kindScript)) }).value else { return }
             tab.serverKind = kind
-            if case .asks? = shells[tab.id]?.stage { shells[tab.id]?.server = kind }
+            if let s = shells[tab.id]?.stage, [.starts, .asks].contains(s) { shells[tab.id]?.server = kind }
         }
     }
 
@@ -428,16 +435,26 @@ final class AIModel: ObservableObject {
         guard let s = shells[tab.id], let pane = tab.pane else { return }
         let line = pane.lineToCursor, full = pane.getTerminal().isCurrentBufferAlternate
         if !full, let last = ShellPrompt(line)?.last(in: pane.lastRows), last != s.last { shells[tab.id]?.last = last }
-        guard var w = s.watch, w.ran else { return }
+        if !full { watchStart(tab, line) }
+        guard var w = shells[tab.id]?.watch, w.ran else { return }
         let ended = w.ended(line, full: full)
-        if w != s.watch { shells[tab.id]?.watch = w }
+        if w != shells[tab.id]?.watch { shells[tab.id]?.watch = w }
         if ended { readResult(tab) }
+    }
+
+    /// The command of a question from Servers, once it shows at the prompt.
+    private func watchStart(_ tab: TerminalTab, _ line: String) {
+        guard let s = shells[tab.id], s.stage == .starts, s.watch == nil, let c = s.command, line.contains(c) else { return }
+        shells[tab.id]?.watch = CommandWatch(c, line: line)
     }
 
     /// Return goes to a session. Before it does: the line is still what the
     /// person saw.
     func pressedReturn(in pane: TunnelsTerminalView) {
-        guard let tab = TerminalModel.shared.tabs.first(where: { $0.pane === pane }), var w = shells[tab.id]?.watch, !w.ran else { return }
+        guard let tab = TerminalModel.shared.tabs.first(where: { $0.pane === pane }), shells[tab.id] != nil else { return }
+        // Pressed before the next look at it.
+        watchStart(tab, pane.lineToCursor)
+        guard var w = shells[tab.id]?.watch, !w.ran else { return }
         w.pressedReturn(pane.lineToCursor)
         if w.ran { shells[tab.id]?.watch = w }
     }
@@ -461,6 +478,14 @@ final class AIModel: ObservableObject {
 
     /// Goes on with what it printed.
     func readResult(_ tab: TerminalTab) {
+        // The question from Servers goes now, or the choice whether it reads.
+        if let s = shells[tab.id], s.stage == .starts, let w = s.watch {
+            shells[tab.id]?.watch = nil
+            shells[tab.id]?.ran.insert(w.command)
+            // Shut to AI meanwhile: only the person sends it.
+            guard reads(tab, s.account) != false else { shells[tab.id]?.stage = .asks; return }
+            return askShell(tab, s.sentence)
+        }
         guard let s = shells[tab.id], let w = s.watch, reads(tab, s.account) == true, !s.busy, s.answer != nil else { return }
         shells[tab.id]?.watch = nil
         shells[tab.id]?.ran.insert(w.command)

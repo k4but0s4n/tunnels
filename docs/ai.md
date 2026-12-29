@@ -212,6 +212,13 @@ Return, so it runs only when you do. When it has ended, the AI reads what it
 printed and goes on, without another button. **Read it now** does that for a
 command that keeps running. The answers before are behind a link at the top.
 
+**From a warning on Servers**, on the Mac, Ask opens by itself: **See what takes
+space** and **See its log** put a command at the prompt, and the panel shows the
+question that goes with it, such as how full the disk is and what can go. Nothing
+is sent yet. You press Return, and when the command has ended, Ask goes on with
+the question. Before that you can press **Ask now**. A host with **Never let AI
+read this host** opens without the panel.
+
 **The AI reads the session once you allow it.** With your first question Tunnels
 asks, and **See the exact text** shows what would go: the end of this session,
 at most 200 lines, with addresses and anything that looks like a password
@@ -301,6 +308,7 @@ rules as [in a terminal session](#in-a-terminal-session).
 - **Act by itself.** It writes text. You press the button.
 - **Work in the background.** It is asked only when you ask. In a session that
   you allowed, it also reads what a command from Ask printed, once you ran it.
+  The same goes for a command from a warning on Servers.
 - **Follow orders from a server.** The log has words that servers wrote, and
   the AI is told that they are data. If one fools it anyway, all it can change
   is the text you read and which of the fixed buttons you see.

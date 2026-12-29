@@ -57,6 +57,7 @@ struct SessionAIBox: View {
             }
             scrolled {
                 switch shell.stage {
+                case .starts: starts
                 case .asks: asks
                 case .shows: shows
                 case .doubt: doubt
@@ -84,6 +85,8 @@ struct SessionAIBox: View {
         .onExitCommand(perform: close)
         .onAppear {
             sentence = shell.sentence
+            // Return has to get to the command in the terminal.
+            if shell.stage == .starts { return }
             Task { if shell.stage == .asks { typing = true } else { here = true } }
         }
         // Someone typing in the terminal keeps typing there.
@@ -140,6 +143,20 @@ struct SessionAIBox: View {
             }
             AskField(hint: hint, text: text, busy: shell.busy, typing: $typing, send: send)
         }
+    }
+
+    // MARK: From a warning on Servers
+
+    @ViewBuilder private var starts: some View {
+        me(shell.sentence)
+        if shell.watch?.ran == true {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                dim(Wording.AI.running)
+            }
+        } else { dim(Wording.AI.whenRun) }
+        Button { ai.askShell(tab, shell.sentence) } label: { Tag(Wording.AI.askNow, .up) }.buttonStyle(.pill())
+        note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames))
     }
 
     // MARK: What do you want to do?

@@ -871,7 +871,9 @@ On the Mac, **Servers** shows how your servers are: the disk, memory, load and
 containers, and whether one waits for a restart. It is read every minute over
 a connection that a tunnel or session has open. No login is made for it, and
 nothing is installed. When a disk is 85% full, you are told once, and the menu
-shows it until it is better.
+shows it until it is better. **See what takes space** opens a session with a command
+at the prompt, and **Ask** beside it if you connected an AI: press Return, and Ask
+[explains what it printed](ai.md#in-a-terminal-session).
 
 **New server**, **Proxmox…** shows a Proxmox server's nodes, machines, containers and
 storage below, read every minute. Start from a server in your Terminal list to
