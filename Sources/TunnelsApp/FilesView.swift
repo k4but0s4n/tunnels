@@ -445,7 +445,7 @@ private struct FileRow: View {
         }
         .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
         .frame(height: 33)
-        .background(picked ? Tint.selected : .clear)
+        .background(picked ? Tint.selected : .clear, in: Rectangle())
         .overlay(alignment: .bottom) { if !last { Rule() } }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(file.name + (file.isDirectory ? ", folder" : ", " + Wording.fileSize(file.size)) + (editing ? ", being edited" : ""))
