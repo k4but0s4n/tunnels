@@ -84,6 +84,28 @@ public struct Monitored: Codable, Equatable, Sendable {
         for i in list.indices where list[i].password?.account == account { list[i].stop(nil) }
     }
 
+    /// The person pressed the button that says this server is monitored, and
+    /// with which login. A login that stopped isn't tried again by it.
+    public mutating func start(_ h: HostList.Host) {
+        add(h)
+        if let y = PasswordYes(h), entry(h)?.password != y { usePassword(h) }
+    }
+
+    /// Why one that is being added or changed can't be monitored. Its
+    /// identity, its password and the person's yes come with it.
+    public static func whyNot(_ h: HostList.Host) -> Reason? {
+        var m = Monitored()
+        m.start(h)
+        return problem(h, m.entry(h), isKnown: { _ in true })
+    }
+
+    /// The server whose identity the person can check now: the first on the
+    /// way. One behind a jump host is only seen from a session.
+    public static func toCheck(_ h: HostList.Host, isKnown: (ServerKey) -> Bool) -> ServerKey? {
+        let s = h.server, first = s.jumpChain.first.map { ServerKey(host: $0.host, port: $0.port) } ?? s.servers[0]
+        return isKnown(first) ? nil : first
+    }
+
     // MARK: Its connection
 
     /// Why Tunnels can't log in there by itself: it is then read only while
@@ -119,7 +141,7 @@ public struct Monitored: Codable, Equatable, Sendable {
             case .publicPassword, .noKey: return "Needs a key"
             case .stopped(.refused): return "Password refused"
             case .stopped: return "Monitoring stopped"
-            case .unknown: return "Connect once first"
+            case .unknown: return "Check its identity"
             default: return "Nothing open to it"
             }
         }
@@ -133,7 +155,7 @@ public struct Monitored: Codable, Equatable, Sendable {
             case .publicPassword: return (key, Wording.passwordOnlyPrivate + " " + until)
             case .stopped(let s): return (s.title, s.text)
             case .noKey: return (key, "No key is picked for it yet. " + until)
-            case .unknown: return ("Connect to it once first", "Tunnels doesn\u{2019}t know its identity yet. Open a session and check it once. Then Tunnels reads it all the time.")
+            case .unknown: return ("Check its identity once", "Tunnels doesn\u{2019}t know this server yet, and logs in only where it does. After that it reads it all the time.")
             default: return nil
             }
         }
@@ -241,8 +263,9 @@ extension Wording {
     /// Before Tunnels logs in by itself. `able`: those it can; `not`: the
     /// others, with why.
     /// `passwords`: those it can with their saved password, which the person
-    /// ticks one by one.
-    public static func monitorQuestion(able: [String], not: [(name: String, why: String)], passwords: [String] = []) -> (title: String, body: String) {
+    /// ticks one by one. For a single one the button itself is the yes.
+    /// `check`: the identity of a single one isn't known yet.
+    public static func monitorQuestion(able: [String], not: [(name: String, why: String)], passwords: [String] = [], check: Bool = false) -> (title: String, body: String) {
         let n = able.count, all = n + not.count + passwords.count
         let title = all == 1 ? "Monitor \(able.first ?? passwords.first ?? not[0].name)?" : "Monitor \(all) servers?"
         var b: [String] = []
@@ -250,14 +273,23 @@ extension Wording {
             let who = n == 1 ? (all == 1 ? "it" : able[0]) + " once" : "each of \(n) servers" + " once, one after the other,"
             b.append("Tunnels logs in to \(who) and keeps \(n == 1 ? "that connection" : "those connections") open to read disk, memory and load every minute, and more often while you look at them. It logs in again by itself after a break or a restart, within the usual limits.")
         }
-        if let p = passwords.first {
+        if passwords.count == 1, all == 1 {
+            b.append(monitorNote(password: true))
+        } else if let p = passwords.first {
             let one = passwords.count == 1
-            b.append("\(one ? all == 1 ? "It logs" : "\(p) logs" : "\(passwords.count) servers log") in with a password. Tick \(one ? "it" : "those") where Tunnels may use the saved password by itself: it goes to that server only, after its identity was checked, and one refusal stops it. Without a tick \(one ? "it is" : "they are") read only while a session or tunnel is open.")
+            b.append("\(one ? "\(p) logs" : "\(passwords.count) servers log") in with a password. Tick \(one ? "it" : "those") where Tunnels may use the saved password by itself: it goes to that server only, after its identity was checked, and one refusal stops it. Without a tick \(one ? "it is" : "they are") read only while a session or tunnel is open.")
         }
         if !not.isEmpty {
             let why = not.prefix(4).map { all == 1 ? $0.why : "\($0.name): \($0.why)" }.joined(separator: "\n") + (not.count > 4 ? "\nand \(not.count - 4) more" : "")
             b.append((n + passwords.count == 0 ? "Tunnels can\u{2019}t log in by itself, so it is read only while a session or tunnel is open." : "These are read only while a session or tunnel is open:") + "\n" + why)
         }
+        if check { b.append("Tunnels doesn\u{2019}t know its identity yet: you check that first, once.") }
         return (title, b.joined(separator: "\n\n"))
+    }
+
+    /// What monitoring one server means, where a single button says yes to it.
+    public static func monitorNote(password: Bool) -> String {
+        "Tunnels logs in by itself\(password ? " with the saved password" : "") and keeps one connection open to read its disk, memory, load and containers."
+            + (password ? " The password goes to this server only, after its identity was checked, and one refusal stops it." : "")
     }
 }

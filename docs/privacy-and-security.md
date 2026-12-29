@@ -83,7 +83,8 @@ passwords, also to a file only you can read.
   you chose with **Monitor in Servers…** does Tunnels log in for it and keep a
   connection, which forwards nothing and opens no shell. Agents, the command line
   and scripts can't turn that on. It logs in with a key. A **saved password** it uses by
-  itself only after you pressed **Use the saved password** for that server, and only on
+  itself only after you said yes for that server, with **Use the saved password**, **Add and monitor**,
+  **Monitor** or its tick, each next to a text that says so, and only on
   your own network: a private address, also of each jump host, with an identity you
   accepted. `ssh` gets the password from Tunnels, which reads it from your Keychain for
   each login. It is in no argument, setting, file or log. It goes to that server only

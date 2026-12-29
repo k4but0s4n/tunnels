@@ -47,7 +47,7 @@ final class MonitoredTests: XCTestCase {
     func testWhatToDoAboutIt() {
         typealias R = Monitored.Reason
         let own: [R] = [.publicPassword, .noKey, .unknown], others: [R] = [.touch, .agent("1Password"), .proxy, .notAServer]
-        XCTAssertEqual(own.map(\.short), ["Needs a key", "Needs a key", "Connect once first"])
+        XCTAssertEqual(own.map(\.short), ["Needs a key", "Needs a key", "Check its identity"])
         XCTAssertTrue(own.allSatisfy { $0.advice != nil })
         for r in others { XCTAssertNil(r.advice); XCTAssertEqual(r.short, "Nothing open to it") }
         XCTAssertEqual(R.publicPassword.advice?.title, "It needs a key to be read all the time")

@@ -35,7 +35,8 @@ Tunnels and how a release is made.
 - **Find a server**, on the Mac: a search field and filters at the top of Servers,
   also with ⌘F, over your servers and all of Proxmox. Groups and nodes fold.
 - **Add a server over SSH** on the Servers page itself, on the Mac, without going to
-  Terminal.
+  Terminal. **Add and monitor** saves it and shows how it is, with the login you just
+  typed and no further question, but for the identity of a server your Mac doesn't know.
 - **Find machines on your network**, on the Mac: **New server**, **Find on Your
   Network…** lists what is on your Wi-Fi or cable, with SSH and Proxmox marked, to add
   with a click. Only when you press Search, never over a VPN, and without a login.

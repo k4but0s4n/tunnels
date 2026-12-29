@@ -937,16 +937,23 @@ and choose **Monitor in Servers…**, or pick several under **New server**, **Fr
 Terminal List…**. Tunnels then logs in to each once and keeps that connection, and logs in
 again by itself after a break or a restart, one server after the other and within the
 [login limits](staying-unbanned.md). It needs a key that works without a question, and a
-server you connected to before. Others are listed, and read while a session is open. The
+server whose identity you checked. Others are listed, and read while a session is open. The
 panel then says what they need. If a server refuses the key twice, Tunnels stops and the
 panel says so. **Stop monitoring** is in the same menus.
 
-A server that logs in with a password shows **Needs your OK**:
+**New server**, **Over SSH…** does it in one step: **Show how it is all the time** is on, its
+text says what that means, and **Add and monitor** saves the server and starts. The first time your
+Mac meets a server, it shows you its identity to accept before anything is logged in to. Turn
+the tick off to only save the server.
+
+A server that logs in with a password, and that you haven't let Tunnels use it for, shows
+**Needs your OK**:
 
 - **Use the saved password** lets Tunnels log in with the password from your Keychain by
   itself, to this server only. It is there for servers on your own network: a private
-  address such as 192.168.1.20, or a name such as `nas.lan`. **Monitor in Servers…** has a
-  tick for it for each such server, off until you set it. If the server refuses the
+  address such as 192.168.1.20, or a name such as `nas.lan`. For one server the button of
+  **Add and monitor** or **Monitor in Servers…** says so and is that OK too. For several at once there is a
+  tick for each, off until you set it. If the server refuses the
   password, Tunnels stops after that one try, until you press **Try again** or save another
   one. When you change the server's address, port or user, it asks again. **Stop using its
   password** is in the server's menu. A session that goes over that connection stays open,

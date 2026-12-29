@@ -119,10 +119,41 @@ final class PasswordLoginTests: XCTestCase {
         XCTAssertEqual(R.stopped(.refused).advice?.title, "Its saved password was refused")
         let one = Wording.monitorQuestion(able: [], not: [], passwords: ["nas"])
         XCTAssertEqual(one.title, "Monitor nas?")
-        XCTAssertTrue(one.body.hasPrefix("It logs in with a password. Tick it where"), one.body)
+        XCTAssertTrue(one.body.hasPrefix("Tunnels logs in by itself with the saved password") && one.body.contains("this server only") && !one.body.contains("Tick"), one.body)
         let many = Wording.monitorQuestion(able: ["a"], not: [("d", "It goes through a proxy.")], passwords: ["b", "c"])
         XCTAssertEqual(many.title, "Monitor 4 servers?")
         XCTAssertTrue(many.body.contains("Tunnels logs in to a once") && many.body.contains("2 servers log in with a password") && many.body.contains("d: It goes through a proxy."), many.body)
+    }
+
+    /// "Add and monitor": one button for the server, its monitoring and its password.
+    func testOneButtonStartsIt() {
+        let h = listed(saved())
+        XCTAssertNil(Monitored.whyNot(h))
+        var m = Monitored()
+        m.start(h)
+        XCTAssertNil(problem(h, m))
+        XCTAssertEqual(problem(h, m, known: { _ in false }), .unknown, "its identity is still checked first")
+        // A login that was refused isn't tried again by saving something else.
+        m.passwordStopped(m.list[0].id, .refused)
+        m.start(h)
+        XCTAssertEqual(m.list.count, 1)
+        XCTAssertEqual(problem(h, m), .stopped(.refused))
+        // Another login is another yes.
+        var o = h.saved!
+        o.user = "root"
+        m.start(listed(o))
+        XCTAssertEqual(m.list.count, 1)
+        XCTAssertNil(problem(listed(o), m))
+        XCTAssertEqual(Monitored.whyNot(listed(saved("203.0.113.5"))), .publicPassword)
+        XCTAssertTrue(Wording.monitorQuestion(able: [], not: [], passwords: ["nas"], check: true).body.contains("you check that first"))
+    }
+
+    func testWhichIdentityIsChecked() {
+        let one = listed(saved()), hop = listed(saved("10.0.0.9") { $0.jumps = [JumpHost(host: "10.0.0.1", user: "me", keyPath: "/k/id")] })
+        XCTAssertEqual(Monitored.toCheck(one, isKnown: { _ in false }), ServerKey(host: "10.0.0.9", port: 22))
+        XCTAssertNil(Monitored.toCheck(one, isKnown: { _ in true }))
+        XCTAssertEqual(Monitored.toCheck(hop, isKnown: { _ in false }), ServerKey(host: "10.0.0.1", port: 22))
+        XCTAssertNil(Monitored.toCheck(hop, isKnown: { $0.host == "10.0.0.1" }), "it can't be asked from here")
     }
 
     func testWhatSshIsTold() {

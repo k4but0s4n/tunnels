@@ -82,6 +82,7 @@ final class MonitorModel: ObservableObject {
         Task {
             known.formUnion(await Self.accepted(keys))
             saved.formUnion(await Self.inKeychain(accounts))
+            if new.count == 1, askOne(new[0], then) { return }
             let why = new.map { ($0, problem($0)) }
             let able = why.filter { $0.1 == nil }.map(\.0.name), passwords = why.filter { $0.1 == .password }.map(\.0)
             let not = why.compactMap { h, w in w.flatMap { $0 == .password ? nil : (name: h.name, why: $0.text) } }
@@ -112,6 +113,54 @@ final class MonitorModel: ObservableObject {
             }
         }
     }
+
+    /// One server that can be monitored: its button is the yes, also for its
+    /// saved password. False when something else is missing.
+    private func askOne(_ h: HostList.Host, _ then: () -> Void) -> Bool {
+        let p = h.saved?.auth == .password, unknown = !h.server.servers.allSatisfy(known.contains)
+        guard Monitored.whyNot(h) == nil, !p || saved.contains(h.saved?.keychainAccount ?? "") else { return false }
+        if !dontAsk || p {
+            let q = Wording.monitorQuestion(able: p ? [] : [h.name], not: [], passwords: p ? [h.name] : [], check: unknown)
+            NSApp.activate()
+            let alert = NSAlert()
+            alert.messageText = q.title
+            alert.informativeText = q.body
+            alert.addButton(withTitle: "Monitor")
+            alert.addButton(withTitle: "Cancel")
+            alert.showsSuppressionButton = !p
+            guard alert.runModal() == .alertFirstButtonReturn else { return true }
+            if alert.suppressionButton?.state == .on, !p { dontAsk = true }
+        }
+        start(h)
+        if has(h) {
+            AppModel.shared.showToast("\(h.name) is under Servers")
+            then()
+        }
+        return true
+    }
+
+    /// The person pressed a button that says so: no further question, but for
+    /// the identity of a server that this Mac doesn't know.
+    func start(_ h: HostList.Host) {
+        change { $0.start(h) }
+        guard has(h) else { return }
+        let keys = Set(h.server.servers), accounts = Self.accounts([h])
+        Task {
+            known.formUnion(await Self.accepted(keys))
+            saved.formUnion(await Self.inKeychain(accounts))
+            now()
+            if problem(h) == .unknown { checkIdentity(h) }
+        }
+    }
+
+    /// Whether the person can check it here, without a session.
+    func canCheck(_ h: HostList.Host) -> Bool { Monitored.toCheck(h) { known.contains($0) } != nil }
+    func checkIdentity(_ h: HostList.Host) {
+        guard let k = Monitored.toCheck(h, isKnown: { known.contains($0) }) else { return }
+        AppModel.shared.show(.trust(TrustTarget(kind: .unknown, host: k.host, port: k.port, tunnelID: nil)))
+    }
+    /// The person accepted this server's identity.
+    func trusted(_ k: ServerKey) { known.insert(k); now() }
 
     func stop(_ list: [HostList.Host]) {
         var b = book
@@ -333,6 +382,8 @@ extension MonitorNote {
             edit("Edit host…", .primary)
             again(.soft)
         case .noKey: edit("Pick a key…", .primary)
+        case .unknown where MonitorModel.shared.canCheck(host):
+            Button("Check its identity…") { MonitorModel.shared.checkIdentity(host) }.buttonStyle(.pill(.primary, 28)).help("Shows its fingerprint. Nothing is logged in to before you accept it")
         default: session(.primary)
         }
     }

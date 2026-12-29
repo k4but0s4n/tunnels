@@ -3,7 +3,8 @@ import SwiftUI
 import TunnelsCore
 
 /// "Add a server over SSH", on the Servers page. The checks, the file and the
-/// Keychain are the host editor's. It never connects.
+/// Keychain are the host editor's. It connects only when its button says that
+/// the server is monitored.
 struct AddServerSheet: View {
     /// What is known already, of a machine found on the network.
     struct Start: Identifiable {
@@ -29,11 +30,15 @@ struct AddServerSheet: View {
     /// Being changed: as it is in the file, without a shared login filled in.
     @State private var base: SavedHost?
     @State private var hasPassword = false
+    @State private var wasMonitored = false
     @State private var shared: SavedIdentity?
     private var byPassword: Bool { login == .password }
     private var identity: SavedIdentity? { base?.identityID.flatMap { id in hosts.identities.first { $0.id == id } } }
     @State private var key = ""
     @State private var password = ""
+    /// Read all the time from now on. The text under it and the button are the
+    /// person's yes, also for the password.
+    @State private var monitor = true
     @State private var problem: String?
     @State private var there: (name: String, key: ServerKey)?
 
@@ -80,6 +85,7 @@ struct AddServerSheet: View {
                 TextField("Optional", text: $group)
                 if !hosts.groups.isEmpty { Menu("Yours") { ForEach(hosts.groups, id: \.self) { g in Button(g) { group = g } } }.fixedSize() }
             }
+            monitoring
             if let there {
                 InfoBox {
                     Text("\(there.name) is in your list already.").font(.system(size: 13, weight: .semibold))
@@ -91,7 +97,7 @@ struct AddServerSheet: View {
                 LinkButton("More options…", action: more).help("The full settings on the Terminal page: jump hosts, proxy, agent and more")
                 Spacer(minLength: 8)
                 Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
-                Button(start.old == nil ? "Add" : "Save", action: start.old == nil ? add : save).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(start.old != nil ? "Save" : monitors ? "Add and monitor" : "Add", action: start.old == nil ? add : save).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .textFieldStyle(.roundedBorder)
@@ -104,8 +110,34 @@ struct AddServerSheet: View {
     }
 
     private var note: String {
-        guard let old = start.old else { return "It is saved in your list. Tunnels doesn\u{2019}t log in until you open a session." }
+        guard let old = start.old else { return monitors ? "It is saved in your list, and you see how it is right away." : "It is saved in your list. Tunnels doesn\u{2019}t log in until you open a session." }
         return (old.editNote.map { $0 + " " } ?? "") + "It changes in your Terminal list too. Sessions that are open stay as they are."
+    }
+
+    /// As it would be in the list. Nil while there is no address.
+    private var listed: HostList.Host? {
+        let h = filled.resolved(hosts.identities)
+        return h.host.isEmpty ? nil : HostList.make(tunnels: [], config: [], up: [], recents: [], saved: [h]).all.first
+    }
+    private var whyNot: Monitored.Reason? { listed.flatMap(Monitored.whyNot) }
+    private var monitors: Bool { monitor && whyNot == nil }
+
+    private var monitoring: some View {
+        let why = whyNot, password = filled.resolved(hosts.identities).auth == .password
+        return HStack(alignment: .top, spacing: 12) {
+            Text("Monitor").font(.system(size: 13)).foregroundStyle(Tint.dim).frame(width: 80, alignment: .leading).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Toggle("Show how it is all the time", isOn: Binding(get: { monitor && why == nil }, set: { monitor = $0 })).toggleStyle(.checkbox).font(.system(size: 13)).disabled(why != nil)
+                Note(why.map { $0.text + " It is read while a session or tunnel to it is open." } ?? Wording.monitorNote(password: password))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// After it was saved: its monitoring goes on, starts or ends.
+    private func apply(_ on: Bool, _ id: UUID) {
+        guard let h = TerminalModel.shared.hostList().all.first(where: { $0.saved?.id == id }) else { return }
+        if on { MonitorModel.shared.start(h) } else if start.old != nil, wasMonitored { MonitorModel.shared.stop([h]) }
     }
 
     private func fill() {
@@ -116,6 +148,10 @@ struct AddServerSheet: View {
         (base, name, address, user, port, group) = (b, b.label, b.host, b.user, String(b.port), b.group ?? "")
         login = b.auth == .password ? .password : b.auth == .agent ? .other : .key
         if !b.identity.isEmpty { key = b.identity }
+        // One that waits for a yes is not turned on by saving another change.
+        let e = MonitorModel.shared.book.entry(old)
+        wasMonitored = e != nil && (b.resolved(hosts.identities).auth != .password || e?.usesPassword == true)
+        monitor = wasMonitored
         hasPassword = old.saved != nil && b.identityID == nil && hosts.hasPassword(b)
     }
 
@@ -149,7 +185,7 @@ struct AddServerSheet: View {
 
     private func add() {
         (problem, there) = (nil, nil)
-        let h = filled, k = ServerKey(host: h.host, port: h.port), health = HealthModel.shared
+        let h = filled, on = monitors, k = ServerKey(host: h.host, port: h.port), health = HealthModel.shared
         health.refresh()
         if let s = health.servers.first(where: { $0.key == k }) { there = (s.name, k); return }
         // Put away with Hide: it comes back instead of being there twice.
@@ -160,6 +196,7 @@ struct AddServerSheet: View {
             return
         }
         if let p = hosts.add(h, password: password) { problem = p; return }
+        apply(on, h.id)
         health.refresh()
         password = ""
         dismiss()
@@ -168,8 +205,10 @@ struct AddServerSheet: View {
 
     private func save() {
         guard let old = start.old else { return }
-        let h = filled
+        let h = filled, on = monitor, can = whyNot == nil
         if let p = hosts.change(old, to: h, password: password) { problem = p; return }
+        // One that can't be monitored any more stays listed, with why.
+        if can || !on { apply(on, h.id) }
         password = ""
         dismiss()
         done(ServerKey(host: h.host.trimmingCharacters(in: .whitespaces), port: h.port))
