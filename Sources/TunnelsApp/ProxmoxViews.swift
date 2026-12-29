@@ -6,6 +6,8 @@ struct ProxmoxTable: View {
     @EnvironmentObject private var app: AppModel
     @ObservedObject private var model = ProxmoxModel.shared
     let server: ProxmoxServer
+    /// The row that was clicked; the details are about the whole server.
+    @State private var row: String?
 
     private static let columns: [(name: String, share: CGFloat)] = [("Proxmox", 34), ("CPU", 13), ("Memory", 18), ("Disk", 18), ("State", 17)]
 
@@ -15,7 +17,7 @@ struct ProxmoxTable: View {
         if let r = st?.reading, !r.items.isEmpty {
             TableCard(columns: Self.columns) {
                 ForEach(r.items) { i in
-                    TableRow(shares: Self.columns.map(\.share), selected: on && i.kind == .node, action: { model.picked = server.id }) {
+                    TableRow(shares: Self.columns.map(\.share), selected: on && i.id == row, action: { model.picked = server.id; row = i.id }) {
                         TwoLines(i.name, under(i), size: 13.5)
                         Text(i.isUp ? i.cpu.map { "\($0)%" } ?? "–" : "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(i.isUp ? Tint.text : Tint.dim)
                         fill(i.isUp ? i.memoryPercent : nil)
