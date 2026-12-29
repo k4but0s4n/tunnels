@@ -400,6 +400,12 @@ public final class Supervisor {
         return lstat(path, &st) == 0 && (st.st_mode & S_IFMT) == S_IFSOCK
     }
 
+    /// Where the open connection of a running tunnel is shared, for things
+    /// that only go over one that is there. Nil: none is open.
+    public func connectionPath(for id: UUID) -> String? {
+        sync { runners[id].flatMap { openConnection(for: $0.tunnel) }.flatMap { builder.controlPath(for: $0) } }
+    }
+
     private func openConnection(for t: Tunnel) -> Tunnel? {
         guard let r = runners[t.id], r.state.isUp, r.child != nil,
               r.tunnel.connectionIdentity() == t.connectionIdentity(),
@@ -426,7 +432,7 @@ public final class Supervisor {
             let child = try launcher.launch(
                 path: builder.sshPath,
                 arguments: builder.arguments(for: t, mode: command.map { .run($0) } ?? .test, overConnection: true),
-                onLine: { l in q.async { run.lines.append(l) } },
+                onLine: { l in q.async { if run.lines.count < Self.mostLines { run.lines.append(l) } } },
                 onExit: { code in q.async {
                     if code == 0 {
                         finish(TestOutcome(ok: true, message: Wording.overOpenConnection(t), stage: .done,
@@ -450,6 +456,10 @@ public final class Supervisor {
             finish(nil)
         }
     }
+
+    /// More than any answer has: a server that never stops talking doesn't
+    /// fill the memory here.
+    static let mostLines = 5_000
 
     /// ssh's words when the shared connection was not there and
     /// ProxyCommand=false stopped it before anything reached the server.
