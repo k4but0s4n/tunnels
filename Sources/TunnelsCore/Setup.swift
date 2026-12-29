@@ -348,7 +348,10 @@ public struct SetupMerge: Equatable, Sendable {
             if a?.value == o || chosen {
                 guard let b else { if let a { gone.append(a) }; continue }
                 guard let a else { arrivals.append(b); continue }
-                if !chosen, look(a, b) { questions.append(Question(key: key, mine: a, theirs: b, why: .look)) } else { take[key] = .some(b) }
+                // Also when they chose theirs there: that yes was given on the
+                // other computer, whose word doesn't lead anything that is
+                // in use here elsewhere.
+                if look(a, b) { questions.append(Question(key: key, mine: a, theirs: b, why: .look)) } else { take[key] = .some(b) }
                 continue
             }
             questions.append(Question(key: key, mine: a, theirs: b, why: .both))
@@ -364,14 +367,16 @@ public struct SetupMerge: Equatable, Sendable {
 
     static func byKey(_ l: [SetupItem]) -> [String: SetupItem] { Dictionary(l.map { ($0.key, $0) }) { a, _ in a } }
 
-    /// Changes that a person looks at before they are used here.
-    public static func look(_ mine: SetupItem, _ theirs: SetupItem, on: Bool, password: Bool, typed: Bool) -> Bool {
+    /// Changes that a person looks at before they are used here. `secret`:
+    /// this computer sends something there by itself, such as a saved
+    /// password, variables or the agent.
+    public static func look(_ mine: SetupItem, _ theirs: SetupItem, on: Bool, secret: Bool, typed: Bool) -> Bool {
         switch (mine.value, theirs.value) {
         case (.tunnel(let a), .tunnel(let b)):
-            return on && a.configurationOnly != b.configurationOnly
+            return on && (a.configurationOnly != b.configurationOnly || a.healthCheck != b.healthCheck)
         case (.host(let a), .host(let b)):
             let moved = a.host.lowercased() != b.host.lowercased() || a.port != b.port || a.jumps != b.jumps || a.proxy != b.proxy || a.identityID != b.identityID
-            return password && moved || a.neverAI && !b.neverAI
+            return secret && moved || a.neverAI && !b.neverAI
         case (.snippet(let a), .snippet(let b)):
             return typed && a.command != b.command || a.asksFirst && !b.asksFirst
         default: return false

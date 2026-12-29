@@ -23,6 +23,7 @@ public final class SetupLists {
 
     private var stamp: [String] = []
     private var files: All?
+    private var made: (from: All, items: [SetupItem], kept: [String])?
 
     public init(manager: TunnelManager, directory: URL = AppPaths.directory, keys: SetupKeys = .inFolder(), settings: @escaping () -> SetupSettings) {
         self.manager = manager
@@ -65,25 +66,37 @@ public final class SetupLists {
 
     public func read() -> (items: [SetupItem], kept: [String])? {
         guard let a = all() else { return nil }
+        if let made, made.from == a { return (made.items, made.kept) }
         var items: [SetupItem] = [], kept: [String] = []
         for t in a.tunnels { if let i = SetupItem(t) { items.append(i) } else { kept.append("tunnel:" + t.id.uuidString) } }
         for h in a.hosts { if let i = SetupItem(h) { items.append(i) } else { kept.append("host:" + h.id.uuidString) } }
         items += a.logins.map { SetupItem($0) }
         for s in a.snippets { if let i = SetupItem(s) { items.append(i) } else { kept.append("snippet:" + s.id.uuidString) } }
-        return (items + [SetupItem(a.settings)], kept)
+        items.append(SetupItem(a.settings))
+        made = (a, items, kept)
+        return (items, kept)
     }
 
     /// Changes that the person looks at first (`SetupMerge.look`).
-    public func look(_ mine: SetupItem, _ theirs: SetupItem) -> Bool {
+    public func look(_ mine: SetupItem?, _ theirs: SetupItem) -> Bool {
         guard let a = all() else { return true }
-        var on = false, password = false, typed = false
+        // A shared login's password must not go to a new address unseen.
+        func saved(_ i: SetupItem) -> Bool {
+            guard case .host(let h) = i.value, let id = h.identityID else { return false }
+            return a.logins.contains { $0.id == id && $0.auth == .password }
+        }
+        guard let mine else { return saved(theirs) }
+        var on = false, secret = saved(theirs), typed = false
         switch mine.value {
         case .tunnel(let t): on = a.tunnels.contains { $0.id == t.id && !$0.paused }
-        case .host(let h): password = a.hosts.contains { $0.id == h.id && $0.resolved(a.logins).auth == .password }
+        case .host(let h):
+            secret = secret || a.hosts.contains {
+                $0.id == h.id && ($0.resolved(a.logins).auth == .password || $0.agentForwarding || !$0.environment.isEmpty || $0.startupSnippet != nil)
+            }
         case .snippet(let s): typed = a.hosts.contains { $0.startupSnippet == s.id }
         case .login, .settings: break
         }
-        return SetupMerge.look(mine, theirs, on: on, password: password, typed: typed)
+        return SetupMerge.look(mine, theirs, on: on, secret: secret, typed: typed)
     }
 
     /// Nil when it couldn't be saved. Then all of it is as it was.

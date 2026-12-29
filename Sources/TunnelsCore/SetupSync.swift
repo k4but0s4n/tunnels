@@ -73,13 +73,13 @@ public final class SetupSync {
         /// Puts items in place, and removes those with nil. False when it
         /// couldn't be saved.
         public var put: ([String: SetupItem?]) -> Bool
-        /// Whether the person looks at this change first.
-        public var look: (_ mine: SetupItem, _ theirs: SetupItem) -> Bool
+        /// Whether the person looks at this change first, or at a new one.
+        public var look: (_ mine: SetupItem?, _ theirs: SetupItem) -> Bool
         public var keys: SetupKeys
         /// Who uses a port here, "" when it isn't known, nil when it is free.
         public var portUser: (Int) -> String?
         public init(name: String, system: String, read: @escaping () -> (items: [SetupItem], kept: [String])?, put: @escaping ([String: SetupItem?]) -> Bool,
-                    look: @escaping (SetupItem, SetupItem) -> Bool, keys: SetupKeys, portUser: @escaping (Int) -> String?) {
+                    look: @escaping (SetupItem?, SetupItem) -> Bool, keys: SetupKeys, portUser: @escaping (Int) -> String?) {
             self.name = name
             self.system = system
             self.read = read
@@ -96,7 +96,23 @@ public final class SetupSync {
         var theirs: SetupMessage?
         var sent: Data?
         var number: UInt32 = 0
+        /// How much went each way lately, so that neither is flooded.
+        var out = Rate(), into = Rate()
     }
+
+    /// Bytes in the last minute.
+    private struct Rate {
+        private var list: [(at: Date, bytes: Int)] = []
+        mutating func add(_ n: Int, most: Int, now: Date) -> Bool {
+            list.removeAll { now.timeIntervalSince($0.at) > 60 || $0.at > now }
+            guard list.reduce(n, { $0 + $1.bytes }) <= most else { return false }
+            list.append((now, n))
+            return true
+        }
+    }
+    static let manyNew = 100
+    /// A little less than the receiver takes in a minute, and what is taken.
+    var mostOut = 4 << 20, mostIn = 8 << 20
 
     /// What a computer's row says.
     public enum Status: Equatable, Sendable {
@@ -167,7 +183,8 @@ public final class SetupSync {
     public func linked(_ id: UUID, name: String) {
         guard !broken else { return }
         // Said again on a connection that stays: what is known stays too.
-        links[id] = Link(theirs: links[id]?.theirs, number: links[id]?.number ?? 0)
+        let old = links[id]
+        links[id] = Link(theirs: old?.theirs, number: old?.number ?? 0, out: old?.out ?? Rate(), into: old?.into ?? Rate())
         if let i = index(id), state.peers[i].name != name { state.peers[i].name = name; keep() }
         push(id)
         onChange?()
@@ -192,6 +209,7 @@ public final class SetupSync {
         guard !broken else { return }
         if links[id] == nil { linked(id, name: name) }
         guard var l = links[id] else { return }
+        guard l.into.add(part.count, most: mostIn, now: now()) else { return }
         let whole = l.parts.add(part)
         links[id] = l
         guard let whole else { return }
@@ -226,6 +244,8 @@ public final class SetupSync {
         guard var l = links[id], var m = message(for: id), let same = m.encoded(), same != l.sent else { return }
         m.fresh = l.theirs == nil
         guard let d = m.encoded() else { return }
+        // Too much in a minute: `tick` sends what it is by then.
+        guard l.out.add(d.count, most: mostOut, now: now()) else { return }
         l.number &+= 1
         guard let parts = SetupParts.cut(d, number: l.number) else { problem = Wording.setupTooBig; return }
         if send(id, parts) { l.sent = same }
@@ -251,14 +271,15 @@ public final class SetupSync {
             let mine = SetupMerge.byKey(items), theirs = SetupMerge.byKey(m.items)
             for (k, a) in m.apart where a.theirs == mine[k]?.value && a.mine == theirs[k]?.value { state.peers[i].apart[k] = a.turned }
             let r = SetupMerge(mine: items, theirs: m.items, base: state.peers[i].base, kept: Set(kept + m.kept), apart: state.peers[i].apart,
-                               overruled: m.chosen, asked: Set((questions[id] ?? []).map(\.key)), kinds: state.kinds.intersection(kinds), look: here.look)
+                               overruled: m.chosen, asked: Set((questions[id] ?? []).map(\.key)), kinds: state.kinds.intersection(kinds), look: { self.here.look($0, $1) })
             state.peers[i].base = r.base
             state.peers[i].last = now()
             // Settled ones need no word any more.
             state.peers[i].apart = state.peers[i].apart.filter { $0.value == SetupApart(mine: mine[$0.key]?.value, theirs: theirs[$0.key]?.value) }
             state.peers[i].chosen = state.peers[i].chosen.filter { $0.value.value == theirs[$0.key]?.value }
             questions[id] = r.questions
-            let ready = r.arrivals.filter(isReady)
+            // So many at once are looked at, and not just there.
+            let ready = r.arrivals.count > Self.manyNew ? [] : r.arrivals.filter(isReady)
             arrivals[id] = r.arrivals.filter { a in !ready.contains { $0.key == a.key } }
             var take = r.take
             for a in ready { take[a.key] = .some(a) }
@@ -273,9 +294,12 @@ public final class SetupSync {
 
     /// Nothing about it has to be settled first.
     public func isReady(_ i: SetupItem) -> Bool {
-        guard case .tunnel = i.value else { return true }
+        guard case .tunnel = i.value else { return !needsLook(i) }
         return i.missingKeys(here.keys).isEmpty && portInUse(i) == nil
     }
+
+    /// A new host that would log in with a password saved here.
+    public func needsLook(_ i: SetupItem) -> Bool { here.look(nil, i) }
 
     /// The first port of it that is used here, by whom, and one that is free.
     public func portInUse(_ i: SetupItem) -> (port: Int, by: String, free: Int?)? {
@@ -321,6 +345,9 @@ public final class SetupSync {
         guard !broken else { return }
         do { try store.save(state) } catch { problem = Wording.setupNotSaved }
     }
+
+    /// Now and then: sends what had to wait.
+    public func tick() { for id in links.keys { push(id) } }
 
     // MARK: The person
 
@@ -400,7 +427,11 @@ public final class SetupSync {
     }
 
     /// Whether a change can still be taken back: nothing changed it since.
-    public func canUndo(_ c: SetupChange) -> Bool { here.read()?.items.first { $0.key == c.key }?.value == c.after?.value }
+    public func canUndo(_ c: SetupChange) -> Bool { undoable([c]).contains(c.id) }
+    public func undoable(_ list: [SetupChange]) -> Set<UUID> {
+        guard let now = here.read().map({ SetupMerge.byKey($0.items) }) else { return [] }
+        return Set(list.filter { now[$0.key]?.value == $0.after?.value }.map(\.id))
+    }
 
     public func undo(_ c: SetupChange) {
         guard !broken, canUndo(c), put([c.key: c.before], by: nil) else { return }
@@ -493,7 +524,8 @@ extension Wording {
                         let here = f.kind == .remote ? (f.bindAddress.map { $0 + ":" } ?? "port ") + "\(f.listenPort) there" : "localhost:\(f.listenPort)"
                         return f.kind == .dynamic ? here : here + " \u{2192} " + (f.targetSocket ?? "\(f.targetHost):\(f.targetPort)")
                     }.joined(separator: ", "),
-                    "\(t.user)@\(t.host):\(t.port)", hops(t.jumpChain), t.name, t.group.map { "In " + $0 } ?? "In no group"]
+                    "\(t.user)@\(t.host):\(t.port)", hops(t.jumpChain), t.name, t.group.map { "In " + $0 } ?? "In no group",
+                    t.healthCheck.map { $0.kind == .web ? "Asks port \($0.port) for \($0.path)" : "Checks port \($0.port)" } ?? "Not checked"]
         case .host(let h):
             var proxy = "No proxy"
             if case .socks5(let a, let p)? = h.proxy { proxy = "SOCKS proxy \(a):\(p)" }
@@ -538,7 +570,7 @@ extension Wording {
     public static func setupQuestion(_ q: SetupMerge.Question, from peer: String) -> (title: String, text: String) {
         switch q.why {
         case .both: return ("\(q.name) was changed on two computers", "Until you choose, each keeps its own.")
-        case .look: return ("\(q.name) was changed on \(peer)", "It is in use here, so nothing changes until you choose.")
+        case .look: return ("\(q.name) was changed on \(peer)", "It is on here or uses something saved here, so you look first.")
         case .many: return ("\(q.name) was removed on \(peer)", "Much was removed there at once, so you are asked first.")
         }
     }

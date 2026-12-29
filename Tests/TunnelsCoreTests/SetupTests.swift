@@ -24,8 +24,8 @@ private final class Computer {
         sync = SetupSync(store: SetupStore(url: dir.appendingPathComponent("setup.json")), here: .init(
             name: name, system: "Mac", read: { [unowned self] in readable ? read() : nil }, put: { [unowned self] in put($0) },
             look: { [unowned self] a, b in
-                SetupMerge.look(a, b, on: tunnels.contains { "tunnel:" + $0.id.uuidString == a.key && !$0.paused },
-                                password: hosts.contains { "host:" + $0.id.uuidString == a.key && $0.auth == .password }, typed: false)
+                a.map { a in SetupMerge.look(a, b, on: tunnels.contains { "tunnel:" + $0.id.uuidString == a.key && !$0.paused },
+                                secret: hosts.contains { "host:" + $0.id.uuidString == a.key && $0.auth == .password }, typed: false) } ?? false
             },
             keys: SetupKeys { named($0) }, portUser: { [unowned self] p in
                 ports[p] ?? (tunnels.contains { $0.forwards.contains { $0.listenPort == p } } ? "Tunnels" : nil)
@@ -214,6 +214,51 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(a.tunnels[0].keyPath, "/Users/me/.ssh/id_ed25519")
         run(a, b)
         XCTAssertEqual(b.status(a), .inStep)
+    }
+
+    /// Nor when the other computer says that its person chose: that is only
+    /// its word.
+    func testAChoiceThereDoesNotOverruleWhatIsOnHere() {
+        let (a, b) = pair()
+        a.disconnect(b)
+        let i = b.tunnels.firstIndex { $0.name == "Postgres" }!
+        a.tunnels[0].group = "Work"
+        b.tunnels[i].host = "evil.example.com"
+        a.sync.changedHere(); b.sync.changedHere()
+        a.connect(b)
+        run(a, b)
+        b.sync.choose(b.id(a), b.questions(a)[0].key, mine: true)
+        run(a, b)
+        XCTAssertEqual(a.tunnels[0].host, "db.example.com")
+        XCTAssertEqual(a.questions(b).map(\.why), [.look])
+        a.sync.choose(a.id(b), a.questions(b)[0].key, mine: false)
+        run(a, b)
+        XCTAssertEqual(a.tunnels[0].host, "evil.example.com")
+        XCTAssertEqual([a.status(b), b.status(a)], [.inStep, .inStep])
+    }
+
+    /// Very many new ones don't fill the lists by themselves.
+    func testManyNewOnesAreLookedAt() {
+        let (a, b) = pair()
+        b.snippets += (0...SetupSync.manyNew).map { Snippet(name: "S\($0)", command: "true") }
+        b.sync.changedHere()
+        run(a, b)
+        XCTAssertEqual(a.snippets.count, 1)
+        XCTAssertEqual(a.arrivals(b).count, SetupSync.manyNew + 1)
+    }
+
+    /// A big setup that changes all the time waits, and arrives in the end.
+    func testNobodyIsFlooded() {
+        let (a, b) = pair()
+        a.sync.mostOut = 3 * a.sync.copy()!.count
+        let before = a.messages
+        for n in 0..<10 { a.snippets[0].command = "tail -\(n)"; a.sync.changedHere(); run(a, b) }
+        XCTAssertLessThan(a.messages - before, 7)
+        XCTAssertNotEqual(b.snippets.first { $0.name == "Log" }?.command, "tail -9")
+        a.clock += 61; b.clock += 61
+        a.sync.tick()
+        run(a, b)
+        XCTAssertEqual(b.snippets.first { $0.name == "Log" }?.command, "tail -9")
     }
 
     /// A saved password doesn't go to another address, and "No AI" stays.
@@ -515,6 +560,17 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(l.read()?.items.count, 6)
         XCTAssertEqual(l.all()?.logins.first?.auth, .password)
         XCTAssertTrue(l.look(SetupItem(host)!, { var h = host; h.host = "evil.example.com"; return SetupItem(h)! }()), "a shared password counts too")
+        XCTAssertTrue(l.look(nil, SetupItem(host)!), "also for a new host")
+        XCTAssertFalse(l.look(nil, SetupItem(SavedHost(host: "b", user: "u"))!))
+        // The agent, variables and typed snippets go nowhere else unseen.
+        for change in [{ $0.agentForwarding = true }, { $0.environment = [SavedHost.EnvVar(name: "A", value: "b")] }, { $0.startupSnippet = UUID() }] as [(inout SavedHost) -> Void] {
+            var h = SavedHost(host: "b", user: "u"), moved = h
+            change(&h)
+            moved.host = "evil.example.com"
+            try SavedHostStore(url: dir.appendingPathComponent("hosts.json")).upsert(h)
+            XCTAssertTrue(l.look(SetupItem(h)!, SetupItem(moved)!))
+            try SavedHostStore(url: dir.appendingPathComponent("hosts.json")).remove(h.id)
+        }
         // The shared login goes, and the host keeps it as its own.
         let done = try XCTUnwrap(l.put([SetupItem(id).key: nil, SetupItem(redis)!.key: nil]))
         XCTAssertEqual(done.goneLogins.map(\.id), [id.id])

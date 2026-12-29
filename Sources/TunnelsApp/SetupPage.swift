@@ -239,6 +239,7 @@ private struct SetupSheet: View {
     @State private var users: [Int: String] = [:]
     @State private var ports: [String: Port] = [:]
     @State private var missing: [String: String] = [:]
+    @State private var looked: Set<String> = []
 
     private struct Port { let number: Int, by: String, free: Int? }
     private struct Line: Identifiable {
@@ -298,16 +299,32 @@ private struct SetupSheet: View {
     private var lines: [Line] {
         var out: [Line] = []
         for i in items {
+            // Of the hosts, only those that use a password saved here.
+            if case .host = i.value, looked.contains(i.key) { out.append(Line(items: [i], tunnels: [])); continue }
             guard case .tunnel(let t) = i.value else { continue }
             if missing[i.key] == nil, ports[i.key] == nil, let last = t.jump,
-               let n = out.firstIndex(where: { l in l.tunnels[0].jump == last && l.tunnels[0].viaJumps == t.viaJumps && l.items[0].logins == i.logins && missing[l.id] == nil && ports[l.id] == nil }) {
+               let n = out.firstIndex(where: { l in l.tunnels.first?.jump == last && l.tunnels[0].viaJumps == t.viaJumps && !Self.opensHere(t) && !Self.opensHere(l.tunnels[0]) && l.items[0].logins == i.logins && missing[l.id] == nil && ports[l.id] == nil }) {
                 out[n] = Line(items: out[n].items + [i], tunnels: out[n].tunnels + [t])
             } else { out.append(Line(items: [i], tunnels: [t])) }
         }
         return out
     }
 
-    private func row(_ l: Line) -> some View {
+    /// A forward from the server to something here.
+    private static func opensHere(_ t: Tunnel) -> Bool { t.forwards.contains { $0.kind == .remote } }
+
+    @ViewBuilder private func row(_ l: Line) -> some View {
+        if case .host(let h) = l.items[0].value {
+            HStack(spacing: 12) {
+                InfoDot(glyph: .alert, kind: .warn)
+                TwoLines(l.items[0].value.name, "Goes to \(SafeText.line(h.host, limit: 60)) with the password you saved here")
+                Text("Look first").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.amber).fixedSize()
+            }
+            .padding(.horizontal, 14).frame(height: 53)
+        } else { tunnelRow(l) }
+    }
+
+    private func tunnelRow(_ l: Line) -> some View {
         let i = l.items[0], key = missing[i.key], port = ports[i.key], names = l.tunnels.map { SafeText.line($0.name, limit: 60) }
         let title = names.count == 1 ? names[0] : names.dropLast().joined(separator: ", ") + " and " + names.last!
         return HStack(spacing: 12) {
@@ -338,6 +355,9 @@ private struct SetupSheet: View {
             return "Port \(port.number) is used here" + (by.isEmpty ? "" : " by \(SafeText.line(by, limit: 40))")
         }
         let name = l.items[0].logins.first.map { ($0.key as NSString).lastPathComponent } ?? "", with = name.isEmpty ? "" : ", with " + SafeText.line(name, limit: 60)
+        if let f = t.forwards.first(where: { $0.kind == .remote }) {
+            return "Lets \(SafeText.line(t.host, limit: 40)) reach \(SafeText.line(f.targetSocket ?? "\(f.targetHost):\(f.targetPort)", limit: 60)) here" + with
+        }
         if let j = t.jumpChain.last { return "Through " + SafeText.line(j.host, limit: 60) + with }
         let p = t.forwards.first { $0.kind != .remote }?.listenPort
         return (p.map { "localhost:\($0) \u{2192} " } ?? "") + SafeText.line(t.host, limit: 60) + with
@@ -363,6 +383,7 @@ private struct SetupSheet: View {
     /// What still needs the person, once and after each answer.
     private func look() {
         var m: [String: String] = [:], p: [String: Port] = [:]
+        looked = Set(items.filter { if case .host = $0.value { return model.needsLook($0) }; return false }.map(\.key))
         for i in items {
             guard case .tunnel = i.value else { continue }
             if let k = model.missingKeys(i).first { m[i.key] = k }

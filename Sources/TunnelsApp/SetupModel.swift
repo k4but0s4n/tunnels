@@ -118,6 +118,7 @@ final class SetupModel: ObservableObject {
         // Once they stopped changing, so half-typed work isn't sent.
         if seen != nil, now != seen { changing = true } else if changing { changing = false; sync.changedHere(); refresh() }
         seen = now
+        if ticks % 10 == 0 { sync.tick() }
     }
 
     // MARK: This Mac
@@ -174,7 +175,8 @@ final class SetupModel: ObservableObject {
             list[i].can = sync.isLinked(id)
         }
         let questions = list.flatMap { c in (sync.questions[c.id] ?? []).map { Asked(from: c, question: $0) } }
-        let done = sync.state.changes.map { Change(change: $0, canUndo: sync.canUndo($0)) }
+        let can = sync.undoable(sync.state.changes)
+        let done = sync.state.changes.map { Change(change: $0, canUndo: can.contains($0.id)) }
         let items = lists?.read()?.items ?? []
         let n = Dictionary(grouping: items, by: \.value.kind).mapValues(\.count)
         var why = sync.problem
@@ -229,6 +231,7 @@ final class SetupModel: ObservableObject {
     // MARK: The sheet
 
     func missingKeys(_ i: SetupItem) -> [String] { sync?.missingKeys(i) ?? [] }
+    func needsLook(_ i: SetupItem) -> Bool { sync?.needsLook(i) ?? true }
     func portInUse(_ i: SetupItem) -> (port: Int, by: String, free: Int?)? { sync?.portInUse(i) }
 
     // MARK: A file
