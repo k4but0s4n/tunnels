@@ -57,7 +57,7 @@ struct ProxmoxTable: View {
 
     @ViewBuilder private func row(_ i: ProxmoxReading.Item, machines: [ProxmoxReading.Item]) -> some View {
         if let s = model.server(i.key(server.id), now: app.now) {
-            ServerRow(server: s.server, name: i.name, selected: picked(i)) { model.pick(server, i) }
+            ServerRow(server: s.server, name: i.name, machines: i.kind == .node ? machines.filter(\.isUp).count : nil, selected: picked(i)) { model.pick(server, i) }
         } else {
             let h = i.health, up = machines.filter(\.isUp).count
             TableRow(shares: ServersPage.columns.map(\.share), selected: picked(i), action: { model.pick(server, i) }) {
@@ -66,7 +66,7 @@ struct ProxmoxTable: View {
                 FillCell(percent: h.memoryPercent)
                 LoadCell(load: h.load)
                 if i.kind == .node, i.isUp {
-                    Text(up == 0 ? "No machines" : Wording.count(up, "machine")).font(.system(size: 13)).foregroundStyle(up == 0 ? Tint.dim : Tint.text).lineLimit(1).help("Machines that run on this node")
+                    MachinesCell(count: up)
                 } else if i.kind == .node {
                     Text("Offline").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.amber)
                 } else {
@@ -149,7 +149,7 @@ struct ProxmoxItemDetails: View {
                     if model.fresh(server, now: app.now).isEmpty, let at = model.states[server.id]?.readAt { Note("Read \(Wording.ago(at, now: app.now)). \(server.name) can\u{2019}t be read now.") }
                     if h.disk != nil || h.memoryPercent != nil {
                         let memory = model.book.weekIsMemory(key)
-                        WeekBars(title: memory ? "Memory" : "Disk", days: model.book.week(key, now: app.now), first: e.samples.first?.percent, warns: !memory)
+                        WeekBars(title: memory ? "Memory" : "Disk", days: model.book.week(key, now: app.now), first: e.samples.first?.percent, now: memory ? h.memoryPercent : h.disk?.percent, warns: !memory)
                         Rule()
                     }
                     facts(h)
@@ -184,7 +184,7 @@ struct ProxmoxItemDetails: View {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold() + Text(" " + Wording.diskTrend(model.book.trend(key))))
                 .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
             if let host {
-                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host, asking: Wording.AI.diskQuestion(d, trend: model.book.trend(key))) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
+                Button { app.openTyping(ServerHealth.spaceCommand(d), on: host, asking: Wording.AI.diskQuestion(d, trend: model.book.trend(key), user: host.server.user)) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
                     .help("On \(host.name) from your Terminal list: \(host.address)")
                 Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
             }

@@ -979,10 +979,12 @@ extension Wording {
         public static func explain(lines n: Int) -> String { n == 1 ? "Explain this line" : "Explain these \(n) lines" }
         /// From a warning on Servers. Only numbers and plain names: a question is
         /// the person's own, so a server's words never get into it.
-        public static func diskQuestion(_ d: ServerHealth.Disk, trend: HealthBook.Trend? = nil) -> String {
+        public static func diskQuestion(_ d: ServerHealth.Disk, trend: HealthBook.Trend? = nil, user: String = "root") -> String {
+            // du says nothing of what it may not read: an AI would guess at the rest.
+            let blind = user == "root" ? "" : "The du command ran without root rights and hides its errors, so folders that only root can read are missing from its list or too small. "
             let place = d.plainMount.flatMap { $0 == "/" ? nil : " at \($0)" } ?? "", grew = Wording.diskTrend(trend)
             return "This server's disk\(place) is \(d.percent)% full: \(gigabytes(d.freeKB)) of \(gigabytes(d.totalKB)) are left. "
-                + (grew.isEmpty ? "" : grew + " ") + "What takes the space, and what can I safely remove?"
+                + (grew.isEmpty ? "" : grew + " ") + blind + "What takes the space, and what can I safely remove?"
         }
         /// Nil when the name isn't one that Docker gives.
         public static func containerQuestion(_ name: String) -> String? {

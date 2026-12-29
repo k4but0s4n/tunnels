@@ -69,8 +69,9 @@ struct ServerRow: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var health = HealthModel.shared
     let server: HealthModel.Server
-    /// Proxmox's name for it, when it is a row there.
+    /// Proxmox's name for it, when it is a row there, and what runs on a node.
     var name: String?
+    var machines: Int?
     let selected: Bool
     let action: () -> Void
 
@@ -81,10 +82,10 @@ struct ServerRow: View {
             FillCell(percent: h?.disk?.percent, warnOver: HealthBook.diskFull)
             FillCell(percent: h?.memoryPercent)
             LoadCell(load: h?.load)
-            Text(h.map { Wording.containersLine($0, loops: loops) } ?? "Not read")
+            if let machines, loops.isEmpty, (h?.containers ?? []).isEmpty { MachinesCell(count: machines) } else { Text(h.map { Wording.containersLine($0, loops: loops) } ?? "Not read")
                 .font(.system(size: h != nil && !loops.isEmpty ? 12.5 : 13, weight: h != nil && !loops.isEmpty ? .semibold : .regular))
                 .foregroundStyle(h == nil ? Tint.dim : !loops.isEmpty ? Tint.amber : (h?.containers ?? []).isEmpty ? Tint.dim : Tint.text)
-                .lineLimit(1)
+                .lineLimit(1) }
         }
         .contextMenu { ServerActions(server: server) }
     }
@@ -92,6 +93,15 @@ struct ServerRow: View {
     private func under(_ h: ServerHealth?) -> String {
         guard let h else { return !server.open ? "Nothing open to it" : health.book[server.key].readAt == nil ? "Asking it…" : "No answer just now" }
         return h.restartNeeded == true ? "Restart needed" : Wording.upFor(h) ?? ""
+    }
+}
+
+/// What runs on a Proxmox node, under Containers.
+struct MachinesCell: View {
+    let count: Int
+    var body: some View {
+        Text(count == 0 ? "No machines" : Wording.count(count, "machine")).font(.system(size: 13)).foregroundStyle(count == 0 ? Tint.dim : Tint.text).lineLimit(1)
+            .help("Machines that run on this node")
     }
 }
 
@@ -164,7 +174,7 @@ struct ServerDetails: View {
                     if warnings.contains(.container), let c = health.book.loops(server.key).first { containerBox(c) }
                     if let h = now ?? e.latest {
                         if now == nil, let at = e.readAt { Note("Read \(Wording.ago(at, now: model.now)). It is read again when a tunnel or session is open to it.") }
-                        WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent)
+                        WeekBars(title: "Disk", days: health.book.week(server.key, now: model.now), first: e.samples.first?.percent, now: now?.disk?.percent)
                         Rule()
                         facts(h)
                         Rule()
@@ -205,7 +215,7 @@ struct ServerDetails: View {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold()
                 + Text(" " + Wording.diskTrend(health.book.trend(server.key))))
                 .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
-            Button { model.openTyping(ServerHealth.spaceCommand(d), on: server.host, asking: Wording.AI.diskQuestion(d, trend: health.book.trend(server.key))) } label: { Tag("See what takes space", .enter) }
+            Button { model.openTyping(ServerHealth.spaceCommand(d), on: server.host, asking: Wording.AI.diskQuestion(d, trend: health.book.trend(server.key), user: server.host.server.user)) } label: { Tag("See what takes space", .enter) }
                 .buttonStyle(.pill(.primary, 28)).padding(.top, 2)
             Note("Puts a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
         }
@@ -228,7 +238,13 @@ struct ServerDetails: View {
             Fact("System", Wording.systemLine(h) ?? "Not known")
             Fact("Updates", h.restartNeeded.map { $0 ? "Restart needed" : "No restart needed" } ?? "Not known")
             Fact("Containers", (h.containers ?? []).isEmpty ? "None" : (h.containers ?? []).map(\.name).joined(separator: ", "), lines: 3)
-            if let place { Fact("Runs as", Wording.proxmoxKind(place.item)) }
+            if let place {
+                if place.item.kind == .node {
+                    let own = ProxmoxModel.shared.states[place.server.id]?.reading?.byNode.first { $0.node == place.item.name }?.items ?? []
+                    Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)
+                }
+                Fact("Runs as", Wording.proxmoxKind(place.item))
+            }
         }
     }
 }
@@ -239,12 +255,15 @@ struct WeekBars: View {
     let days: [Int?]
     /// Where it began, more exactly than the first day's highest.
     let first: Int?
+    /// What it is now: the bars have one reading an hour.
+    var now: Int?
     /// A disk that is nearly full is amber. Memory isn't: a full one is well used.
     var warns = true
 
     var body: some View {
+        let days = now.map { n in Array(days.dropLast()) + [max(n, days.last.flatMap { $0 } ?? 0)] } ?? self.days
         let known = days.compactMap { $0 }
-        if let a = known.first, let b = known.last {
+        if let a = known.first, let b = now ?? known.last {
             VStack(alignment: .leading, spacing: 8) {
                 HStack {
                     Text("\(title), last 7 days").font(.system(size: 12.5, weight: .semibold))
