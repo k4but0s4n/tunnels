@@ -331,6 +331,14 @@ final class HostsModel: ObservableObject {
         reload()
     }
 
+    /// Hosts and shared logins with a new key, after it was checked. The
+    /// logins come first: a host points at one only when it is right.
+    func takeKeys(hosts h: [SavedHost], identities i: [SavedIdentity]) throws {
+        defer { reload() }
+        if i != identities { try SavedIdentityStore().save(i) }
+        if h != hosts { try SavedHostStore().save(h) }
+    }
+
     // MARK: Identities
 
     func saveIdentity(_ i: SavedIdentity, password: String?) {

@@ -115,6 +115,18 @@ final class WaysModel: ObservableObject {
         return nil
     }
 
+    /// The ways with a new key for a server in between, after it was checked.
+    /// The supervisor gets them with the tunnels, so nothing starts again.
+    func takeKeys(_ servers: [ServerWays]) throws -> WaysBook {
+        var next = book
+        next.servers = servers
+        if next != book {
+            try WaysStore().save(next)
+            book = next
+        }
+        return next
+    }
+
     private func write() { if !broken { try? WaysStore().save(book) } }
 
     /// Servers a way can go through, with the key each logs in with.

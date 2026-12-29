@@ -18,6 +18,7 @@ struct KeychainPage: View {
         VStack(spacing: 0) {
             PageBar("Keys", "In ~/.ssh on this Mac") {
                 Button("Import…", action: importKey).buttonStyle(.pill(.soft, 32))
+                Button("Check-up") { KeyReplaceModel.shared.show() }.buttonStyle(.pill(.soft, 32))
                 Button { generating = true } label: { Tag("Generate key", .plus) }.buttonStyle(.pill(.primary, 32))
             }
             columns
@@ -197,6 +198,13 @@ private struct KeyDetail: View {
                     }
                 }
                 .foregroundStyle(Look.soft)
+                if !key.isSecurityKey, KeyReplaceModel.shared.count(key) > 0 {
+                    Card {
+                        Text("Replace it").fontWeight(.semibold)
+                        Text("Swaps this key for a new one on each server that uses it, and takes the old one off once the new one has logged in.").foregroundStyle(Look.soft)
+                        Button("Replace everywhere…") { KeyReplaceModel.shared.show(key) }.buttonStyle(.pill(.soft, 28))
+                    }
+                }
                 Card {
                     Text("Used by").fontWeight(.semibold)
                     let uses = model.uses(of: key)
@@ -234,6 +242,14 @@ enum PassphraseTerminal {
 
     static func unlock(_ path: String) {
         run(Wording.keyUnlockCommand(path))
+    }
+
+    /// A new key: ssh-keygen asks for its passphrase, then ssh-add once more
+    /// to keep it in the Keychain.
+    static func make(_ name: String) {
+        try? FileManager.default.createDirectory(atPath: SSHKeys.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let comment = NSUserName() + "@" + (Host.current().localizedName ?? "mac")
+        run(SSHKeys.generateCommand(name: name, comment: comment, securityKey: false, passphrase: true, unlock: false) + " && " + Wording.keyUnlockCommand(SSHKeys.directory + "/" + name))
     }
 
     static func addPassphrase(_ k: SSHKeyFile) {

@@ -474,7 +474,7 @@ public final class Supervisor {
     /// How a command is run on `t`'s server without a terminal: over an open
     /// connection, or, only when `mayLogIn`, with one login that is counted
     /// here. The command itself goes in as the input of `sh`.
-    public func scriptPlan(for t: Tunnel, saved: SavedHost? = nil, mayLogIn: Bool) -> TerminalPlan {
+    public func scriptPlan(for t: Tunnel, saved: SavedHost? = nil, mayLogIn: Bool, command: String = "sh") -> TerminalPlan {
         let open: (String, String)? = sync {
             let wanted = t.connectionIdentity(saved: saved)
             if let via = runners.values.map(\.tunnel).first(where: { $0.connectionIdentity() == wanted && openConnection(for: $0) != nil }),
@@ -482,9 +482,35 @@ public final class Supervisor {
             if let m = builder.terminalControlPath(for: t, saved: saved), Self.isSocket(m) { return (m, "an open session") }
             return nil
         }
-        if let (cp, via) = open { return .reuse(arguments: builder.scriptArguments(for: t, over: cp), via: via, controlPath: cp) }
+        if let (cp, via) = open { return .reuse(arguments: builder.scriptArguments(for: t, over: cp, command: command), via: via, controlPath: cp) }
         guard mayLogIn else { return .refused("Its connection closed meanwhile. Trying again takes a login") }
-        return singleLogin(for: t, command: "sh", saved: saved)
+        return singleLogin(for: t, command: command, saved: saved)
+    }
+
+    /// Another key from now on, after it was checked. What is up stays up:
+    /// its login is done, and the next one uses the new key. The rest starts
+    /// again with `apply`, as after any change.
+    public func takeKeys(_ tunnels: [Tunnel], ways book: WaysBook) {
+        sync {
+            let new = book.usable
+            for r in runners.values where r.state.isUp {
+                guard let t = tunnels.first(where: { $0.id == r.tunnel.id }) else { continue }
+                r.tunnel.takeKeys(of: t)
+                // The way it goes, as it is saved now.
+                if let w = r.way, let now = new.flatMap(\.ways).first(where: { $0.id == w.id }), now.withoutKeys == w.withoutKeys { r.way = now }
+            }
+            ways = new
+            limiter.share(new)
+        }
+    }
+
+    /// The logins used on a server in the last ten minutes, and how many
+    /// there may be.
+    public func logins(_ t: Tunnel) -> (used: Int, limit: Int) {
+        sync {
+            let at = now()
+            return (routed(t)?.tunnel ?? t).servers.map { (limiter.count(for: $0, now: at), limiter.limit(for: $0)) }.min { $0.1 - $0.0 < $1.1 - $1.0 } ?? (0, 3)
+        }
     }
 
     /// One login of its own that runs `command` (no terminal) and ends,

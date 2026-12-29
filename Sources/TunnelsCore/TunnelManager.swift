@@ -224,6 +224,20 @@ public final class TunnelManager {
         }
     }
 
+    /// Saves a checked new key in these tunnels, and only then uses it. What
+    /// is up stays connected.
+    public func takeKeys(_ changed: [Tunnel], ways: WaysBook) throws {
+        lock.lock()
+        var next = list
+        for t in changed { if let i = next.firstIndex(where: { $0.id == t.id }) { next[i].takeKeys(of: t) } }
+        do { if next != list { try store.save(next) } } catch { lock.unlock(); throw error }
+        list = next
+        lock.unlock()
+        supervisor.takeKeys(next, ways: ways)
+        applyAll()
+        onListChange?()
+    }
+
     /// Removes a tunnel. It is kept for 30 days, so it can be put back with
     /// `restore`.
     public func remove(_ id: UUID) {

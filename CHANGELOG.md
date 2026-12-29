@@ -22,6 +22,11 @@ Tunnels and how a release is made.
   you pick, one after another. The server that answers something else is on top.
   A command that could change something runs on the first server only, until you
   press **Go on with the rest**, and a failure stops it. Under **Snippets**.
+- **Replace a key everywhere**, on the Mac: swaps an old key for a new one on
+  each server that uses it, one after another. The old key is taken off a server
+  only after the new one has logged in there by itself, and your tunnels stay
+  connected. A key check-up beside it names keys that are short, have no
+  passphrase or are used nowhere. Under **Keys**.
 - **Delete any host in the Terminal list**, on the Mac: also a tunnel's server
   or one from `~/.ssh/config`, and several at once. Before, only a host saved
   in Tunnels could be deleted, and only with a right-click. Your tunnels, your

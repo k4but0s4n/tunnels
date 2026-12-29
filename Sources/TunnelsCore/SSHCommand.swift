@@ -173,10 +173,11 @@ public struct SSHCommandBuilder: Sendable {
     }
 
     /// `sh` on the server, over an open connection only (see RemoteScript).
-    public func scriptArguments(for t: Tunnel, over controlPath: String) -> [String] {
+    /// `command`: one of Tunnels' own scripts instead (see KeyScript).
+    public func scriptArguments(for t: Tunnel, over controlPath: String, command: String = "sh") -> [String] {
         var a: [String] = ["-T", "-F", "none"]
         a += sessionOptions(for: t, reuse: controlPath)
-        a += ["-p", String(t.port), "--", (t.user.isEmpty ? "" : t.user + "@") + t.host, "sh"]
+        a += ["-p", String(t.port), "--", (t.user.isEmpty ? "" : t.user + "@") + t.host, command]
         return a
     }
 

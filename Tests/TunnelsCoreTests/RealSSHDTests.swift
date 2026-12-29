@@ -253,6 +253,51 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 2)
     }
 
+    /// "Replace a key": the new one gets the old one's line, logs in alone,
+    /// and only then the old one goes. Two logins, and none for the first
+    /// step while the tunnel is up.
+    func testReplacingAKey() throws {
+        try stopSSHD()
+        let conf = dir.appendingPathComponent("sshd_config"), keys = NSHomeDirectory() + "/.ssh/authorized_keys"
+        try String(contentsOf: conf, encoding: .utf8).replacingOccurrences(of: "\(dir.path)/authorized_keys", with: keys).write(to: conf, atomically: true, encoding: .utf8)
+        func pub(_ n: String) throws -> String { try String(contentsOf: dir.appendingPathComponent(n + ".pub"), encoding: .utf8).trimmingCharacters(in: .newlines) }
+        let old = try pub("good"), new = try pub("bad"), other = try pub("extra1")
+        try sh("[ ! -e \(keys) ]")
+        defer { _ = try? sh("rm -f \(keys) \(keys).tunnels-old") }
+        try "\(other)\nno-X11-forwarding \(old)\n".write(toFile: keys, atomically: true, encoding: .utf8)
+        try startSSHD()
+        let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let s = Supervisor(builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        s.watchPorts = false
+        let t = tunnel(key: "good", forwards: [.local(18093, port)]), server = ServerKey(host: t.host, port: t.port)
+        s.apply([t])
+        waitUntil(10, "up") { s.openWay(for: t) == .tunnel }
+        let a = try XCTUnwrap(KeyUses(tunnels: [t], hosts: [], identities: []).accounts(of: t.keyPath).first)
+        let next = a.with(key: dir.path + "/bad")
+        func way(_ p: TerminalPlan) -> KeyWork.Way {
+            switch p {
+            case .reuse(let a, _, _), .login(let a, _): return .go(a, [:])
+            case .refused(let why): return .no(why)
+            }
+        }
+        var both = ""
+        let end = KeyWork.run(old: old, new: new, ssh: "/usr/bin/ssh", limit: 20,
+                              first: { way(s.scriptPlan(for: t, mayLogIn: false, command: $0)) },
+                              second: { way(s.singleLogin(for: next.tunnel, command: $0)) }, checking: {},
+                              save: { both = (try? String(contentsOfFile: keys, encoding: .utf8)) ?? ""; return true })
+        XCTAssertEqual(end, .replaced(old: .removed))
+        XCTAssertTrue(both.contains(old) && both.contains(new))
+        XCTAssertEqual(try String(contentsOfFile: keys, encoding: .utf8), "\(other)\nno-X11-forwarding \(new)\n")
+        XCTAssertEqual(s.loginAttempts(for: server), 2)
+        XCTAssertEqual(s.info(t.id)?.state.isUp, true)
+        // The old one is out: the check with it fails and changes nothing.
+        let back = KeyWork.run(old: new, new: old, ssh: "/usr/bin/ssh", limit: 20, first: { _ in way(s.singleLogin(for: next.tunnel, command: "echo '\(KeyScript.mark) has 1 1'")) },
+                               second: { way(s.singleLogin(for: t, command: $0)) }, checking: {}, save: { XCTFail("saved"); return true })
+        guard case .failed = back else { return XCTFail("\(back)") }
+    }
+
     /// The health of a server is read over a tunnel's connection: no login.
     func testHealthOverTheOpenConnection() throws {
         let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"

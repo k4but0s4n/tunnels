@@ -25,6 +25,8 @@ final class MainNav: ObservableObject {
         case workspaces
         /// One command on several servers, under Snippets.
         case runMany
+        /// An old key replaced on every server, under Keys.
+        case keyReplace
         case settings(SettingsPage)
     }
 
@@ -118,6 +120,7 @@ struct MainWindow: View {
         case .health: ServersPage()
         case .workspaces: WorkspacesPage()
         case .runMany: RunManyPage()
+        case .keyReplace: KeyReplacePage()
         case .settings(let p): SettingsContent(page: p)
         }
     }
@@ -248,7 +251,7 @@ private struct Sidebar: View {
     }
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {
-        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p || p == .snippets && nav.place == .runMany, color: color) { nav.go(p) }
+        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p || p == .snippets && nav.place == .runMany || p == .keys && nav.place == .keyReplace, color: color) { nav.go(p) }
     }
 }
 
