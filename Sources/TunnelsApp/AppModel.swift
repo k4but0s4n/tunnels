@@ -143,12 +143,14 @@ final class AppModel: ObservableObject {
         watchNetworkAndSleep()
         watchWiFi()
         manager.start()
+        SetupModel.shared.start(manager)
         IncomingModel.shared.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
                 self.now = Date()
                 OutgoingModel.shared.tick()
+                SetupModel.shared.tick()
                 HealthModel.shared.tick(self.now)
                 WorkspacesModel.shared.tick(self.now)
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)

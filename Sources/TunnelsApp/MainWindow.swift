@@ -102,6 +102,7 @@ struct MainWindow: View {
         .modifier(TogetherSheet(window: nil))
         .modifier(WaysSheetHost())
         .modifier(WorkspaceSheets())
+        .modifier(SetupSheets())
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .onChange(of: terminal.selected) { _, _ in nav.sessionClosed() }
     }

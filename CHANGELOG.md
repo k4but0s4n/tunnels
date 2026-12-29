@@ -11,6 +11,21 @@ Tunnels and how a release is made.
 
 ### Added
 
+- **Server health**, on the Mac: disk, memory, load and failed services of the
+  servers your tunnels are connected to, under **Servers**. It only reads, over
+  the login a tunnel already has, so it never logs in by itself. You are told
+  once when a disk is nearly full, not every minute.
+- **More than one way in**, on the Mac: a tunnel can have a second way to the
+  same server, such as at home and over a VPN. Tunnels takes the one that
+  answers, and the same limits on logins hold for all ways together.
+- **The same setup on all your computers**, on the Mac: tunnels, Terminal
+  hosts, snippets and, if you like, settings stay the same on the Macs you
+  paired under **Connect**. It goes straight from one to the other, with no
+  account and no server in between, and only after a yes on both. Keys and
+  passwords are never sent, and what arrives is paused. A change that both made,
+  or that would lead a running tunnel elsewhere, waits for your choice, and
+  each change can be undone for 30 days. The other computer needs Tunnels 5.0;
+  Linux doesn't have it yet. The ways of a tunnel aren't shared.
 - **Workspaces**, on the Mac: a job's tunnels, sessions side by side and folder,
   opened together with one click or with ⌃⌥1 to ⌃⌥9 from any app. You see how
   many logins it takes before it opens. A session starts in its folder, and its

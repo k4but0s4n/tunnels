@@ -238,6 +238,24 @@ public final class TunnelManager {
         onListChange?()
     }
 
+    /// The setup from another computer: new, changed and removed tunnels,
+    /// saved before anything is used. The removed ones can be put back.
+    func take(_ changed: [Tunnel], removing gone: Set<UUID>) throws {
+        lock.lock()
+        let old = list
+        var next = old.filter { !gone.contains($0.id) }
+        for t in changed { if let i = next.firstIndex(where: { $0.id == t.id }) { next[i] = t } else { next.append(t) } }
+        do { try store.save(next) } catch { lock.unlock(); throw error }
+        list = next
+        lock.unlock()
+        for t in old where gone.contains(t.id) { removedStore.add(t) }
+        // Put back: it isn't among the removed ones any more.
+        for t in changed where !old.contains(where: { $0.id == t.id }) { _ = removedStore.take(t.id) }
+        applyAll()
+        localNames?.update(LocalNames.routes(for: next))
+        onListChange?()
+    }
+
     /// Removes a tunnel. It is kept for 30 days, so it can be put back with
     /// `restore`.
     public func remove(_ id: UUID) {

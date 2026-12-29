@@ -462,4 +462,89 @@ final class SetupTests: XCTestCase {
         XCTAssertEqual(b.tunnels.map(\.paused), [true])
         XCTAssertNil(b.sync.read(Data("x".utf8)))
     }
+
+    // MARK: Words
+
+    func testEveryDifferenceIsNamed() {
+        var t = tunnel("Redis", 6379)
+        let a = SetupItem(t)!
+        t.forwards[0].listenPort = 6380
+        XCTAssertEqual(Wording.setupSide(SetupItem(t), other: a).line, "localhost:6380")
+        // More than the port: the button doesn't speak of the port alone.
+        t.host = "evil.example.com"
+        t.forwards[0].targetHost = "10.0.0.9"
+        let s = Wording.setupSide(SetupItem(t), other: a)
+        XCTAssertEqual(s.button, "Keep this")
+        XCTAssertTrue(s.line.contains("evil.example.com") && s.line.contains("10.0.0.9"), s.line)
+        t = tunnel("Redis", 6379)
+        t.id = UUID()
+        t.jump = JumpHost(host: "mid.example.com", user: "x", keyPath: "")
+        XCTAssertTrue(Wording.setupSide(SetupItem(t), other: a).line.contains("mid.example.com"))
+        t.jump = nil
+        t.forwards[0].targetHost = "10.0.0.9"
+        t.forwards[0].listenPort = 6380
+        XCTAssertTrue(Wording.setupSide(SetupItem(t), other: a).line.contains("10.0.0.9"))
+        let h = SavedHost(host: "a", user: "u")
+        var g = h
+        g.neverAI = true
+        XCTAssertEqual(Wording.setupSide(SetupItem(h), other: SetupItem(g)).line, "May be shown to AI")
+        XCTAssertEqual(Wording.setupStatus(.inStep, new: 0, last: Date(timeIntervalSince1970: 0), now: Date(timeIntervalSince1970: 125)), "In step, 2 min ago")
+        XCTAssertEqual(Wording.setupStatus(.waiting(3), new: 0, last: nil, now: Date()), "3 changes waiting")
+    }
+
+    // MARK: The real lists
+
+    private func lists() throws -> (SetupLists, TunnelManager, URL) {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lists-" + UUID().uuidString)
+        try AppPaths.makePrivateFolder(dir)
+        addTeardownBlock { try? FileManager.default.removeItem(at: dir) }
+        let store = TunnelStore(url: dir.appendingPathComponent("tunnels.json"))
+        try store.save([tunnel("Postgres", 5432)])
+        let m = TunnelManager(store: store, supervisor: Supervisor(pidFile: dir.appendingPathComponent("pids")))
+        return (SetupLists(manager: m, directory: dir, keys: SetupKeys { "/keys/" + $0 }, settings: { SetupSettings(textSize: 13) }), m, dir)
+    }
+
+    func testListsAreReadAndPut() throws {
+        let (l, m, dir) = try lists()
+        var redis = tunnel("Redis", 6379)
+        redis.paused = false
+        let id = SavedIdentity(name: "Work", user: "ops", auth: .password), host = { var h = SavedHost(host: "a.example.com", user: ""); h.identityID = id.id; return h }()
+        let items: [SetupItem] = [SetupItem(redis)!, SetupItem(id), SetupItem(host)!, SetupItem(Snippet(name: "Log", command: "tail"))!].map(\.sent)
+        XCTAssertEqual(l.put(Dictionary(uniqueKeysWithValues: items.map { ($0.key, SetupItem?.some($0)) })), .init())
+        XCTAssertEqual(m.tunnels.map(\.paused).last, true)
+        XCTAssertEqual(l.read()?.items.count, 6)
+        XCTAssertEqual(l.all()?.logins.first?.auth, .password)
+        XCTAssertTrue(l.look(SetupItem(host)!, { var h = host; h.host = "evil.example.com"; return SetupItem(h)! }()), "a shared password counts too")
+        // The shared login goes, and the host keeps it as its own.
+        let done = try XCTUnwrap(l.put([SetupItem(id).key: nil, SetupItem(redis)!.key: nil]))
+        XCTAssertEqual(done.goneLogins.map(\.id), [id.id])
+        XCTAssertEqual(done.heirs, [id.id: [host.id]])
+        XCTAssertEqual(l.all()?.hosts.map(\.user), ["ops"])
+        XCTAssertNil(l.all()?.hosts[0].identityID)
+        // Put back, and no longer among the removed ones.
+        XCTAssertEqual(m.recentlyRemoved().map(\.tunnel.id), [redis.id])
+        XCTAssertNotNil(l.put([SetupItem(redis)!.key: SetupItem(redis)!]))
+        XCTAssertTrue(m.recentlyRemoved().isEmpty)
+        XCTAssertEqual(m.tunnels.last?.id, redis.id)
+        // A key that names another item changes nothing.
+        XCTAssertNotNil(l.put(["tunnel:" + UUID().uuidString: SetupItem(tunnel("X", 1234))!]))
+        XCTAssertEqual(m.tunnels.count, 2)
+        XCTAssertEqual(l.put(["settings": SetupItem(SetupSettings(textSize: 15))])?.settings?.textSize, 15)
+        // One that can't be read isn't an empty one.
+        try Data("{".utf8).write(to: dir.appendingPathComponent("hosts.json"))
+        XCTAssertNil(l.read())
+        XCTAssertNil(l.put([:]))
+    }
+
+    func testNothingIsHalfSaved() throws {
+        let (l, m, dir) = try lists()
+        // tunnels.json can't be written, and is the last one.
+        let f = dir.appendingPathComponent("tunnels.json")
+        try FileManager.default.removeItem(at: f)
+        try FileManager.default.createDirectory(at: f.appendingPathComponent("x"), withIntermediateDirectories: true)
+        let t = SetupItem(tunnel("Redis", 6379))!, s = SetupItem(Snippet(name: "Log", command: "tail"))!
+        XCTAssertNil(l.put([t.key: t, s.key: s]))
+        XCTAssertEqual(m.tunnels.count, 1)
+        XCTAssertEqual(l.all()?.snippets.count, 0)
+    }
 }

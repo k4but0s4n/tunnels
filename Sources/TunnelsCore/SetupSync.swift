@@ -484,19 +484,78 @@ extension Wording {
 
     static func localPorts(_ t: Tunnel) -> [Int] { t.forwards.filter { $0.kind != .remote }.map(\.listenPort) }
 
+    /// Everything about one that the other side could differ in, in words.
+    private static func setupFacts(_ v: SetupValue) -> [String] {
+        func hops(_ l: [JumpHost]) -> String { l.isEmpty ? "Directly" : "Through " + l.map { "\($0.user)@\($0.host):\($0.port)" }.joined(separator: ", ") }
+        switch v {
+        case .tunnel(let t):
+            return [t.forwards.map { f in
+                        let here = f.kind == .remote ? (f.bindAddress.map { $0 + ":" } ?? "port ") + "\(f.listenPort) there" : "localhost:\(f.listenPort)"
+                        return f.kind == .dynamic ? here : here + " \u{2192} " + (f.targetSocket ?? "\(f.targetHost):\(f.targetPort)")
+                    }.joined(separator: ", "),
+                    "\(t.user)@\(t.host):\(t.port)", hops(t.jumpChain), t.name, t.group.map { "In " + $0 } ?? "In no group"]
+        case .host(let h):
+            var proxy = "No proxy"
+            if case .socks5(let a, let p)? = h.proxy { proxy = "SOCKS proxy \(a):\(p)" }
+            if case .http(let a, let p)? = h.proxy { proxy = "HTTP proxy \(a):\(p)" }
+            return ["\(h.user.isEmpty ? "" : h.user + "@")\(h.host):\(h.port)", hops(h.jumps), proxy, h.name, h.group.map { "In " + $0 } ?? "In no group",
+                    h.tags.isEmpty ? "No tags" : h.tags.joined(separator: ", "), h.neverAI ? "Never shown to AI" : "May be shown to AI"]
+        case .login(let i): return [i.name, i.user]
+        case .snippet(let s): return [s.command, s.asksFirst ? "Asks first" : "Runs without asking", s.name, s.host.map { "For " + $0 } ?? "For every host"]
+        case .settings(let s):
+            return ["Text size \(Int(s.textSize ?? TerminalFont.defaultSize))", "\(s.openWith?.rules.count ?? 0) Open with rules",
+                    (s.shortcuts ?? [:]).sorted { $0.key < $1.key }.map { "\($0.key) \($0.value)" }.joined(separator: ", ")]
+        }
+    }
+
     /// What the two have, for the question's lines and its buttons:
-    /// "localhost:6379" and "Keep 6379".
+    /// "localhost:6379" and "Keep 6379". Every difference is named: nobody
+    /// says yes to one part and gets another with it.
     public static func setupSide(_ i: SetupItem?, other: SetupItem?) -> (line: String, button: String) {
         guard let i else { return ("Removed", "Remove it") }
-        switch (i.value, other?.value) {
-        case (.tunnel(let t), .tunnel(let o)?):
+        guard let other else {
+            if case .snippet(let s) = i.value { return (SafeText.line(s.command, limit: 200), "Keep it") }
+            return ("Kept", "Keep it")
+        }
+        let a = setupFacts(i.value), b = setupFacts(other.value)
+        var differ = zip(a, b).filter { $0 != $1 }.map(\.0)
+        if case .tunnel(let t) = i.value, case .tunnel(let o) = other.value, differ.count <= 1 {
+            // Only the port here differs.
             let p = localPorts(t), q = localPorts(o)
-            if p != q, let n = p.first(where: { !q.contains($0) }) ?? p.first { return ("localhost:\(n)", "Keep \(n)") }
-            if t.host != o.host || t.user != o.user || t.port != o.port { return (SafeText.line(t.user + "@" + t.host, limit: 60), "Keep this") }
-            return (SafeText.line(t.name, limit: 60), "Keep this")
-        case (.host(let h), .host(let o)?): return (SafeText.line(h.address != o.address ? h.address : h.name, limit: 60), "Keep this")
-        case (.snippet(let s), _): return (SafeText.line(s.command, limit: 60), "Keep this")
-        default: return ("Kept", "Keep it")
+            var same = o
+            if p.count == q.count {
+                var n = 0
+                for f in same.forwards.indices where same.forwards[f].kind != .remote { same.forwards[f].listenPort = p[n]; n += 1 }
+                if same.healthCheck != nil { same.healthCheck = t.healthCheck }
+            }
+            if same == t, let n = p.first(where: { !q.contains($0) }) { return ("localhost:\(n)", "Keep \(n)") }
+        }
+        if differ.isEmpty { differ = ["Other details"] }
+        return (differ.map { SafeText.line($0, limit: 200) }.joined(separator: "\n"), "Keep this")
+    }
+
+    /// The question's title, and what it says under the buttons.
+    public static func setupQuestion(_ q: SetupMerge.Question, from peer: String) -> (title: String, text: String) {
+        switch q.why {
+        case .both: return ("\(q.name) was changed on two computers", "Until you choose, each keeps its own.")
+        case .look: return ("\(q.name) was changed on \(peer)", "It is in use here, so nothing changes until you choose.")
+        case .many: return ("\(q.name) was removed on \(peer)", "Much was removed there at once, so you are asked first.")
+        }
+    }
+
+    /// "In step, 2 min ago", and whether it needs the person.
+    public static func setupStatus(_ s: SetupSync.Status, new: Int, last: Date?, now: Date) -> String {
+        switch s {
+        case .off: return "Off"
+        case .asks: return "Asks for your yes"
+        case .waitsForYes: return "Waits for a yes there"
+        case .toChoose(let n): return "\(n) to choose"
+        case .waiting(let n): return count(n, "change") + " waiting"
+        case .notConnected: return "Not connected"
+        case .inStep:
+            if new > 0 { return "\(new) new to look at" }
+            guard let last, now.timeIntervalSince(last) >= 60 else { return "In step" }
+            return "In step, " + duration(now.timeIntervalSince(last)) + " ago"
         }
     }
 }
