@@ -17,6 +17,8 @@ final class SetupModel: ObservableObject {
         var status = SetupSync.Status.off
         var last: Date?
         var new = 0
+        /// Said no to it here, or stopped sharing.
+        var declined = false
         /// It says that it can do this.
         var can = false
     }
@@ -173,7 +175,10 @@ final class SetupModel: ObservableObject {
             list[i].last = p?.last
             list[i].new = sync.arrivals[id]?.count ?? 0
             list[i].can = sync.isLinked(id)
+            list[i].declined = p?.declined ?? false
         }
+        // Those that are connected first, in the order they were paired.
+        list = list.filter(\.connected) + list.filter { !$0.connected }
         let questions = list.flatMap { c in (sync.questions[c.id] ?? []).map { Asked(from: c, question: $0) } }
         let can = sync.undoable(sync.state.changes)
         let done = sync.state.changes.map { Change(change: $0, canUndo: can.contains($0.id)) }
