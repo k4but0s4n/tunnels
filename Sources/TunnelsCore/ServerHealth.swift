@@ -546,3 +546,14 @@ extension Wording {
     }
     public static let healthNote = "Read every minute over the connection a tunnel or session already has open. No login is made for it, and nothing is installed on the server."
 }
+
+extension Wording {
+    /// "2 min ago", "2 days ago", "yesterday": for a line with more room.
+    public static func agoLong(_ date: Date, now: Date) -> String {
+        let s = now.timeIntervalSince(date)
+        if s < 60 { return "just now" }
+        if s < 86_400 { return duration(s) + " ago" }
+        let d = Int(s / 86_400)
+        return d == 1 ? "yesterday" : "\(d) days ago"
+    }
+}

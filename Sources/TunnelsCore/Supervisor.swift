@@ -300,7 +300,7 @@ public final class Supervisor {
             guard !ok, let w = r.way else { return }
             r.downSince = r.downSince ?? now()
             r.loginsSinceDown = 0
-            event(r, .dropped, Wording.wayLeft(w, wifi: networkName))
+            event(r, .dropped, Wording.wayLeft(w, wifi: networkName), whole: true)
             stopChild(r)
         case .waiting(_, .retry), .standby(.network): break
         default: return
@@ -836,7 +836,7 @@ public final class Supervisor {
         }
         let down = r.downSince
         r.downSince = nil
-        event(r, r.everUp ? .reconnected : .connected, r.way.map { Wording.wayBack($0, after: r.everUp ? down.map(t.timeIntervalSince) : nil, logins: max(1, r.loginsSinceDown)) })
+        event(r, r.everUp ? .reconnected : .connected, r.way.map { Wording.wayBack($0, after: r.everUp ? down.map(t.timeIntervalSince) : nil, logins: max(1, r.loginsSinceDown)) }, whole: r.way != nil)
         r.tried = []
         r.loginsSinceDown = 0
         if let w = r.way { onWayWorked?(w.id, t) }
@@ -1099,8 +1099,8 @@ public final class Supervisor {
 
     private func changed(_ r: Runner) { onChange?(r.tunnel.id) }
 
-    private func event(_ r: Runner, _ k: EventKind, _ detail: String?) {
-        r.events.append(TunnelEvent(date: now(), kind: k, detail: detail))
+    private func event(_ r: Runner, _ k: EventKind, _ detail: String?, whole: Bool = false) {
+        r.events.append(TunnelEvent(date: now(), kind: k, detail: detail, whole: whole ? true : nil))
     }
 
     private func writePIDs() {

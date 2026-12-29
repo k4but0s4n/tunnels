@@ -196,6 +196,7 @@ struct TunnelGroup<Rows: View>: View {
 
 struct TunnelRow: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var ways = WaysModel.shared
     let tunnel: Tunnel
     let selected: Bool
     var env: String?
@@ -218,6 +219,7 @@ struct TunnelRow: View {
                         Text("New port").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Tint.blueText)
                             .padding(.horizontal, 8).padding(.vertical, 2).background(Tint.blueBack, in: Capsule())
                     }
+                    if state.isUp, let w = ways.tag(tunnel, model.info[tunnel.id]?.way) { WordTag(w) }
                     Text(look.words).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(look.color).fixedSize()
                 }
                 .lineLimit(1)
@@ -266,10 +268,13 @@ struct RunLine: View {
 
 struct TunnelDetails: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var ways = WaysModel.shared
     let tunnel: Tunnel
 
     private var state: TunnelState { model.state(tunnel.id) }
     private var locals: [Forward] { tunnel.forwards.filter { $0.kind == .local } }
+    /// The way it goes, when its server has more than one.
+    private var way: ServerWay? { model.info[tunnel.id]?.way }
 
     var body: some View {
         let down = model.serviceDown(tunnel.id), look = down ? .noAnswer : Status.of(state, now: model.now)
@@ -278,7 +283,7 @@ struct TunnelDetails: View {
                 Badge(status: look, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(tunnel.name).font(.system(size: 16, weight: .bold)).lineLimit(1).help(tunnel.name)
-                    Text(look.words).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(look.color)
+                    Text(look.words + (state.isUp ? way.map { ", " + Wording.byWay($0) } ?? "" : "")).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(look.color).lineLimit(1)
                 }
                 Spacer(minLength: 0)
                 IconMenu(glyph: .more, label: "More actions", size: 28) { TunnelActions(tunnel: tunnel) }
@@ -303,6 +308,12 @@ struct TunnelDetails: View {
                     if case .failed(let m) = state { FailureBox(tunnel: tunnel, message: m) }
                     if down { ServiceBox(tunnel: tunnel) }
                     if state.isUp { ForEach(model.newPorts(tunnel.id), id: \.port) { NewPortBox(tunnel: tunnel, port: $0) } }
+                    if let w = ways.book.ways(for: tunnel) {
+                        WaysList(tunnel: tunnel, ways: w, now: way)
+                        Rule()
+                        recent
+                        Rule()
+                    }
                     facts
                     Rule()
                     DayBar(id: tunnel.id)
@@ -392,10 +403,16 @@ struct TunnelDetails: View {
                 }
             }
         }
-        let events = Array((model.info[tunnel.id]?.events ?? []).suffix(3).reversed())
+        if ways.book.ways(for: tunnel) == nil { recent }
+        if model.watchPorts, state.isUp, !model.newPorts(tunnel.id).isEmpty { note(Wording.portWatchNote, Tint.dim) }
+    }
+
+    @ViewBuilder private var recent: some View {
+        let mine = model.info[tunnel.id]?.events ?? []
+        let events = Array((way == nil ? mine : mine.filter { $0.kind != .started }).suffix(3).reversed())
         if !events.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Recently").font(.system(size: 12.5, weight: .semibold))
+                Text(way != nil && events.allSatisfy { Calendar.current.isDateInToday($0.date) } ? "Today" : "Recently").font(.system(size: 12.5, weight: .semibold))
                 ForEach(events.indices, id: \.self) { i in
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Text(events[i].date.formatted(date: .omitted, time: .shortened)).monospacedDigit()
@@ -406,7 +423,6 @@ struct TunnelDetails: View {
                 }
             }
         }
-        if model.watchPorts, state.isUp, !model.newPorts(tunnel.id).isEmpty { note(Wording.portWatchNote, Tint.dim) }
     }
 
     private func note(_ t: String, _ c: Color) -> some View {
@@ -643,6 +659,7 @@ struct TunnelActions: View {
         }
         Divider()
         Button("Edit…") { model.show(.editor(EditorTarget(id: tunnel.id))) }
+        if tunnel.shareRelay == nil { Button("Ways to reach \(Wording.shortHost(tunnel.host))…") { model.show(.main(nil)); WaysModel.shared.edit(tunnel) } }
         if tunnel.shareRelay == nil {
             if tunnel.forwards.count == 1, let f = tunnel.forwards.first {
                 Button("Edit its forward…") { model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: f.id))) }

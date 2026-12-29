@@ -94,6 +94,7 @@ struct MainWindow: View {
         .background(WindowSetup().frame(width: 0, height: 0))
         .sheet(item: $asking.ask) { AskSheet(ask: $0) }
         .modifier(TogetherSheet(window: nil))
+        .modifier(WaysSheetHost())
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .onChange(of: terminal.selected) { _, _ in nav.sessionClosed() }
     }

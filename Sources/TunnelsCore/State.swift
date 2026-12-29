@@ -40,7 +40,10 @@ public struct TunnelEvent: Codable, Equatable, Sendable {
     public var date: Date
     public var kind: EventKind
     public var detail: String?
-    public init(date: Date = Date(), kind: EventKind, detail: String? = nil) {
+    /// The detail says it all: "Left Wi-Fi “Home”".
+    public var whole: Bool?
+    public init(date: Date = Date(), kind: EventKind, detail: String? = nil, whole: Bool? = nil) {
+        self.whole = whole
         self.date = date
         self.kind = kind
         self.detail = detail

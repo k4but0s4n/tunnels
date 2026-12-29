@@ -525,6 +525,7 @@ enum EventWords {
     /// "Dropped: The connection dropped."
     static func sentence(_ e: TunnelEvent) -> String {
         guard let d = e.detail, !d.isEmpty else { return label(e.kind) }
+        if e.whole == true { return d }
         return "\(label(e.kind)): \(d)"
     }
 }

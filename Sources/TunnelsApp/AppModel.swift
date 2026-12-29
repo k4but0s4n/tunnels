@@ -121,6 +121,7 @@ final class AppModel: ObservableObject {
         manager.extraCommands["explain"] = { [manager] in AIModel.command($0, manager, engine) }
         manager.serviceStatus = { [services] in services.words($0) }
         manager.serviceAnswered = { [services] in services.answered($0) }
+        WaysModel.shared.start(supervisor)
         // Before the tunnels start: the connections out run next to them.
         OutgoingModel.shared.start(supervisor, manager)
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
@@ -766,7 +767,7 @@ final class AppModel: ObservableObject {
     private func watchWiFi() {
         let wifi = MacWiFi.shared
         wifi.onPermissionChange = { [weak self] in self?.readWiFi() }
-        if tunnels.contains(where: { $0.networkRule != nil }) {
+        if usesWiFi {
             wifi.askIfNeeded()
             supervisor.setNetworkName(wifi.current())
         }
@@ -775,8 +776,11 @@ final class AppModel: ObservableObject {
         }
     }
 
+    private var usesWiFi: Bool { tunnels.contains { $0.networkRule != nil } || manager.tunnels.contains { $0.networkRule != nil } || WaysModel.shared.usesWiFi }
+
     func readWiFi() {
-        guard tunnels.contains(where: { $0.networkRule != nil }) || manager.tunnels.contains(where: { $0.networkRule != nil }) else { return }
+        WaysModel.shared.lookForVPN()
+        guard usesWiFi else { return }
         MacWiFi.shared.askIfNeeded()
         let supervisor = supervisor
         DispatchQueue.global().async { supervisor.setNetworkName(MacWiFi.shared.current()) }
@@ -787,6 +791,7 @@ final class AppModel: ObservableObject {
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
             supervisor.setNetworkName(MacWiFi.shared.current())
+            DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.lookForVPN() } }
         }
         monitor.start(queue: DispatchQueue(label: "tunnels.network"))
         pathMonitor = monitor
