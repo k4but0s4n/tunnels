@@ -12,6 +12,9 @@ struct ContainerRows: View {
 
     static let columns: [(name: String, share: CGFloat)] = [("Container", 37), ("Type", 18), ("State", 21), ("CPU", 10), ("Memory", 14)]
     static let least: [CGFloat] = [0, 65, 82, 36, 51]
+    private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+    /// The names need the room more than the indent does.
+    @State private var narrow = false
 
     var body: some View {
         let uses = health.uses(server.key), picked = health.boxed(server)?.id
@@ -21,29 +24,57 @@ struct ContainerRows: View {
                 Columns(shares: Self.columns.map(\.share), least: Self.least) {
                     ForEach(Self.columns.indices, id: \.self) { i in Text(Self.columns[i].name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).lineLimit(1) }
                 }
-                .padding(.vertical, 6).accessibilityHidden(true)
+                .padding(.horizontal, 12).padding(.vertical, 6).accessibilityHidden(true)
                 Rule()
-                ForEach(ContainerGroup.of(list)) { g in
-                    HStack(spacing: 7) {
-                        Icon(.box, 14).foregroundStyle(Tint.dim)
-                        Text(g.title).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1).truncationMode(.middle)
-                        Text(g.text).font(.system(size: 12)).foregroundStyle(Tint.dim).lineLimit(1).layoutPriority(1)
-                        Spacer(minLength: 0)
+                VStack(spacing: 12) {
+                    ForEach(ContainerGroup.of(list)) { g in
+                        VStack(spacing: 0) {
+                            ContainerGroupTitle(group: g)
+                            Rectangle().fill(Tint.edge).frame(height: 1)
+                            ForEach(g.list, id: \.id) { c in
+                                ContainerRow(container: c, cpu: Wording.containerCPU(uses?[c]), memory: Wording.containerMemory(uses?[c]), selected: picked == c.id, last: c.id == g.list.last?.id) { pick(c) }.equatable()
+                            }
+                        }
+                        .background(Tint.card, in: Self.shape).overlay(Self.shape.strokeBorder(Tint.edge).allowsHitTesting(false))
                     }
-                    .padding(EdgeInsets(top: 9, leading: 12, bottom: 3, trailing: 12))
-                    .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-                    ForEach(g.list, id: \.id) { c in
-                        ContainerRow(container: c, cpu: Wording.containerCPU(uses?[c]), memory: Wording.containerMemory(uses?[c]), selected: picked == c.id) { pick(c) }.equatable()
+                    if filtered {
+                        HStack { LinkButton("Show all its containers") { health.open(server.key, true) }; Spacer(minLength: 0) }
                     }
                 }
-                if filtered {
-                    HStack { LinkButton("Show all its containers") { health.open(server.key, true) }; Spacer(minLength: 0) }.padding(.horizontal, 8).padding(.vertical, 5)
-                }
+                .padding(12)
             }
-            .padding(EdgeInsets(top: 4, leading: 30, bottom: 6, trailing: 0))
+            .padding(EdgeInsets(top: 4, leading: narrow ? 0 : 28, bottom: 0, trailing: 0))
             .background(Tint.inset, in: Rectangle())
         }
+        .onGeometryChange(for: Bool.self) { $0.size.width < 480 } action: { narrow = $0 }
         .accessibilityElement(children: .contain).accessibilityLabel("Containers of \(server.name)")
+    }
+}
+
+/// On top of a project's box. A long name is cut, never the count.
+private struct ContainerGroupTitle: View {
+    let group: ContainerGroup
+    var body: some View {
+        let l = group.look
+        ViewThatFits(in: .horizontal) {
+            line(group.text, l?.text)
+            line(group.short, l?.text)
+            line(group.short, l?.short)
+        }
+        .padding(.horizontal, 12).frame(height: 38)
+        .help(group.title)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel([group.title, group.text, l?.text].compactMap { $0 }.joined(separator: ", ")).accessibilityAddTraits(.isHeader)
+    }
+
+    private func line(_ count: String, _ look: String?) -> some View {
+        HStack(spacing: 9) {
+            Icon(group.kind == .own ? .box : .stack, 16).foregroundStyle(group.kind == .own ? Tint.dim : Tint.blueText)
+            Text(group.title).font(.system(size: 14.5, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1).truncationMode(.tail)
+            Spacer(minLength: 0)
+            if let look { Text(look).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.amber).fixedSize() }
+            Text(count).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize()
+        }
     }
 }
 
@@ -53,23 +84,26 @@ private struct ContainerRow: View, Equatable {
     let cpu: String
     let memory: String
     let selected: Bool
+    let last: Bool
     let action: () -> Void
 
-    nonisolated static func == (a: Self, b: Self) -> Bool { a.container == b.container && a.cpu == b.cpu && a.memory == b.memory && a.selected == b.selected }
+    nonisolated static func == (a: Self, b: Self) -> Bool { a.container == b.container && a.cpu == b.cpu && a.memory == b.memory && a.selected == b.selected && a.last == b.last }
 
     var body: some View {
         let c = container
         Button(action: action) {
             VStack(spacing: 0) {
                 Columns(shares: ContainerRows.columns.map(\.share), least: ContainerRows.least) {
-                    TwoLines(c.name, c.image ?? "", size: 13, sub: 12)
+                    TwoLines(c.name, c.image ?? "", size: 13, sub: 12, weight: .medium)
                     ContainerType(engine: c.engine)
                     ContainerState(state: c.state)
                     number(c.isUp ? cpu : "–")
                     number(c.isUp ? memory : "–")
                 }
-                .padding(.vertical, 7).background(selected ? Tint.selected : .clear, in: Rectangle())
-                Rule()
+                .padding(.vertical, 7)
+                // The last one follows the round corners of its box.
+                .background(selected ? Tint.selected : .clear, in: UnevenRoundedRectangle(bottomLeadingRadius: last ? 12 : 0, bottomTrailingRadius: last ? 12 : 0, style: .continuous))
+                if !last { Rule() }
             }
             .contentShape(Rectangle())
         }

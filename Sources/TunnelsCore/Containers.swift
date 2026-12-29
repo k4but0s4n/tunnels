@@ -164,10 +164,15 @@ extension ServerHealth {
 
 /// How the containers stand under their server.
 public struct ContainerGroup: Equatable, Sendable, Identifiable {
+    public enum Kind: Sendable { case project, engine, own }
+    public var kind: Kind
     public var title: String
+    /// How many, and the same in fewer words where there is little room.
     public var text: String
+    public var short: String
     public var list: [ServerHealth.Container]
-    public var id: String { title + "\n" + text }
+    public var id: String { "\(kind) \(title)" }
+    public var look: (text: String, short: String)? { Wording.containersToLookAt(list) }
 
     /// By Compose project; by engine when a server has both.
     public static func of(_ all: [ServerHealth.Container]) -> [ContainerGroup] {
@@ -179,15 +184,21 @@ public struct ContainerGroup: Equatable, Sendable, Identifiable {
         if engines.count > 1 {
             return engines.map { e in
                 let l = all.filter { $0.engine == e }
-                return .init(title: e.title, text: Wording.containerCounts(l), list: order(l))
+                return .init(kind: .engine, title: e.title, text: Wording.containerCounts(l), short: Wording.containerCounts(l), list: order(l))
             }
         }
         let projects = Dictionary(grouping: all.filter { $0.project != nil }) { $0.project! }
-        var out = projects.keys.sorted().map { p in ContainerGroup(title: p, text: "Compose project, " + Wording.count(projects[p]!.count, "container"), list: order(projects[p]!)) }
+        var out = projects.keys.sorted().map { p in
+            let n = Wording.count(projects[p]!.count, "container")
+            return ContainerGroup(kind: .project, title: p, text: "Compose project, " + n, short: n, list: order(projects[p]!))
+        }
         // One with a problem is above the others.
         out = out.filter { $0.list[0].needsLook } + out.filter { !$0.list[0].needsLook }
         let own = all.filter { $0.project == nil }
-        if !own.isEmpty { out.append(.init(title: "On their own", text: Wording.count(own.count, "container"), list: order(own))) }
+        if !own.isEmpty {
+            let n = Wording.count(own.count, "container")
+            out.append(.init(kind: .own, title: "On their own", text: n, short: n, list: order(own)))
+        }
         return out
     }
 }
@@ -332,13 +343,18 @@ extension Wording {
         return parts.isEmpty ? "None" : parts.joined(separator: ", ")
     }
 
+    /// Nil when all are fine.
+    public static func containersToLookAt(_ l: [ServerHealth.Container]) -> (text: String, short: String)? {
+        let n = l.filter(\.needsLook).count
+        return n == 0 ? nil : ("\(n) need\(n == 1 ? "s" : "") a look", "\(n) problem\(n == 1 ? "" : "s")")
+    }
+
     /// The table's column: how many, and how many of them have a problem.
     /// Beside a problem only what runs, as there is room for one line each.
     public static func containersCell(_ h: ServerHealth) -> (line: String, look: String?, short: String?) {
         guard let l = h.containers else { return (h.refused?.isEmpty == false ? "Not allowed" : h.silent?.isEmpty == false ? "No answer" : "None", nil, nil) }
-        let bad = l.filter(\.needsLook).count
-        guard bad > 0 else { return (containerCounts(l), nil, nil) }
-        return ("\(l.filter(\.isUp).count) running", "\(bad) need\(bad == 1 ? "s" : "") a look", "\(bad) problem\(bad == 1 ? "" : "s")")
+        guard let look = containersToLookAt(l) else { return (containerCounts(l), nil, nil) }
+        return ("\(l.filter(\.isUp).count) running", look.text, look.short)
     }
 
     /// A line for each engine in a server's details.

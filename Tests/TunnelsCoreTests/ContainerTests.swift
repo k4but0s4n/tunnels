@@ -28,6 +28,10 @@ final class ContainerTests: XCTestCase {
         XCTAssertEqual(one.map(\.title), ["llm-stack", "On their own"])
         XCTAssertEqual(one[0].text, "Compose project, 1 container")
         XCTAssertEqual(one[1].list.map(\.name), ["g", "db", "n", "old", "p"])
+        XCTAssertEqual(one.map(\.kind), [.project, .own])
+        XCTAssertEqual(one.map(\.short), ["1 container", "5 containers"])
+        XCTAssertEqual(one.map { $0.look?.text }, ["1 needs a look", "1 needs a look"])
+        XCTAssertEqual(ContainerGroup.of(l).map { $0.look?.short }, ["2 problems", nil])
     }
 
     func testPorts() {

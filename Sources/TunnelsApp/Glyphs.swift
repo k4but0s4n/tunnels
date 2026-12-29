@@ -9,10 +9,11 @@ enum Glyph: String {
          split, info, ports, right, down, back, close, window, sidebar, bell, keyboard, spark, look, eye, log, edit, enter, play, more,
          lock, clock, offline, bolt, qr, trash, download, grip,
          file, upload, newFolder, up, here, robot,
-         workspace, home, hop, arrow, alert, box
+         workspace, home, hop, arrow, alert, box, stack
 
     private var shapes: String {
         switch self {
+        case .stack: return #"<path d="m12 3 9 5-9 5-9-5z"/><path d="m3 12.5 9 5 9-5"/><path d="m3 17 9 5 9-5"/>"#
         case .box: return #"<path d="M12 3 4 7v10l8 4 8-4V7z"/><path d="m4 7 8 4 8-4M12 11v10"/>"#
         case .tunnel: return #"<path d="M3 20V12a9 9 0 0 1 18 0v8"/><path d="M8 20v-7a4 4 0 0 1 8 0v7"/><path d="M2 20h20"/>"#
         case .terminal: return #"<rect x="3" y="4" width="18" height="16" rx="3"/><path d="m7 9 3 3-3 3"/><path d="M13 15h4"/>"#

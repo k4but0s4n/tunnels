@@ -584,10 +584,11 @@ struct TwoLines: View {
     let text: String
     var size: CGFloat = 14
     var sub: CGFloat = 12.5
-    init(_ title: String, _ text: String, size: CGFloat = 14, sub: CGFloat = 12.5) { self.title = title; self.text = text; self.size = size; self.sub = sub }
+    var weight: Font.Weight = .semibold
+    init(_ title: String, _ text: String, size: CGFloat = 14, sub: CGFloat = 12.5, weight: Font.Weight = .semibold) { self.title = title; self.text = text; self.size = size; self.sub = sub; self.weight = weight }
     var body: some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(title).font(.system(size: size, weight: .semibold)).foregroundStyle(Tint.text)
+            Text(title).font(.system(size: size, weight: weight)).foregroundStyle(Tint.text)
             if !text.isEmpty { Text(text).font(.system(size: sub)).foregroundStyle(Tint.dim) }
         }
         .lineLimit(1)
