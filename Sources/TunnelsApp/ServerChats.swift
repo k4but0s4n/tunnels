@@ -381,7 +381,7 @@ struct ServerChatView: View {
     @ViewBuilder private var allow: some View {
         AIWords(Wording.AI.letItSee(chat.account, about: about.name), bold: true)
         if chat.account.modelText != nil || chat.account.isLocal { Text(Wording.AI.whereItIs(chat.account)).font(.system(size: 12)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle).padding(.top, -8) }
-        note(Wording.AI.seesWhat(box: about.box != nil) + " " + Wording.AI.seeNote(chat.account))
+        note(Wording.AI.seesWhat(box: about.box != nil) + " " + Wording.AI.seeNote(chat.account, always: chat.dontAsk))
         exact
         Toggle(isOn: model.dontAsk(about.id)) { Text(Wording.AI.dontAskAgain(chat.account)).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true) }
             .toggleStyle(.checkbox).tint(Tint.blue).help(Wording.AI.dontAskHelp)

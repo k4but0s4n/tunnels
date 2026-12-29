@@ -102,8 +102,8 @@ Tunnels and how a release is made.
 - **Edit and delete a server under Servers**, on the Mac: **Edit…** changes its address, user,
   key or password without going to Terminal, and **Delete…** takes it off both pages. A server
   that you deleted in Terminal no longer stays under Servers when a tunnel goes there or
-  `~/.ssh/config` has it too, and the question says when another host keeps it there. When a
-  session couldn't log in, the server's panel says why.
+  `~/.ssh/config` has it too, and when another host in the list goes to the same server, the
+  question offers to delete both. When a session couldn't log in, the server's panel says why.
 - **A shorter question before an AI sees a server**, on the Mac: one sentence, with the exact
   text behind a link. **Don't ask again** lets one AI see the readings of all your servers, until
   you turn it off under **Settings › AI**.

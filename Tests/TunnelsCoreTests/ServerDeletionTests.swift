@@ -63,7 +63,9 @@ final class ServerDeletionTests: XCTestCase {
         for w in ["one server under Servers: A (ops@10.0.0.5), B (root@10.0.0.5)", "All of them go.", "saved passwords", "stops monitoring them", "Your tunnels"] { XCTAssertTrue(two.body.contains(w), w) }
         let one = Wording.deleteHosts([l[0]], open: 1, inServers: true)
         XCTAssertTrue(one.body.contains("It goes from the Terminal list and from Servers") && !one.body.contains("monitoring") && one.body.hasSuffix("stays open."))
-        XCTAssertTrue(Wording.deleteHosts([l[0]], open: 0, stays: "B").body.contains("The server stays under Servers, because \u{201C}B\u{201D}"))
+        let other = Wording.deleteHosts([l[0]], open: 0, others: [l[1]]).body
+        for w in ["\u{201C}B\u{201D} (root@10.0.0.5) in your Terminal list goes to the same server", "\u{201C}Delete Both\u{201D} takes that one away too, with its saved password", "Your tunnels"] { XCTAssertTrue(other.contains(w), w) }
+        XCTAssertEqual(Wording.deleteAll(3), "Delete All 3")
         let vm = Wording.deleteHosts([l[0]], open: 0, inServers: true, machine: "build-vm")
         XCTAssertEqual(vm.title, "Delete the SSH login of \u{201C}build-vm\u{201D}?")
         XCTAssertTrue(vm.body.contains("The machine stays in Proxmox"))
@@ -155,6 +157,8 @@ final class ServerReaderTests: XCTestCase {
         XCTAssertEqual(Wording.AI.letItSee(own(), about: "nas"), "Let example-7b see what Tunnels read from nas?")
         XCTAssertEqual(Wording.AI.whereItIs(own()), "10.0.0.8:4000")
         XCTAssertEqual(Wording.AI.dontAskAgain(own()), "Don\u{2019}t ask again for example-7b")
+        XCTAssertTrue(Wording.AI.seeNote(own()).contains("until you quit"))
+        XCTAssertFalse(Wording.AI.seeNote(own(), always: true).contains("until you quit"))
         XCTAssertTrue(Wording.AI.askGets(box: false, asks: true).hasSuffix("You are asked first."))
         XCTAssertFalse(Wording.AI.askGets(box: true, asks: false).contains("asked"))
     }

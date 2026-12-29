@@ -926,7 +926,8 @@ as they are. When a session couldn't log in, the server's panel says why, with *
 
 **Delete…** is in the same menu. It takes the server off this page and off the Terminal list,
 with its saved password and its last week, and stops monitoring it. Hosts with the same address and
-port are one server here: they all go, and the question names them. Your tunnels,
+port are one server here: they all go, and the question names them. In Terminal you choose between **Delete This One** and
+**Delete Both**. Your tunnels,
 `~/.ssh/config` and a shared login's password stay, and so does a session that is open. A
 server that was deleted comes back when you add it again. For a machine in Proxmox the menu
 says **Edit its SSH login…** and **Delete its SSH login…**: the machine itself stays in its node.

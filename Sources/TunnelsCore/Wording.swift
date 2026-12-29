@@ -1018,8 +1018,9 @@ extension Wording {
         /// The question names another server than the one it is asked about.
         public static func otherServer(_ other: String, _ this: String) -> String { "\(other) is another server. This goes with \(this)\u{2019}s readings." }
         public static func askAnyway(_ this: String) -> String { "Ask about \(this) anyway" }
-        public static func seeNote(_ a: AIAccount) -> String {
-            "Later questions here send the newest readings with them, until you quit Tunnels." + (a.isLocal ? " It stays on \(on)." : "")
+        /// `always`: "Don't ask again" is ticked.
+        public static func seeNote(_ a: AIAccount, always: Bool = false) -> String {
+            (always ? "Later questions, about any of your servers, send the newest readings with them." : "Later questions here send the newest readings with them, until you quit Tunnels.") + (a.isLocal ? " It stays on \(on)." : "")
         }
         public static let putCommandNote = "Opens a session with it at the prompt. You press Return."
         public static let noHostForIt = "To run it, copy it into a session on this machine."
@@ -1429,8 +1430,9 @@ extension Wording {
     /// `inServers`: how many of them the Servers page shows, too.
     /// `monitored`: Tunnels keeps a connection to one of them.
     /// `machine`: the row of a Proxmox machine, which stays.
-    /// `stays`: another host in the list that keeps the server under Servers.
-    public static func deleteHosts(_ list: [HostList.Host], open: Int, inServers: Bool = false, monitored: Bool = false, machine: String? = nil, stays: String? = nil) -> (title: String, body: String) {
+    /// `others`: more hosts in the list that go to the same server, and keep
+    /// it under Servers unless they are deleted too.
+    public static func deleteHosts(_ list: [HostList.Host], open: Int, inServers: Bool = false, monitored: Bool = false, machine: String? = nil, others: [HostList.Host] = []) -> (title: String, body: String) {
         let one = list.count == 1
         let name = SafeText.line(machine ?? list[0].name, limit: 60)
         let title = machine != nil ? "Delete the SSH login of \u{201C}\(name)\u{201D}?" : one ? "Delete \u{201C}\(name)\u{201D}?" : "Delete \(list.count) hosts?"
@@ -1447,11 +1449,19 @@ extension Wording {
         } else if own.isEmpty {
             out.append(one ? "It is taken off the Terminal list." : "They are taken off the Terminal list.")
         }
-        if let stays { out.append("The server stays under Servers, because \u{201C}\(SafeText.line(stays, limit: 60))\u{201D} in your Terminal list goes there too. Delete it under Servers to take away both.") }
+        if !others.isEmpty {
+            let names = others.prefix(6).map { "\u{201C}\(SafeText.line($0.name, limit: 60))\u{201D} (\(SafeText.line($0.address, limit: 80)))" }.joined(separator: ", ") + (others.count > 6 ? " and \(others.count - 6) more" : "")
+            let many = others.count > 1
+            out.append("\(names) in your Terminal list \(many ? "go" : "goes") to the same server, so it stays under Servers if you delete only this one. \u{201C}\(deleteAll(others.count + 1))\u{201D} takes \(many ? "them" : "that one") away too\(others.contains { $0.saved != nil } ? ", with \(many ? "their saved passwords" : "its saved password if it has one")" : ""), and the server from Servers.")
+        }
         if machine != nil { out.append("The machine stays in Proxmox and in its node here.") }
         if own.contains(where: { $0.identityID != nil && $0.auth == .password }) { out.append("The password of a shared login stays, for the other hosts that use it.") }
         out.append("Your tunnels, your keys and ~/.ssh/config stay as they are, and nothing changes on the server\(one ? "" : "s").")
         if open > 0 { out.append(open == 1 ? "The session that is open stays open." : "The \(open) sessions that are open stay open.") }
         return (title, out.joined(separator: " "))
     }
+
+    /// The buttons, where several hosts go to one server.
+    public static let deleteThis = "Delete This One"
+    public static func deleteAll(_ n: Int) -> String { n == 2 ? "Delete Both" : "Delete All \(n)" }
 }

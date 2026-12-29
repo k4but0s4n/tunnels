@@ -77,7 +77,7 @@ struct ServersPage: View {
         }
         .sheet(item: $proxmox.adding) { ProxmoxSheet(draft: $0).foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
         .background { Color.clear.sheet(item: $adding) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
-        .background { Color.clear.sheet(item: $hosts.serverSheet) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
+        .background { Color.clear.sheet(item: $hosts.serverSheet) { AddServerSheet(start: $0) { MainNav.shared.show(server: $0) }.id($0.id).foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $monitor.picking) { MonitorPicker().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
         .background { Color.clear.sheet(isPresented: $lan.open) { LanSheet().foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) } }
     }

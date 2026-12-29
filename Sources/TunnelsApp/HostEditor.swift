@@ -345,30 +345,34 @@ final class HostsModel: ObservableObject {
     /// stay open.
     func askToDelete(_ list: [HostList.Host], machine: String? = nil) {
         guard !list.isEmpty else { return }
-        let ids = Set(list.map(\.id))
+        let ids = Set(list.map(\.id)), others = others(list)
         let words = Wording.deleteHosts(list, open: TerminalModel.shared.tabs.filter { ids.contains($0.host.id) && $0.isLive }.count,
-                                        inServers: goes(list), monitored: list.contains(where: MonitorModel.shared.has), machine: machine, stays: staying(list))
+                                        inServers: goes(list), monitored: list.contains(where: MonitorModel.shared.has), machine: machine, others: others)
         let alert = NSAlert()
         alert.messageText = words.title
         alert.informativeText = words.body
-        alert.addButton(withTitle: "Delete").hasDestructiveAction = true
+        alert.addButton(withTitle: others.isEmpty ? "Delete" : Wording.deleteThis).hasDestructiveAction = true
+        if !others.isEmpty { alert.addButton(withTitle: Wording.deleteAll(others.count + 1)).hasDestructiveAction = true }
         alert.addButton(withTitle: "Cancel")
-        guard alert.runModal() == .alertFirstButtonReturn else { return }
-        delete(list)
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: delete(list)
+        case .alertSecondButtonReturn where !others.isEmpty: delete(list + others)
+        default: return
+        }
     }
+
+    private func isInServers(_ h: HostList.Host) -> Bool { HealthModel.shared.servers.contains { $0.key == ServerKey(host: h.server.host, port: h.server.port) } }
 
     /// The Servers page shows one of them, and nothing else keeps it there.
     private func goes(_ list: [HostList.Host]) -> Bool {
         let ids = Set(list.map(\.id)), all = TerminalModel.shared.hostList()
-        return list.contains { h in
-            HealthModel.shared.servers.contains { $0.key == ServerKey(host: h.server.host, port: h.server.port) } && all.sameServer(h).allSatisfy { ids.contains($0.id) }
-        }
+        return list.contains { h in isInServers(h) && all.sameServer(h).allSatisfy { ids.contains($0.id) } }
     }
 
-    /// Another host at the same address, for the question about one.
-    private func staying(_ list: [HostList.Host]) -> String? {
-        guard list.count == 1, let h = list.first, HealthModel.shared.servers.contains(where: { $0.key == ServerKey(host: h.server.host, port: h.server.port) }) else { return nil }
-        return TerminalModel.shared.hostList().hiding(hidden).shown.sameServer(h).first { $0.id != h.id }?.name
+    /// For the question about one host: the others that go to its server.
+    private func others(_ list: [HostList.Host]) -> [HostList.Host] {
+        guard list.count == 1, let h = list.first, isInServers(h) else { return [] }
+        return TerminalModel.shared.hostList().sameServer(h).filter { $0.id != h.id }
     }
 
     private func delete(_ list: [HostList.Host]) {
