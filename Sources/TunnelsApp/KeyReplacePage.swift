@@ -211,9 +211,16 @@ struct KeyReplacePage: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            PageBar("Replace a key", model.rollout.started ? "\(model.rollout.done) of \(model.accounts.count) done" : "")
+            PageBar("Replace a key", model.rollout.started ? "\(model.rollout.done) of \(model.accounts.count) done" : "") {
+                if !model.accounts.isEmpty, !model.rollout.isDone {
+                    if model.rollout.started { Button("Stop here") { model.stop() }.buttonStyle(.pill(.soft, 32)).disabled(!model.rollout.isRunning || model.rollout.pause != nil) }
+                    Button(model.rollout.started ? "Go on" : "Start") { model.goOn() }.buttonStyle(.pill(.primary, 32))
+                        .disabled(model.isRunning || model.new == nil).help(model.new == nil ? "Pick its new key first" : "One server first, then it waits for you")
+                }
+            }
             PageBody(note: "The old key is taken off a server only after the new one has logged in there. Stop at any point, and every server still lets you in.") {
                 keys
+                KeyReplaceBox()
                 if model.accounts.isEmpty {
                     Note(model.old.map { "No tunnel or host in Tunnels uses \($0.name)." } ?? "Pick the key to replace.").padding(.horizontal, 4)
                 } else {
@@ -235,7 +242,7 @@ struct KeyReplacePage: View {
                 if let k = model.old {
                     let t = model.tag(k, isNew: false)
                     HStack(spacing: 8) { name(k) { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }; WordTag(t.0, t.1) }
-                    Text("Used on \(Wording.count(model.accounts.count, "server"))").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                    Text("\(model.rollout.isDone && model.rollout.started ? "Was used" : "Used") on \(Wording.count(model.accounts.count, "server"))").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
                 } else {
                     PickMenu("The old key") { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }
                 }
@@ -310,42 +317,11 @@ struct KeyReplacePage: View {
     }
 }
 
-private struct KeyCheckUp: View {
+/// What happens next, above the servers.
+private struct KeyReplaceBox: View {
     @ObservedObject private var model = KeyReplaceModel.shared
-    @ObservedObject private var hosts = HostsModel.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
-            Text("Key check-up").font(.system(size: 16, weight: .bold))
-            ScrollView {
-                VStack(alignment: .leading, spacing: 12) {
-                    box
-                    ForEach(model.checks) { c in
-                        Button { if let k = hosts.keys.first(where: { $0.path == c.path }) { model.show(k) } } label: { check(c) }
-                            .buttonStyle(.plain).allowsHitTesting(!model.isRunning && (!model.rollout.started || model.rollout.isDone))
-                            .help("Replace this key")
-                    }
-                    if model.checks.isEmpty { Note("No keys in ~/.ssh yet.") }
-                    Rule()
-                    VStack(alignment: .leading, spacing: 5) {
-                        Text("Its place on the server").font(.system(size: 12.5, weight: .semibold))
-                        (Text("Tunnels changes only its own line in ") + Text("authorized_keys").font(.system(size: 12.5, design: .monospaced)) + Text(", and keeps a copy of the file."))
-                            .font(.system(size: 12.5)).lineSpacing(3).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-            }
-            .scrollIndicators(.never)
-            HStack(spacing: 8) {
-                Button("Stop here") { model.stop() }.buttonStyle(.pill()).disabled(!model.rollout.isRunning || model.rollout.pause != nil || model.rollout.isDone)
-                Spacer()
-                Button(model.rollout.started ? "Go on" : "Start") { model.goOn() }.buttonStyle(.pill(.primary))
-                    .disabled(model.isRunning || model.new == nil || model.accounts.isEmpty || model.rollout.isDone)
-            }
-        }
-        .detailsPanel()
-    }
-
-    @ViewBuilder private var box: some View {
         if let p = model.problem {
             InfoBox {
                 Note(p, color: Tint.text)
@@ -377,6 +353,35 @@ private struct KeyCheckUp: View {
         if !c.isEmpty, let k = model.old {
             Note("~/.ssh/config names \(k.name) for \(c.prefix(3).joined(separator: ", "))\(c.count > 3 ? " and more" : ""). Change it there yourself: Tunnels doesn\u{2019}t touch that file.", color: Tint.text)
         }
+    }
+}
+
+private struct KeyCheckUp: View {
+    @ObservedObject private var model = KeyReplaceModel.shared
+    @ObservedObject private var hosts = HostsModel.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("Key check-up").font(.system(size: 16, weight: .bold))
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(model.checks) { c in
+                        Button { if let k = hosts.keys.first(where: { $0.path == c.path }) { model.show(k) } } label: { check(c) }
+                            .buttonStyle(.plain).allowsHitTesting(!model.isRunning && (!model.rollout.started || model.rollout.isDone))
+                            .help("Replace this key")
+                    }
+                    if model.checks.isEmpty { Note("No keys in ~/.ssh yet.") }
+                    Rule()
+                    VStack(alignment: .leading, spacing: 5) {
+                        Text("Its place on the server").font(.system(size: 12.5, weight: .semibold))
+                        (Text("Tunnels changes only its own line in ") + Text("authorized_keys").font(.system(size: 12.5, design: .monospaced)) + Text(", and keeps a copy of the file."))
+                            .font(.system(size: 12.5)).lineSpacing(3).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+        }
+        .detailsPanel()
     }
 
     private func check(_ c: KeyCheck) -> some View {
