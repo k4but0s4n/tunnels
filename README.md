@@ -38,7 +38,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-5.0.mp4"><img src="docs/media/tunnels-5.0.gif" width="100%" alt="Tour of Tunnels 5.0. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting. An AI you connected says why, and its command waits at a prompt. Then Proxmox, node by node; a server added in one step; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; a server found on your own network; the same setup on several Macs; and sessions brought back after a restart. It ends with Ask in a terminal, sharing a local server, and using one computer from another. Click for the video."></a>
+  <a href="docs/media/tunnels-5.0.mp4"><img src="docs/media/tunnels-5.0.gif" width="100%" alt="Tour of Tunnels 5.0. A short introduction opens the first time. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox, node by node; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
 </p>
 
 ## New in 5.0, on the Mac
