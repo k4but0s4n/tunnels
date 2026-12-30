@@ -154,7 +154,8 @@ limit.
 
 While the Mac sleeps or has no network, nothing is tried at all. When the
 network comes back, or the Mac wakes, Tunnels reconnects at once (it uses
-`NWPathMonitor` and the wake notification).
+`NWPathMonitor` and the wake notification). A connection that survived a short
+break is kept, so it takes no new login.
 
 If the server closes the connection before the login, it may be limiting
 connections from your address. Tunnels then retries slowly.

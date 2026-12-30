@@ -821,6 +821,8 @@ final class AppModel: ObservableObject {
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
             supervisor.setNetworkName(MacWiFi.shared.current())
+            // Just joined, the name can come a moment after the network does.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { AppModel.shared.readWiFi() } }
             let seen = MacWiFi.shared.seen()
             DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.saw(seen); WaysModel.shared.lookForVPN() } }
         }

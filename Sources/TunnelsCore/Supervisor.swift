@@ -35,6 +35,8 @@ public struct Policy: Sendable {
     /// comes up.
     public var portWatchEvery: TimeInterval = 30
     public var portWatchFirst: TimeInterval = 3
+    /// How long a kept connection gets to answer once the network is back.
+    public var heldCheck: TimeInterval = 10
 
     /// A Connect receiver that starts again gets every connector back at
     /// once. Each waits up to this share longer, never shorter.
@@ -95,6 +97,10 @@ public final class Supervisor {
         var tried: Set<UUID> = []
         var going: Tunnel?
         var loginsSinceDown = 0
+        /// It was up when the network went away. Its ssh is kept: after a
+        /// short break it still works, and nobody has to log in again. Until
+        /// the network is back it says so, and doesn't claim to be up.
+        var held = false
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -352,6 +358,9 @@ public final class Supervisor {
             guard isOnline != online else { return }
             online = isOnline
             networkOrPowerChanged()
+            // Back, maybe on another network: a way that no longer fits is
+            // left, also when the Wi-Fi's name went away before.
+            if isOnline { waysChanged() }
         }
     }
 
@@ -516,7 +525,7 @@ public final class Supervisor {
     public func takeKeys(_ tunnels: [Tunnel], ways book: WaysBook) {
         sync {
             let new = book.usable
-            for r in runners.values where r.state.isUp {
+            for r in runners.values where r.state.isUp || r.held {
                 guard let t = tunnels.first(where: { $0.id == r.tunnel.id }) else { continue }
                 r.tunnel.takeKeys(of: t)
                 // The way it goes, as it is saved now.
@@ -976,7 +985,7 @@ public final class Supervisor {
     private func stopWatch(_ r: Runner) { r.watchGen += 1 }
 
     private func watchTick(_ r: Runner, _ g: Int) {
-        guard g == r.watchGen, watchOn, !shutDown, r.state.isUp else { return }
+        guard g == r.watchGen, watchOn, !shutDown, r.state.isUp || r.held else { return }
         let again = { [weak self] in
             guard let self else { return }
             self.queue.asyncAfter(deadline: .now() + self.policy.portWatchEvery) { [weak self] in self?.watchTick(r, g) }
@@ -999,6 +1008,7 @@ public final class Supervisor {
     private func exited(_ r: Runner, _ gen: Int, _ code: Int32) {
         guard gen == r.gen else { return }
         stopWatch(r)
+        r.held = false
         r.child = nil
         r.relayURL = nil
         r.relay?.dropConnections()
@@ -1126,6 +1136,13 @@ public final class Supervisor {
             case .waiting(_, .retry) where !ready:
                 cancelTimer(r)
                 set(r, .offline)
+            case .up where !online && !Self.staysHere(r.going ?? r.tunnel):
+                r.held = true
+                set(r, .offline)
+            case .offline where ready && r.held && r.child != nil && r.upSince != nil:
+                r.held = false
+                set(r, .up(since: r.upSince!))
+                checkHeld(r)
             case .offline where ready, .waiting(_, .retry) where ready:
                 // Back on the network: try at once (the login limit still applies).
                 r.retries = 0
@@ -1133,6 +1150,29 @@ public final class Supervisor {
             default:
                 break
             }
+        }
+    }
+
+    /// A server on this computer itself needs no network.
+    private static func staysHere(_ t: Tunnel) -> Bool {
+        ["localhost", "127.0.0.1", "::1", "[::1]"].contains((t.jumpChain.first?.host ?? t.host).lowercased())
+    }
+
+    /// The network is back: ask over the kept connection whether it still
+    /// works. One that is dead would look up until ssh gives up, 90 seconds
+    /// later. Asking is no login.
+    private func checkHeld(_ r: Runner) {
+        guard r.tunnel.receiver == nil, let t = openConnection(for: r.tunnel) else { return }
+        let gen = r.gen
+        overConnection(t, command: "true", timeout: policy.heldCheck) { [weak self] o in
+            guard let self, r.gen == gen, r.state.isUp, let o, !o.ok, o.stage == .timeout else { return }
+            r.downSince = r.downSince ?? self.now()
+            r.loginsSinceDown = 0
+            self.event(r, .dropped, Wording.lostInBreak, whole: true)
+            self.stopChild(r)
+            r.tried = []
+            r.retries = 0
+            self.start(r)
         }
     }
 
@@ -1208,6 +1248,7 @@ public final class Supervisor {
         r.gen += 1 // ignore its exit
         stopWatch(r)
         r.relayURL = nil
+        r.held = false
         guard let c = r.child else { return }
         r.child = nil
         r.upSince = nil

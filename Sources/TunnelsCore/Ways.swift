@@ -310,6 +310,7 @@ extension Wording {
     }
 
     /// Left because its network is gone.
+    static let lostInBreak = "The connection didn\u{2019}t survive without the network"
     static func wayLeft(_ w: ServerWay, wifi: String?) -> String {
         switch w.when {
         case .wifi(let n): return "Left Wi-Fi " + names(n.map { "“\($0)”" })

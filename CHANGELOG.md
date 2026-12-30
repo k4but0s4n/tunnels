@@ -100,6 +100,11 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **No network**: a tunnel that was up says "Waiting for the network" as soon as this computer
+  has none. Before, it said "Up" for up to two minutes. After a short break the same connection
+  goes on without a new login, and one that is dead is replaced within seconds.
+- **More than one way in**, on the Mac: when macOS hides the Wi-Fi's name, Tunnels says so with
+  a button to Location Services, and the way in use shows as soon as the tunnel is up.
 - **Edit and delete a server under Servers**, on the Mac: **Edit…** changes its address, user,
   key or password without going to Terminal, and **Delete…** takes it off both pages. A server
   that you deleted in Terminal no longer stays under Servers when a tunnel goes there or

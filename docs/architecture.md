@@ -88,8 +88,10 @@ where the tests can reach it.
   60 s.
 - **Network and sleep:** the app tells the supervisor when the Mac sleeps,
   wakes, or loses or gets back the network (`NWPathMonitor`). While offline
-  every tunnel is `offline` and nothing is started. When the network comes
-  back, waiting tunnels start at once, still within the login limit.
+  every tunnel is `offline` and nothing is started. One that was up keeps its
+  ssh meanwhile: when the network is back it is asked, over that connection,
+  whether it still works, and only a dead one logs in again. Waiting tunnels
+  start at once, still within the login limit.
 - **Stopping:** a child gets SIGTERM, then SIGKILL after 2 s. On quit the app
   waits until every child is gone. Child pids are written to
   `children.pids`. A small `/bin/sh` watcher (`OrphanGuard`) waits on a

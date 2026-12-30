@@ -60,6 +60,26 @@ final class WaysTests: XCTestCase {
         XCTAssertEqual(hosts().count, 2)
     }
 
+    /// Wi-Fi off, then back without it (a cable): the Wi-Fi's name went away
+    /// while offline, and the way for it is left all the same.
+    func testBackOnAnotherNetwork() {
+        start()
+        sup.setWays(book([home, vpn]))
+        sup.setNetworkName("Home")
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil { sup.info(t.id)?.state.isUp == true }
+        sup.setNetwork(online: false)
+        sup.setNetworkName(nil)
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(sup.info(t.id)?.state, .offline)
+        XCTAssertEqual(hosts(), ["192.168.1.20"])
+        sup.setVPN(on: [vpn.id])
+        sup.setNetwork(online: true)
+        waitUntil { sup.info(t.id)?.way?.name == "VPN" && sup.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(hosts(), ["192.168.1.20", "100.64.0.7"])
+    }
+
     /// Every way must show the one identity, looked up under the server's own
     /// name. Checking is never off.
     func testEveryWayIsTheSameServer() {
