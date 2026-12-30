@@ -202,6 +202,7 @@ struct FindOverlay: View {
                 c(.copy, "Copy diagnostics", "", "bug report") { app.copyDiagnostics() },
                 c(.search, "Find machines on your network", "", "discover scan lan local servers") { nav.go(.health); LanModel.shared.open = true },
                 c(.host, "Add servers from ~/.ssh/config", "", "import") { app.show(.onboarding) },
+                c(.info, "Introduction to Tunnels", "", "tour help welcome getting started onboarding") { app.show(.introduction) },
                 c(.share, "Shared links") { nav.go(.shares) },
                 c(.laptop, "Connect", "", "incoming pair computer mac linux invitation receiver reverse virtual machine vm") { nav.go(.connect) },
                 c(.key, "Keys", "", "identities generate") { nav.go(.keys) },

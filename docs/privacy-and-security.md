@@ -255,6 +255,27 @@ terminal host you saved with **Password**, as described above.
   socket (mode 600) in your own folder, so other users on the Mac cannot use
   it.
 
+## How 5.0 was checked
+
+Before 5.0.0, its code went through a security check of its own:
+
+- **By reading** all of the new code, with one question: can a server, a Proxmox, another
+  computer or an AI's answer make Tunnels run something, show a secret, or skip a check of
+  who it talks to? No way was found.
+- **With hostile answers.** Thousands of cut, changed and made-up answers go to everything
+  that reads what others send. This found one fault: a broken name in an answer from a
+  Proxmox, a paired computer or another program could stop the app. It is fixed, and the
+  same answers are now part of the tests that run for every change (`HostileInputTests`).
+- **For secrets** in the code and all of its history (gitleaks): none, only made-up ones in
+  tests.
+- **For known faults** in what Tunnels builds on: Sparkle, SwiftTerm, Go and its SSH
+  library were compared with the published advisories. The receiver for Connect is now
+  built with Go 1.27.5, which has the newest security fixes.
+- **With code checkers** for the receiver (go vet, staticcheck, gosec): nothing that needed
+  a change.
+
+The project did this check itself; no outside company has audited Tunnels.
+
 ## Reporting a security problem
 
 See [SECURITY.md](../SECURITY.md).

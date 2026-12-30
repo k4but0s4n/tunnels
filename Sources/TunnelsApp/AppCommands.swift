@@ -87,6 +87,7 @@ struct AppCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Tunnels Help") { NSWorkspace.shared.open(URL(string: "https://github.com/k4but0s4n/tunnels/tree/main/docs")!) }
+            Button("Introduction to Tunnels") { model.show(.introduction) }
             Button("Report a Problem") { NSWorkspace.shared.open(URL(string: "https://github.com/k4but0s4n/tunnels/issues")!) }
             Button("Copy Diagnostics") { model.copyDiagnostics() }
         }

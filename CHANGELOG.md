@@ -25,6 +25,8 @@ for now.
 
 ### Added
 
+- **An introduction for new users**, before the main window opens the first time: what each
+  part is for, then your own servers. Later it is under Help › Introduction to Tunnels.
 - **Servers**, a new page: disk, memory, load and containers of each server, and
   whether one waits for a restart. Tunnels only reads, over a connection that is open
   anyway, and installs nothing. You are told once when a disk is nearly full. Search,
@@ -84,6 +86,9 @@ for now.
   goes on while you are elsewhere.
 - **A follow-up that fails stays in the chat**, with the reason and **Try again**.
 - **Ask** tells the AI today's date, so an old log isn't taken for a new one.
+- **A broken answer can't stop the app.** A damaged or hostile answer from a Proxmox, a
+  paired computer or another program could close Tunnels. Now it is ignored. This came out
+  of the [security check of 5.0](docs/privacy-and-security.md#how-50-was-checked).
 - **A slow model of your own** gets 10 minutes for an answer, not 3, and is called too slow
   when it takes longer.
 

@@ -58,8 +58,14 @@
 
 ## First run
 
-If you have no tunnels yet, and `~/.ssh/config` lists servers, Tunnels opens
-**Welcome to Tunnels**. It shows each `Host`, with one of these badges:
+The first time you start Tunnels, an introduction opens before the main window. It
+walks you through each part: Tunnels, Servers, Workspaces, Terminal, Connect, Shared
+links and the Library. **Next** and **Back** turn the pages, the list on the left goes to
+any of them, and **Skip the introduction** goes to the last one. The examples in it are
+made up. It reads nothing until the last page, and sends nothing.
+
+The last page, **Bring your servers**, shows each `Host` in `~/.ssh/config`, with one of
+these badges:
 
 - **Ready**: it has a key.
 - **Key has a passphrase**: it has a key, and the key has a passphrase.
@@ -68,9 +74,13 @@ If you have no tunnels yet, and `~/.ssh/config` lists servers, Tunnels opens
   passwords.
 
 Tick the servers you want, then press **Continue**. An editor opens for each
-one, already filled in, so that you can choose what to forward. **Skip, I'll
-start from scratch** opens an empty editor instead. You can come back to this
-screen from **File › Add Servers from ~/.ssh/config…**.
+one, already filled in, so that you can choose what to forward. **Start with none of
+these** opens the main window. If the file lists no servers, the page offers **Make a
+tunnel**, **Open a terminal** and **Look around first** instead.
+
+To see the introduction again, choose **Help › Introduction to Tunnels**. **File › Add
+Servers from ~/.ssh/config…** opens its last page. It doesn't open by itself if you
+already have tunnels or saved servers, for example after an update.
 
 Tunnels reads `~/.ssh/config`, but never writes to it.
 

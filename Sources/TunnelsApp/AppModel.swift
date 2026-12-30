@@ -176,13 +176,10 @@ final class AppModel: ObservableObject {
         let first = openWindow == nil
         openWindow = open
         guard first else { return }
-        if opensAtStart {
-            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.show(.main(nil)) } }
-        }
-        if tunnels.isEmpty && !didOnboard && !SSHConfig.load().hostAliases.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                MainActor.assumeIsolated { self?.show(.onboarding) }
-            }
+        // Someone new walks through the introduction first; the window opens after it.
+        let new = Introduction.opensItself(seen: didOnboard, tunnels: tunnels.count, savedServers: HostsModel.shared.hosts.count)
+        if new || opensAtStart {
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.show(new ? .introduction : .main(nil)) } }
         }
     }
 
@@ -202,6 +199,9 @@ final class AppModel: ObservableObject {
     enum Destination {
         case editor(EditorTarget)
         case log(UUID?)
+        /// The introduction, from its first page.
+        case introduction
+        /// Its last page: the servers from ~/.ssh/config.
         case onboarding
         case test(UUID?)
         case ports(UUID)
@@ -228,7 +228,7 @@ final class AppModel: ObservableObject {
             switch self {
             case .editor: return "editor"
             case .log: return "log"
-            case .onboarding: return "onboarding"
+            case .introduction, .onboarding: return "onboarding"
             case .test: return "test"
             case .ports: return "ports"
             case .share: return "share"
@@ -259,7 +259,9 @@ final class AppModel: ObservableObject {
         case .main(let place): if let place { nav.go(place) }
         case .editor(let t): openWindow(id: "editor", value: t)
         case .log(let id): openWindow(id: "log", value: id ?? tunnels.first?.id ?? UUID())
-        case .onboarding: openWindow(id: "onboarding")
+        case .introduction, .onboarding:
+            if case .introduction = d { IntroductionModel.shared.step = .welcome } else { IntroductionModel.shared.step = .yours }
+            openWindow(id: "onboarding")
         case .test(let id): if let id { openWindow(id: "test", value: id) }
         case .ports(let id): openWindow(id: "ports", value: id)
         case .share(let id): openWindow(id: "share", value: id)
