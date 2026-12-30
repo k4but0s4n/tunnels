@@ -309,7 +309,7 @@ struct TunnelDetails: View {
                     if down { ServiceBox(tunnel: tunnel) }
                     if state.isUp { ForEach(model.newPorts(tunnel.id), id: \.port) { NewPortBox(tunnel: tunnel, port: $0) } }
                     if let w = ways.book.ways(for: tunnel) {
-                        WaysList(tunnel: tunnel, ways: w, now: way)
+                        WaysList(tunnel: tunnel, ways: w, now: state.isUp ? way : nil)
                         Rule()
                         recent
                         Rule()

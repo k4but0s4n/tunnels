@@ -795,6 +795,7 @@ final class AppModel: ObservableObject {
         if usesWiFi {
             wifi.askIfNeeded()
             supervisor.setNetworkName(wifi.current())
+            WaysModel.shared.saw(wifi.seen())
         }
         wifiTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.readWiFi() }
@@ -808,7 +809,11 @@ final class AppModel: ObservableObject {
         guard usesWiFi else { return }
         MacWiFi.shared.askIfNeeded()
         let supervisor = supervisor
-        DispatchQueue.global().async { supervisor.setNetworkName(MacWiFi.shared.current()) }
+        DispatchQueue.global().async {
+            supervisor.setNetworkName(MacWiFi.shared.current())
+            let seen = MacWiFi.shared.seen()
+            DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.saw(seen) } }
+        }
     }
 
     private func watchNetworkAndSleep() {
@@ -816,7 +821,8 @@ final class AppModel: ObservableObject {
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
             supervisor.setNetworkName(MacWiFi.shared.current())
-            DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.lookForVPN() } }
+            let seen = MacWiFi.shared.seen()
+            DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.saw(seen); WaysModel.shared.lookForVPN() } }
         }
         monitor.start(queue: DispatchQueue(label: "tunnels.network"))
         pathMonitor = monitor

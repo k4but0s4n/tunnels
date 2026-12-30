@@ -20,6 +20,8 @@ final class WaysModel: ObservableObject {
     private let broken: Bool
     @Published var draft: Draft?
     @Published private(set) var vpnOn: Set<UUID> = []
+    /// Published, so the pages follow the network.
+    @Published private(set) var wifi: MacWiFi.Seen = .none
     private var supervisor: Supervisor?
     private var looking = false
 
@@ -44,6 +46,17 @@ final class WaysModel: ObservableObject {
 
     var usesWiFi: Bool {
         book.servers.flatMap(\.ways).contains { if case .wifi = $0.when { return true }; return false }
+    }
+
+    func saw(_ s: MacWiFi.Seen) { if wifi != s { wifi = s } }
+
+    /// Why a way for a Wi-Fi isn't used now.
+    var otherWiFi: String {
+        switch wifi {
+        case .on: return "Other Wi-Fi"
+        case .none: return "Not on Wi-Fi"
+        case .notAsked, .notAllowed: return "Wi-Fi not known"
+        }
     }
 
     /// Which ways go through a VPN that is on. The names are looked up, so
@@ -150,6 +163,8 @@ struct WaysList: View {
     @ObservedObject private var model = WaysModel.shared
     let tunnel: Tunnel
     let ways: ServerWays
+    /// The way in use. Nil until the tunnel is up: this view is drawn again
+    /// only when what it is given changes.
     let now: ServerWay?
 
     var body: some View {
@@ -160,7 +175,7 @@ struct WaysList: View {
                 LinkButton("Edit", size: 13) { model.edit(tunnel) }
             }
             ForEach(ways.ways) { w in
-                let on = w.id == now?.id && AppModel.shared.state(tunnel.id).isUp
+                let on = w.id == now?.id
                 HStack(spacing: 8) {
                     InfoDot(glyph: WaysModel.glyph(w), kind: on ? .ok : .off, size: 24)
                     Text(w.name).font(.system(size: 13, weight: on ? .semibold : .regular)).lineLimit(1)
@@ -170,6 +185,7 @@ struct WaysList: View {
                 .help(Wording.wayAddress(w))
                 .accessibilityElement(children: .combine)
             }
+            WiFiBox(ways: ways.ways)
         }
     }
 
@@ -177,9 +193,29 @@ struct WaysList: View {
         if on { return "In use" }
         if AppModel.shared.supervisor.fits(w) { return "Ready" }
         switch w.when {
-        case .wifi: return "Other Wi-Fi"
+        case .wifi: return model.otherWiFi
         case .vpn: return "VPN is off"
         case .always: return "Ready"
+        }
+    }
+}
+
+/// macOS doesn't tell Tunnels the Wi-Fi's name: a way for one is never used
+/// until it does, so say so, with the button that changes it.
+private struct WiFiBox: View {
+    @ObservedObject private var model = WaysModel.shared
+    let ways: [ServerWay]
+
+    var body: some View {
+        let needs = ways.contains { if case .wifi = $0.when { return true }; return false }
+        if needs, model.wifi == .notAsked || model.wifi == .notAllowed {
+            InfoBox {
+                Note("Tunnels can\u{2019}t see which Wi-Fi this Mac is on, so it skips the ways for a Wi-Fi. macOS counts the name as your location: allow Tunnels in Location Services. It keeps no location.", color: Tint.text)
+                Button("Open Location Services") {
+                    MacWiFi.shared.askIfNeeded()
+                    MacWiFi.shared.openSettings()
+                }.buttonStyle(.pill(.primary, 28))
+            }
         }
     }
 }
@@ -223,6 +259,7 @@ struct WaysSheet: View {
                 }
             }
             .whiteCard()
+            WiFiBox(ways: draft.ways)
             HStack(alignment: .top, spacing: 12) {
                 promise(.shield, "Same server, whichever way", Wording.waysIdentity)
                 promise(.lock, "One login limit for all of them", Wording.waysLimit(draft.ways.count))
@@ -280,7 +317,7 @@ struct WaysSheet: View {
         if app.tunnels.contains(where: { ServerKey(host: $0.host, port: $0.port) == draft.server && app.state($0.id).isUp && app.info[$0.id]?.way?.id == w.id }) { return ("In use now", true) }
         if !app.supervisor.fits(w), model.book.servers.contains(where: { $0.ways.contains(w) }) {
             switch w.when {
-            case .wifi: return ("Not on this Wi-Fi", false)
+            case .wifi: return (model.otherWiFi, false)
             case .vpn: return ("The VPN is off", false)
             case .always: break
             }
