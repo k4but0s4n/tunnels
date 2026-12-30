@@ -59,6 +59,17 @@ final class WaysModel: ObservableObject {
         }
     }
 
+    /// The same in the sheet, with the network's name when it is known. Others
+    /// choose that name, so it is shown as text and kept short.
+    var nowOn: String {
+        if case .on(let name) = wifi { return "Now on \(Self.quoted(name, 14))" }
+        return otherWiFi
+    }
+
+    static func quoted(_ name: String, _ limit: Int = 20) -> String { "\u{201C}\(SafeText.line(name, limit: limit))\u{201D}" }
+
+    var hidesWiFi: Bool { wifi == .notAsked || wifi == .notAllowed }
+
     /// Which ways go through a VPN that is on. The names are looked up, so
     /// not here on the main thread.
     func lookForVPN() {
@@ -204,11 +215,13 @@ struct WaysList: View {
 /// until it does, so say so, with the button that changes it.
 private struct WiFiBox: View {
     @ObservedObject private var model = WaysModel.shared
-    let ways: [ServerWay]
+    let needed: Bool
+
+    init(needed: Bool) { self.needed = needed }
+    init(ways: [ServerWay]) { needed = ways.contains { if case .wifi = $0.when { return true }; return false } }
 
     var body: some View {
-        let needs = ways.contains { if case .wifi = $0.when { return true }; return false }
-        if needs, model.wifi == .notAsked || model.wifi == .notAllowed {
+        if needed, model.hidesWiFi {
             InfoBox {
                 Note("Tunnels can\u{2019}t see which Wi-Fi this Mac is on, so it skips the ways for a Wi-Fi. macOS counts the name as your location: allow Tunnels in Location Services. It keeps no location.", color: Tint.text)
                 Button("Open Location Services") {
@@ -317,7 +330,7 @@ struct WaysSheet: View {
         if app.tunnels.contains(where: { ServerKey(host: $0.host, port: $0.port) == draft.server && app.state($0.id).isUp && app.info[$0.id]?.way?.id == w.id }) { return ("In use now", true) }
         if !app.supervisor.fits(w), model.book.servers.contains(where: { $0.ways.contains(w) }) {
             switch w.when {
-            case .wifi: return (model.otherWiFi, false)
+            case .wifi: return (model.nowOn, false)
             case .vpn: return ("The VPN is off", false)
             case .always: break
             }
@@ -382,10 +395,11 @@ private struct WayForm: View {
                 line("Wi-Fi") {
                     HStack(spacing: 8) {
                         TextField("Home", text: $networks)
-                        if let now = MacWiFi.shared.current() { Button("Use “\(now)”") { networks = now }.buttonStyle(.pill(.soft, 26)) }
+                        if let now = MacWiFi.shared.current() { Button("Use \(WaysModel.quoted(now))") { networks = now }.buttonStyle(.pill(.soft, 26)) }
                     }
                 }
-                Note("macOS asks once to let Tunnels see the name of the Wi-Fi. It keeps no location. Several names: put a comma between them.")
+                WiFiBox(needed: true)
+                Note("Several names: put a comma between them.")
             }
             if kind == .vpn { Note("Used while this Mac reaches that address through a VPN, such as Tailscale or WireGuard.") }
             if kind == .jump { Note("The server in between has its own login and its own limit, with the key you use for it.") }
@@ -404,7 +418,9 @@ private struct WayForm: View {
         .onAppear {
             port = String(way.port)
             if case .wifi(let n) = way.when { kind = .wifi; networks = n.joined(separator: ", ") } else if !way.jumps.isEmpty { kind = .jump } else { kind = way.when == .vpn ? .vpn : .other }
+            model.saw(MacWiFi.shared.seen())
         }
+        .onReceive(NotificationCenter.default.publisher(for: MacWiFi.permissionChanged)) { _ in model.saw(MacWiFi.shared.seen()) }
     }
 
     private var placeholder: String {
