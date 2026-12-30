@@ -166,7 +166,7 @@ struct RunManyPage: View {
     private func bar(_ servers: [HostList.Host]) -> some View {
         HStack(spacing: 10) {
             Icon(.snippets, 17).foregroundStyle(Tint.dim)
-            TextField("", text: $model.command, prompt: Text("uptime").foregroundColor(Tint.dim), axis: .vertical)
+            TextField("", text: $model.command, prompt: Text("For example: uptime").foregroundColor(Tint.dim), axis: .vertical)
                 .textFieldStyle(.plain).font(.system(size: 14, weight: .semibold, design: .monospaced)).lineLimit(1...5)
                 .focused($typing).disabled(model.isRunning).accessibilityLabel("The command")
             if !model.command.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
