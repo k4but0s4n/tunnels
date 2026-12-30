@@ -17,6 +17,10 @@ Tunnels and how a release is made.
   window can't update itself any more, unless it came from a package: run the
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
 
+### Fixed
+
+- **Ask in a session** empties its field once a follow-up is sent. The sent words came back.
+
 ## [5.0.0] - 2026-12-30
 
 For the Mac. Tunnels now shows **how your servers are**, opens a whole job in one

@@ -32,6 +32,8 @@ final class AIModel: ObservableObject {
     }
     /// What is typed in a session's box and not sent. Never in a file.
     var drafts: [UUID: String] = [:]
+    /// Counts the follow-ups given back to a session's field, as its draft.
+    @Published private(set) var given: [UUID: Int] = [:]
     /// The sessions with "Ask" open whose terminal had the keyboard last.
     private(set) var inTerminal: Set<UUID> = []
     func hasKeyboard(_ tab: TerminalTab, terminal: Bool) {
@@ -686,6 +688,7 @@ final class AIModel: ObservableObject {
     func followUpShell(_ tab: TerminalTab, _ question: String) {
         let q = question.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty, let s = shells[tab.id], s.answer != nil, !s.busy else { return }
+        drafts[tab.id] = nil
         shells[tab.id]?.watch = nil
         add(tab, q, q)
     }
@@ -713,7 +716,7 @@ final class AIModel: ObservableObject {
     private func giveBack(_ tab: TerminalTab) {
         guard let s = shells[tab.id], let words = s.asked, s.more.last?.question == words, drafts[tab.id]?.isEmpty != false else { return }
         drafts[tab.id] = words
-        objectWillChange.send()
+        given[tab.id, default: 0] += 1
     }
 
     private func runShell(_ id: UUID, _ followUp: String? = nil) {

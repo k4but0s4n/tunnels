@@ -97,8 +97,9 @@ struct SessionAIBox: View {
         }
         .onChange(of: sentence) { _, s in if shell.stage == .asks { ai.drafts[tab.id] = s } }
         .onChange(of: question) { _, s in if shell.stage != .asks { ai.drafts[tab.id] = s } }
-        // A follow-up that was stopped is back in the field.
-        .onChange(of: ai.drafts[tab.id]) { _, d in if hasField, shell.stage == .answer, question.isEmpty, let d, !d.isEmpty { question = d } }
+        // A follow-up that was stopped is back in the field. Only then: what
+        // was typed there also becomes the draft, and would come back as it is sent.
+        .onChange(of: ai.given[tab.id]) { _, _ in if hasField, shell.stage == .answer, question.isEmpty, let d = ai.drafts[tab.id] { question = d } }
         .onChange(of: typing || here) { _, on in if on { ai.hasKeyboard(tab, terminal: false) } }
         // Someone typing in the terminal keeps typing there.
         .onChange(of: shell.busy) { _, busy in if !busy, here, shell.answer != nil { typing = true } }
