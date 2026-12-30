@@ -319,7 +319,7 @@ local address, elsewhere over a VPN or through another server. Tunnels takes the
 first one that fits the network you are on, and the next one when nothing
 answers. The port on your Mac stays the same whichever way it goes.
 
-![A tunnel with two ways to its server, the first one in use](images/ways.png)
+![A tunnel with three ways to its server, the VPN in use](images/ways.png)
 
 1. Right-click the tunnel and choose **Ways to reach …**. The first way,
    **Direct**, is the one it has now.
@@ -400,8 +400,8 @@ new one has logged in.
 
 1. Make the new key first, with **Generate key** under **Keys**, or bring one of
    your own. Unlock it if it has a passphrase.
-2. Under **Keys**, press **Replace a key everywhere…** and pick the old key and
-   its new key. The page lists the servers that use the old one.
+2. Under **Keys**, press **Check-up**, or **Replace everywhere…** in the old key's
+   details, and pick the old key and its new key. The page lists the servers that use the old one.
 3. Press **Start**, at the top right. Each server gets the new key, Tunnels logs
    in with it once, and only then takes the old one off.
 4. After the first server it waits. Look at it, then press **Go on**. **Stop
@@ -930,7 +930,7 @@ then `ssh -p 2223 you@127.0.0.1`.
 On the Mac, **Same setup**, at the top of the page, keeps your tunnels, terminal
 hosts and snippets the same on the Macs you paired. Both need Tunnels 5.0.
 
-![The same setup on two Macs, with the latest changes](images/same-setup.png)
+![The same setup on three Macs, with the latest changes](images/same-setup.png)
 
 1. Pair the two Macs, as above. One of them has to reach the other: over your
    network, a VPN or a public address.
@@ -1144,8 +1144,8 @@ side, and the folder of each.
 
 ![A workspace, with its tunnels and sessions](images/workspaces.png)
 
-1. Open the tunnels and sessions that belong together, then press **Save what is open
-   now** under **Workspaces**.
+1. Open the tunnels and sessions that belong together, then press **Save as a
+   workspace…** under **Workspaces** (**Save what is open now** for your first one).
 2. Give it a name and, if you like, a shortcut from ⌃⌥1 to ⌃⌥9 that works in any app.
 3. Next time, open it from **Workspaces**. You see how many logins it takes. When it
    is open already, **Go to it** shows it.
