@@ -102,7 +102,8 @@ Tunnels and how a release is made.
 
 - **No network**: a tunnel that was up says "Waiting for the network" as soon as this computer
   has none. Before, it said "Up" for up to two minutes. After a short break the same connection
-  goes on without a new login, and one that is dead is replaced within seconds.
+  goes on without a new login, and one that is dead is replaced within seconds. The tunnel's details say when a connection
+  lasted through a sleep: "Slept 16 min, same connection".
 - **More than one way in**, on the Mac: when macOS hides the Wi-Fi's name, Tunnels says so with
   a button to Location Services, and the way in use shows as soon as the tunnel is up.
 - **Edit and delete a server under Servers**, on the Mac: **Edit…** changes its address, user,

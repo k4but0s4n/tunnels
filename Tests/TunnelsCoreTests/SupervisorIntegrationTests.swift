@@ -331,6 +331,38 @@ final class SupervisorIntegrationTests: XCTestCase {
         XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: t.host, port: 22)), 2)
     }
 
+    /// The connection lived on while the computer slept: one line says so.
+    func testSameConnectionAfterSleep() throws {
+        let dir = "/tmp/tunnels-held-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        var p = Policy()
+        p.killGrace = 0.5
+        p.portWatchFirst = 60
+        p.waySettle = 0.1
+        p.pauseWorthSaying = 0.2
+        let b = SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: dir)
+        sup = Supervisor(policy: p, builder: b)
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let was = state(t.id)
+        let s = Process()
+        s.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        s.arguments = ["-MIO::Socket::UNIX", "-e", "IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die", b.controlPath(for: t)!]
+        try s.run()
+        s.waitUntilExit()
+        fake.setMode("test") // answers
+        sup.willSleep()
+        Thread.sleep(forTimeInterval: 0.3)
+        sup.didWake()
+        waitUntil(5, "said") { sup.info(t.id)!.events.contains { $0.detail?.hasPrefix("Slept ") == true } }
+        XCTAssertEqual(state(t.id), was)
+        XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: t.host, port: 22)), 1)
+        XCTAssertEqual(Wording.sameConnection(after: 16 * 60, slept: true), "Slept 16 min, same connection")
+        XCTAssertEqual(Wording.sameConnection(after: 120, slept: false), "No network for 2 min, same connection")
+    }
+
     func testSleepAndWake() {
         sup = makeSupervisor { $0.backoff = Backoff(steps: [30]) }
         fake.setMode("drop")

@@ -37,6 +37,8 @@ public struct Policy: Sendable {
     public var portWatchFirst: TimeInterval = 3
     /// How long a kept connection gets to answer once the network is back.
     public var heldCheck: TimeInterval = 10
+    /// A sleep or a time without a network this long gets a line of its own.
+    public var pauseWorthSaying: TimeInterval = 60
 
     /// A Connect receiver that starts again gets every connector back at
     /// once. Each waits up to this share longer, never shorter.
@@ -104,6 +106,9 @@ public final class Supervisor {
         /// The newest question whether it still works; an older one that
         /// gets no answer says nothing.
         var askGen = 0
+        /// Since when it is without a network or asleep, and which of them.
+        var pauseSince: Date?
+        var slept = false
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -372,6 +377,10 @@ public final class Supervisor {
     public func willSleep() {
         sync {
             sleeping = true
+            for r in runners.values where r.state.isUp || r.held {
+                r.pauseSince = r.pauseSince ?? now()
+                r.slept = true
+            }
             networkOrPowerChanged()
         }
     }
@@ -963,6 +972,8 @@ public final class Supervisor {
         let t = now()
         r.authenticated = true
         r.upSince = t
+        r.pauseSince = nil
+        r.slept = false
         r.failures.reset()
         r.lastProblem = nil
         if !r.tunnel.isMonitor, let down = r.downSince, t.timeIntervalSince(down) >= policy.longDown {
@@ -1150,6 +1161,7 @@ public final class Supervisor {
             case .up where !online && !Self.staysHere(r.going ?? r.tunnel):
                 r.held = true
                 r.askGen += 1
+                r.pauseSince = r.pauseSince ?? now()
                 set(r, .offline)
             case .offline where ready && r.held && r.child != nil && r.upSince != nil:
                 r.held = false
@@ -1178,7 +1190,18 @@ public final class Supervisor {
         r.askGen += 1
         let gen = r.gen, ask = r.askGen
         overConnection(t, command: "true", timeout: policy.heldCheck) { [weak self] o in
-            guard let self, r.gen == gen, r.askGen == ask, r.state.isUp, let o, !o.ok, o.stage == .timeout else { return }
+            guard let self, r.gen == gen, r.askGen == ask, r.state.isUp, let o else { return }
+            if o.ok {
+                // Its time up goes on, so say why there was a break in between.
+                if let since = r.pauseSince, self.now().timeIntervalSince(since) >= self.policy.pauseWorthSaying {
+                    self.event(r, .resumed, Wording.sameConnection(after: self.now().timeIntervalSince(since), slept: r.slept), whole: true)
+                    self.changed(r)
+                }
+                r.pauseSince = nil
+                r.slept = false
+                return
+            }
+            guard o.stage == .timeout else { return }
             r.downSince = r.downSince ?? self.now()
             r.loginsSinceDown = 0
             self.event(r, .dropped, Wording.lostInBreak, whole: true)
