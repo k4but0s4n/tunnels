@@ -1,8 +1,8 @@
 import Foundation
 
 /// The introduction a new user walks through before the app opens: what each
-/// part is for, then their own servers. It is the same for everyone, reads
-/// nothing and sends nothing.
+/// part is for, then their own servers. It is the same for everyone, and sends
+/// nothing.
 public enum Introduction {
     public enum Step: Int, CaseIterable, Identifiable, Sendable {
         case welcome, tunnels, servers, workspaces, terminal, connect, shares, library, yours

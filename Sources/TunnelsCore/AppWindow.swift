@@ -346,6 +346,12 @@ public enum ConnectText: Equatable, Sendable {
     case new(QuickHost)
     case unknown
 
+    /// It can only be meant as a server: "user@server", "10.0.0.5",
+    /// "server:2222" or an ssh command, not a plain word.
+    public static func isAddress(_ text: String) -> Bool {
+        text.contains { "@.:[".contains($0) } || text.lowercased().hasPrefix("ssh ")
+    }
+
     /// `shown`: the hosts a filter leaves for the text, best first. Only one
     /// of those is picked by part of its name; a whole name or address
     /// finds any host.

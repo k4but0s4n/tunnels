@@ -86,6 +86,8 @@ for now.
   goes on while you are elsewhere.
 - **A follow-up that fails stays in the chat**, with the reason and **Try again**.
 - **Ask** tells the AI today's date, so an old log isn't taken for a new one.
+- **A command typed in ⌘K** runs when you press Return. A word that is no server's name could
+  start a login to a server called that.
 - **A broken answer can't stop the app.** A damaged or hostile answer from a Proxmox, a
   paired computer or another program could close Tunnels. Now it is ignored. This came out
   of the [security check of 5.0](docs/privacy-and-security.md#how-50-was-checked).

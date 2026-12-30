@@ -62,7 +62,9 @@ The first time you start Tunnels, an introduction opens before the main window. 
 walks you through each part: Tunnels, Servers, Workspaces, Terminal, Connect, Shared
 links and the Library. **Next** and **Back** turn the pages, the list on the left goes to
 any of them, and **Skip the introduction** goes to the last one. The examples in it are
-made up. It reads nothing until the last page, and sends nothing.
+made up, and nothing is sent anywhere.
+
+![The introduction, at its page about Servers](images/introduction.png)
 
 The last page, **Bring your servers**, shows each `Host` in `~/.ssh/config`, with one of
 these badges:
@@ -885,7 +887,7 @@ you can't reach connects out to your computer with Connect, and you use what it
 offers back through that connection. It has to be able to reach your computer,
 on the same network, over a VPN or at a public address.](images/connect-when.png)
 
-![The Connect page: a paired laptop with its SSH, Postgres and dev server, each on a port of this Mac](images/connect.png)
+![The Connect page: two paired Macs with their SSH, Postgres and dev server, each on a port of this Mac](images/connect.png)
 
 The page has both directions:
 

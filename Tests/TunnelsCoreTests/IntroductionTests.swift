@@ -24,4 +24,10 @@ final class IntroductionTests: XCTestCase {
             XCTAssertTrue(s == .yours || (2...3).contains(s.points.count), s.name)
         }
     }
+
+    /// Return on "introduction" in ⌘K opened a login to a server of that name.
+    func testAPlainWordIsNotAnAddress() {
+        for t in ["introduction", "new tunnel", "keys", ""] { XCTAssertFalse(ConnectText.isAddress(t), t) }
+        for t in ["sam@nas", "10.0.0.5", "nas:2222", "[::1]", "nas.local", "ssh nas"] { XCTAssertTrue(ConnectText.isAddress(t), t) }
+    }
 }

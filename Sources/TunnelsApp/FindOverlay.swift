@@ -125,7 +125,9 @@ struct FindOverlay: View {
 
     private var items: [Item] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        return hosts(q) + tunnels(q) + snippets(q) + commands(q) + settings(q)
+        let hosts = hosts(q), rest = tunnels(q) + snippets(q) + commands(q) + settings(q)
+        // A plain word that is a command: Return runs it, not a login to a server of that name.
+        return hosts.map(\.id) == ["new"] && !ConnectText.isAddress(q) ? rest + hosts : hosts + rest
     }
 
     private func hosts(_ q: String) -> [Item] {
