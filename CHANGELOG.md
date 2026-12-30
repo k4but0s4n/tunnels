@@ -105,6 +105,8 @@ Tunnels and how a release is made.
   that you deleted in Terminal no longer stays under Servers when a tunnel goes there or
   `~/.ssh/config` has it too, and when another host in the list goes to the same server, the
   question offers to delete both. When a session couldn't log in, the server's panel says why.
+- **A key you made outside Tunnels**, on the Mac, is in the key menus as soon as you come
+  back to the app. Before, it showed only after you opened **Keys** or started Tunnels again.
 - **One question before an AI sees anything**, on the Mac: Ask under Servers and Ask in a
   Terminal session share one yes for each AI, also after a restart. The question is short and
   says what goes, with the exact text behind a link. **Settings › AI** turns it off. A yes that

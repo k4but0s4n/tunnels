@@ -136,7 +136,12 @@ final class HostsModel: ObservableObject {
     /// Hosts picked together on the Terminal page, by id: none or several.
     @Published var selection: Set<String> = []
 
-    private init() {}
+    private init() {
+        // A key made in Terminal meanwhile is there when the person comes back.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { HostsModel.shared.reloadKeys() }
+        }
+    }
 
     func setHidden(_ hide: Bool, _ host: HostList.Host) {
         if hide { hidden.insert(host.id) } else { hidden.remove(host.id) }
@@ -155,7 +160,10 @@ final class HostsModel: ObservableObject {
         keys = SSHKeys.list()
     }
 
-    func reloadKeys() { keys = SSHKeys.list() }
+    func reloadKeys() {
+        let now = SSHKeys.list()
+        if now != keys { keys = now }
+    }
 
     func host(_ id: UUID) -> SavedHost? { hosts.first { $0.id == id } }
 
