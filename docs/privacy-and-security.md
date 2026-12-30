@@ -44,6 +44,9 @@ passwords, also to a file only you can read.
   Tunnels started, and only with that host's item. Each such login gets one
   try (`NumberOfPasswordPrompts=1`) and counts toward the login limit.
 - Anything about the traffic that goes through a tunnel.
+- **Where you are.** Only a way in [for a Wi-Fi](user-guide.md#more-than-one-way-in)
+  needs Location Services, because macOS counts the Wi-Fi's name as your location.
+  Tunnels reads that name on your Mac, asks for no position and sends it nowhere.
 
 ## What Tunnels runs
 

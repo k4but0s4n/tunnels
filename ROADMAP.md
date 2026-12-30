@@ -38,23 +38,15 @@ Three goals, for every version:
 | 4.0 | Linux level with the Mac: Files, Keys, Known servers, sharing, AI agents and projects in the window; Connect between any two computers; Unlock key and Add my key |
 | 4.1 | The AI you already use helps with tunnels, the terminal, Connect and shared links: it explains a failure and fills in a form, and you press the button |
 | 4.2 | Ask knows what a terminal session shows, reads what its command printed, and keeps passwords out of what an AI gets |
+| 5.0 | For the Mac: how your servers are, with containers and Proxmox; workspaces, and picking up where you left off; one command on several servers; a key replaced everywhere; more than one way in; the same setup on all your Macs |
 
 The [changelog](CHANGELOG.md) has the details.
 
-## Next: 5.0
+## Next
 
-On the Mac first. Linux stays at 4.2 for now.
-
-- **Server health**: disk, memory, load and containers, read over a connection
-  that is open anyway.
-- **More than one way in** to the same server, with one identity and one login
-  limit.
-- **Workspaces**, and picking up where you left off after a restart.
-- **Run on several servers**, one after another, the first one first.
-- **Replace a key everywhere**, never locking you out, with a key check-up.
-- **The same setup on all your computers**, straight from one to the other
-  through Connect, without keys and passwords.
-- **Proxmox under Servers**, only reading, also for AI agents through MCP.
+**5.0 for Linux.** Linux stays at 4.2 while the new parts settle on the Mac. Which of
+them come to Linux, and in which order, isn't decided: say in an
+[issue](https://github.com/k4but0s4n/tunnels/issues) what you miss most.
 
 ## AI, on the plan you already have
 
@@ -84,8 +76,8 @@ owners can use an API key, or use Tunnels from Claude Code or Antigravity.
 
 ## Low priority
 
-Nothing here is planned for a version, and none of it holds up 5.0. It can be
-picked up again if people ask for it.
+Nothing here is planned for a version, and it can be picked up again if people ask
+for it.
 
 - **Ask about your tunnels**, planned for 4.3 until now: answers from their
   state and history, and steps with a button each, through the same code and
@@ -93,7 +85,7 @@ picked up again if people ask for it.
 - **Linux: Unlock key in Test connection.** The window there shows only the
   unlock command. The button, and a message that names it, are written on the
   branch `claude/copy-unlock` and not merged.
-- **Still to try by hand:** KDE, a screen reader in the Linux window, Connect
+- **Still to try by hand:** the same setup on two real Macs, KDE, a screen reader in the Linux window, Connect
   from Linux to a Mac, and Unlock key on Omarchy, in the Mac's Test connection
   and from the Mac's notification.
 - **A check on real hardware before each release:** lid closed, Wi-Fi off and

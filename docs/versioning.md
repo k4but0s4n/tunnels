@@ -7,7 +7,7 @@ Tunnels uses [Semantic Versioning 2.0](https://semver.org/spec/v2.0.0.html):
 
 | Bump | When | Examples |
 | --- | --- | --- |
-| **MAJOR** | A user has to do something by hand after updating, or an older Tunnels can no longer read the list. | Dropping support for a macOS version; a `tunnels.json` change that the previous major version cannot read; removing or renaming a `tunnels` command. 3.0.0 is one too: the Mac app moved from a menu to a window. |
+| **MAJOR** | A user has to do something by hand after updating, or an older Tunnels can no longer read the list. | Dropping support for a macOS version; a `tunnels.json` change that the previous major version cannot read; removing or renaming a `tunnels` command. 3.0.0 is one too: the Mac app moved from a menu to a window. So is 5.0.0, for how much the Mac app now does beyond tunnels; nothing has to be done by hand after it. |
 | **MINOR** | Something new that needs nothing from the user. | A new screen or setting, a new forward type, a new `tunnels` command, a new field in `tunnels.json` that older versions ignore. |
 | **PATCH** | Fixes only. | A bug fix, a security fix, a wording fix, a crash fix. 3.0.1 is one. |
 
