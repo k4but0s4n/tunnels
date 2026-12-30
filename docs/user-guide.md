@@ -763,10 +763,14 @@ one and they all follow. **Known servers** lists `~/.ssh/known_hosts` with
 fingerprints, flags a server whose identity changed, and can forget one.
 
 **Replace a key everywhere…**, on the Mac under **Keys**, swaps an old key for a
-new one. Pick both keys and the servers. One after another, each server gets the
+new one. Pick both keys: the page lists every server where a tunnel or host in Tunnels
+uses the old one, and does them all. After the first it waits for you, and **Stop here**
+ends it at any point. One after another, each server gets the
 new key, Tunnels logs in with it once, and only then takes the old one off.
 Your tunnels stay connected. If anything fails, that server keeps the old key and
-the rest wait. **Key check-up** beside it names keys that are short, have no
+the rest wait. Another computer, or a program
+other than Tunnels, that still uses the old key can't log in there afterwards.
+**Key check-up** beside it names keys that are short, have no
 passphrase or are used nowhere.
 
 ### Themes
