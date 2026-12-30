@@ -28,18 +28,18 @@ enum ConnectorMessage {
     static let setupStart = "{\"setup\":"
     private struct Setup: Codable { let setup: String }
     static func setupPart(_ line: String) -> Data? {
-        (try? JSONDecoder().decode(Setup.self, from: Data(line.utf8))).flatMap { Data(base64Encoded: $0.setup) }
+        (OthersJSON.decode(Setup.self, from: Data(line.utf8))).flatMap { Data(base64Encoded: $0.setup) }
     }
     static func setupLine(_ part: Data) -> Data { Data("\(setupStart)\"\(part.base64EncodedString())\"}\n".utf8) }
     /// The receiver said that its app can keep the same setup.
     static func canSetup(_ line: String) -> Bool {
         struct Can: Decodable { let setup: Int? }
-        return (try? JSONDecoder().decode(Can.self, from: Data(line.utf8)))?.setup == 1
+        return (OthersJSON.decode(Can.self, from: Data(line.utf8)))?.setup == 1
     }
 
     /// The services that are allowed now, from a line the receiver wrote.
     static func news(_ line: String) -> [ReceiverSettings.ApprovedService]? {
-        guard let n = try? JSONDecoder().decode(News.self, from: Data(line.utf8)), n.services.count <= ConnectService.most,
+        guard let n = OthersJSON.decode(News.self, from: Data(line.utf8)), n.services.count <= ConnectService.most,
               n.services.allSatisfy(\.isValid) else { return nil }
         return n.services
     }

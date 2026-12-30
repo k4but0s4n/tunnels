@@ -112,7 +112,7 @@ extension ServerHealth {
         // Its digest says nothing to a person.
         c.image = f[2].components(separatedBy: "@sha256:").first.flatMap { shown($0, 200) }
         if f.count > 4 { c.ports = ports(f[4]) }
-        if f.count > 5, let p = try? JSONDecoder().decode([String].self, from: Data("[\(f[5])]".utf8)), p.count == 1 { c.project = shown(p[0], 60) }
+        if f.count > 5, let p = OthersJSON.decode([String].self, from: Data("[\(f[5])]".utf8)), p.count == 1 { c.project = shown(p[0], 60) }
         return c
     }
 

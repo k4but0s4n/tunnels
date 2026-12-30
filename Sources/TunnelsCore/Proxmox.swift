@@ -326,7 +326,7 @@ public enum Proxmox {
     /// Nil when the token can read, and nothing else.
     public static func rights(_ d: Data) -> Problem? {
         struct Answer: Decodable { let data: [String: [String: Int]] }
-        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d) else { return .strange }
+        guard d.count <= mostBytes, let a = OthersJSON.decode(Answer.self, from: d) else { return .strange }
         let all = Set(a.data.values.flatMap(\.keys))
         let more = all.filter { !$0.hasSuffix(".Audit") }.sorted()
         if !more.isEmpty { return .tooMuch(more.prefix(5).map { SafeText.line($0, limit: 40) }) }
@@ -352,7 +352,7 @@ public enum Proxmox {
             }
         }
         struct Answer: Decodable { let data: [Raw] }
-        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d) else { return nil }
+        guard d.count <= mostBytes, let a = OthersJSON.decode(Answer.self, from: d) else { return nil }
         var out: [ProxmoxReading.Item] = [], ids = Set<String>(), shares: [String: Int] = [:]
         for r in a.data.prefix(mostItems) {
             let kind: ProxmoxReading.Item.Kind
@@ -467,7 +467,7 @@ extension Proxmox {
 
     static func node(_ d: Data) -> (load: Double?, system: String?)? {
         struct Answer: Decodable { struct Node: Decodable { var loadavg: [String]?, pveversion: String? }; let data: Node }
-        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d) else { return nil }
+        guard d.count <= mostBytes, let a = OthersJSON.decode(Answer.self, from: d) else { return nil }
         let load = a.data.loadavg?.first.flatMap(Double.init).flatMap { $0.isFinite && (0...100_000).contains($0) ? $0 : nil }
         // "pve-manager/9.0.3/025864202ebb6109"
         let v = a.data.pveversion?.split(separator: "/").dropFirst().first.map(String.init)
@@ -484,7 +484,7 @@ extension Proxmox {
             struct Result: Decodable { let result: [Part] }
             let data: Result
         }
-        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d) else { return nil }
+        guard d.count <= mostBytes, let a = OthersJSON.decode(Answer.self, from: d) else { return nil }
         let all = a.data.result.prefix(200).compactMap { p -> ServerHealth.Disk? in
             guard let m = plain(p.mountpoint, 200), let t = p.total.flatMap({ whole($0, 1e18) }), let u = p.used.flatMap({ whole($0, 1e18) }), t >= 1024, u <= t,
                   !["squashfs", "iso9660", "udf", "cdfs", "overlay", "tmpfs", "nfs", "nfs4", "cifs"].contains((p.type ?? "").lowercased()) else { return nil }
@@ -504,7 +504,7 @@ extension Proxmox {
             struct Result: Decodable { let result: System }
             let data: Result
         }
-        guard d.count <= mostBytes, let a = try? JSONDecoder().decode(Answer.self, from: d), let n = plain(a.data.result.name, 40) else { return nil }
+        guard d.count <= mostBytes, let a = OthersJSON.decode(Answer.self, from: d), let n = plain(a.data.result.name, 40) else { return nil }
         return [n, plain(a.data.result.version, 20)].compactMap { $0 }.joined(separator: " ")
     }
 }

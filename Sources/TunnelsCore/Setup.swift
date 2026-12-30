@@ -439,7 +439,7 @@ public struct SetupMessage: Codable, Equatable, Sendable {
 
     /// Nil unless every part of it is right.
     static func read(_ d: Data) -> SetupMessage? {
-        guard d.count <= SetupParts.most, let m = try? JSONDecoder().decode(SetupMessage.self, from: d), m.version == current,
+        guard d.count <= SetupParts.most, let m = OthersJSON.decode(SetupMessage.self, from: d), m.version == current,
               ConnectService.isLabel(m.name, max: 64), ["Mac", "Linux"].contains(m.system),
               m.items.count <= mostItems, m.apart.count <= mostItems, m.chosen.count <= mostItems, m.kept.count <= mostItems,
               Set(m.items.map(\.key)).count == m.items.count, m.items.allSatisfy(\.isGood) else { return nil }

@@ -340,7 +340,7 @@ public final class ControlServer {
 
     private func serve(_ c: Int32) {
         Sock.setTimeout(c, seconds: 5)
-        guard let line = Sock.readLine(c), let req = try? JSONDecoder().decode(ControlRequest.self, from: line) else {
+        guard let line = Sock.readLine(c), let req = OthersJSON.decode(ControlRequest.self, from: line) else {
             reply(c, ControlResponse(ok: false, message: "Bad request."))
             close(c)
             return
@@ -458,7 +458,7 @@ public struct ControlClient {
             while let nl = pending.firstIndex(of: 0x0A) {
                 let line = pending[pending.startIndex..<nl]
                 pending = Data(pending[(nl + 1)...])
-                guard let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else { throw ClientError.badReply }
+                guard let resp = OthersJSON.decode(ControlResponse.self, from: line) else { throw ClientError.badReply }
                 if !onUpdate(resp) { return }
             }
         }
@@ -476,7 +476,7 @@ public struct ControlClient {
         data.append(0x0A)
         Sock.writeAll(fd, data)
         // One request with both its bodies is close to 1 MB.
-        guard let line = Sock.readLine(fd, limit: 1 << 22), let resp = try? JSONDecoder().decode(ControlResponse.self, from: line) else {
+        guard let line = Sock.readLine(fd, limit: 1 << 22), let resp = OthersJSON.decode(ControlResponse.self, from: line) else {
             throw ClientError.badReply
         }
         return resp
