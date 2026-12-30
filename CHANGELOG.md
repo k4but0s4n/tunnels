@@ -17,9 +17,14 @@ Tunnels and how a release is made.
   window can't update itself any more, unless it came from a package: run the
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
 
+## [5.0.1] - 2026-12-30
+
+For the Mac. A small fix for Ask in a terminal session.
+
 ### Fixed
 
-- **Ask in a session** empties its field once a follow-up is sent. The sent words came back.
+- **Ask in a session** empties its field once a follow-up is sent. The sent words came
+  back, and went along with the next question.
 
 ## [5.0.0] - 2026-12-30
 
@@ -1229,7 +1234,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.0.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.0.1...HEAD
+[5.0.1]: https://github.com/k4but0s4n/tunnels/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...v5.0.0
 [4.2.0]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...v4.1.0
