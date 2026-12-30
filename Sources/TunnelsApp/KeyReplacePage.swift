@@ -236,32 +236,51 @@ struct KeyReplacePage: View {
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in model.look() }
     }
 
+    /// Side by side, or one under the other where both don't fit.
     private var keys: some View {
-        HStack(spacing: 22) {
-            VStack(alignment: .leading, spacing: 3) {
-                if let k = model.old {
-                    let t = model.tag(k, isNew: false)
-                    HStack(spacing: 8) { name(k) { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }; WordTag(t.0, t.1) }
-                    Text("\(model.rollout.isDone && model.rollout.started ? "Was used" : "Used") on \(Wording.count(model.accounts.count, "server"))").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                } else {
-                    PickMenu("The old key") { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 22) {
+                oldKey
+                Icon(.arrow, 20).foregroundStyle(Tint.dim)
+                newKey
+                Spacer(minLength: 0)
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                oldKey
+                HStack(spacing: 12) {
+                    Icon(.arrow, 20).foregroundStyle(Tint.dim)
+                    newKey
+                    Spacer(minLength: 0)
                 }
             }
-            Icon(.arrow, 20).foregroundStyle(Tint.dim)
-            VStack(alignment: .leading, spacing: 3) {
-                if let k = model.new {
-                    let t = model.tag(k, isNew: true)
-                    HStack(spacing: 8) { name(k) { newOnes }; WordTag(t.0, t.1) }
-                    Text(model.line(k)).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                } else {
-                    PickMenu("Its new key") { newOnes }.disabled(model.old == nil)
-                }
-            }
-            Spacer(minLength: 0)
         }
         .lineLimit(1)
         .padding(.vertical, 14).padding(.horizontal, 16)
         .background(Tint.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private var oldKey: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let k = model.old {
+                let t = model.tag(k, isNew: false)
+                HStack(spacing: 8) { name(k) { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }; WordTag(t.0, t.1) }
+                Text("\(model.rollout.isDone && model.rollout.started ? "Was used" : "Used") on \(Wording.count(model.accounts.count, "server"))").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            } else {
+                PickMenu("The old key") { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }
+            }
+        }
+    }
+
+    private var newKey: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            if let k = model.new {
+                let t = model.tag(k, isNew: true)
+                HStack(spacing: 8) { name(k) { newOnes }; WordTag(t.0, t.1) }
+                Text(model.line(k)).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            } else {
+                PickMenu("Its new key") { newOnes }.disabled(model.old == nil)
+            }
+        }
     }
 
     @ViewBuilder private var newOnes: some View {
