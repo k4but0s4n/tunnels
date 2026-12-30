@@ -237,6 +237,12 @@ struct KeyReplacePage: View {
     }
 
     /// Side by side, or one under the other where both don't fit.
+    /// At the end only those that keep the old key.
+    private var usedOn: String {
+        let all = model.accounts.count, left = model.rollout.started ? all - model.rollout.done : all
+        return left == 0 && all > 0 ? "Was used on \(Wording.count(all, "server"))" : "Used on \(Wording.count(left, "server"))"
+    }
+
     private var keys: some View {
         ViewThatFits(in: .horizontal) {
             HStack(spacing: 22) {
@@ -264,7 +270,7 @@ struct KeyReplacePage: View {
             if let k = model.old {
                 let t = model.tag(k, isNew: false)
                 HStack(spacing: 8) { name(k) { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }; WordTag(t.0, t.1) }
-                Text("\(model.rollout.isDone && model.rollout.started ? "Was used" : "Used") on \(Wording.count(model.accounts.count, "server"))").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Text(usedOn).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             } else {
                 PickMenu("The old key") { ForEach(hosts.keys) { o in Button(o.name) { model.pick(old: o) } } }
             }
