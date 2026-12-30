@@ -177,6 +177,7 @@ struct WaysList: View {
     /// The way in use. Nil until the tunnel is up: this view is drawn again
     /// only when what it is given changes.
     let now: ServerWay?
+    let offline: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -202,6 +203,7 @@ struct WaysList: View {
 
     private func word(_ w: ServerWay, _ on: Bool) -> String {
         if on { return "In use" }
+        if offline { return "No network" }
         if AppModel.shared.supervisor.fits(w) { return "Ready" }
         switch w.when {
         case .wifi: return model.otherWiFi

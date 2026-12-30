@@ -273,7 +273,8 @@ final class SupervisorIntegrationTests: XCTestCase {
         let was = state(t.id), pid = sup.info(t.id)?.pid
         sup.setNetwork(online: false)
         XCTAssertEqual(state(t.id), .offline)
-        XCTAssertTrue(isAlive(pid!))
+        sup.reconnect(t.id)
+        XCTAssertTrue(isAlive(pid!), "Reconnect can't help without a network")
         sup.setNetwork(online: true)
         XCTAssertEqual(state(t.id), was)
         XCTAssertEqual(sup.info(t.id)?.pid, pid)
@@ -308,6 +309,7 @@ final class SupervisorIntegrationTests: XCTestCase {
         var p = Policy()
         p.killGrace = 0.5
         p.heldCheck = 0.3
+        p.waySettle = 0.1
         p.portWatchFirst = 60
         let b = SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: dir)
         sup = Supervisor(policy: p, builder: b)
@@ -322,8 +324,8 @@ final class SupervisorIntegrationTests: XCTestCase {
         try s.run()
         s.waitUntilExit()
         XCTAssertTrue(Supervisor.isSocket(b.controlPath(for: t)!))
-        sup.setNetwork(online: false)
-        sup.setNetwork(online: true)
+        sup.willSleep()
+        sup.didWake()
         waitUntil(5, "a new connection") { state(t.id)?.isUp == true && sup.info(t.id)?.pid != pid }
         XCTAssertTrue(sup.info(t.id)!.events.contains { $0.detail == Wording.lostInBreak })
         XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: t.host, port: 22)), 2)

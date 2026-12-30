@@ -917,6 +917,8 @@ final class UptimeHistory {
         switch s {
         case .up: return "up"
         case .paused: return "paused"
+        // This Mac had no network: nothing the tunnel did, so no drop.
+        case .offline: return "unknown"
         default: return "down"
         }
     }

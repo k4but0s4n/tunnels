@@ -309,7 +309,7 @@ struct TunnelDetails: View {
                     if down { ServiceBox(tunnel: tunnel) }
                     if state.isUp { ForEach(model.newPorts(tunnel.id), id: \.port) { NewPortBox(tunnel: tunnel, port: $0) } }
                     if let w = ways.book.ways(for: tunnel) {
-                        WaysList(tunnel: tunnel, ways: w, now: state.isUp ? way : nil)
+                        WaysList(tunnel: tunnel, ways: w, now: state.isUp ? way : nil, offline: state == .offline)
                         Rule()
                         recent
                         Rule()
@@ -342,6 +342,7 @@ struct TunnelDetails: View {
             Button { model.resume(tunnel.id) } label: { Tag("Resume", .play) }.buttonStyle(.pill(.primary, 34, wide: true))
         } else if !state.isUp, !isReady {
             Button { model.reconnect(tunnel.id) } label: { Tag("Reconnect now", .retry) }.buttonStyle(.pill(.primary, 34, wide: true))
+                .disabled(state == .offline)
         } else if let f = locals.first {
             let app = model.openApp(f)
             HStack(spacing: 6) {
@@ -644,7 +645,7 @@ struct TunnelActions: View {
         } else {
             Button("Pause") { model.pause(tunnel.id) }
         }
-        Button("Reconnect now") { model.reconnect(tunnel.id) }
+        Button("Reconnect now") { model.reconnect(tunnel.id) }.disabled(state == .offline)
         if tunnel.shareRelay == nil {
             Button("Open a terminal on this server") { model.show(.terminal(tunnel.id)) }
             Button("Files on this server") { model.show(.terminalFiles(tunnel.id)) }

@@ -101,6 +101,9 @@ public final class Supervisor {
         /// short break it still works, and nobody has to log in again. Until
         /// the network is back it says so, and doesn't claim to be up.
         var held = false
+        /// The newest question whether it still works; an older one that
+        /// gets no answer says nothing.
+        var askGen = 0
 
         init(_ t: Tunnel, policy: Policy) {
             tunnel = t
@@ -244,6 +247,8 @@ public final class Supervisor {
     public func reconnect(_ id: UUID) {
         sync {
             guard let r = runners[id], !shutDown else { return }
+            // No network: it would only end a connection that may still work.
+            if r.held { return }
             r.tunnel.paused = false
             stopChild(r)
             r.failures.reset()
@@ -375,6 +380,12 @@ public final class Supervisor {
         sync {
             sleeping = false
             networkOrPowerChanged()
+            waysChanged()
+            // Those that are up slept too: once the network settled, ask them.
+            queue.asyncAfter(deadline: .now() + policy.waySettle) { [weak self] in
+                guard let self, !self.shutDown, self.online, !self.sleeping else { return }
+                for id in self.order { if let r = self.runners[id], r.state.isUp { self.checkHeld(r) } }
+            }
         }
     }
 
@@ -1138,6 +1149,7 @@ public final class Supervisor {
                 set(r, .offline)
             case .up where !online && !Self.staysHere(r.going ?? r.tunnel):
                 r.held = true
+                r.askGen += 1
                 set(r, .offline)
             case .offline where ready && r.held && r.child != nil && r.upSince != nil:
                 r.held = false
@@ -1163,9 +1175,10 @@ public final class Supervisor {
     /// later. Asking is no login.
     private func checkHeld(_ r: Runner) {
         guard r.tunnel.receiver == nil, let t = openConnection(for: r.tunnel) else { return }
-        let gen = r.gen
+        r.askGen += 1
+        let gen = r.gen, ask = r.askGen
         overConnection(t, command: "true", timeout: policy.heldCheck) { [weak self] o in
-            guard let self, r.gen == gen, r.state.isUp, let o, !o.ok, o.stage == .timeout else { return }
+            guard let self, r.gen == gen, r.askGen == ask, r.state.isUp, let o, !o.ok, o.stage == .timeout else { return }
             r.downSince = r.downSince ?? self.now()
             r.loginsSinceDown = 0
             self.event(r, .dropped, Wording.lostInBreak, whole: true)
