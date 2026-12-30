@@ -25,6 +25,7 @@ struct PanelView: View {
                 VStack(alignment: .leading, spacing: 12) {
                     UpdateLine()
                     if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
+                    HealthBox()
                     ForEach(needsYou) { StoppedBox(tunnel: $0) }
                     ForEach(noAnswer) { NoAnswerBox(tunnel: $0) }
                     if let t = model.justRemoved {
@@ -524,6 +525,7 @@ enum EventWords {
     /// "Dropped: The connection dropped."
     static func sentence(_ e: TunnelEvent) -> String {
         guard let d = e.detail, !d.isEmpty else { return label(e.kind) }
+        if e.whole == true { return d }
         return "\(label(e.kind)): \(d)"
     }
 }

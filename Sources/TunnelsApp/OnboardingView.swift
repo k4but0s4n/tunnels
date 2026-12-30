@@ -2,12 +2,21 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-/// First run: pick servers from ~/.ssh/config, then make a tunnel for each.
+/// Which page of the introduction is shown.
+@MainActor
+final class IntroductionModel: ObservableObject {
+    static let shared = IntroductionModel()
+    @Published var step = Introduction.Step.welcome
+}
+
+/// First start: what each part is for, then the servers from ~/.ssh/config.
 struct OnboardingView: View {
     @EnvironmentObject private var model: AppModel
+    @ObservedObject private var intro = IntroductionModel.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var hosts: [HostRow] = []
+    @State private var hosts: [HostRow]?
     @State private var picked: Set<String> = []
+    @AccessibilityFocusState private var atTitle: Bool
 
     struct HostRow: Identifiable {
         enum Status { case ready, passphrase, noKey }
@@ -19,65 +28,129 @@ struct OnboardingView: View {
         var keyPath: String?
     }
 
+    private var step: Introduction.Step { intro.step }
+
     var body: some View {
         HStack(spacing: 0) {
             steps
-                .frame(width: 240)
-                .frame(maxHeight: .infinity, alignment: .top)
-                .background(Tint.side)
-            Divider()
-            main
+            VStack(alignment: .leading, spacing: 0) {
+                if step == .yours { yours } else { part }
+                Spacer(minLength: 12)
+                buttons
+            }
+            .padding(.horizontal, 34).padding(.top, 32).padding(.bottom, 24)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
         .frame(width: 940, height: 640)
-        .task { await load() }
+        // ~/.ssh/config is read when its page is reached, not before.
+        .task(id: step == .yours) { if step == .yours { await load() } }
+        .onChange(of: intro.step) { _, _ in atTitle = true }
+        // Closed at any page: it doesn't come back by itself, and the app opens.
+        .onDisappear {
+            if !model.didOnboard { model.didOnboard = true; model.show(.main(nil)) }
+        }
     }
+
+    // MARK: The list of steps
 
     private var steps: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 2) {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 56, height: 56).accessibilityHidden(true)
-                .padding(.bottom, 4)
-            step(1, "Bring your servers", active: true)
-            step(2, "Make a tunnel", active: false)
-            step(3, "Keys and passphrases", active: false)
+                .padding(.leading, 6).padding(.bottom, 14)
+            ForEach(Introduction.Step.allCases) { s in
+                let on = s == step, done = s.rawValue < step.rawValue
+                Button { intro.step = s } label: {
+                    HStack(spacing: 10) {
+                        Icon(done ? .check : s.glyph, 16, weight: done ? 2.2 : 1.8).foregroundStyle(on ? Tint.blueText : done ? Tint.green : Tint.dim)
+                        Text(s.name).font(.system(size: 13.5, weight: on ? .semibold : .medium)).foregroundStyle(on ? Tint.blueText : Tint.dim)
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 10).frame(height: 34)
+                    .background(on ? Tint.selected : .clear, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
             Spacer()
-            Text("Tunnels reads ~/.ssh/config and never writes to it. It stores the path to your key (or which agent key to use), never the key.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
         }
-        .padding(24)
+        .padding(.horizontal, 12).padding(.top, 40)
+        .frame(width: 220)
+        .frame(maxHeight: .infinity)
+        .background(Tint.side)
+        .overlay(alignment: .trailing) { Tint.line.frame(width: 1) }
     }
 
-    private func step(_ n: Int, _ title: String, active: Bool) -> some View {
-        HStack(spacing: 10) {
-            Text("\(n)")
-                .font(.callout.weight(.bold))
-                .frame(width: 26, height: 26)
-                .background(Circle().fill(active ? Tint.blue : Color.primary.opacity(0.08)))
-                .foregroundStyle(active ? Color.white : Color.secondary)
-            Text(title)
-                .font(.callout.weight(active ? .semibold : .regular))
-                .foregroundStyle(active ? .primary : .secondary)
+    // MARK: One part of the app
+
+    private var title: some View {
+        Text(step == .yours && hosts?.isEmpty == true ? "Where do you want to start?" : step.title)
+            .font(.system(size: 24, weight: .bold)).foregroundStyle(Tint.text)
+            .accessibilityAddTraits(.isHeader)
+            .accessibilityFocused($atTitle)
+    }
+
+    @ViewBuilder private var part: some View {
+        IntroductionPicture(step: step)
+            .frame(maxWidth: .infinity).frame(height: 272)
+            .background(Tint.well, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .accessibilityHidden(true)
+            .padding(.bottom, 22)
+        title
+        Note(step.text, size: 14.5).padding(.top, 6).padding(.bottom, 8)
+        ForEach(Array(zip(step.points, step.glyphs)), id: \.0) { point, glyph in
+            HStack(alignment: .firstTextBaseline, spacing: 11) {
+                Icon(glyph, 16).foregroundStyle(Tint.blueText).alignmentGuide(.firstTextBaseline) { $0[.bottom] - 3 }
+                Text(point).font(.system(size: 13.5)).foregroundStyle(Tint.text).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, 10)
         }
     }
 
-    private var main: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            Text("Welcome to Tunnels").font(.largeTitle.weight(.semibold))
-            Text(hosts.isEmpty
-                 ? "No servers were found in ~/.ssh/config. You can make a tunnel from scratch."
-                 : "We found \(hosts.count) server\(hosts.count == 1 ? "" : "s") in your SSH config. Tick the ones you want to use; you'll pick what to forward next.")
-                .font(.title3)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+    private var buttons: some View {
+        HStack(spacing: 8) {
+            if step != .yours {
+                LinkButton("Skip the introduction", size: 13) { intro.step = .yours }
+            } else if hosts?.isEmpty == false {
+                LinkButton("Start with none of these", size: 13) { finish() }
+            }
+            Spacer()
+            if let back = step.back {
+                Button("Back") { intro.step = back }.buttonStyle(.pill(.soft, 34, padding: 18))
+            }
+            if let next = step.next {
+                Button(step == .welcome ? "Show me" : "Next") { intro.step = next }.buttonStyle(.pill(.primary, 34, padding: 18))
+                    .keyboardShortcut(.defaultAction)
+            } else if hosts?.isEmpty == true {
+                Button("Look around first") { finish() }.buttonStyle(.pill(.primary, 34, padding: 18)).keyboardShortcut(.defaultAction)
+            } else {
+                Button("Continue with \(picked.count) server\(picked.count == 1 ? "" : "s")") { proceed() }
+                    .buttonStyle(.pill(.primary, 34, padding: 18))
+                    .keyboardShortcut(.defaultAction)
+                    .disabled(picked.isEmpty)
+            }
+        }
+    }
 
+    // MARK: The person's own servers
+
+    @ViewBuilder private var yours: some View {
+        title
+        if let hosts, hosts.isEmpty {
+            Note("No servers were found in ~/.ssh/config. Everything is in the sidebar, and ⌘K finds the rest.", size: 14.5).padding(.top, 6).padding(.bottom, 12)
+            VStack(spacing: 10) {
+                start(.tunnel, "Make a tunnel", "Reach a database or a web page on a server") { finish(); model.show(.editor(EditorTarget())) }
+                start(.terminal, "Open a terminal", "Add a server and connect to it") { finish(at: .terminal); HostsModel.shared.newHost() }
+            }
+        } else {
+            Note(step.text, size: 14.5).padding(.top, 6).padding(.bottom, 12)
             ScrollView {
                 VStack(spacing: 8) {
-                    ForEach(hosts) { h in row(h) }
+                    ForEach(hosts ?? []) { h in row(h) }
                 }
+                .padding(1)
             }
-
-            if let h = hosts.first(where: { picked.contains($0.alias) && $0.status == .passphrase }), let key = h.keyPath {
+            if let h = hosts?.first(where: { picked.contains($0.alias) && $0.status == .passphrase }), let key = h.keyPath {
                 VStack(alignment: .leading, spacing: 6) {
                     Text("\(h.alias)'s key has a passphrase. Add it to the Keychain once, then Tunnels can use it without asking:")
                         .font(.callout)
@@ -85,23 +158,27 @@ struct OnboardingView: View {
                 }
                 .padding(12)
                 .card()
-            }
-
-            HStack {
-                Button("Skip, I'll start from scratch") {
-                    model.didOnboard = true
-                    model.show(.editor(EditorTarget()))
-                    dismiss()
-                }
-                .buttonStyle(.link)
-                Spacer()
-                Button("Continue with \(picked.count) server\(picked.count == 1 ? "" : "s")") { proceed() }
-                    .prominentButton()
-                    .keyboardShortcut(.defaultAction)
-                    .disabled(picked.isEmpty)
+                .padding(.top, 10)
             }
         }
-        .padding(28)
+    }
+
+    private func start(_ g: Glyph, _ title: String, _ text: String, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 12) {
+                InfoDot(glyph: g, kind: .blue, size: 34)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
+                    Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                }
+                Spacer()
+                Icon(.right, 15).foregroundStyle(Tint.dim)
+            }
+            .padding(14)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .card()
     }
 
     private func row(_ h: HostRow) -> some View {
@@ -173,10 +250,150 @@ struct OnboardingView: View {
     }
 
     private func proceed() {
+        let chosen = (hosts ?? []).map(\.alias).filter(picked.contains)
+        finish()
+        for alias in chosen { model.show(.editor(EditorTarget(configHost: alias))) }
+    }
+
+    /// The app opens, and this window goes.
+    private func finish(at place: MainNav.Place? = nil) {
         model.didOnboard = true
-        for alias in hosts.map(\.alias) where picked.contains(alias) {
-            model.show(.editor(EditorTarget(configHost: alias)))
-        }
+        model.show(.main(place))
         dismiss()
+    }
+}
+
+private extension Introduction.Step {
+    var glyph: Glyph {
+        switch self {
+        case .welcome: return .home
+        case .tunnels: return .tunnel
+        case .servers: return .host
+        case .workspaces: return .workspace
+        case .terminal: return .terminal
+        case .connect: return .laptop
+        case .shares: return .share
+        case .library: return .key
+        case .yours: return .plus
+        }
+    }
+
+    /// One for each of its points.
+    var glyphs: [Glyph] {
+        switch self {
+        case .welcome: return [.shield, .info]
+        case .tunnels: return [.tunnel, .bolt, .shield]
+        case .servers: return [.host, .box, .search]
+        case .workspaces: return [.workspace, .retry, .close]
+        case .terminal: return [.split, .spark, .snippets]
+        case .connect: return [.laptop, .hop, .shield]
+        case .shares: return [.share, .key, .log]
+        case .library: return [.key, .snippets, .shield]
+        case .yours: return []
+        }
+    }
+}
+
+/// What a part looks like, with made-up servers.
+private struct IntroductionPicture: View {
+    let step: Introduction.Step
+
+    var body: some View {
+        Group {
+            switch step {
+            case .welcome: pair("Your Mac", "Your servers", .shield)
+            case .tunnels:
+                VStack(spacing: 10) {
+                    line(InfoDot(glyph: .check, kind: .ok), "Staging database", "localhost:5432 to db.example.com") { WordTag("Up 2 h", .ok) }
+                    line(InfoDot(glyph: .check, kind: .ok), "Grafana", "localhost:3000 to metrics.example.com") { WordTag("Up 2 h", .ok) }
+                }
+            case .servers:
+                VStack(spacing: 10) {
+                    line(InfoDot(glyph: .warning, kind: .warn), "web-01", "3 containers, 41 days up") { bars(24, 61, 91) }
+                    line(InfoDot(glyph: .check, kind: .ok), "nas", "12 containers, 9 days up") { bars(8, 43, 52) }
+                }
+            case .workspaces:
+                HStack(spacing: 6) {
+                    pane("$ npm run dev").frame(width: 326)
+                    VStack(spacing: 6) { pane("$ psql staging"); pane("$ tail -f app.log") }
+                }
+                .frame(height: 210)
+            case .terminal:
+                VStack(alignment: .leading, spacing: 9) {
+                    prompt + Text("systemctl status nginx")
+                    Text("● ").foregroundColor(Self.shellGreen) + Text("nginx.service, active (running)")
+                    prompt + Text("▌")
+                }
+                .font(.system(size: 13, design: .monospaced)).foregroundStyle(Self.shellText)
+                .padding(20).frame(maxWidth: .infinity, alignment: .leading)
+                .background(Tint.miniPane, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            case .connect: pair("This Mac", "studio", .check)
+            case .shares:
+                line(InfoDot(glyph: .share, kind: .blue), "https://k3v9.example.com", "localhost:5173, ends in 2 h") { WordTag("Live", .ok) }
+            case .library:
+                VStack(spacing: 10) {
+                    line(InfoDot(glyph: .key, kind: .blue), "id_ed25519", "On 6 servers") { EmptyView() }
+                    line(InfoDot(glyph: .snippets, kind: .blue), "Disk space", "df -h") { EmptyView() }
+                }
+            case .yours: EmptyView()
+            }
+        }
+        .frame(width: 560)
+    }
+
+    private static let shellText = Color(red: 0.84, green: 0.85, blue: 0.88)
+    private static let shellGreen = Color(red: 0.53, green: 0.86, blue: 0.63)
+    private var prompt: Text { Text("dev@web-01").foregroundColor(Self.shellGreen) + Text(":~$ ") }
+
+    private func line(_ dot: InfoDot, _ title: String, _ text: String, @ViewBuilder _ end: () -> some View) -> some View {
+        HStack(spacing: 12) {
+            dot
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
+                Text(text).font(.system(size: 12)).foregroundStyle(Tint.dim)
+            }
+            Spacer(minLength: 12)
+            end()
+        }
+        .lineLimit(1)
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .card(cornerRadius: 12)
+    }
+
+    private func bars(_ cpu: Int, _ memory: Int, _ disk: Int) -> some View {
+        HStack(spacing: 16) {
+            ForEach([("CPU", cpu), ("Memory", memory), ("Disk", disk)], id: \.0) { name, n in
+                VStack(spacing: 4) {
+                    HStack { Text(name); Spacer(minLength: 2); Text("\(n)%") }.font(.system(size: 11)).foregroundStyle(Tint.dim)
+                    FillBar(percent: n, warn: n >= 90)
+                }
+                .frame(width: 88)
+            }
+        }
+    }
+
+    private func pane(_ text: String) -> some View {
+        Text(text).font(.system(size: 12, design: .monospaced)).foregroundStyle(Self.shellText).padding(12)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .background(Tint.miniPane, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+    }
+
+    private func pair(_ left: String, _ right: String, _ between: Glyph) -> some View {
+        HStack(spacing: 10) {
+            computer(.laptop, left)
+            Tint.okBar.frame(width: 90, height: 2)
+            InfoDot(glyph: between, kind: .ok, size: 34)
+            Tint.okBar.frame(width: 90, height: 2)
+            computer(.host, right)
+        }
+    }
+
+    private func computer(_ g: Glyph, _ name: String) -> some View {
+        VStack(spacing: 9) {
+            Icon(g, 32).foregroundStyle(Tint.blueText)
+            Text(name).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text)
+        }
+        .frame(width: 124, height: 108)
+        .card(cornerRadius: 18)
     }
 }

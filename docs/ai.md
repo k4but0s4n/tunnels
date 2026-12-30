@@ -208,25 +208,40 @@ this log empty?". You get one answer and one command at a time, with what the
 command does and whether it only reads.
 
 **Put at the prompt** writes the command in that session and doesn't press
-Return, so it runs only when you do. When it has ended, the AI reads what it
+Return, so it runs only when you do. Pressed again, it doesn't type the command twice: the
+button says **At the prompt** and only takes you there. When something else is typed at the
+prompt, Tunnels leaves it as it is and says so. After `sudo ` it is typed as you expect. When it has ended, the AI reads what it
 printed and goes on, without another button. **Read it now** does that for a
 command that keeps running. The answers before are behind a link at the top.
 
-**The AI reads the session once you allow it.** With your first question Tunnels
-asks, and **See the exact text** shows what would go: the end of this session,
-at most 200 lines, with addresses and anything that looks like a password
+**From a warning on Servers**, on the Mac, Ask opens by itself: **See what takes
+space** and **See its log** put a command at the prompt, and the panel shows the
+question that goes with it, such as how full the disk is and what can go. Nothing
+is sent yet. You press Return, and when the command has ended, Ask goes on with
+the question. Before that you can press **Ask now**. A host with **Never let AI
+read this host** opens without the panel.
+
+**The AI reads a session once you allow it.** On the Mac, Tunnels asks this once for each AI,
+with your first question here or [under **Servers**](#about-a-server), and your yes counts for
+both. **See the exact text** shows what goes: today's date and the end of
+this session, at most 200 lines, with addresses and anything that looks like a password
 replaced. Names stay as they are, such as those of users, servers and
 containers, because the AI needs them to give you a command that works.
 
-- **Allow and ask** sends it. From then on the newest lines also go with each
-  question you ask in this session, and each time a command from Ask that you
+- **Allow and ask** sends it. From then on the newest lines of a session also go with each
+  question you ask there, and each time a command from Ask that you
   ran has ended. Nothing goes in between, and not for other commands you run.
 - **Ask without it** sends only your question and the kind of server, such as
-  "Ubuntu 24.04".
-- **Stop**, beside **Sees this session**, ends it again.
+  "Ubuntu 24.04". It is for this session.
+- **Stop**, beside **Sees this session**, ends it for this session. **Let it** undoes that.
 
-You choose for each session and for each AI, also for a model on your own
-computer, and whatever **Show me what is sent first** says in Settings. Nothing
+On the Mac, your yes is for all your sessions and servers, also after a restart. It is for
+that one AI at that address: change its address or disconnect it, and it is gone. Under
+**Settings › AI**, **May read servers and Terminal sessions without asking** turns it off, and
+both places ask again. A yes from a version that asked about servers only doesn't count here:
+Tunnels asks once more. On Linux you choose for each session.
+
+Tunnels asks for each AI, also for a model on your own computer, and whatever **Show me what is sent first** says in Settings. Nothing
 is read while a program such as `vim` fills the window.
 
 **Passwords and other secrets stay here.** Tunnels takes them out on your
@@ -252,6 +267,17 @@ gets only your question there, and **Explain these lines…** is gone.
 Tunnels reads the kind of server over the session's own connection, without a
 new login.
 
+On the Mac, Ask goes on while you look at another session or page, and when a
+command from it ends there. The session shows **Done** when the answer is in, or
+**Needs you** when Ask waits for your choice. Closing the panel or the session, or **Stop**,
+ends it.
+
+Tunnels waits up to 3 minutes for an answer, 10 for a model of your own (Ollama,
+or a server whose address you typed), and 2 for Apple's model. On the Mac, Ask
+says how long it has been waiting after half a minute. A follow-up that failed or
+was stopped stays in the chat with **Try again**, which sends it with the session
+or the readings as they are then. Nothing is sent again by itself.
+
 **Explain these lines…** is in the right-click menu when you have selected
 something. You see what is sent first, and can edit it: only the lines you
 selected, at most the last 200, with addresses and anything that looks like a
@@ -271,6 +297,37 @@ Nothing is put at the prompt while a password is being asked or a program such
 as `vim` fills the window.
 
 The switch **Terminal** in **Settings › AI** hides both.
+
+## About a server
+
+On the Mac, **Ask** under **Servers** answers questions about one server in its panel,
+without opening a session: "How is it doing?", "What can I do about the disk?", or your
+own words.
+
+The AI gets your question and what the page shows of that server: what it is, its
+system, disk, memory, load, whether it waits for a restart, and its containers' names
+and states. No address, name of the server, user, key or anything from a terminal.
+A name that isn't made of plain letters is left out. Addresses and passwords in
+your question are replaced, by the same rules as in a session.
+
+A container has its own **Ask**, with its own chat. The AI then gets what the panel shows of
+that container: its name, image, state, ports, processor, memory and restarts, and
+nothing of the server or the other containers. Its settings, environment and log are never read for it.
+
+Before the first question, Tunnels asks whether that AI may see your servers and Terminal
+sessions. It is one question for both places: once you pressed **Allow and ask** here or
+[in a session](#in-a-terminal-session), the other doesn't ask. **See the exact text** shows
+what goes to the letter, before and after. Later questions send the newest readings with them.
+Another AI asks again, and **Settings › AI** turns it off. A host with **Never let AI read this
+host** is never read, whatever you allowed.
+
+If your question names another server on the page, Tunnels stops before anything is sent.
+**Ask about** that one takes the question there, and you allow it there as usual, or ask about
+this one anyway. The names are compared on your Mac.
+
+A command in the answer isn't run. **Put in a terminal** opens a session with it at the
+prompt, and you press Return. One that deletes something can only be copied. The chat
+isn't saved. A host with **Never let AI read this host** has no **Ask**.
 
 ## What is sent
 
@@ -301,6 +358,7 @@ rules as [in a terminal session](#in-a-terminal-session).
 - **Act by itself.** It writes text. You press the button.
 - **Work in the background.** It is asked only when you ask. In a session that
   you allowed, it also reads what a command from Ask printed, once you ran it.
+  The same goes for a command from a warning on Servers.
 - **Follow orders from a server.** The log has words that servers wrote, and
   the AI is told that they are data. If one fools it anyway, all it can change
   is the text you read and which of the fixed buttons you see.

@@ -24,6 +24,7 @@ struct ConnectPage: View {
     @ObservedObject private var model = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var ai = AIModel.shared
+    @ObservedObject private var setup = SetupModel.shared
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
@@ -31,14 +32,15 @@ struct ConnectPage: View {
         let total = n.computers.count + outgoing.macs.count
         let used = n.on || !n.computers.isEmpty
         VStack(spacing: 0) {
-            PageBar("Connect", total == 0 ? "" : total == 1 ? "1 computer" : "\(total) computers") {
-                if used {
+            PageBar("Connect", setup.shown || total == 0 ? "" : total == 1 ? "1 computer" : "\(total) computers") {
+                ConnectHalves()
+                if used && !setup.shown {
                     Button { model.sheet = .activity } label: { Tag("Activity", .log) }.buttonStyle(.pill(.soft, 32))
                 }
-                if used || total > 0 {
-                    Button { model.problem = nil; model.sheet = .way } label: { Tag("Pair a computer…", .plus) }.buttonStyle(.pill(.primary, 32))
+                if used || total > 0 || setup.shown {
+                    Button { model.problem = nil; model.sheet = .way } label: { Tag(setup.shown ? "Add a computer…" : "Pair a computer…", .plus) }.buttonStyle(.pill(.primary, 32))
                 }
-                if used {
+                if used && !setup.shown {
                     IconMenu(glyph: .more, label: "More", size: 32) {
                         Button("Who can reach this Mac…") { model.problem = nil; model.sheet = .reach }
                         Button("New key for this Mac…") { model.problem = nil; model.sheet = .newIdentity }
@@ -47,7 +49,7 @@ struct ConnectPage: View {
             }
             notes
             waiting
-            if used || total > 0 { list } else { ConnectStart() }
+            if setup.shown { SetupPage() } else if used || total > 0 { list } else { ConnectStart() }
         }
         .onAppear { outgoing.look() }
         .sheet(isPresented: Binding(get: { model.sheet != nil }, set: { if !$0 { model.sheet = nil } })) { IncomingSheet() }
@@ -303,7 +305,7 @@ private struct ServiceRow: View {
                 .help(service.canAllow ? "" : "It can be turned on while \(computer.name) is connected")
         }
         .padding(.horizontal, 14).padding(.vertical, 10)
-        .background(selected ? Tint.selected : .clear)
+        .background(selected ? Tint.selected : .clear, in: Rectangle())
     }
 
     private var route: String {

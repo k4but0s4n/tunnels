@@ -54,4 +54,45 @@ final class ShellPromptTests: XCTestCase {
         XCTAssertFalse(w.ended("ops@box:~$ ls", full: false))
         XCTAssertTrue(w.ended("ops@box:~$ ls -l", full: false))
     }
+
+    /// A session with "Ask" is left and comes back.
+    func testTheKeyboardIsWhereItWas() {
+        for field in [true, false] {
+            XCTAssertEqual(AskKeyboard.back(inTerminal: true, hasField: field, focused: true), .terminal, "Return runs the command that waits there")
+            XCTAssertNil(AskKeyboard.back(inTerminal: true, hasField: field, focused: false))
+            XCTAssertNil(AskKeyboard.back(inTerminal: false, hasField: field, focused: false), "the session beside it has the keyboard")
+        }
+        XCTAssertEqual(AskKeyboard.back(inTerminal: false, hasField: true, focused: true), .field)
+        XCTAssertEqual(AskKeyboard.back(inTerminal: false, hasField: false, focused: true), .panel)
+    }
+
+    func testTheMarkOfAnAnswer() {
+        var w = SessionWatch()
+        w.note(.done, watching: true)
+        XCTAssertNil(w.mark, "seen as it comes")
+        w.note(.done, watching: false)
+        XCTAssertEqual(w.mark, .done)
+        w.note(.needsYou, watching: false)
+        w.note(.done, watching: false)
+        XCTAssertEqual(w.mark, .needsYou)
+        w.seen()
+        XCTAssertNil(w.mark)
+    }
+
+    func testASlowModelIsNotOneThatIsGone() {
+        XCTAssertEqual(AIProblem.nothing(after: 0.2, limit: 180), .unreachable)
+        XCTAssertEqual(AIProblem.nothing(after: 75, limit: 180), .unreachable)
+        XCTAssertEqual(AIProblem.nothing(after: 180, limit: 180), .slow(3))
+        let a = AIAccount(kind: .apple)
+        XCTAssertTrue(Wording.AI.problem(.slow(3), a).contains("after 3 minutes"))
+        XCTAssertNotEqual(Wording.AI.title(.slow(3)), Wording.AI.title(.unreachable))
+    }
+
+    /// A real port on this computer that takes the question and says nothing.
+    func testAnAIThatSaysNothingInTime() throws {
+        let l = try ControlLikeListener()
+        defer { l.close() }
+        let u = try XCTUnwrap(URL(string: "http://127.0.0.1:\(l.port)/v1/chat/completions"))
+        XCTAssertThrowsError(try AIWebTransport().send(AIRequest(url: u, body: Data("{}".utf8), timeout: 2), cancel: nil) { _ in }) { XCTAssertEqual($0 as? AIProblem, .slow(1)) }
+    }
 }

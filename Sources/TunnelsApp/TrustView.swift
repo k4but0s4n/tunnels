@@ -206,6 +206,7 @@ struct TrustView: View {
         }
         for t in affected where model.state(t.id).isFailed { model.reconnect(t.id) }
         TerminalModel.shared.trusted(ServerKey(host: target.host, port: target.port))
+        MonitorModel.shared.trusted(ServerKey(host: target.host, port: target.port))
         model.showToast("Trusted \(name)")
         dismiss()
     }

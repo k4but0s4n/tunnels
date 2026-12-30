@@ -38,6 +38,8 @@ public struct ReceiverSettings: Sendable {
     public var listen: String
     /// Set only after the person confirmed listening on every network.
     public var everyNetwork = false
+    /// The app can keep the same setup: paired computers are told.
+    public var setup = false
     public var devices: [Device]
 
     public init(identity: ReceiverIdentity, listen: String, devices: [Device]) {
@@ -49,6 +51,7 @@ public struct ReceiverSettings: Sendable {
     private struct Start: Encodable {
         let command = "start", version = ReceiverEvent.version
         let identity: String, listen: String, everyNetwork: Bool, devices: [Device]
+        let setup: Bool?
     }
     private struct Devices: Encodable {
         let command = "devices"
@@ -56,7 +59,7 @@ public struct ReceiverSettings: Sendable {
     }
 
     var startLine: Data {
-        Self.line(Start(identity: identity.seed.bytes.base64EncodedString(), listen: listen, everyNetwork: everyNetwork, devices: devices))
+        Self.line(Start(identity: identity.seed.bytes.base64EncodedString(), listen: listen, everyNetwork: everyNetwork, devices: devices, setup: setup ? true : nil))
     }
     var devicesLine: Data { Self.line(Devices(devices: devices)) }
     static let stopLine = Data("{\"command\":\"stop\"}\n".utf8)
@@ -73,6 +76,11 @@ public struct ReceiverSettings: Sendable {
     static func inviteLine(_ token: Secret, seconds: Int) -> Data {
         line(Invite(token: token.bytes.base64EncodedString(), seconds: seconds))
     }
+    private struct SetupPart: Encodable {
+        let command = "setup"
+        let session: UInt64, data: String
+    }
+    static func setupLine(_ part: Data, session: UInt64) -> Data { line(SetupPart(session: session, data: part.base64EncodedString())) }
     static func answerLine(_ request: UInt64, approve: Bool, name: String, ports: [Int]) -> Data {
         line(Answer(request: request, approve: approve, name: name, ports: ports))
     }
@@ -138,6 +146,10 @@ public enum ReceiverEvent: Equatable, Sendable {
     /// What a connected computer offers now.
     case offer(device: String, session: UInt64, services: [ConnectService])
     case service(device: String, session: UInt64, port: Int, state: ServiceState)
+    /// A part of a connected computer's setup (see SetupParts), not checked.
+    case setup(device: String, session: UInt64, part: Data)
+    /// It has read the last part it was given: the next one may follow.
+    case setupNext
     case failed(reason: String)
     case invited
     case invitationClosed(reason: String)
@@ -167,12 +179,12 @@ public enum ReceiverEvent: Equatable, Sendable {
         var version: Int?, address: String?, hostKey: String?, device: String?
         var session: UInt64?, from: String?, fingerprint: String?, reason: String?, skipped: Int?
         var request: UInt64?, key: String?, name: String?, system: String?, services: [ConnectService]?
-        var port: Int?, state: String?, speaks: String?
+        var port: Int?, state: String?, speaks: String?, data: String?
     }
 
     /// Nil when the line is not one of the receiver's messages.
     static func parse(_ line: Data) -> ReceiverEvent? {
-        guard line.count <= PipedChild.usualLine, let r = try? JSONDecoder().decode(Raw.self, from: line) else { return nil }
+        guard line.count <= PipedChild.usualLine, let r = OthersJSON.decode(Raw.self, from: line) else { return nil }
         let reason = r.reason ?? ""
         switch r.event {
         case "listening":
@@ -209,6 +221,10 @@ public enum ReceiverEvent: Equatable, Sendable {
             default: return nil
             }
             return .service(device: d, session: s, port: p, state: state)
+        case "setup":
+            guard let d = r.device, let s = r.session, let p = r.data.flatMap({ Data(base64Encoded: $0) }), !p.isEmpty else { return nil }
+            return .setup(device: d, session: s, part: p)
+        case "setup-next": return .setupNext
         case "failed":
             guard isWord(reason) else { return nil }
             return .failed(reason: reason)

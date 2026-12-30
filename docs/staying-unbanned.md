@@ -66,7 +66,15 @@ the others wait for it. If that login fails, they don't try too. Closing the
 session that logged in doesn't cut off the others: its connection ends with
 the last of them.
 
-A terminal host you saved with **Password** is the one exception to "keys
+A server that you **monitor** (on the Mac) follows them too, with a connection that
+only reads. None is made while a tunnel or session has one, and a session you open goes
+over it. After a start or a sleep they log in two seconds apart, and they leave one login
+of the limit for you. It logs in with a key, or, on your own network and only after you
+allowed it for that server, with its saved password. That gets **one** try: when the
+server refuses it, or hangs up after it was sent, Tunnels stops until you press **Try
+again** or save another password, also after a restart. A server that doesn't answer isn't a refusal.
+
+A terminal host you saved with **Password** is the other exception to "keys
 only". It gets one try per login, which counts toward the limit. Tunnels
 themselves never use a password.
 
@@ -146,7 +154,8 @@ limit.
 
 While the Mac sleeps or has no network, nothing is tried at all. When the
 network comes back, or the Mac wakes, Tunnels reconnects at once (it uses
-`NWPathMonitor` and the wake notification).
+`NWPathMonitor` and the wake notification). A connection that survived a short
+break is kept, so it takes no new login.
 
 If the server closes the connection before the login, it may be limiting
 connections from your address. Tunnels then retries slowly.

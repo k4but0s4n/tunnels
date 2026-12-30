@@ -17,9 +17,9 @@ public struct AIRequest: Sendable {
         self.timeout = timeout
     }
 
-    static func json(_ url: URL, _ headers: [String: String], _ body: [String: Any]) -> AIRequest {
+    static func json(_ url: URL, _ headers: [String: String], _ body: [String: Any], timeout: Int) -> AIRequest {
         AIRequest(url: url, headers: headers.merging(["Content-Type": "application/json"]) { a, _ in a },
-                  body: try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]))
+                  body: try? JSONSerialization.data(withJSONObject: body, options: [.sortedKeys, .withoutEscapingSlashes]), timeout: timeout)
     }
 
     static func form(_ url: URL, _ fields: [String: String]) -> AIRequest {
@@ -66,7 +66,7 @@ public final class AICancel: @unchecked Sendable {
 /// Sends a request and hands over the answer line by line. Blocks: call it off
 /// the main thread. Tests put their own in its place.
 public protocol AITransport: Sendable {
-    /// The HTTP status. Throws `AIProblem.unreachable` or `.cancelled`.
+    /// The HTTP status. Throws `AIProblem.unreachable`, `.slow` or `.cancelled`.
     func send(_ request: AIRequest, cancel: AICancel?, onLine: @escaping (String) -> Void) throws -> Int
 }
 
@@ -109,10 +109,11 @@ public struct AIWebTransport: AITransport {
         defer { session.invalidateAndCancel() }
         let task = session.dataTask(with: q)
         cancel?.onCancel { task.cancel() }
+        let start = ProcessInfo.processInfo.systemUptime
         task.resume()
         reader.done.wait()
         if cancel?.isCancelled == true { throw AIProblem.cancelled }
-        guard reader.error == nil, let status = reader.status else { throw AIProblem.unreachable }
+        guard reader.error == nil, let status = reader.status else { throw AIProblem.nothing(after: ProcessInfo.processInfo.systemUptime - start, limit: r.timeout) }
         return status
     }
 
@@ -167,12 +168,13 @@ public struct AIWebTransport: AITransport {
             if s.hasPrefix(mark) { box.status = Int(s.dropFirst(mark.count)) } else { onLine(s) }
         }, onExit: { ended.signal() })
         guard let child else { throw AIProblem.unreachable }
+        let start = ProcessInfo.processInfo.systemUptime
         cancel?.onCancel { child.kill() }
         _ = child.send(Data((lines.joined(separator: "\n") + "\n").utf8))
         child.closeInput()
         ended.wait()
         if cancel?.isCancelled == true { throw AIProblem.cancelled }
-        guard let s = box.status, s > 0 else { throw AIProblem.unreachable }
+        guard let s = box.status, s > 0 else { throw AIProblem.nothing(after: ProcessInfo.processInfo.systemUptime - start, limit: r.timeout) }
         return s
     }
 

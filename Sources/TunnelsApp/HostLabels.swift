@@ -77,7 +77,7 @@ struct HostFilterButton: View {
 }
 
 /// Soft, and blue while a filter is on.
-private struct FilterPill: ButtonStyle {
+struct FilterPill: ButtonStyle {
     let on: Bool
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.system(size: 13, weight: .medium)).lineLimit(1)
@@ -281,12 +281,14 @@ struct HostsActions: View {
         }
         Divider()
         HostLabelMenus(list: list)
+        MonitorButtons(list: list)
         Divider()
         if list.allSatisfy({ hosts.hidden.contains($0.id) }) {
             Button("Show in the list again") { for h in list { hosts.setHidden(false, h) } }
         } else {
             Button("Hide from this list") { for h in list { hosts.setHidden(true, h) } }
         }
+        Button("Delete \(list.count) hosts…", role: .destructive) { hosts.askToDelete(list) }
     }
 }
 
@@ -324,6 +326,8 @@ struct HostsDetails: View {
             Rule()
             Text("What you change here goes to all \(list.count). Hosts from ~/.ssh/config are saved in Tunnels; that file stays as it is. Click one host to see its details.")
                 .font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            Button { MonitorModel.shared.ask(list) } label: { Tag("Monitor in Servers…", .host) }.buttonStyle(.pill(.soft, 32, wide: true)).disabled(list.allSatisfy(MonitorModel.shared.has))
+            Button { hosts.askToDelete(list) } label: { Tag("Delete \(list.count) hosts…", .trash) }.buttonStyle(.pill(.soft, 32, wide: true))
         }
         .detailsPanel()
     }

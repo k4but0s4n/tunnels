@@ -11,6 +11,8 @@ struct EditorTarget: Codable, Hashable {
     var pasteCommand: Bool?
     /// A tunnel an AI agent suggested, to check and to choose the key for.
     var suggested: AgentGate.Suggestion?
+    /// A new tunnel with its server and port filled in, to look at and save.
+    var filled: Tunnel?
 }
 
 /// Identifies a "trust this server" window.

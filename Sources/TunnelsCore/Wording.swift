@@ -300,6 +300,13 @@ public enum Wording {
     /// "counts toward 3 in 10 min" (10 for a server on this Mac's network).
     public static func countsToward(_ limit: Int) -> String { "counts toward \(limit) in 10 min" }
 
+    static let passwordOnlyPrivate = "Tunnels uses a saved password by itself only on your own network."
+
+    /// A server that is monitored, while a login to it is left.
+    static func monitorWait(_ until: Date, now: Date, used: Int, limit: Int) -> String {
+        "It connects by itself in \(duration(until.timeIntervalSince(now))). \(used) of the \(limit) logins allowed in 10 minutes were used, and the last one is kept for you."
+    }
+
     public static func loginLimitWait(_ until: Date, now: Date, servers: [ServerKey], limit: Int = 3) -> String {
         "Waiting \(duration(until.timeIntervalSince(now))): \(limit) logins to \(servers.map(\.description).joined(separator: ", ")) in the last 10 minutes. The app holds back so the server does not ban this address."
     }
@@ -977,6 +984,45 @@ extension Wording {
         public static let askThis = ["What should I do next?", "What is running on this server?"]
         /// "Explain these lines…", as a question.
         public static func explain(lines n: Int) -> String { n == 1 ? "Explain this line" : "Explain these \(n) lines" }
+        /// From a warning on Servers. Only numbers and plain names: a question is
+        /// the person's own, so a server's words never get into it.
+        public static func diskQuestion(_ d: ServerHealth.Disk, trend: HealthBook.Trend? = nil, user: String = "root") -> String {
+            // du says nothing of what it may not read: an AI would guess at the rest.
+            let blind = user == "root" ? "" : "The du command ran without root rights and hides its errors, so folders that only root can read are missing from its list or too small. "
+            let place = d.plainMount.flatMap { $0 == "/" ? nil : " at \($0)" } ?? "", grew = Wording.diskTrend(trend)
+            return "This server's disk\(place) is \(d.percent)% full: \(gigabytes(d.freeKB)) of \(gigabytes(d.totalKB)) are left. "
+                + (grew.isEmpty ? "" : grew + " ") + blind + "What takes the space, and what can I safely remove?"
+        }
+        /// Nil when the name isn't one that Docker gives.
+        public static func containerQuestion(_ c: ServerHealth.Container) -> String? {
+            c.askName.map { "The container \($0) \(c.state == .unhealthy ? "is unhealthy" : "keeps restarting"). Why, and what should I do?" }
+        }
+        // Ask on the Servers page
+        public static func askHint(_ name: String, on server: String? = nil) -> String { "Ask about \(name)" + (server.map { " on \($0)" } ?? "") }
+        public static let askServerHelp = "Ask about this server, here in the panel"
+        public static let askContainerHelp = "Ask about this container, here in the panel"
+        public static let askContainerGets = "It gets your question and what this page shows of the container: its name, image, state and numbers. Nothing of the server."
+        public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user."
+        /// Under the field, by whether the person is asked before it goes.
+        public static func askGets(box: Bool, asks: Bool) -> String { (box ? askContainerGets : askServerGets) + (asks ? " You are asked first." : "") }
+        /// One question for Servers and Terminal. `a` as its button in the panel calls it.
+        public static func letItSee(_ a: AIAccount) -> String { "Let \(SafeText.line(a.modelText ?? a.name, limit: 60)) see your servers and Terminal sessions?" }
+        /// Under it: where that is.
+        public static func whereItIs(_ a: AIAccount) -> String { a.isLocal ? "\(a.name), on \(on)" : a.name }
+        /// What a yes covers, in both places.
+        public static func seesWhat(names: Bool) -> String {
+            "It gets something only when you ask. Under Servers: what Tunnels read from that server or container. In a Terminal session: the last lines there, and what a command from Ask printed after you ran it, with \(hidden(names))."
+        }
+        public static func askedOnce(_ a: AIAccount) -> String { "You are asked once, for both. You can turn it off in Settings › AI." + (a.isLocal ? " It stays on \(on)." : "") }
+        public static let readsBoth = ("May read servers and Terminal sessions without asking", "What Ask sends: a server\u{2019}s numbers, and a session\u{2019}s last lines, with what looks like a password replaced. Never from a host that no AI may read. Off: Ask asks you again.")
+        /// A yes from before, which was for the numbers only.
+        public static let readsServers = ("May read your servers\u{2019} numbers without asking", "Disk, memory, load and containers of any server. Not a Terminal session: Ask asks you there once more.")
+        /// The question names another server than the one it is asked about.
+        public static func otherServer(_ other: String, _ this: String) -> String { "\(other) is another server. This goes with \(this)\u{2019}s readings." }
+        public static func askAnyway(_ this: String) -> String { "Ask about \(this) anyway" }
+        public static let putCommandNote = "Opens a session with it at the prompt. You press Return."
+        public static let noHostForIt = "To run it, copy it into a session on this machine."
+        public static let askNow = "Ask now"
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
         public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {
             let kind = server.map { " and the kind of server (\($0))" } ?? ""
@@ -1023,7 +1069,10 @@ extension Wording {
         }
         public static func linesNote(names: Bool) -> String { "Only what you selected, with \(hidden(names))." }
         static let linesTitle = "What these lines say"
-        public static let putAtPrompt = "Put at the prompt"
+        public static let putAtPrompt = "Put at the prompt", atPrompt = "At the prompt"
+        /// Below a command that is there. `read`: the AI goes on with its output.
+        public static func atPromptText(read: Bool) -> String { "Press Return in the session to run it." + (read ? " The result is read when it ends." : "") }
+        public static let promptTaken = "Something is typed at the prompt already. Run it or clear it first."
         public static let saveSnippet = "Save as a snippet"
         public static let snippetSaved = "Saved in Snippets"
         public static let notRun = "Not run until you press Return"
@@ -1059,6 +1108,12 @@ extension Wording {
 
         // The answer
         public static let asking = "Asking…"
+        /// Beside Stop: after half a minute it says who is waited for.
+        public static func waiting(_ a: AIAccount, _ seconds: Int) -> String {
+            seconds < 30 ? asking : "\(waiting(a)), " + (seconds < 60 ? "\(seconds) s" : "\(seconds / 60) min \(seconds % 60) s")
+        }
+        public static func waiting(_ a: AIAccount) -> String { "Still waiting for \(a.name)" }
+        public static let noAnswerYet = "Stopped before an answer."
         public static let shows = "What shows this"
         public static let tryThis = "Try this"
         public static let canBeWrong = "AI can be wrong. Nothing was changed."
@@ -1257,6 +1312,7 @@ extension Wording {
             case .limitReached: return limitTitle
             case .signInAgain: return "Sign in again"
             case .cancelled: return "Stopped"
+            case .slow: return "It took too long"
             case .toolsLeft: return "Grok was stopped"
             default: return "No answer"
             }
@@ -1267,7 +1323,8 @@ extension Wording {
             case .cancelled: return "You stopped it."
             case .limitReached:
                 return a.kind == .chatgpt ? limit : "\(a.name) says that there is no usage left for now, or that too much was asked at once." + fine
-            case .unreachable: return "\(a.name) could not be reached, or took too long. Check your network, then try again."
+            case .unreachable: return "\(a.name) could not be reached. Check your network, then try again."
+            case .slow(let m): return "\(a.name) had no full answer after \(count(m, "minute")), so Tunnels stopped waiting. Try again, or choose a faster model."
             case .noCurl: return "Tunnels uses the curl command to reach an AI, and it isn’t installed."
             case .signInAgain: return a.kind == .key ? "\(a.name) did not accept your key. Add it again in Settings, AI." : "\(a.name) no longer accepts this sign-in. Connect it again in Settings, AI."
             case .planNotShared: return "ChatGPT was not allowed to share your plan with Tunnels. Connect it again and allow it, or use another AI."
@@ -1361,4 +1418,48 @@ extension Wording {
             return lines
         }
     }
+}
+
+// MARK: - Deleting hosts
+
+extension Wording {
+    /// The question before hosts are deleted from the Terminal page, and what
+    /// it doesn't touch. `open`: their sessions that are open.
+    /// `inServers`: how many of them the Servers page shows, too.
+    /// `monitored`: Tunnels keeps a connection to one of them.
+    /// `machine`: the row of a Proxmox machine, which stays.
+    /// `others`: more hosts in the list that go to the same server, and keep
+    /// it under Servers unless they are deleted too.
+    public static func deleteHosts(_ list: [HostList.Host], open: Int, inServers: Bool = false, monitored: Bool = false, machine: String? = nil, others: [HostList.Host] = []) -> (title: String, body: String) {
+        let one = list.count == 1
+        let name = SafeText.line(machine ?? list[0].name, limit: 60)
+        let title = machine != nil ? "Delete the SSH login of \u{201C}\(name)\u{201D}?" : one ? "Delete \u{201C}\(name)\u{201D}?" : "Delete \(list.count) hosts?"
+        var out: [String] = []
+        if !one, Set(list.map { ServerKey(host: $0.server.host, port: $0.server.port) }).count == 1 {
+            out.append("They are one server under Servers: " + list.prefix(6).map { "\(SafeText.line($0.name, limit: 60)) (\(SafeText.line($0.address, limit: 80)))" }.joined(separator: ", ") + (list.count > 6 ? " and \(list.count - 6) more" : "") + ". All of them go.")
+        }
+        let own = list.compactMap(\.saved)
+        if !own.isEmpty {
+            out.append(one ? "Its settings in Tunnels are deleted, and its saved password if it has one." : "Their settings in Tunnels are deleted, and their saved passwords.")
+        }
+        if inServers {
+            out.append((one ? "It goes" : "They go") + " from the Terminal list and from Servers, with the readings of the last week" + (monitored ? ", and Tunnels stops monitoring \(one ? "it" : "them")." : "."))
+        } else if own.isEmpty {
+            out.append(one ? "It is taken off the Terminal list." : "They are taken off the Terminal list.")
+        }
+        if !others.isEmpty {
+            let names = others.prefix(6).map { "\u{201C}\(SafeText.line($0.name, limit: 60))\u{201D} (\(SafeText.line($0.address, limit: 80)))" }.joined(separator: ", ") + (others.count > 6 ? " and \(others.count - 6) more" : "")
+            let many = others.count > 1
+            out.append("\(names) in your Terminal list \(many ? "go" : "goes") to the same server, so it stays under Servers if you delete only this one. \u{201C}\(deleteAll(others.count + 1))\u{201D} takes \(many ? "them" : "that one") away too\(others.contains { $0.saved != nil } ? ", with \(many ? "their saved passwords" : "its saved password if it has one")" : ""), and the server from Servers.")
+        }
+        if machine != nil { out.append("The machine stays in Proxmox and in its node here.") }
+        if own.contains(where: { $0.identityID != nil && $0.auth == .password }) { out.append("The password of a shared login stays, for the other hosts that use it.") }
+        out.append("Your tunnels, your keys and ~/.ssh/config stay as they are, and nothing changes on the server\(one ? "" : "s").")
+        if open > 0 { out.append(open == 1 ? "The session that is open stays open." : "The \(open) sessions that are open stay open.") }
+        return (title, out.joined(separator: " "))
+    }
+
+    /// The buttons, where several hosts go to one server.
+    public static let deleteThis = "Delete This One"
+    public static func deleteAll(_ n: Int) -> String { n == 2 ? "Delete Both" : "Delete All \(n)" }
 }

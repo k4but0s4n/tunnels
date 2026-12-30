@@ -115,7 +115,7 @@ public struct GrokBuild: Sendable {
         cancel?.onCancel { child.kill() }
         _ = child.send(Data(Self.prompt(q).utf8))
         child.closeInput()
-        if ended.wait(timeout: .now() + 180) == .timedOut { child.kill(); throw AIProblem.unreachable }
+        if ended.wait(timeout: .now() + 180) == .timedOut { child.kill(); throw AIProblem.slow(3) }
         if cancel?.isCancelled == true { throw AIProblem.cancelled }
         return try reading.with { try $0.result() }
     }

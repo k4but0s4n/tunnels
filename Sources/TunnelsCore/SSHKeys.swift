@@ -163,7 +163,7 @@ public enum SSHKeys {
                 n("jump host") { $0 == "jump host" }, n("identity") { $0 == "identity" }].compactMap { $0 }.joined(separator: ", ")
     }
 
-    static func expand(_ p: String) -> String { (p as NSString).expandingTildeInPath }
+    public static func expand(_ p: String) -> String { (p as NSString).expandingTildeInPath }
 
     /// Whether ssh can use a key now, in words.
     public enum State: Equatable, Sendable {

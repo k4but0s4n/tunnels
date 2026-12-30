@@ -180,6 +180,88 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(sshdLog.components(separatedBy: "Failed publickey").count - 1, 0, sshdLog)
     }
 
+    /// The saved password of a monitored server, with the real ssh and sshd.
+    /// Needs root (it makes a login with a password), as in the container.
+    func testAMonitorsSavedPassword() throws {
+        guard getuid() == 0 else { throw XCTSkip("Needs root, for a login with a password") }
+        let user = "tunnelspw"
+        try sh("useradd -m -s /bin/bash \(user); echo '\(user):right-word' | chpasswd")
+        defer { _ = try? sh("userdel -r \(user)") }
+        try stopSSHD()
+        let config = dir.appendingPathComponent("sshd_config")
+        try String(contentsOf: config, encoding: .utf8).replacingOccurrences(of: "PasswordAuthentication no", with: "PasswordAuthentication yes")
+            .replacingOccurrences(of: "KbdInteractiveAuthentication no", with: "KbdInteractiveAuthentication yes").write(to: config, atomically: true, encoding: .utf8)
+        try startSSHD()
+        let word = dir.appendingPathComponent("word"), asked = dir.appendingPathComponent("asked"), helper = dir.appendingPathComponent("helper")
+        // Stands in for Tunnels, which reads the Keychain of a Mac.
+        try "#!/bin/bash\necho \"$1\" >> '\(asked.path)'\necho '\(PasswordLogin.reading)' >&2\necho '\(PasswordLogin.given)' >&2\ncat '\(word.path)'\n".write(to: helper, atomically: true, encoding: .utf8)
+        try sh("chmod 755 \(helper.path)")
+        func say(_ w: String) throws { try (w + "\n").write(to: word, atomically: true, encoding: .utf8) }
+        func times() -> Int { ((try? String(contentsOf: asked, encoding: .utf8)) ?? "").split(separator: "\n").count }
+        func count(_ s: String) -> Int { sshdLog.components(separatedBy: s).count - 1 }
+        func listed(_ address: String) -> HostList.Host {
+            HostList.make(tunnels: [], config: [], up: [], recents: [], saved: [SavedHost(host: address, port: port, user: user, auth: .password)]).all[0]
+        }
+        func monitored(_ h: HostList.Host) -> Monitored { var m = Monitored(); m.add(h); m.usePassword(h); return m }
+        func connection(_ m: Monitored, _ h: HostList.Host) -> Tunnel { Monitored.connection(m.list[0], to: h, helper: helper.path) }
+        let h = listed("127.0.0.1")
+
+        // The right one: a single login.
+        try say("right-word")
+        var s = makeSupervisor()
+        let first = connection(monitored(h), h)
+        s.apply([first])
+        waitUntil(15, "up") { s.info(first.id)?.state.isUp == true }
+        XCTAssertEqual(times(), 1)
+        XCTAssertTrue(PasswordLogin.isPrompt(try String(contentsOf: asked, encoding: .utf8).trimmingCharacters(in: .newlines)), "ssh's own words")
+        XCTAssertEqual(count("Accepted password for \(user)"), 1, sshdLog)
+        s.shutdown()
+
+        // A wrong one: exactly one try in the server's log.
+        try say("wrong-word")
+        var m = monitored(h)
+        s = makeSupervisor()
+        let stopped = expectation(description: "stopped")
+        s.onPasswordStop = { _, why in XCTAssertEqual(why, .refused); stopped.fulfill() }
+        s.apply([connection(m, h)])
+        wait(for: [stopped], timeout: 15)
+        usleep(2_500_000)
+        XCTAssertEqual(times(), 2)
+        XCTAssertEqual(count("Failed password for \(user)"), 1, sshdLog)
+        XCTAssertEqual(count("Failed keyboard-interactive"), 0, sshdLog)
+        s.shutdown()
+
+        // After a restart it isn't tried again.
+        m.passwordStopped(m.list[0].id, .refused)
+        let store = MonitoredStore(directory: dir.appendingPathComponent("home"))
+        try store.save(m)
+        let again = try XCTUnwrap(store.load())
+        XCTAssertEqual(Monitored.problem(h, again.entry(h), isKnown: { _ in true }), .stopped(.refused))
+        XCTAssertNil(connection(again, h).passwordLogin)
+
+        // Another server answers there: no password goes to it.
+        try say("right-word")
+        try sh("ssh-keygen -q -t ed25519 -N '' -f \(dir.path)/other")
+        let other = try String(contentsOf: dir.appendingPathComponent("other.pub"), encoding: .utf8).split(separator: " ").prefix(2).joined(separator: " ")
+        try sh("ssh-keygen -R '[127.0.0.1]:\(port)'; echo '[127.0.0.1]:\(port) \(other)' >> \(NSHomeDirectory())/.ssh/known_hosts")
+        s = makeSupervisor()
+        let t = connection(monitored(h), h)
+        s.apply([t])
+        waitUntil(15, "failed") { s.info(t.id)?.state.isFailed == true }
+        usleep(1_500_000)
+        XCTAssertEqual(times(), 2, "not even asked for")
+        XCTAssertEqual(count("password for \(user)"), 2, sshdLog)
+        s.shutdown()
+
+        // A public address: never.
+        let far = listed("203.0.113.5"), p = connection(monitored(far), far)
+        s = makeSupervisor()
+        s.apply([p])
+        waitUntil(5, "held") { s.info(p.id)?.lastProblem == Wording.passwordOnlyPrivate }
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: "203.0.113.5", port: port)), 0)
+        XCTAssertEqual(times(), 2)
+    }
+
     func testTestConnection() throws {
         let s = makeSupervisor()
         let e = expectation(description: "test")
@@ -201,6 +283,126 @@ final class RealSSHDTests: XCTestCase {
 
     /// A port list on a server whose tunnel is up goes over the tunnel's
     /// connection: the server sees no second login and the limit is not used.
+    /// Another address for the same server works when it shows the identity
+    /// that was trusted, though that address itself was never trusted. Another
+    /// server there is turned away before any login.
+    func testAnotherWayMustBeTheSameServer() throws {
+        let s = makeSupervisor()
+        let server = ServerKey(host: "127.0.0.1", port: port)
+        var b = WaysBook()
+        b.set(ServerWays(server: server, ways: [ServerWay(name: "Other name", host: "localhost", port: port)]))
+        s.setWays(b)
+        let t = tunnel(key: "good", forwards: [.local(18090, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        XCTAssertEqual(s.info(t.id)?.way?.host, "localhost")
+        s.shutdown()
+
+        let other = 22023
+        try sh("sed -e 's/^Port .*/Port \(other)/' -e 's#/host$#/extra1#' -e 's#sshd.pid#other.pid#' \(dir.path)/sshd_config > \(dir.path)/other_config; /usr/sbin/sshd -f \(dir.path)/other_config -E \(dir.path)/other.log")
+        defer { _ = try? sh("kill $(cat \(dir.path)/other.pid)") }
+        waitUntil(5, "the other sshd") { !TunnelValidator.isLocalPortFree(other) }
+        let s2 = makeSupervisor()
+        b.set(ServerWays(server: server, ways: [ServerWay(name: "VPN", host: "127.0.0.1", port: other), ServerWay(name: "Other name", host: "localhost", port: port)]))
+        s2.setWays(b)
+        s2.apply([t])
+        waitUntil(10, "stopped") { s2.info(t.id)?.state.isFailed == true }
+        XCTAssertTrue(s2.info(t.id)?.lastProblem?.contains("did not show the identity") == true, s2.info(t.id)?.lastProblem ?? "")
+        let log = try String(contentsOf: dir.appendingPathComponent("other.log"), encoding: .utf8)
+        XCTAssertFalse(log.contains("Accepted") || log.contains("Failed publickey") || log.contains("Postponed"), log)
+    }
+
+    /// "Run on several": over an open connection without a login, and one
+    /// that is counted only when it was agreed to.
+    func testRunningACommandOverTheOpenConnection() throws {
+        let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let s = Supervisor(builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        s.watchPorts = false
+        let t = tunnel(key: "good", forwards: [.local(18092, port)])
+        guard case .refused = s.scriptPlan(for: t, mayLogIn: false) else { return XCTFail("it would have logged in") }
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 0)
+        guard case .login(let alone, _) = s.scriptPlan(for: t, mayLogIn: true) else { return XCTFail("one login") }
+        let a = ServerRun().run("echo \"it's $((1 + 1))\"; exit 4", .login(arguments: alone, environment: [:]), tunnel: t, limit: 20)
+        XCTAssertEqual([a.text, a.problem], ["it's 2", nil])
+        XCTAssertEqual(a.code, 4)
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 1)
+        s.apply([t])
+        waitUntil(10, "up") { s.openWay(for: t) == .tunnel }
+        guard case .reuse(let over, _, _) = s.scriptPlan(for: t, mayLogIn: false) else { return XCTFail("over the tunnel") }
+        XCTAssertEqual(ServerRun().run("echo over", .over(arguments: over), tunnel: t, limit: 20).text, "over")
+        XCTAssertEqual(s.loginAttempts(for: ServerKey(host: t.host, port: t.port)), 2)
+    }
+
+    /// "Replace a key": the new one gets the old one's line, logs in alone,
+    /// and only then the old one goes. Two logins, and none for the first
+    /// step while the tunnel is up.
+    func testReplacingAKey() throws {
+        try stopSSHD()
+        let conf = dir.appendingPathComponent("sshd_config"), keys = NSHomeDirectory() + "/.ssh/authorized_keys"
+        try String(contentsOf: conf, encoding: .utf8).replacingOccurrences(of: "\(dir.path)/authorized_keys", with: keys).write(to: conf, atomically: true, encoding: .utf8)
+        func pub(_ n: String) throws -> String { try String(contentsOf: dir.appendingPathComponent(n + ".pub"), encoding: .utf8).trimmingCharacters(in: .newlines) }
+        let old = try pub("good"), new = try pub("bad"), other = try pub("extra1")
+        try sh("[ ! -e \(keys) ]")
+        defer { _ = try? sh("rm -f \(keys) \(keys).tunnels-old") }
+        try "\(other)\nno-X11-forwarding \(old)\n".write(toFile: keys, atomically: true, encoding: .utf8)
+        try startSSHD()
+        let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let s = Supervisor(builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        s.watchPorts = false
+        let t = tunnel(key: "good", forwards: [.local(18093, port)]), server = ServerKey(host: t.host, port: t.port)
+        s.apply([t])
+        waitUntil(10, "up") { s.openWay(for: t) == .tunnel }
+        let a = try XCTUnwrap(KeyUses(tunnels: [t], hosts: [], identities: []).accounts(of: t.keyPath).first)
+        let next = a.with(key: dir.path + "/bad")
+        func way(_ p: TerminalPlan) -> KeyWork.Way {
+            switch p {
+            case .reuse(let a, _, _), .login(let a, _): return .go(a, [:])
+            case .refused(let why): return .no(why)
+            }
+        }
+        var both = ""
+        let end = KeyWork.run(old: old, new: new, ssh: "/usr/bin/ssh", limit: 20,
+                              first: { way(s.scriptPlan(for: t, mayLogIn: false, command: $0)) },
+                              second: { way(s.singleLogin(for: next.tunnel, command: $0)) }, checking: {},
+                              save: { both = (try? String(contentsOfFile: keys, encoding: .utf8)) ?? ""; return true })
+        XCTAssertEqual(end, .replaced(old: .removed))
+        XCTAssertTrue(both.contains(old) && both.contains(new))
+        XCTAssertEqual(try String(contentsOfFile: keys, encoding: .utf8), "\(other)\nno-X11-forwarding \(new)\n")
+        XCTAssertEqual(s.loginAttempts(for: server), 2)
+        XCTAssertEqual(s.info(t.id)?.state.isUp, true)
+        // The old one is out: the check with it fails and changes nothing.
+        let back = KeyWork.run(old: new, new: old, ssh: "/usr/bin/ssh", limit: 20, first: { _ in way(s.singleLogin(for: next.tunnel, command: "echo '\(KeyScript.mark) has 1 1'")) },
+                               second: { way(s.singleLogin(for: t, command: $0)) }, checking: {}, save: { XCTFail("saved"); return true })
+        guard case .failed = back else { return XCTFail("\(back)") }
+    }
+
+    /// The health of a server is read over a tunnel's connection: no login.
+    func testHealthOverTheOpenConnection() throws {
+        let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let builder = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm)
+        let s = Supervisor(builder: builder)
+        sup = s
+        s.watchPorts = false
+        let t = tunnel(key: "good", forwards: [.local(18091, port)])
+        XCTAssertNil(s.connectionPath(for: t.id))
+        s.apply([t])
+        waitUntil(10, "up") { s.connectionPath(for: t.id) != nil }
+        let script = RemoteScript(tunnel: t, controlPath: try XCTUnwrap(s.connectionPath(for: t.id)), builder: builder)
+        let h = try XCTUnwrap(script.run(ServerHealth.script).flatMap(ServerHealth.parse))
+        XCTAssertNotNil(h.disk)
+        XCTAssertNotNil(h.memoryPercent)
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1, "the tunnel's own login only")
+        s.apply([])
+        waitUntil(5, "gone") { !script.isReady }
+        XCTAssertNil(script.run(ServerHealth.script))
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1)
+    }
+
     func testPortListReusesTheTunnelsLogin() throws {
         var p = Policy()
         p.backoff = Backoff(steps: [0.5, 1])

@@ -22,6 +22,18 @@ final class AITerminalTests: XCTestCase {
 
     // MARK: Without the session
 
+    func testItKnowsTheDate() throws {
+        var c = DateComponents(); (c.year, c.month, c.day, c.hour) = (2027, 1, 5, 23)
+        let day = try XCTUnwrap(Calendar(identifier: .gregorian).date(from: c))
+        var l = AILines(session: "Oct 23 09:12 app.log", asked: "is it old?", server: "Ubuntu 24.04", on: host(), tunnels: [], today: day)
+        XCTAssertTrue(l.first.hasPrefix("Question: is it old?\nServer: Ubuntu 24.04\nToday: 2027-01-05\n\n"))
+        XCTAssertEqual(l.shown, "Today: 2027-01-05\n\nOct 23 09:12 app.log")
+        l.look("later", today: day.addingTimeInterval(7200))
+        XCTAssertEqual(l.shown, "Today: 2027-01-06\n\nlater")
+        XCTAssertTrue(AILines(readings: "Load: 0.8", asked: "x", on: nil, tunnels: [], today: day).first.contains("\nToday: 2027-01-05\n"))
+        for i in [AILines.sessionInstructions, AILines.readingsInstructions] { XCTAssertTrue(i.contains("Compare every date")) }
+    }
+
     func testAQuestionAlone() throws {
         let (e, web) = engine(json("Show the log", "", [("journalctl -u prometheus -n 30 --no-pager", "Reads the log")]))
         var l = AILines(session: "", asked: "show the log\nof prometheus, password=abc123", server: "Ubuntu 24.04", on: host(), tunnels: [])
@@ -30,6 +42,64 @@ final class AITerminalTests: XCTestCase {
         XCTAssertEqual(Wording.AI.does(a.commands[0]), "Reads the log. It changes nothing on the server.")
         let sent = try XCTUnwrap(web.asked.first?.object["input"] as? [[String: Any]])
         XCTAssertEqual(sent.map { $0["content"] as? String }, ["Question: show the log of prometheus, password=…\nServer: Ubuntu 24.04"])
+    }
+
+    /// From the Servers page: what was shown is what goes, to the letter.
+    func testAQuestionAboutReadings() throws {
+        let (e, web) = engine(json("The disk is nearly full", "", [("df -h /", "Shows it")]))
+        var l = AILines(readings: "Disk /: 91% full", asked: "how is it?", on: host(), tunnels: [])
+        let shown = l.first
+        XCTAssertEqual(try l.ask(e, key).commands.map(\.text), ["df -h /"])
+        func sent() -> [String?] { (web.asked.last?.object["input"] as? [[String: Any]] ?? []).map { $0["content"] as? String } }
+        XCTAssertEqual(sent(), [shown])
+        XCTAssertEqual(web.asked.last?.object["instructions"] as? String, AILines.readingsInstructions)
+        l.look("Disk /: 40% full")
+        _ = try l.ask(e, key, followUp: "and now?")
+        XCTAssertEqual(sent().count, 3)
+        XCTAssertEqual(sent().first, "Question: how is it?\n\n(the readings of then are left out)")
+        XCTAssertTrue(sent().last??.hasSuffix("The readings:\nDisk /: 40% full") == true)
+    }
+
+    /// A follow-up that failed is no part of what the AI is told was said,
+    /// neither with the next one nor when it is sent again.
+    func testAfterATurnThatFailed() throws {
+        let good = json("Fine", "It is fine.", [])
+        let web = FakeWeb { _, n in n == 2 ? FakeWeb.Reply(status: 500, lines: ["down"]) : FakeWeb.responses(good) }
+        let e = AIEngine(web: web, secrets: AISecretsInMemory(["k": "sk-test"]))
+        var l = AILines(session: "one", asked: "how is it?", server: nil, on: host(), tunnels: [])
+        _ = try l.ask(e, key)
+        l.look("two")
+        XCTAssertThrowsError(try l.ask(e, key, followUp: "and the disk?")) { XCTAssertEqual($0 as? AIProblem, .busy) }
+        let failed = l
+        func sent() -> [String] { (web.asked.last?.object["input"] as? [[String: Any]] ?? []).map { $0["content"] as? String ?? "" } }
+        // Another question in its place.
+        l.look("three")
+        _ = try l.ask(e, key, followUp: "and the memory?")
+        XCTAssertEqual(sent().count, 3)
+        XCTAssertFalse(sent().joined().contains("disk"), sent().joined())
+        XCTAssertFalse(sent().joined().contains("two"))
+        // The same again: once, with the session as it is now.
+        l = failed
+        l.look("four")
+        _ = try l.ask(e, key, followUp: "and the disk?")
+        XCTAssertEqual(sent().count, 3)
+        XCTAssertEqual(sent().joined().components(separatedBy: "disk").count, 2)
+        XCTAssertTrue(sent()[2].hasSuffix("The session, newest last:\nfour"), sent()[2])
+    }
+
+    func testHowLongEachIsWaitedFor() throws {
+        XCTAssertEqual(AIAccount(kind: .apple).limit, 120)
+        for a in [AIAccount(kind: .chatgpt), AIAccount(kind: .grok)] + [.claude, .gemini, .openai, .xai].map({ AIAccount(kind: .key, provider: $0) }) { XCTAssertEqual(a.limit, 180, a.name) }
+        let own = ["http://192.168.7.5:1234/v1", "https://llm.example.com/v1"].map { AIAccount(id: "k", kind: .key, provider: .compatible, address: $0, model: "m") }
+        for a in own + [AIAccount(kind: .ollama, model: "m")] {
+            XCTAssertEqual(a.limit, 600, a.name)
+            let web = FakeWeb { _, _ in FakeWeb.Reply(status: 500, lines: []) }
+            XCTAssertThrowsError(try AIEngine(web: web, secrets: AISecretsInMemory([:])).ask(AIQuestion(instructions: "", messages: []), a))
+            XCTAssertEqual(web.asked.first?.timeout, 600)
+        }
+        let a = AIAccount(kind: .ollama)
+        XCTAssertEqual([29, 45, 125].map { Wording.AI.waiting(a, $0) }, ["Asking…", "Still waiting for Ollama, 45 s", "Still waiting for Ollama, 2 min 5 s"])
+        XCTAssertTrue(Wording.AI.problem(AIProblem.nothing(after: 599.5, limit: a.limit), a).contains("10 minutes"))
     }
 
     func testNoCommandSaysWhy() throws {

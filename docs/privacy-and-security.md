@@ -2,8 +2,10 @@
 
 Tunnels is a client only. It has no server, no account and no telemetry.
 Nothing leaves your Mac except the SSH connections you set up, the check for
-updates, which you can turn off, and questions to an AI, if you connect one
-and ask.
+updates, which you can turn off, questions to an AI, if you connect one
+and ask, a search for machines on your own network, when you press
+**Search**, a Proxmox server you added, and your setup, if you keep the same one on another computer of
+yours.
 
 ## What Tunnels stores
 
@@ -15,7 +17,8 @@ can open (mode 700), and each file in it can be read only by you (mode 600):
 - the terminal hosts, identities and snippets you saved;
 - the last 24 hours of each tunnel, which app opens what, and the projects
   and AI agents you allowed;
-- which AI you connected, if any, and what it may be told, but not its key;
+- which AI you connected, if any, and what it may be told, also whether it may see your servers'
+  readings and Terminal sessions without asking, but not its key;
 - the password of a share, if you set one. It is made to be handed out, so
   it is in plain text.
 
@@ -41,6 +44,9 @@ passwords, also to a file only you can read.
   Tunnels started, and only with that host's item. Each such login gets one
   try (`NumberOfPasswordPrompts=1`) and counts toward the login limit.
 - Anything about the traffic that goes through a tunnel.
+- **Where you are.** Only a way in [for a Wi-Fi](user-guide.md#more-than-one-way-in)
+  needs Location Services, because macOS counts the Wi-Fi's name as your location.
+  Tunnels reads that name on your Mac, asks for no position and sends it nowhere.
 
 ## What Tunnels runs
 
@@ -69,6 +75,47 @@ passwords, also to a file only you can read.
   `~/.bashrc` or `~/.zshrc`, adds one line to it, and writes the small file
   that Tunnels showed you. **Remove the command marks** in the host's menu
   takes both out again.
+- On the Mac, one fixed script on a server that only reads how full its disk
+  and memory are, how busy it is and which containers it has: of each its name, image,
+  state, ports and Compose project. For a server whose containers you have open on the page,
+  a second one reads their processor and memory use, start time, restarts, memory limit and
+  last health checks' times. They run every 10 to 30 seconds while the Servers page is on
+  screen. When it isn't, the first runs every minute and the second not at all. Both name the fields they ask for, and never ask for a container's
+  environment, command, mounts, other labels or log. They don't use `sudo`. It goes
+  over a connection that is open anyway and puts nothing there. Only for a server
+  you chose with **Monitor in Servers…** does Tunnels log in for it and keep a
+  connection, which forwards nothing and opens no shell. Agents, the command line
+  and scripts can't turn that on. It logs in with a key. A **saved password** it uses by
+  itself only after you said yes for that server, with **Use the saved password**, **Add and monitor**,
+  **Monitor** or its tick, each next to a text that says so, and only on
+  your own network: a private address, also of each jump host, with an identity you
+  accepted. `ssh` gets the password from Tunnels, which reads it from your Keychain for
+  each login. It is in no argument, setting, file or log. It goes to that server only
+  after its identity was checked. Your yes is for that address, port, user and way
+  there: when one of them changes, also through an import or another computer, it is
+  gone. One refusal stops it until you say so, also after a restart.
+- On the Mac, one fixed script on a server when you close a session that has no
+  command marks. It reads the list of processes to see whether a command still
+  runs in your session, and changes nothing. Only the name of that program comes
+  back, and it isn't kept.
+- A search of your own network, on the Mac, only when you press **Search** under
+  **Find on Your Network…**. It tries ports 22 and 8006 of each private address of
+  the networks you ticked once, through your Wi-Fi or cable, at most 254 a network and
+  eight networks, and closes each connection
+  without sending anything. It then reads which addresses your Mac knows
+  (`/usr/sbin/arp -an`) and asks your network for their names. It never logs in,
+  never uses a VPN, and doesn't try port 22 of servers you have already. Agents,
+  the command line and scripts can't start it. What it finds is forgotten when you quit,
+  except what you add.
+- Your own command on several servers, when you use **Run on several
+  servers**. You see the command, the servers and the number of logins first. One
+  that could change something runs on the first server, and on the rest only
+  when you say so.
+- Two fixed scripts on a server, only in **Replace a key everywhere** and only
+  for the servers you ticked. The first adds the new key's line to
+  `authorized_keys`, with the restrictions of the old one, and keeps a copy of
+  the file. The second takes the old line out, after the new key has logged in by
+  itself. They carry public keys only.
 - `curl` on Linux, to reach the AI you connected. The key is never on
   its command line.
 - `grok`, only if you connected Grok and only when you ask, with all its tools
@@ -110,6 +157,35 @@ terminal host you saved with **Password**, as described above.
 - **A shared connection.** A session goes over an open connection only when it
   would log in the same way itself: same user, server, port, key, jump hosts
   and proxy.
+- **What a server says about its health.** It is read as numbers and names. A
+  number that makes no sense is left out, a name loses its hidden characters,
+  and nothing in it is run.
+- **A Proxmox server.** Tunnels takes only a token that can't change anything:
+  it asks Proxmox what the token may do, each time, and refuses one with more
+  than reading rights. It has no code to start, stop or change a machine. From a
+  VM's guest agent it asks only for the disks and the system. The
+  token's secret is in your Keychain. It is sent only after the server showed the
+  certificate you confirmed, or one your Mac trusts, and never to another address.
+  A refused token isn't tried again by itself. Names from Proxmox are plain text, and
+  agents are told to treat them as data. Agents see nothing of it until you
+  turn on **Agents may read it**.
+- **What a command answers on several servers.** It is shown as plain text and
+  never kept in a file or run.
+- **Another way to a server.** Each way must show the host key that you
+  trusted for that server, before the login. All ways share one login limit,
+  the strictest of them, and a refused key never makes Tunnels try the next way.
+- **A session's folder and command, for a workspace.** The server's shell says
+  them, so it could make them up. A folder is quoted before it reaches a
+  shell. A command is one plain line that you see before it is saved. It waits at
+  the prompt: Tunnels never presses Return.
+- **The setup from another computer.** It comes only from one you paired, and
+  only after a yes on both. It can't hold a key, a password, a proxy command, a
+  snippet that types itself, variables or a share: a setup with one of them is
+  dropped as a whole. New tunnels arrive paused. A change that would lead a
+  running tunnel, or a saved password, to another address waits until you have
+  seen both versions. So does one that turns off **Never shown to AI** or
+  makes a snippet run without asking. If much is removed at once, you are
+  asked first, and each change can be undone for 30 days.
 - **Names and addresses.** A host or user name that ssh could read as an
   option is refused, also in an imported list.
 - **AI agents.** An agent can't answer Tunnels' question for you: on the Mac
@@ -178,6 +254,27 @@ terminal host you saved with **Password**, as described above.
 - **Local-only control.** The `tunnels` command reaches the app over a Unix
   socket (mode 600) in your own folder, so other users on the Mac cannot use
   it.
+
+## How 5.0 was checked
+
+Before 5.0.0, its code went through a security check of its own:
+
+- **By reading** all of the new code, with one question: can a server, a Proxmox, another
+  computer or an AI's answer make Tunnels run something, show a secret, or skip a check of
+  who it talks to? No way was found.
+- **With hostile answers.** Thousands of cut, changed and made-up answers go to everything
+  that reads what others send. This found one fault: a broken name in an answer from a
+  Proxmox, a paired computer or another program could stop the app. It is fixed, and the
+  same answers are now part of the tests that run for every change (`HostileInputTests`).
+- **For secrets** in the code and all of its history (gitleaks): none, only made-up ones in
+  tests.
+- **For known faults** in what Tunnels builds on: Sparkle, SwiftTerm, Go and its SSH
+  library were compared with the published advisories. The receiver for Connect is now
+  built with Go 1.27.5, which has the newest security fixes.
+- **With code checkers** for the receiver (go vet, staticcheck, gosec): nothing that needed
+  a change.
+
+The project did this check itself; no outside company has audited Tunnels.
 
 ## Reporting a security problem
 

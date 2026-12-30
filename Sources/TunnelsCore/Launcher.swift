@@ -13,16 +13,96 @@ public protocol ChildProcess: AnyObject {
     func terminate()
     /// SIGKILL.
     func kill()
+    /// Writes to its standard input, in the background. Only a connector to
+    /// a paired computer is ever written to.
+    func send(_ data: Data)
 }
+
+extension ChildProcess {
+    public func send(_ data: Data) {}
+}
+
+/// Writes to a child's input on a queue of its own: a child that doesn't read
+/// must hold up nothing but this. What is behind too much is dropped.
+final class ChildInput: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "tunnels.child.in")
+    private let lock = NSLock()
+    private var fd: Int32, ended = false, left = 0
+    static let most = 4 << 20
+
+    /// `fd` stays the caller's; it is copied.
+    init(_ fd: Int32) {
+        self.fd = fcntl(fd, F_DUPFD_CLOEXEC, 3)
+        _ = fcntl(self.fd, F_SETFL, fcntl(self.fd, F_GETFL) | O_NONBLOCK)
+        #if canImport(Darwin)
+        _ = fcntl(self.fd, F_SETNOSIGPIPE, 1)
+        #endif
+    }
+
+    func send(_ d: Data) {
+        lock.lock()
+        let ok = !ended && fd >= 0 && left + d.count <= Self.most
+        if ok { left += d.count }
+        lock.unlock()
+        guard ok else { return }
+        queue.async { self.write(d) }
+    }
+
+    private func write(_ d: Data) {
+        defer { lock.lock(); left -= d.count; lock.unlock() }
+        #if os(Linux)
+        // No F_SETNOSIGPIPE there: held back on this thread, and taken away.
+        var pipeSignal = sigset_t(), before = sigset_t()
+        sigemptyset(&pipeSignal)
+        sigaddset(&pipeSignal, SIGPIPE)
+        pthread_sigmask(SIG_BLOCK, &pipeSignal, &before)
+        defer {
+            var none = timespec()
+            while sigtimedwait(&pipeSignal, nil, &none) == -1 && errno == EINTR {}
+            pthread_sigmask(SIG_SETMASK, &before, nil)
+        }
+        #endif
+        d.withUnsafeBytes { b in
+            var sent = 0
+            while sent < b.count {
+                lock.lock()
+                let stop = ended
+                lock.unlock()
+                if stop { return }
+                let n = systemWrite(fd, b.baseAddress! + sent, b.count - sent)
+                if n > 0 { sent += n; continue }
+                if n < 0 && errno == EINTR { continue }
+                guard n < 0, errno == EAGAIN else { return end() }
+                var p = pollfd(fd: fd, events: Int16(POLLOUT), revents: 0)
+                _ = poll(&p, 1, 200)
+            }
+        }
+    }
+
+    func end() { lock.lock(); ended = true; lock.unlock() }
+
+    deinit { if fd >= 0 { close(fd) } }
+}
+
+/// `write`, by a name that a method called `write` does not hide.
+private func systemWrite(_ fd: Int32, _ p: UnsafeRawPointer, _ n: Int) -> Int { write(fd, p, n) }
 
 public protocol ProcessLauncher {
     /// Starts `path`. `onLine` gets each stderr and stdout line (a share
     /// relay prints its address on stdout); `onExit` is called once,
     /// after the last line (or after a short grace if a grandchild keeps
     /// stderr open). Callbacks come on any thread.
-    func launch(path: String, arguments: [String],
+    /// `environment`: what this child gets besides the usual.
+    func launch(path: String, arguments: [String], environment: [String: String],
                 onLine: @escaping (String) -> Void,
                 onExit: @escaping (Int32) -> Void) throws -> ChildProcess
+}
+
+extension ProcessLauncher {
+    public func launch(path: String, arguments: [String], onLine: @escaping (String) -> Void,
+                       onExit: @escaping (Int32) -> Void) throws -> ChildProcess {
+        try launch(path: path, arguments: arguments, environment: [:], onLine: onLine, onExit: onExit)
+    }
 }
 
 final class SystemChild: ChildProcess {
@@ -30,7 +110,14 @@ final class SystemChild: ChildProcess {
     /// Held open for the child's life: a relay share's session ends when its
     /// input does, so ssh must not read end-of-file from /dev/null.
     let input: Pipe?
-    init(_ p: Process, input: Pipe? = nil) { process = p; self.input = input }
+    private let writer: ChildInput?
+    init(_ p: Process, input: Pipe? = nil) {
+        process = p
+        self.input = input
+        writer = input.map { ChildInput($0.fileHandleForWriting.fileDescriptor) }
+    }
+    deinit { writer?.end() }
+    func send(_ data: Data) { writer?.send(data) }
     var pid: Int32 { process.processIdentifier }
     var isRunning: Bool { process.isRunning }
     func terminate() { if process.isRunning { process.terminate() } }
@@ -122,11 +209,12 @@ public struct SystemLauncher: ProcessLauncher {
         return env
     }
 
-    public func launch(path: String, arguments: [String],
+    public func launch(path: String, arguments: [String], environment: [String: String],
                        onLine: @escaping (String) -> Void,
                        onExit: @escaping (Int32) -> Void) throws -> ChildProcess {
+        let environment = Self.childEnvironment().merging(environment) { $1 }
         #if os(Linux)
-        return try SpawnedChild.launch(path: path, arguments: arguments, environment: Self.childEnvironment(),
+        return try SpawnedChild.launch(path: path, arguments: arguments, environment: environment,
                                        onLine: onLine, onExit: onExit)
         #else
         let p = Process()
@@ -135,7 +223,7 @@ public struct SystemLauncher: ProcessLauncher {
         // Nothing is ever written here; the pipe only stays open.
         let input = Pipe()
         p.standardInput = input
-        p.environment = Self.childEnvironment()
+        p.environment = environment
         let pipe = Pipe()
         p.standardError = pipe
         let joiner = OutputJoiner(onLine: onLine, onExit: onExit)
@@ -189,10 +277,13 @@ final class SpawnedChild: ChildProcess {
     /// Our end of the child's input: held open for its life (a relay share's
     /// session ends when its input does), closed when it ends.
     private var inputFD: Int32
+    private let writer: ChildInput
+    func send(_ data: Data) { writer.send(data) }
 
     private init(pid: Int32, inputFD: Int32) {
         self.pid = pid
         self.inputFD = inputFD
+        writer = ChildInput(inputFD)
     }
 
     var isRunning: Bool { lock.lock(); defer { lock.unlock() }; return !ended }
@@ -272,6 +363,7 @@ final class SpawnedChild: ChildProcess {
             child.lock.unlock()
             var status: Int32 = 0
             while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
+            child.writer.end()
             if input >= 0 { close(input) }
             // Like Foundation: the exit status, or the signal that ended it.
             let low = status & 0x7f

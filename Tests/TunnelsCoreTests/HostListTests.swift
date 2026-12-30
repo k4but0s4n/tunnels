@@ -102,6 +102,27 @@ final class HostListTests: XCTestCase {
         XCTAssertEqual(l.hiding([]).shown, l)
     }
 
+    /// Deleting a saved host must not bring back the entry it stood for.
+    func testDeletingAHostTakesWhatWasUnderItToo() {
+        let saved = SavedHost(label: "Media", host: "10.0.0.5", user: "sam", identity: "/k")
+        let others = [config("media", "sam", "media.example.com"), config("nas", "sam", "nas.example.com")]
+        let before = list([saved], config: others), after = list(config: others)
+        XCTAssertEqual(after.uncovered(since: before), ["config:media"])
+        XCTAssertEqual(after.hiding(after.uncovered(since: before)).shown.all.map(\.name), ["nas"])
+        XCTAssertEqual(before.uncovered(since: before), [])
+        // Added again by hand, it is listed.
+        XCTAssertEqual(list([saved], config: others).hiding(["config:media"]).shown.all.map(\.name), ["Media", "nas"])
+    }
+
+    func testTheQuestionBeforeDeletingSaysWhatStays() {
+        let l = list([SavedHost(label: "Media", host: "10.0.0.5", user: "sam", identity: "/k")], config: [config("nas", "sam", "nas.example.com")]).all
+        let one = Wording.deleteHosts([l[0]], open: 1), two = Wording.deleteHosts(l, open: 0), listed = Wording.deleteHosts([l[1]], open: 0)
+        XCTAssertEqual(one.title, "Delete \u{201C}Media\u{201D}?")
+        XCTAssertTrue(one.body.contains("~/.ssh/config stay as they are") && one.body.hasSuffix("The session that is open stays open."))
+        XCTAssertEqual(two.title, "Delete 2 hosts?")
+        XCTAssertTrue(listed.body.hasPrefix("It is taken off the Terminal list."))
+    }
+
     func testAnOpenSessionFollowsAHostThatGetsSaved() throws {
         let h = try XCTUnwrap(list(config: [config("edge", "admin", "edge.example.com")]).all.first)
         var s = h.editable

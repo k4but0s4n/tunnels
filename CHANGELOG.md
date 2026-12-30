@@ -17,6 +17,83 @@ Tunnels and how a release is made.
   window can't update itself any more, unless it came from a package: run the
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
 
+## [5.0.0] - 2026-12-30
+
+For the Mac. Tunnels now shows **how your servers are**, opens a whole job in one
+click, and changes many servers at once without locking you out. Linux stays at 4.2
+for now.
+
+### Added
+
+- **An introduction for new users**, before the main window opens the first time: what each
+  part is for, then your own servers. Later it is under Help › Introduction to Tunnels.
+- **Servers**, a new page: disk, memory, load and containers of each server, and
+  whether one waits for a restart. Tunnels only reads, over a connection that is open
+  anyway, and installs nothing. You are told once when a disk is nearly full. Search,
+  filters and groups that fold keep a long list easy.
+- **Containers under a server**: Docker and Podman, in a box for each Compose project,
+  with state, processor and memory. A container that keeps restarting or fails its
+  health check says why it needs a look. From there: a tunnel to its port, its log or a
+  shell. Never with `sudo`, and Tunnels never reads a container's environment or secrets.
+- **Proxmox under Servers**: a box for each node with its machines, their last week and
+  the storage. Tunnels takes only a token that can't change anything. If you allow it, AI
+  agents can read the same, with the new tool `proxmox_status` of `tunnels mcp`.
+- **Add a server in one step**, over SSH, from your Terminal list, from Proxmox, or with
+  **Find on Your Network…**, which looks for machines on your own network without logging
+  in anywhere.
+- **Monitor a server all the time**, once you turn it on for it. On your own network that
+  also works with a saved password, after your OK for that server. Tunnels themselves still
+  never use a password.
+- **Ask about a server**, a container or a warning, with the AI you connected. It answers
+  from what Tunnels read, and a command goes to a session's prompt only when you say so.
+- **Workspaces**: a job's tunnels, sessions side by side and folders, opened together with
+  one click or with ⌃⌥1 to ⌃⌥9 from any app, and closed together too.
+- **Pick up where you left off**: after a restart, Tunnels offers to bring back the
+  sessions that were open, in their folders and layout. It never keeps what one printed.
+- **Run on several servers**: one command, one server after another, under **Snippets**.
+  A command that could change something runs on the first server only, until you press **Go
+  on with the rest**.
+- **Replace a key everywhere**, under **Keys**: swaps an old key for a new one on each
+  server that uses it. The old key goes only after the new one has logged in, and your
+  tunnels stay connected. A key check-up names keys that are short, have no passphrase or
+  are used nowhere.
+- **More than one way in**: a tunnel can reach the same server at home, over a VPN or
+  through another server, and takes the way that fits. Every way has to show the identity
+  you trusted, and one login limit holds for all.
+- **The same setup on all your computers**: tunnels, hosts and snippets stay the same on
+  the Macs you paired under **Connect**, straight from one to the other. It needs a yes on
+  both, never sends keys or passwords, and each change can be undone for 30 days. It passed
+  its automatic tests but wasn't tried on two real Macs yet: if something looks wrong, please
+  open an [issue](https://github.com/k4but0s4n/tunnels/issues).
+- **Delete any host in the Terminal list**, also a tunnel's server or one from
+  `~/.ssh/config`, and several at once. Your tunnels, keys and `~/.ssh/config` stay.
+
+### Changed
+
+- **One question before an AI sees your sessions**, not one for each session: your yes
+  holds for that AI, for Servers and Terminal, until you turn it off in **Settings › AI**.
+  **Never let AI read this host** still wins.
+- **Closing a session asks first** when a command still runs in it.
+
+### Fixed
+
+- **No network is no longer "Up".** A tunnel says "Waiting for the network" as soon as your
+  Mac has none; it could take two minutes. After a short break or a sleep, a connection that
+  survived goes on without a new login, and a dead one is replaced within seconds.
+- **A key you made outside Tunnels** is in the key menus as soon as you come back to the app.
+- **Put at the prompt** types a command once, however often you press it.
+- **Coming back to a session with Ask open** puts the keyboard where you left it, and Ask
+  goes on while you are elsewhere.
+- **A follow-up that fails stays in the chat**, with the reason and **Try again**.
+- **Ask** tells the AI today's date, so an old log isn't taken for a new one.
+- **A command typed in ⌘K** runs when you press Return. A word that is no server's name could
+  start a login to a server called that.
+- **A broken answer can't stop the app.** A damaged or hostile answer from a Proxmox, a
+  paired computer or another program could close Tunnels. Now it is ignored. This came out
+  of the [security check of 5.0](docs/privacy-and-security.md#how-50-was-checked).
+- **A slow model of your own** gets 10 minutes for an answer, not 3, and is called too slow
+  when it takes longer.
+
 ## [4.2.0] - 2026-12-28
 
 For the Mac and Linux. **Ask** now knows what is in your terminal session, and
@@ -1148,7 +1225,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.0.0...HEAD
+[5.0.0]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...v5.0.0
 [4.2.0]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...v4.2.0
 [4.1.0]: https://github.com/k4but0s4n/tunnels/compare/v4.0.0...v4.1.0
 [4.0.0]: https://github.com/k4but0s4n/tunnels/compare/v3.6.0...v4.0.0

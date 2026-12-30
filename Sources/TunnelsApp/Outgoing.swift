@@ -40,15 +40,21 @@ final class OutgoingModel: ObservableObject {
         let c = Connector(supervisor: supervisor)
         connector = c
         self.supervisor = supervisor
-        manager.others = { c.tunnels }
+        let monitors = MonitorModel.shared.connections
+        manager.others = { c.tunnels + monitors.list }
         // For `tunnels connect status` and the rest.
         for w in ["reload", "start", "stop", "status", "list", "log", "login"] { manager.extraCommands["connect-" + w] = { c.handle($0) } }
+        c.onSetupReady = { id in DispatchQueue.main.async { MainActor.assumeIsolated { SetupModel.shared.ready(id) } } }
+        c.onSetupPart = { id, part in DispatchQueue.main.async { MainActor.assumeIsolated { SetupModel.shared.got(part, from: id) } } }
         c.onChange = {
             manager.applyAll()
             DispatchQueue.main.async { MainActor.assumeIsolated { OutgoingModel.shared.look() } }
         }
         look()
     }
+
+    /// A part of the setup, over the connection to that computer.
+    func sendSetup(_ parts: [Data], to id: UUID) -> Bool { connector?.sendSetup(parts, to: id) ?? false }
 
     private var onPage: Bool { MainNav.shared.place == .connect }
 

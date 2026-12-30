@@ -73,7 +73,7 @@ private struct ShareLine: View {
             RunSwitch(tunnel: tunnel)
         }
         .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(selected ? Tint.selected : .clear)
+        .background(selected ? Tint.selected : .clear, in: Rectangle())
         .contextMenu { TunnelActions(tunnel: tunnel) }
     }
 }
@@ -182,6 +182,8 @@ struct SnippetsPage: View {
         let projects = model.projectSnippets
         VStack(spacing: 0) {
             PageBar("Snippets", target.map { "Run in \($0.title)" } ?? "Open a session to run one") {
+                Button { RunManyModel.shared.show() } label: { Tag("Run on several", .host) }.buttonStyle(.pill(.soft, 32))
+                    .help("One command on several servers, one after another")
                 Button { isNew = true; editing = Snippet(name: "", command: "") } label: { Tag("New snippet", .plus) }
                     .buttonStyle(.pill(.primary, 32))
             }
@@ -227,6 +229,7 @@ struct SnippetsPage: View {
                             Button { isNew = false; editing = s } label: { Icon(.edit, 15) }.buttonStyle(.round(.ghost, 28)).accessibilityLabel("Edit \(s.name)").help("Edit")
                             Button { remove(s) } label: { Icon(.trash, 15) }.buttonStyle(.round(.ghost, 28)).accessibilityLabel("Delete \(s.name)").help("Delete")
                         }
+                        Button("On several…") { RunManyModel.shared.show(s) }.buttonStyle(.pill(.soft, 28)).help("Run it on several servers")
                         Button("Run") {
                             guard let t = target else { return }
                             MainNav.shared.go(.session)

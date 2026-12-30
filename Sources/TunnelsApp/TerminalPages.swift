@@ -383,7 +383,20 @@ struct SessionActions: View {
         MarkButtons(host: tab.host)
         Divider()
         if !tab.isLive { Button("Reconnect") { model.reconnect(tab, byHand: true) } }
-        Button(tab.isLive ? "Disconnect and close" : "Close") { model.close(tab) }
+        Button(tab.isLive ? "Disconnect and close" : "Close") { model.askToClose([tab]) }
+        CloseAllButton(tabs: model.layout(with: tab)?.sessions.compactMap { model.tab($0) } ?? [tab])
+    }
+}
+
+/// "Close all of “Home lab”…", for a view of several or a workspace.
+struct CloseAllButton: View {
+    let tabs: [TerminalTab]
+    var body: some View {
+        if let w = WorkspacesModel.shared.workspace(of: tabs) {
+            Button("Close all of \u{201C}\(w.name)\u{201D}") { WorkspacesModel.shared.closeAll(tabs) }
+        } else if tabs.count > 1 {
+            Button("Close all \(tabs.count)") { WorkspacesModel.shared.closeAll(tabs) }
+        }
     }
 }
 
@@ -807,6 +820,9 @@ struct HostActions: View {
         Button("Open as a split") { TerminalModel.shared.open(host, split: true); MainNav.shared.go(.session) }
         Button("Files") { TerminalModel.shared.showFiles(host) }
         EditorButtons(host: host)
+        if ProxmoxServer.start(from: host) != nil {
+            Button("Add as Proxmox…") { MainNav.shared.go(.health); MainNav.shared.reveal(); ProxmoxModel.shared.adding = .init(from: host) }
+        }
         Divider()
         Button("Edit host…") { Self.edit(host) }
         if let s = host.saved, let own = hosts.host(s.id) {
@@ -815,15 +831,14 @@ struct HostActions: View {
         }
         HostLabelMenus(list: [host])
         MarkButtons(host: host)
+        MonitorButtons(list: [host])
         Divider()
         if hosts.hidden.contains(host.id) {
             Button("Show in the list again") { hosts.setHidden(false, host) }
         } else {
             Button("Hide from this list") { hosts.setHidden(true, host) }
         }
-        if let s = host.saved, let own = hosts.host(s.id) {
-            Button("Delete", role: .destructive) { hosts.delete(own) }
-        }
+        Button("Delete…", role: .destructive) { hosts.askToDelete([host]) }
     }
 
     /// The host's settings, beside the list. For a host that isn't saved yet
@@ -908,9 +923,12 @@ private struct HostDetails: View {
             HStack(spacing: 6) {
                 Button { HostActions.edit(host) } label: { Tag("Edit", .edit) }
                 Button { model.showFiles(host) } label: { Tag("Files", .files) }
+                Button { HostsModel.shared.askToDelete([host]) } label: { Icon(.trash, 15) }.buttonStyle(.round(.soft, 32))
+                    .help("Delete \(host.name)").accessibilityLabel("Delete \(host.name)")
                 IconMenu(glyph: .more, label: "More actions", kind: .soft, size: 32) { HostActions(host: host) }
             }
             .buttonStyle(.pill(.soft, 32, wide: true))
+            MonitorLine(host: host)
             Rule()
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
@@ -992,6 +1010,8 @@ struct TerminalPane: NSViewRepresentable {
         private weak var pane: NSView?
         private var focused = false
         private var watching: NSKeyValueObservation?
+        /// Just put on the screen, not picked by the person.
+        private var isComing = true
 
         func hold(_ v: NSView?) {
             guard v !== pane || v?.superview !== self else { return }
@@ -1019,6 +1039,8 @@ struct TerminalPane: NSViewRepresentable {
         private func takeKeyboard() {
             DispatchQueue.main.async { [weak self] in
                 guard let self, let v = self.pane, v.superview === self, self.focused, !self.hasKeyboard, !MainNav.shared.finding else { return }
+                // It was in "Ask" when the person left.
+                if self.isComing, let tab = self.tab, AIModel.shared.takesKeyboard(tab) { return }
                 v.window?.makeFirstResponder(v)
             }
         }
@@ -1032,12 +1054,16 @@ struct TerminalPane: NSViewRepresentable {
         override func viewDidMoveToWindow() {
             super.viewDidMoveToWindow()
             // Moving to another place in the view takes the keyboard away.
+            isComing = true
             if window != nil, focused { takeKeyboard() }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak self] in MainActor.assumeIsolated { self?.isComing = false } }
             lookedAt()
             watching = window?.observe(\.firstResponder) { [weak self] _, _ in
                 DispatchQueue.main.async {
                     MainActor.assumeIsolated {
-                        guard let self, self.hasKeyboard, !self.focused, let tab = self.tab else { return }
+                        guard let self, self.hasKeyboard, let tab = self.tab else { return }
+                        AIModel.shared.hasKeyboard(tab, terminal: true)
+                        guard !self.focused else { return }
                         TerminalModel.shared.focus(tab)
                     }
                 }

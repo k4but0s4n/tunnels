@@ -63,6 +63,7 @@ final class FakeSSH {
         echo "$$ $*" >> "$d/calls"
         mode=$(head -n1 "$d/mode" 2>/dev/null || echo ok)
         host="${@: -1}"
+        [ ! -f "$d/mode-$host" ] || mode=$(head -n1 "$d/mode-$host")
         case "$mode" in
           ok) echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2; exec sleep 1000 ;;
           drop) echo "Authenticated to $host ([127.0.0.1]:22) using \\"publickey\\"." >&2; sleep 0.3; echo "Connection to $host closed by remote host." >&2; exit 255 ;;
@@ -70,6 +71,19 @@ final class FakeSSH {
           hostkey) echo "@    WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!     @" >&2; echo "Host key verification failed." >&2; exit 255 ;;
           unreachable) echo "ssh: connect to host $host port 22: Connection refused" >&2; exit 255 ;;
           test) exit 0 ;;
+          pw*)
+            # Asks for the password as ssh does, and has it compared.
+            echo "$(env | grep -c secret-word) $(env | grep ^SSH_ASKPASS_REQUIRE)" >> "$d/environments"
+            [ "$mode" != pwbefore ] || { echo "Connection closed by $host port 22" >&2; exit 255; }
+            [ "$mode" != pwnone ] || { echo "ops@$host: Permission denied (publickey)." >&2; exit 255; }
+            p=$("$SSH_ASKPASS" "ops@$host's password: ")
+            [ "$mode" != pwclosed ] || { echo "Connection closed by $host port 22" >&2; exit 255; }
+            [ "$mode" != pwhang ] || exec sleep 1000
+            [ "$mode" != pwmore ] || { echo "Authenticated using \"password\" with partial success." >&2; echo "ops@$host: Permission denied (keyboard-interactive)." >&2; exit 255; }
+            [ "$p" = "secret-word" ] || { echo "ops@$host: Permission denied (publickey,password)." >&2; exit 255; }
+            echo "Authenticated to $host ([10.0.0.9]:22) using \"password\"." >&2
+            [ "$mode" != pwdrop ] || { sleep 0.2; echo "Connection to $host closed by remote host." >&2; exit 255; }
+            exec sleep 1000 ;;
           relay)
             echo "Authenticated to $host ([127.0.0.1]:22) using \"publickey\"." >&2
             echo "Connect to http://localhost:3000 or https://admin.localhost.run/ for an account"
@@ -98,6 +112,11 @@ final class FakeSSH {
 
     func setMode(_ m: String) {
         try! (m + "\n").write(to: dir.appendingPathComponent("mode"), atomically: true, encoding: .utf8)
+    }
+
+    /// For one address only.
+    func setMode(_ m: String, for host: String) {
+        try! (m + "\n").write(to: dir.appendingPathComponent("mode-" + host), atomically: true, encoding: .utf8)
     }
 
     var calls: [String] {

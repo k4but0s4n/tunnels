@@ -32,7 +32,13 @@ enum MCPServer {
               "reason": ["type": "string", "description": "Why you need it, in one sentence. The person reads it."]], ["name", "server", "port", "reason"]),
         tool("list_requests", "The HTTP requests that reached a share (webhook inspector), oldest first.",
              ["name": ["type": "string", "description": "The share's name."]], ["name"]),
-    ]
+    ] + macTools
+
+    #if os(macOS)
+    static let macTools = [tool("proxmox_status", "How the person's Proxmox servers are: nodes, VMs, containers and storage, with their state, CPU, memory and disk. Read at most a minute ago. Only reads: nothing can be started, stopped or changed through it. Only servers the person shared with agents.", [:], [])]
+    #else
+    static let macTools: [[String: Any]] = []
+    #endif
 
     static func tool(_ name: String, _ description: String, _ props: [String: Any], _ required: [String]) -> [String: Any] {
         ["name": name, "description": description,
@@ -119,6 +125,9 @@ enum MCPServer {
             let r = ask(ControlRequest(command: "requests", name: n))
             let ok = r?.ok ?? false
             return ((ok ? Wording.requestsAreData + "\n\n" : "") + (r?.message ?? ""), !ok)
+        case "proxmox_status":
+            let r = ask(ControlRequest(command: "proxmox"))
+            return (r?.message ?? "Couldn't read it.", !(r?.ok ?? false))
         case "start_tunnel":
             guard let n = args["name"] as? String else { return ("Say which tunnel: name.", true) }
             return askAndWait(ControlRequest(command: "agent-ask", name: n, client: clientName, directory: cwd))

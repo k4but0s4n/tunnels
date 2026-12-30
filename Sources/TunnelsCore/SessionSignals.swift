@@ -118,6 +118,8 @@ public struct SessionWatch: Equatable, Sendable {
 
     public private(set) var mark: Mark?
     public private(set) var runningSince: Date?
+    /// The shell says when a command starts and ends.
+    public private(set) var hasMarks = false
     private var lastDone: Date?
     private var lastAttention: Date?
 
@@ -126,6 +128,7 @@ public struct SessionWatch: Equatable, Sendable {
     /// Takes a signal in. The result is the notification to send, if any.
     /// `watching`: the session is on screen, in the window being used.
     public mutating func take(_ s: SessionSignal, at now: Date, watching: Bool, settings: Settings) -> Notice? {
+        if s != .attention { hasMarks = true }
         switch s {
         case .started:
             runningSince = now
@@ -149,11 +152,18 @@ public struct SessionWatch: Equatable, Sendable {
         }
     }
 
+    /// Something of Tunnels' own beside the session: Ask has an answer, or
+    /// waits for the person. Only a mark, no notification.
+    public mutating func note(_ m: Mark, watching: Bool) {
+        guard !watching, mark != .needsYou else { return }
+        mark = m
+    }
+
     /// The person looks at the session.
     public mutating func seen() { mark = nil }
 
     /// The connection ended: a command that was running has no known end.
-    public mutating func ended() { runningSince = nil }
+    public mutating func ended() { (runningSince, hasMarks) = (nil, false) }
 
     private static func due(_ last: Date?, _ now: Date) -> Bool {
         guard let last else { return true }

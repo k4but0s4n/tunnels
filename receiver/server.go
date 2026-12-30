@@ -48,6 +48,10 @@ type limits struct {
 	pairAtMost time.Duration
 	// Connections through one computer's ports, and through all of them.
 	streams, allStreams int
+	// Setup messages: parts that wait to be sent to one computer, and what
+	// one may send in setupWindow.
+	setupParts, setupBytes int
+	setupWindow            time.Duration
 	// How long the other computer may take to reach its service, and how
 	// long the first test waits for the service to speak.
 	openTime, greetingTime time.Duration
@@ -60,6 +64,7 @@ var standardLimits = limits{
 	refusals: 100, refusedEvery: time.Second,
 	inviteAtMost: 10 * time.Minute, tokenTries: 5,
 	pairAtOnce: 4, pairAtMost: 10 * time.Minute,
+	setupParts: 256, setupBytes: 6 << 20, setupWindow: time.Minute,
 	streams: 32, allStreams: 128, openTime: 15 * time.Second, greetingTime: 3 * time.Second,
 }
 
@@ -69,6 +74,7 @@ const connectUser = "connect"
 type server struct {
 	lim      limits
 	report   *reporter
+	setup    bool // set before anyone connects
 	config   *ssh.ServerConfig
 	public   ssh.PublicKey
 	listener net.Listener
@@ -104,6 +110,7 @@ type session struct {
 	ports  *forwards     // nil for a computer that pairs
 	gone   chan struct{} // closed when its ports are closed too
 	list   chan []approvedService
+	setup  chan string
 
 	mu     sync.Mutex
 	probe  chan struct{} // closed when the question in flight is answered
@@ -377,7 +384,8 @@ func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 		return nil, "already-connected"
 	}
 	s.last++
-	se := &session{number: s.last, device: d.id, key: key, conn: conn, gone: make(chan struct{}), list: make(chan []approvedService, 1)}
+	se := &session{number: s.last, device: d.id, key: key, conn: conn, gone: make(chan struct{}), list: make(chan []approvedService, 1),
+		setup: make(chan string, s.lim.setupParts)}
 	se.ports = newForwards(s, se)
 	se.news(d.services)
 	s.sessions[key] = se

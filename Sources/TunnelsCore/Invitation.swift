@@ -46,7 +46,7 @@ public struct Invitation: Equatable, Sendable, CustomStringConvertible, CustomDe
         guard t.hasPrefix(Self.prefix), t.utf8.count <= 1024 else { throw Problem.notAnInvitation }
         var b = t.dropFirst(Self.prefix.count).replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
         while b.count % 4 != 0 { b += "=" }
-        guard let d = Data(base64Encoded: b), let w = try? JSONDecoder().decode(Wire.self, from: d) else { throw Problem.notAnInvitation }
+        guard let d = Data(base64Encoded: b), let w = OthersJSON.decode(Wire.self, from: d) else { throw Problem.notAnInvitation }
         try self.init(host: w.h, port: w.p, hostKey: "ssh-ed25519 " + w.k, token: Secret(w.t))
     }
 

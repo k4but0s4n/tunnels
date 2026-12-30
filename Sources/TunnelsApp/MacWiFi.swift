@@ -73,6 +73,20 @@ final class MacWiFi: NSObject, CLLocationManagerDelegate, @unchecked Sendable {
         }
     }
 
+    /// What can be known about the network now.
+    enum Seen: Equatable {
+        case on(String)
+        /// Allowed to look, and this Mac is on no Wi-Fi.
+        case none
+        case notAsked, notAllowed
+    }
+
+    func seen() -> Seen {
+        if let name = current() { return .on(name) }
+        if allowed { return .none }
+        return denied ? .notAllowed : .notAsked
+    }
+
     /// Asks once, when the answer is not known yet.
     func askIfNeeded() {
         if location.authorizationStatus == .notDetermined {

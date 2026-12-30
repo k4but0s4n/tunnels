@@ -20,16 +20,27 @@ final class MainNav: ObservableObject {
         /// Computers used from here, and those that use this Mac.
         case connect
         case shares, keys, snippets, servers
+        /// How the servers are.
+        case health
+        case workspaces
+        /// One command on several servers, under Snippets.
+        case runMany
+        /// An old key replaced on every server, under Keys.
+        case keyReplace
         case settings(SettingsPage)
     }
 
     @Published private(set) var place: Place = .tunnels
     /// ⌘K is open.
     @Published var finding = false
+    /// Counts ⌘F on a page with its own search field.
+    @Published var searches = 0
     /// The tunnel, the share and the host whose details are shown.
     @Published var tunnel: UUID?
     @Published var share: UUID?
     @Published var host: String?
+    @Published var server: ServerKey?
+    @Published var workspace: UUID?
     @AppStorage("sidebarHidden") var sidebarHidden = false
     /// As the person dragged it; `SidebarWidth.fitted` says what fits.
     @AppStorage("sidebarWidth") var sidebarWidth = SidebarWidth.usual
@@ -37,10 +48,24 @@ final class MainNav: ObservableObject {
 
     var inSettings: Bool { if case .settings = place { return true }; return false }
 
+    /// Picks it on the Servers page: a server, or something in a Proxmox.
+    func show(server k: ServerKey) {
+        if !ProxmoxModel.shared.pick(k) { server = k; ProxmoxModel.shared.picked = nil }
+        // Not hidden by what was typed before.
+        HealthModel.shared.filter = ServerFilter()
+        HealthModel.shared.box = nil
+        HealthModel.shared.reveal = k
+    }
+
     func go(_ p: Place) {
         if !inSettings { beforeSettings = place }
         place = p
         finding = false
+    }
+
+    /// The main window is on screen, at least a part of it.
+    static var isOnScreen: Bool {
+        NSApp.windows.contains { $0.identifier?.rawValue.hasPrefix("main") == true && $0.isVisible && $0.occlusionState.contains(.visible) }
     }
 
     /// Opens the window, or brings it to the front.
@@ -91,6 +116,9 @@ struct MainWindow: View {
         .background(WindowSetup().frame(width: 0, height: 0))
         .sheet(item: $asking.ask) { AskSheet(ask: $0) }
         .modifier(TogetherSheet(window: nil))
+        .modifier(WaysSheetHost())
+        .modifier(WorkspaceSheets())
+        .modifier(SetupSheets())
         .sheet(item: $hosts.keySetup) { h in KeySetupView(host: h) }
         .onChange(of: terminal.selected) { _, _ in nav.sessionClosed() }
     }
@@ -106,6 +134,10 @@ struct MainWindow: View {
         case .keys: KeychainPage()
         case .snippets: SnippetsPage()
         case .servers: KnownHostsPage()
+        case .health: ServersPage()
+        case .workspaces: WorkspacesPage()
+        case .runMany: RunManyPage()
+        case .keyReplace: KeyReplacePage()
         case .settings(let p): SettingsContent(page: p)
         }
     }
@@ -181,6 +213,9 @@ private struct Sidebar: View {
     @ObservedObject private var incoming = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var updates = Updates.shared
+    @ObservedObject private var health = HealthModel.shared
+    @ObservedObject private var proxmox = ProxmoxModel.shared
+    @ObservedObject private var workspaces = WorkspacesModel.shared
 
     var body: some View {
         let links = model.tunnels.filter(\.isShare)
@@ -191,11 +226,13 @@ private struct Sidebar: View {
                 Spacer()
                 SidebarButton(label: "Hide sidebar")
             }
-            .padding(.trailing, 8).frame(height: 52)
+            .padding(.trailing, 2).frame(height: 53)
             .background(WindowDrag())
             ScrollView {
                 VStack(alignment: .leading, spacing: 2) {
                     row(.tunnel, "Tunnels", model.upLine, .tunnels)
+                    row(.host, "Servers", health.sidebarHint, .health)
+                    row(.workspace, "Workspaces", workspaces.book.list.isEmpty ? "" : "\(workspaces.book.list.count)", .workspaces)
                     row(.terminal, "Terminal", open == 0 ? "" : "\(open) open", .terminal)
                     if !terminal.tabs.isEmpty {
                         SessionList().padding(.leading, 14)
@@ -232,7 +269,7 @@ private struct Sidebar: View {
     }
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {
-        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p, color: color) { nav.go(p) }
+        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p || p == .snippets && nav.place == .runMany || p == .keys && nav.place == .keyReplace, color: color) { nav.go(p) }
     }
 }
 
@@ -341,7 +378,7 @@ private struct SessionList: View {
             ForEach(terminal.layouts) { l in
                 let tabs = inRows(l).compactMap { terminal.tab($0) }
                 if l.isSplit {
-                    VStack(spacing: 0) { ForEach(tabs) { SessionRow(tab: $0, split: l) } }
+                    VStack(spacing: 0) { SessionCardTitle(tabs: tabs); ForEach(tabs) { SessionRow(tab: $0, split: l) } }
                         .padding(3)
                         .background(Tint.card, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         .overlay(RoundedRectangle(cornerRadius: 11, style: .continuous).strokeBorder(Tint.line))
@@ -352,6 +389,34 @@ private struct SessionList: View {
                 }
             }
         }
+    }
+}
+
+/// Over sessions that are shown together: their workspace, and one button
+/// that closes them all.
+private struct SessionCardTitle: View {
+    let tabs: [TerminalTab]
+    @ObservedObject private var terminal = TerminalModel.shared
+    @ObservedObject private var workspaces = WorkspacesModel.shared
+    @State private var over = false
+
+    var body: some View {
+        let w = workspaces.workspace(of: tabs), name = w?.name ?? "\(tabs.count) together"
+        let looking = tabs.contains { terminal.closing.contains($0.id) }
+        HStack(spacing: 6) {
+            if w != nil { Icon(.workspace, 12) }
+            Text(looking ? "Looking what runs…" : name).font(.system(size: 11.5, weight: .semibold)).lineLimit(1).truncationMode(.middle)
+            Spacer(minLength: 4)
+            Button { workspaces.closeAll(tabs) } label: { HStack(spacing: 4) { if over { Text("Close all").font(.system(size: 11, weight: .medium)) }; Icon(.close, 12) }.frame(minWidth: 20, minHeight: 20).contentShape(Rectangle()) }
+                .buttonStyle(.plain).disabled(looking)
+                .help(w.map { "Close all of \u{201C}\($0.name)\u{201D}" } ?? "Close all \(tabs.count)")
+                .accessibilityLabel(w.map { "Close all of \($0.name)" } ?? "Close all \(tabs.count) sessions")
+        }
+        .foregroundStyle(Tint.dim)
+        .padding(EdgeInsets(top: 3, leading: 14, bottom: 1, trailing: 8))
+        .contentShape(Rectangle())
+        .onHover { over = $0 }
+        .contextMenu { CloseAllButton(tabs: tabs) }
     }
 }
 
@@ -417,11 +482,11 @@ private struct SessionRow: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .opacity(taken ? 0.55 : 1)
+        .opacity(taken || terminal.closing.contains(tab.id) ? 0.55 : 1)
         .overlay { DragSource(tab: tab, click: select).accessibilityHidden(true) }
         .overlay(alignment: split == nil ? .trailing : .topTrailing) {
             if over {
-                Button { terminal.close(tab) } label: { Icon(.close, 13) }
+                Button { terminal.askToClose([tab]) } label: { Icon(.close, 13) }
                     .buttonStyle(.round(.ghost, 22)).padding(.trailing, 6).padding(.top, split == nil ? 0 : 3)
                     .help("Disconnect and close")
                     .accessibilityLabel("Close \(tab.title)")

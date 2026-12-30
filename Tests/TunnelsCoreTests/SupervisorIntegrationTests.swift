@@ -264,6 +264,105 @@ final class SupervisorIntegrationTests: XCTestCase {
         waitUntil(3, "up at once") { state(t.id)?.isUp == true }
     }
 
+    /// Never "up" without a network, and a short break costs no login.
+    func testUpWithoutANetwork() {
+        sup = makeSupervisor()
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let was = state(t.id), pid = sup.info(t.id)?.pid
+        sup.setNetwork(online: false)
+        XCTAssertEqual(state(t.id), .offline)
+        sup.reconnect(t.id)
+        XCTAssertTrue(isAlive(pid!), "Reconnect can't help without a network")
+        sup.setNetwork(online: true)
+        XCTAssertEqual(state(t.id), was)
+        XCTAssertEqual(sup.info(t.id)?.pid, pid)
+        XCTAssertEqual(fake.calls.count, 1)
+        // ssh gives up meanwhile: it waits, and starts again with the network.
+        sup.setNetwork(online: false)
+        kill(pid!, SIGTERM)
+        waitUntil(3, "noticed") { sup.info(t.id)?.pid == nil }
+        Thread.sleep(forTimeInterval: 0.5)
+        XCTAssertEqual(state(t.id), .offline)
+        XCTAssertEqual(fake.calls.count, 1)
+        sup.setNetwork(online: true)
+        waitUntil(3, "up again") { state(t.id)?.isUp == true }
+        // Paused while there is no network: its ssh goes too.
+        let last = sup.info(t.id)!.pid!
+        sup.setNetwork(online: false)
+        var p = t
+        p.paused = true
+        sup.apply([p])
+        waitUntil(3, "gone") { !isAlive(last) }
+        sup.setNetwork(online: true)
+        XCTAssertEqual(state(t.id), .paused)
+        XCTAssertEqual(fake.calls.count, 2)
+    }
+
+    /// A connection that is dead after the break is replaced at once, not
+    /// when ssh gives up.
+    func testDeadAfterTheBreak() throws {
+        let dir = "/tmp/tunnels-held-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        var p = Policy()
+        p.killGrace = 0.5
+        p.heldCheck = 0.3
+        p.waySettle = 0.1
+        p.portWatchFirst = 60
+        let b = SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: dir)
+        sup = Supervisor(policy: p, builder: b)
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let pid = sup.info(t.id)!.pid!
+        // The shared connection is there, and never answers.
+        let s = Process()
+        s.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        s.arguments = ["-MIO::Socket::UNIX", "-e", "IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die", b.controlPath(for: t)!]
+        try s.run()
+        s.waitUntilExit()
+        XCTAssertTrue(Supervisor.isSocket(b.controlPath(for: t)!))
+        sup.willSleep()
+        sup.didWake()
+        waitUntil(5, "a new connection") { state(t.id)?.isUp == true && sup.info(t.id)?.pid != pid }
+        XCTAssertTrue(sup.info(t.id)!.events.contains { $0.detail == Wording.lostInBreak })
+        XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: t.host, port: 22)), 2)
+    }
+
+    /// The connection lived on while the computer slept: one line says so.
+    func testSameConnectionAfterSleep() throws {
+        let dir = "/tmp/tunnels-held-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(atPath: dir) }
+        var p = Policy()
+        p.killGrace = 0.5
+        p.portWatchFirst = 60
+        p.waySettle = 0.1
+        p.pauseWorthSaying = 0.2
+        let b = SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: dir)
+        sup = Supervisor(policy: p, builder: b)
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let was = state(t.id)
+        let s = Process()
+        s.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        s.arguments = ["-MIO::Socket::UNIX", "-e", "IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die", b.controlPath(for: t)!]
+        try s.run()
+        s.waitUntilExit()
+        fake.setMode("test") // answers
+        sup.willSleep()
+        Thread.sleep(forTimeInterval: 0.3)
+        sup.didWake()
+        waitUntil(5, "said") { sup.info(t.id)!.events.contains { $0.detail?.hasPrefix("Slept ") == true } }
+        XCTAssertEqual(state(t.id), was)
+        XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: t.host, port: 22)), 1)
+        XCTAssertEqual(Wording.sameConnection(after: 16 * 60, slept: true), "Slept 16 min, same connection")
+        XCTAssertEqual(Wording.sameConnection(after: 120, slept: false), "No network for 2 min, same connection")
+    }
+
     func testSleepAndWake() {
         sup = makeSupervisor { $0.backoff = Backoff(steps: [30]) }
         fake.setMode("drop")

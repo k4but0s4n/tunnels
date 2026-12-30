@@ -106,6 +106,9 @@ func run(in io.Reader, out io.Writer, lim limits, quit <-chan struct{}) int {
 	}
 	s, err := newServer(first.Identity, devices, lim, report)
 	first.Identity.wipe()
+	if s != nil {
+		s.setup = first.Setup
+	}
 	if err != nil {
 		return failed("bad-identity")
 	}
@@ -140,6 +143,14 @@ func run(in io.Reader, out io.Writer, lim limits, quit <-chan struct{}) int {
 				if s.decide(c.Request, answer{c.Approve, c.Name, c.Ports}) != nil {
 					return failed("bad-command")
 				}
+			case "setup":
+				if !isSetupPart(c.Data) {
+					return failed("bad-command")
+				}
+				s.sendSetup(c.Session, c.Data)
+				// The app keeps one part at a time in the pipe, so that a
+				// new list of devices never has to wait for room.
+				report.send(event{Event: "setup-next"})
 			case "stop":
 				return 0
 			default:

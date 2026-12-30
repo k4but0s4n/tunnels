@@ -14,15 +14,15 @@
 [Roadmap](ROADMAP.md)
 
 Your servers, one click away. Tunnels keeps SSH tunnels up, opens terminals
-on the same servers, and gives a local port a public link, all in one app for
-macOS and Linux. Everything reconnects by itself after sleep or a network
+on the same servers, shows how those servers are, and gives a local port a public
+link, all in one app for macOS and Linux. Everything reconnects by itself after sleep or a network
 change, and it **cannot get your address banned** by the server's fail2ban.
-New in 4.2: [ask the AI you already use](#ask-your-own-ai) about what a terminal
-session shows, without your passwords ever going along.
+New in 5.0, on the Mac: [your servers' health, workspaces, one command on several
+servers, and a key replaced everywhere](#new-in-50-on-the-mac).
 
 - **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
-  tunnels, a terminal with split view, files, Connect, shared links and keys in
-  one window, and a menu bar icon for a quick look. It is notarized by Apple and
+  tunnels, servers, workspaces, a terminal with split view, files, Connect, shared
+  links and keys in one window, and a menu bar icon for a quick look. It is notarized by Apple and
   updates itself.
 - **On Linux** (x86_64 and arm64; Omarchy, Arch, Ubuntu 22.04,
   Debian 12 and newer): a background service with the `tunnels` command
@@ -38,8 +38,26 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-4.2.mp4"><img src="docs/media/tunnels-4.2.gif" width="100%" alt="Tour of Tunnels 4.2. Ask reads a terminal session once you allow it, says why a container keeps restarting, and writes a command that waits at the prompt. When you run it, it reads the result by itself and goes on, and a password on the screen is left out of what the AI gets. Then an AI you connected explains why the service behind a tunnel does not answer, fills in a new tunnel from one sentence, and explains a failed webhook. After that a new port is forwarded in one click, four sessions share one window, one computer uses another through Connect, a local server is shared with a QR code, and Tunnels runs from the menu bar and on Linux. Click for the video."></a>
+  <a href="docs/media/tunnels-5.0.mp4"><img src="docs/media/tunnels-5.0.gif" width="100%" alt="Tour of Tunnels 5.0. A short introduction opens the first time. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox, node by node; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
 </p>
+
+## New in 5.0, on the Mac
+
+| | What you get |
+| --- | --- |
+| **[Servers](docs/user-guide.md#servers)** | Disk, memory, load and containers of each server at a glance, and a word when one needs a look. Docker and Podman by Compose project. Tunnels only reads, and installs nothing. |
+| **[Proxmox](docs/user-guide.md#proxmox)** | Nodes, virtual machines, containers and storage, with a token that can't change anything. AI agents can read it too, if you allow it. |
+| **[Workspaces](docs/user-guide.md#workspaces)** | A job's tunnels, sessions and folders in one click. After a restart, you [pick up where you left off](docs/user-guide.md#pick-up-where-you-left-off). |
+| **[Run on several servers](docs/user-guide.md#run-on-several-servers)** | One command, one server after another. One that could change something waits after the first. |
+| **[Replace a key everywhere](docs/user-guide.md#replace-a-key-everywhere)** | The old key goes only after the new one has logged in, so you are never locked out. |
+| **[More than one way in](docs/user-guide.md#more-than-one-way-in)** | At home, over a VPN or through another server: the tunnel takes the way that fits. |
+| **[The same setup on all your computers](docs/user-guide.md#the-same-setup-on-all-your-computers)** | Straight from one Mac to the other, never with keys or passwords. |
+
+<p align="center">
+  <img src="docs/images/servers.png" width="820" alt="The Servers page: disk, memory, load and containers of each server, with one that needs a look.">
+</p>
+
+Linux stays at 4.2 for now.
 
 ## Ask your own AI
 
@@ -58,13 +76,14 @@ Gemini, OpenAI or xAI.
 | **A tunnel that fails** | **Explain this** says why, shows the line of the log it comes from, and lists what to try. |
 | **A new tunnel** | **Describe it** in a sentence, "the Postgres on db-staging, on port 5433 here", and the form is filled in for you to check. |
 | **Terminal** | **Ask** answers questions about what the session shows, once you allow it, and writes the command. **Explain these lines…** says what the output you selected means. |
+| **Servers**, on the Mac | **Ask** about a server or a container, answered from what Tunnels read. |
 | **Connect** | Why another computer can't connect, or why pairing failed. |
 | **Shared links** | A port shared from a sentence, and why a request to it failed. |
 
 **It suggests, you decide:**
 
-- **You see what is sent first**, and can edit it. **Ask** reads a session
-  only after you allow it: its newest lines, with each question and when a
+- **You see what is sent first**, and can edit it. **Ask** reads your sessions
+  only after you allow that AI to: the newest lines, with each question and when a
   command from it has ended. Names and addresses are replaced where it explains
   a problem, and addresses in a session.
 - **Passwords stay here.** Tunnels takes out what looks like a password, a key

@@ -344,7 +344,7 @@ private struct PaneView: View {
                 .accessibilityAddTraits(files ? .isSelected : [])
                 Button { model.takeOut(tab) } label: { Icon(.window, 15) }
                     .help("Take out of the split").accessibilityLabel("Take \(tab.title) out of the split")
-                Button { model.close(tab) } label: { Icon(.close, 15) }
+                Button { model.askToClose([tab]) } label: { Icon(.close, 15) }
                     .help("Disconnect and close").accessibilityLabel("Close \(tab.title)")
             }
             .buttonStyle(.round(.ghost, 22))

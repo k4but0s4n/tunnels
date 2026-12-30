@@ -139,7 +139,7 @@ public final class AIEngine: @unchecked Sendable {
         let raw = Lines()
         let status: Int
         do {
-            status = try web.send(.json(base.appendingPathComponent(wire.path), headers, wire.body(q, model: model)), cancel: cancel) { line in
+            status = try web.send(.json(base.appendingPathComponent(wire.path), headers, wire.body(q, model: model), timeout: a.limit), cancel: cancel) { line in
                 raw.add(line)
                 reader.with { $0.take(line) }
             }

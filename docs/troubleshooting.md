@@ -24,7 +24,7 @@ These fix themselves. Tunnels waits, then tries again.
 | --- | --- |
 | Reconnecting in 40 s | The connection dropped. The next try follows after the [wait](staying-unbanned.md#reconnecting). |
 | Waiting 6 min: 3 logins to server in the last 10 minutes. … | The [login limit](staying-unbanned.md#at-most-3-logins-per-server-in-any-10-minutes) is reached (10 instead of 3 for a server on your own network). The wait ends when the oldest of those logins is 10 minutes old. |
-| Waiting for the network | The Mac is offline or asleep. |
+| Waiting for the network | The Mac is offline or asleep. It goes on by itself when the network is back. |
 | The server's port 8080 is already in use, often by an old connection that has not closed yet. … | A reverse forward cannot listen yet, usually because the server still holds the old connection. It is freed within a few minutes. If it never is, find what holds the port on the server. |
 | The server closed the connection before login. … | The server may be busy, or it may be limiting connections from your address. Tunnels retries slowly. If it lasts, ask the server's admin whether your address is blocked. |
 
@@ -105,6 +105,25 @@ window button in its bar, or open the new one on its own.
 **Dragging a session does nothing.** Drop it on a session that is open on the
 right, on one of its halves. Without dragging: right-click a session and pick
 the one to show it beside.
+
+**A way for a Wi-Fi is never used.** Tunnels can't see which Wi-Fi your Mac is on
+until you allow it: **System Settings › Privacy & Security › Location Services ›
+Tunnels**. Then switch the tunnel off and on. See
+[More than one way in](user-guide.md#more-than-one-way-in).
+
+**A server under Servers says "Nothing open to it".** No tunnel or session is open to
+it, so nothing reads it. Open one, or turn on
+[monitoring](user-guide.md#monitor-a-server-all-the-time).
+
+**"Docker answers only root and its group there."** The login may not use Docker, and
+Tunnels never uses `sudo`. See [Containers](user-guide.md#containers).
+
+**Proxmox refuses the token, or Tunnels does.** The token and its user both need the
+role `PVEAuditor` on `/`, and nothing more. See [Proxmox](user-guide.md#proxmox).
+
+**After a sleep, "Up" shows a longer time than you expected.** The time counts from the
+login. A connection often survives a sleep, and the details then say "Slept 16 min, same
+connection".
 
 **Notifications do not appear.** Allow them in System Settings →
 Notifications → Tunnels. Tunnels only notifies about

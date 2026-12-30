@@ -43,10 +43,16 @@ struct AppCommands: Commands {
                 if nav.finding { nav.finding = false } else { model.show(.quickConnect) }
             }
             .keyboardShortcut("k")
+            Button("Read All Servers Now") { HealthModel.shared.readAll() }.keyboardShortcut("r").disabled(nav.place != .health)
             Button(terminal.together == nil ? "Type in Several Sessions…" : "Stop Typing in Several Sessions") {
                 if terminal.together != nil { terminal.stopTyping() } else { Asking.shared.typeTogether() }
             }
             .keyboardShortcut("i", modifiers: [.command, .option])
+            Button("Close All Sessions Shown Together") {
+                if let tab = session { WorkspacesModel.shared.closeAll(terminal.layout(with: tab)?.sessions.compactMap { terminal.tab($0) } ?? [tab]) }
+            }
+            .keyboardShortcut("w", modifiers: [.command, .shift])
+            .disabled(session == nil)
         }
         CommandGroup(replacing: .sidebar) {
             Button(nav.sidebarHidden ? "Show Sidebar" : "Hide Sidebar") { nav.sidebarHidden.toggle() }
@@ -62,6 +68,8 @@ struct AppCommands: Commands {
             Button("Tunnels") { model.show(.main(.tunnels)) }.keyboardShortcut("1")
             Button("Terminal") { model.show(.terminal(nil)) }.keyboardShortcut("2")
             Button("Shared Links") { model.show(.main(.shares)) }.keyboardShortcut("3")
+            Button("Servers") { model.show(.main(.health)) }
+            Button("Workspaces") { model.show(.main(.workspaces)) }
             Button("Connect") { model.show(.main(.connect)) }
             Button("Keys") { model.show(.main(.keys)) }
             Button("Snippets") { model.show(.main(.snippets)) }
@@ -79,6 +87,7 @@ struct AppCommands: Commands {
         }
         CommandGroup(replacing: .help) {
             Button("Tunnels Help") { NSWorkspace.shared.open(URL(string: "https://github.com/k4but0s4n/tunnels/tree/main/docs")!) }
+            Button("Introduction to Tunnels") { model.show(.introduction) }
             Button("Report a Problem") { NSWorkspace.shared.open(URL(string: "https://github.com/k4but0s4n/tunnels/issues")!) }
             Button("Copy Diagnostics") { model.copyDiagnostics() }
         }
@@ -99,7 +108,7 @@ struct AppCommands: Commands {
 
     /// In a session: its text. Anywhere else: everything.
     private func find() {
-        if let tab = session { TerminalModel.shared.find(in: tab) } else { model.show(.quickConnect) }
+        if let tab = session { TerminalModel.shared.find(in: tab) } else if nav.place == .health { nav.searches += 1 } else { model.show(.quickConnect) }
     }
 
     private func resizeText(_ step: TerminalFont.Step) {

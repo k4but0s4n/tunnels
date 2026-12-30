@@ -60,6 +60,8 @@ type command struct {
 	Listen   string `json:"listen,omitempty"`
 	// Set only after the person confirmed listening on every network.
 	EveryNetwork bool `json:"everyNetwork,omitempty"`
+	// The app can keep the same setup on its computers: they may be told.
+	Setup bool `json:"setup,omitempty"`
 	// start and devices
 	Devices []deviceEntry `json:"devices,omitempty"`
 	// invite
@@ -70,6 +72,9 @@ type command struct {
 	Approve bool   `json:"approve,omitempty"`
 	Name    string `json:"name,omitempty"`
 	Ports   []int  `json:"ports,omitempty"`
+	// setup: a part of a message for one session, in base64
+	Session uint64 `json:"session,omitempty"`
+	Data    string `json:"data,omitempty"`
 }
 
 type deviceEntry struct {
@@ -194,6 +199,8 @@ type event struct {
 	Name     string    `json:"name,omitempty"`
 	System   string    `json:"system,omitempty"`
 	Services []service `json:"services,omitempty"`
+	// setup: what an approved computer sent, in base64. Not looked at here.
+	Data string `json:"data,omitempty"`
 }
 
 // reporter writes events, one line each.

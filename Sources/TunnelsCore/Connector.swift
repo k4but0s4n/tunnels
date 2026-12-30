@@ -24,9 +24,22 @@ enum ConnectorMessage {
         return name + " " + ((try? e.encode(Offer(services: s))) ?? Data()).base64EncodedString()
     }
 
+    /// How a line with a part of the setup starts.
+    static let setupStart = "{\"setup\":"
+    private struct Setup: Codable { let setup: String }
+    static func setupPart(_ line: String) -> Data? {
+        (OthersJSON.decode(Setup.self, from: Data(line.utf8))).flatMap { Data(base64Encoded: $0.setup) }
+    }
+    static func setupLine(_ part: Data) -> Data { Data("\(setupStart)\"\(part.base64EncodedString())\"}\n".utf8) }
+    /// The receiver said that its app can keep the same setup.
+    static func canSetup(_ line: String) -> Bool {
+        struct Can: Decodable { let setup: Int? }
+        return (OthersJSON.decode(Can.self, from: Data(line.utf8)))?.setup == 1
+    }
+
     /// The services that are allowed now, from a line the receiver wrote.
     static func news(_ line: String) -> [ReceiverSettings.ApprovedService]? {
-        guard let n = try? JSONDecoder().decode(News.self, from: Data(line.utf8)), n.services.count <= ConnectService.most,
+        guard let n = OthersJSON.decode(News.self, from: Data(line.utf8)), n.services.count <= ConnectService.most,
               n.services.allSatisfy(\.isValid) else { return nil }
         return n.services
     }
@@ -75,6 +88,13 @@ public final class Connector: @unchecked Sendable {
     /// The connections changed: they need to be applied again.
     public var onChange: (() -> Void)?
     public var onLog: ((String) -> Void)?
+    /// The setup, over the same connection: the computer can take it, and a
+    /// part of its own. Called on the connector's queue.
+    public var onSetupReady: ((UUID) -> Void)?
+    public var onSetupPart: ((UUID, Data) -> Void)?
+    public func sendSetup(_ parts: [Data], to id: UUID) -> Bool {
+        parts.allSatisfy { supervisor.send(ConnectorMessage.setupLine($0), to: id) }
+    }
 
     public init(directory: URL = AppPaths.directory, supervisor: Supervisor) {
         store = ConnectStore(url: directory.appendingPathComponent("connect.json"))
@@ -180,7 +200,13 @@ public final class Connector: @unchecked Sendable {
     }
 
     private func heard(_ id: UUID, _ line: String) {
-        guard let m = macs.first(where: { $0.id == id }), let news = ConnectorMessage.news(line) else { return }
+        guard let m = macs.first(where: { $0.id == id }) else { return }
+        if line.hasPrefix(ConnectorMessage.setupStart) {
+            if let p = ConnectorMessage.setupPart(line) { onSetupPart?(id, p) }
+            return
+        }
+        guard let news = ConnectorMessage.news(line) else { return }
+        if ConnectorMessage.canSetup(line) { onSetupReady?(id) }
         let want = Self.merge(m.services, news)
         guard want != m.services else { return }
         do {

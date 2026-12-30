@@ -30,6 +30,23 @@ public struct LoginLimiter: Sendable {
     public let privateMaxAttempts: Int
     public let window: TimeInterval
     private var attempts: [ServerKey: [Date]] = [:]
+    /// Other addresses of a server with more than one way in: they count as it.
+    private var same: [ServerKey: ServerKey] = [:]
+    /// Those that get the strict limit wherever they are.
+    private var strict: Set<ServerKey> = []
+
+    /// One limit for all the ways to a server.
+    public mutating func share(_ list: [ServerWays]) {
+        // Never freer than before: what was counted stays counted.
+        same = [:]
+        for w in list { for a in w.addresses where same[a] == nil && !list.contains(where: { $0.server == a }) { same[a] = w.server } }
+        strict = Set(list.filter(\.isStrict).map(\.server))
+        for (a, s) in same { if let old = attempts.removeValue(forKey: a) { attempts[s] = ((attempts[s] ?? []) + old).sorted() } }
+    }
+
+    private func one(_ s: ServerKey) -> ServerKey { same[s] ?? s }
+    /// Each server once, though two of its addresses are named.
+    private func each(_ list: [ServerKey]) -> [ServerKey] { list.reduce(into: []) { if !$0.contains(one($1)) { $0.append(one($1)) } } }
 
     public init(maxAttempts: Int = 3, privateMaxAttempts: Int = 10, window: TimeInterval = 600) {
         self.maxAttempts = maxAttempts
@@ -39,7 +56,7 @@ public struct LoginLimiter: Sendable {
 
     /// How many logins `server` may have within the window.
     public func limit(for server: ServerKey) -> Int {
-        server.isPrivate ? privateMaxAttempts : maxAttempts
+        one(server).isPrivate && !strict.contains(one(server)) ? privateMaxAttempts : maxAttempts
     }
 
     /// The limit to name when `servers` are held back: the one that's full.
@@ -49,15 +66,16 @@ public struct LoginLimiter: Sendable {
     }
 
     public func count(for server: ServerKey, now: Date) -> Int {
-        (attempts[server] ?? []).filter { now.timeIntervalSince($0) < window }.count
+        (attempts[one(server)] ?? []).filter { now.timeIntervalSince($0) < window }.count
     }
 
     /// The earliest time one more attempt may go to every one of `servers`.
-    public func nextAllowed(_ servers: [ServerKey], now: Date) -> Date {
+    /// `keeping`: logins left for the person, by what goes by itself.
+    public func nextAllowed(_ servers: [ServerKey], now: Date, keeping: Int = 0) -> Date {
         var result = now
-        for s in servers {
+        for s in each(servers) {
             let recent = (attempts[s] ?? []).filter { now.timeIntervalSince($0) < window }.sorted()
-            let max = limit(for: s)
+            let max = Swift.max(1, limit(for: s) - keeping)
             if recent.count >= max {
                 // The oldest attempt that has to leave the window first.
                 let t = recent[recent.count - max].addingTimeInterval(window)
@@ -72,7 +90,7 @@ public struct LoginLimiter: Sendable {
     }
 
     public mutating func record(_ servers: [ServerKey], at date: Date) {
-        for s in servers {
+        for s in each(servers) {
             var list = (attempts[s] ?? []).filter { date.timeIntervalSince($0) < window }
             list.append(date)
             attempts[s] = list
@@ -81,7 +99,7 @@ public struct LoginLimiter: Sendable {
 
     /// Gives back an attempt that never reached the server's login.
     public mutating func refund(_ servers: [ServerKey], at date: Date) {
-        for s in servers {
+        for s in each(servers) {
             if var list = attempts[s], let i = list.lastIndex(of: date) {
                 list.remove(at: i)
                 attempts[s] = list
@@ -90,7 +108,7 @@ public struct LoginLimiter: Sendable {
     }
 
     /// Attempt times per server, for tests and the log.
-    public func attemptTimes(for server: ServerKey) -> [Date] { attempts[server] ?? [] }
+    public func attemptTimes(for server: ServerKey) -> [Date] { attempts[one(server)] ?? [] }
 }
 
 /// Counts *login* failures (the server refused the key) for one tunnel,

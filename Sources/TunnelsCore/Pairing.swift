@@ -131,7 +131,7 @@ public struct Pairing {
         var approved: ConnectFile.PairedMac?
         while true {
             guard case .line(let line) = talk.next() else { cancel?.keep(talk.errors); throw problem(talk.errors, t) }
-            guard let line, let r = try? JSONDecoder().decode(Reply.self, from: line) else { throw Problem.notUnderstood }
+            guard let line, let r = OthersJSON.decode(Reply.self, from: line) else { throw Problem.notUnderstood }
             switch (r.status, approved) {
             case ("waiting", nil):
                 onWaiting(fingerprint)
@@ -163,7 +163,7 @@ public struct Pairing {
                 } catch let p as Problem { throw p } catch { throw valid ? Problem.notSaved : Problem.notUnderstood }
                 kept = true
                 guard child.send(Data("saved\n".utf8)), case .line(let last?) = talk.next(),
-                      (try? JSONDecoder().decode(Reply.self, from: last))?.status == "done" else {
+                      (OthersJSON.decode(Reply.self, from: last))?.status == "done" else {
                     kept = false
                     _ = try? store.change { f in
                         f.macs.removeAll { $0.id == id }

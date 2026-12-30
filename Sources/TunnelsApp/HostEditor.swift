@@ -57,8 +57,26 @@ enum TerminalKeychain {
 enum Askpass {
     static func run(account: String) -> Int32 {
         let prompt = CommandLine.arguments.dropFirst().joined(separator: " ")
-        guard SSHCommandBuilder.isPasswordPrompt(prompt), startedByOurSSH(),
-              let password = TerminalKeychain.read(account) else { return 1 }
+        let alone = ProcessInfo.processInfo.environment[PasswordLogin.variable] != nil
+        guard startedByOurSSH() else { return 1 }
+        if alone { return give(prompt, account) }
+        guard SSHCommandBuilder.isPasswordPrompt(prompt), let password = TerminalKeychain.read(account) else { return 1 }
+        FileHandle.standardOutput.write(Data((password + "\n").utf8))
+        return 0
+    }
+
+    /// Nobody watches this login (see `PasswordLogin`): what happens goes to
+    /// ssh's output, for the supervisor. Without an answer ssh would send an
+    /// empty password, a login that fails: it is ended instead.
+    private static func give(_ prompt: String, _ account: String) -> Int32 {
+        func say(_ s: String) { FileHandle.standardError.write(Data((s + "\n").utf8)) }
+        guard PasswordLogin.isPrompt(prompt) else { say(PasswordLogin.another); kill(getppid(), SIGTERM); return 1 }
+        say(PasswordLogin.reading)
+        let ssh = getppid()
+        guard let password = TerminalKeychain.read(account), !password.isEmpty else { if getppid() == ssh { kill(ssh, SIGTERM) }; return 1 }
+        // It took so long that ssh is gone.
+        guard getppid() == ssh else { return 1 }
+        say(PasswordLogin.given)
         FileHandle.standardOutput.write(Data((password + "\n").utf8))
         return 0
     }
@@ -91,7 +109,9 @@ enum Askpass {
 final class HostsModel: ObservableObject {
     static let shared = HostsModel()
 
-    @Published private(set) var hosts: [SavedHost] = SavedHostStore().load()
+    @Published private(set) var hosts: [SavedHost] = SavedHostStore().load() {
+        didSet { if hosts != oldValue { ServerChats.shared.sweep(hosts) } }
+    }
     @Published private(set) var identities: [SavedIdentity] = SavedIdentityStore().load()
     @Published private(set) var keys: [SSHKeyFile] = SSHKeys.list()
     /// The host in the editor panel (a copy until saved).
@@ -104,6 +124,10 @@ final class HostsModel: ObservableObject {
     @Published var keySetup: SavedHost?
     /// Hosts put away with "Hide", by their id in the host list.
     @Published private(set) var hidden = Set(UserDefaults.standard.stringArray(forKey: "hiddenHosts") ?? [])
+    /// Hosts that aren't saved in Tunnels (a tunnel's server, one in
+    /// ~/.ssh/config) and were deleted from the Terminal page, by their id
+    /// in the host list. The tunnel and the file stay as they are.
+    @Published private(set) var deleted = Set(UserDefaults.standard.stringArray(forKey: "deletedHosts") ?? [])
     /// Groups folded shut on the Terminal page, lowercased.
     @Published private(set) var folded = Set(UserDefaults.standard.stringArray(forKey: "foldedHostGroups") ?? [])
 
@@ -112,7 +136,12 @@ final class HostsModel: ObservableObject {
     /// Hosts picked together on the Terminal page, by id: none or several.
     @Published var selection: Set<String> = []
 
-    private init() {}
+    private init() {
+        // A key made in Terminal meanwhile is there when the person comes back.
+        NotificationCenter.default.addObserver(forName: NSApplication.didBecomeActiveNotification, object: nil, queue: .main) { _ in
+            MainActor.assumeIsolated { HostsModel.shared.reloadKeys() }
+        }
+    }
 
     func setHidden(_ hide: Bool, _ host: HostList.Host) {
         if hide { hidden.insert(host.id) } else { hidden.remove(host.id) }
@@ -131,7 +160,10 @@ final class HostsModel: ObservableObject {
         keys = SSHKeys.list()
     }
 
-    func reloadKeys() { keys = SSHKeys.list() }
+    func reloadKeys() {
+        let now = SSHKeys.list()
+        if now != keys { keys = now }
+    }
 
     func host(_ id: UUID) -> SavedHost? { hosts.first { $0.id == id } }
 
@@ -243,24 +275,7 @@ final class HostsModel: ObservableObject {
     /// Saves the draft; returns a problem in words instead when it can't.
     func saveDraft() -> String? {
         guard var h = draft else { return nil }
-        h.host = h.host.trimmingCharacters(in: .whitespaces)
-        h.user = h.user.trimmingCharacters(in: .whitespaces)
-        h.tags = h.tags.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        let r = h.resolved(identities)
-        if let p = r.problem { return p }
-        if r.auth == .password {
-            if !draftPassword.isEmpty {
-                guard TerminalKeychain.save(draftPassword, account: r.keychainAccount) else {
-                    return "The password couldn't be saved in your Keychain."
-                }
-            } else if !TerminalKeychain.has(r.keychainAccount) {
-                return "Type the password. It is kept in your Mac's Keychain, never in a file."
-            }
-        } else if h.identityID == nil && TerminalKeychain.has(h.id.uuidString) {
-            // Switched away from a password: don't keep it around.
-            TerminalKeychain.delete(h.id.uuidString)
-        }
-        do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
+        if let p = store(&h, password: draftPassword) { return p }
         let source = draftSource
         draftPassword = ""
         draft = nil
@@ -274,11 +289,130 @@ final class HostsModel: ObservableObject {
         return nil
     }
 
-    func delete(_ h: SavedHost) {
-        try? SavedHostStore().remove(h.id)
-        if h.identityID == nil { TerminalKeychain.delete(h.id.uuidString) }
-        if draft?.id == h.id { draft = nil }
+    /// Checks a host and writes it to hosts.json, and its password to the
+    /// Keychain; returns a problem in words instead when it can't. It never
+    /// connects.
+    private func store(_ h: inout SavedHost, password: String) -> String? {
+        h.host = h.host.trimmingCharacters(in: .whitespaces)
+        h.user = h.user.trimmingCharacters(in: .whitespaces)
+        h.tags = h.tags.map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        let r = h.resolved(identities)
+        if let p = r.problem { return p }
+        if r.auth == .password {
+            if !password.isEmpty {
+                guard TerminalKeychain.save(password, account: r.keychainAccount) else {
+                    return "The password couldn't be saved in your Keychain."
+                }
+                MonitorModel.shared.passwordSaved(r.keychainAccount)
+            } else if !TerminalKeychain.has(r.keychainAccount) {
+                return "Type the password. It is kept in your Mac's Keychain, never in a file."
+            }
+        } else if h.identityID == nil && TerminalKeychain.has(h.id.uuidString) {
+            // Switched away from a password: don't keep it around.
+            TerminalKeychain.delete(h.id.uuidString)
+        }
+        do { try SavedHostStore().upsert(h) } catch { return "Couldn't save hosts.json: \(error.localizedDescription)" }
+        return nil
+    }
+
+    /// A new host from the Servers page.
+    func add(_ host: SavedHost, password: String) -> String? {
+        var h = host
+        if let p = store(&h, password: password) { return p }
         reload()
+        return nil
+    }
+
+    /// The sheet on the Servers page: a new server, or one to change.
+    @Published var serverSheet: AddServerSheet.Start?
+    func editInServers(_ h: HostList.Host) { serverSheet = .init(old: h) }
+
+    /// A host that was changed on the Servers page. One from a tunnel or
+    /// ~/.ssh/config is saved in Tunnels by it.
+    func change(_ source: HostList.Host, to new: SavedHost, password: String) -> String? {
+        var h = new
+        if let p = store(&h, password: password) { return p }
+        // The Terminal page's settings of the same host would be old now.
+        if draft?.id == h.id || draftSource?.id == source.id { cancel() }
+        reload()
+        if source.saved == nil {
+            if hidden.contains(source.id) { setHidden(false, source) }
+            TerminalModel.shared.saved(source, as: h.resolved(identities))
+        }
+        LoginTroubles.shared.clear(ServerKey(host: source.server.host, port: source.server.port))
+        HealthModel.shared.refreshAll()
+        return nil
+    }
+
+    /// From the Servers page: all hosts that are this one row there.
+    /// `machine`: the Proxmox machine whose SSH login it is.
+    func askToDelete(server h: HostList.Host, machine: String? = nil) { askToDelete(TerminalModel.shared.hostList().sameServer(h), machine: machine) }
+
+    /// Asks, then deletes hosts from the Terminal page and from Servers,
+    /// wherever they came from. It never connects, and sessions that are open
+    /// stay open.
+    func askToDelete(_ list: [HostList.Host], machine: String? = nil) {
+        guard !list.isEmpty else { return }
+        let ids = Set(list.map(\.id)), others = others(list)
+        let words = Wording.deleteHosts(list, open: TerminalModel.shared.tabs.filter { ids.contains($0.host.id) && $0.isLive }.count,
+                                        inServers: goes(list), monitored: list.contains(where: MonitorModel.shared.has), machine: machine, others: others)
+        let alert = NSAlert()
+        alert.messageText = words.title
+        alert.informativeText = words.body
+        alert.addButton(withTitle: others.isEmpty ? "Delete" : Wording.deleteThis).hasDestructiveAction = true
+        if !others.isEmpty { alert.addButton(withTitle: Wording.deleteAll(others.count + 1)).hasDestructiveAction = true }
+        alert.addButton(withTitle: "Cancel")
+        switch alert.runModal() {
+        case .alertFirstButtonReturn: delete(list)
+        case .alertSecondButtonReturn where !others.isEmpty: delete(list + others)
+        default: return
+        }
+    }
+
+    private func isInServers(_ h: HostList.Host) -> Bool { HealthModel.shared.servers.contains { $0.key == ServerKey(host: h.server.host, port: h.server.port) } }
+
+    /// The Servers page shows one of them, and nothing else keeps it there.
+    private func goes(_ list: [HostList.Host]) -> Bool {
+        let ids = Set(list.map(\.id)), all = TerminalModel.shared.hostList()
+        return list.contains { h in isInServers(h) && all.sameServer(h).allSatisfy { ids.contains($0.id) } }
+    }
+
+    /// For the question about one host: the others that go to its server.
+    private func others(_ list: [HostList.Host]) -> [HostList.Host] {
+        guard list.count == 1, let h = list.first, isInServers(h) else { return [] }
+        return TerminalModel.shared.hostList().sameServer(h).filter { $0.id != h.id }
+    }
+
+    private func delete(_ list: [HostList.Host]) {
+        let before = TerminalModel.shared.allHosts()
+        var gone = Set(list.filter { $0.saved == nil }.map(\.id))
+        for s in list.compactMap(\.saved) {
+            // As it is in the file: the list has its identity's login filled in.
+            let own = host(s.id) ?? s
+            do { try SavedHostStore().remove(own.id) } catch {
+                AppModel.shared.showToast("Couldn't save hosts.json: \(error.localizedDescription)")
+                break
+            }
+            if own.identityID == nil { TerminalKeychain.delete(own.id.uuidString) }
+            if draft?.id == own.id { cancel() }
+        }
+        if let d = draftSource, list.contains(where: { $0.id == d.id }) { cancel() }
+        reload()
+        // The tunnel's or ~/.ssh/config's entry it stood for goes with it.
+        gone.formUnion(TerminalModel.shared.allHosts().uncovered(since: before))
+        deleted.formUnion(gone)
+        UserDefaults.standard.set(deleted.sorted(), forKey: "deletedHosts")
+        hidden.subtract(gone.union(list.map(\.id)))
+        UserDefaults.standard.set(hidden.sorted(), forKey: "hiddenHosts")
+        selection.subtract(list.map(\.id))
+        if let h = MainNav.shared.host, list.contains(where: { $0.id == h }) { MainNav.shared.host = nil }
+        MonitorModel.shared.deleted(list)
+        // Another host in the list may lead to the same server: that stays.
+        let left = Set(TerminalModel.shared.hostList().all.map { ServerKey(host: $0.server.host, port: $0.server.port) })
+        let servers = Set(list.map { ServerKey(host: $0.server.host, port: $0.server.port) }).subtracting(left)
+        for s in servers { LoginTroubles.shared.clear(s) }
+        HealthModel.shared.forget(servers)
+        HealthModel.shared.refreshAll()
     }
 
     /// Uses a key instead of the password from now on (after key setup).
@@ -294,13 +428,21 @@ final class HostsModel: ObservableObject {
         reload()
     }
 
+    /// Hosts and shared logins with a new key, after it was checked. The
+    /// logins come first: a host points at one only when it is right.
+    func takeKeys(hosts h: [SavedHost], identities i: [SavedIdentity]) throws {
+        defer { reload() }
+        if i != identities { try SavedIdentityStore().save(i) }
+        if h != hosts { try SavedHostStore().save(h) }
+    }
+
     // MARK: Identities
 
     func saveIdentity(_ i: SavedIdentity, password: String?) {
         var list = identities
         if let n = list.firstIndex(where: { $0.id == i.id }) { list[n] = i } else { list.append(i) }
         try? SavedIdentityStore().save(list)
-        if i.auth == .password, let p = password, !p.isEmpty { TerminalKeychain.save(p, account: i.id.uuidString) }
+        if i.auth == .password, let p = password, !p.isEmpty, TerminalKeychain.save(p, account: i.id.uuidString) { MonitorModel.shared.passwordSaved(i.id.uuidString) }
         if i.auth != .password { TerminalKeychain.delete(i.id.uuidString) }
         reload()
     }

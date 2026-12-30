@@ -5,6 +5,8 @@ public enum AIProblem: Error, Equatable, Sendable {
     case cancelled
     /// No connection, or no answer in time.
     case unreachable
+    /// It was asked, and Tunnels stopped waiting after these minutes.
+    case slow(Int)
     /// Linux without the curl command.
     case noCurl
     /// The plan has no usage left, or the person set a limit for Tunnels.
@@ -30,6 +32,12 @@ public enum AIProblem: Error, Equatable, Sendable {
     case keyring(String)
     /// Anything else, with the HTTP status.
     case refused(Int)
+}
+
+extension AIProblem {
+    /// Nothing came back after `seconds`, of the `limit` it had. A computer
+    /// that isn't there is given up long before.
+    static func nothing(after seconds: TimeInterval, limit: Int) -> AIProblem { seconds >= Double(limit) - 1 ? .slow(max(1, limit / 60)) : .unreachable }
 }
 
 /// An AI the person connected. No secret is in here.
@@ -118,6 +126,17 @@ public struct AIAccount: Codable, Equatable, Sendable, Identifiable {
         return a
     }
 
+    /// How long to wait for a whole answer, in seconds. A model of the
+    /// person's own may be slow, wherever it runs.
+    public var limit: Int {
+        switch kind {
+        case .apple: return 120
+        case .ollama: return 600
+        case .key where provider == .compatible: return 600
+        default: return 180
+        }
+    }
+
     /// The question never leaves this computer.
     public var isLocal: Bool { kind == .apple || kind == .ollama }
 
@@ -188,8 +207,41 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var requests = true
     /// The notice about using the ChatGPT plan was shown.
     public var sawPlanNotice = false
+    /// The AIs that got a yes for what Tunnels reads from servers, before one
+    /// yes was for both. Never for a session's text. It is only read now.
+    public private(set) var serverReaders: [Reader] = []
+    /// The AIs that may see what Ask sends in both places, once the person
+    /// said yes to that: the readings of servers, and the last lines of
+    /// terminal sessions. Set only in the window.
+    public private(set) var readers: [Reader] = []
+
+    /// A yes counts for this AI at this address, and for no other.
+    public struct Reader: Codable, Equatable, Sendable {
+        var id: String, kind: AIAccount.Kind, provider: AIAccount.Provider?, address: String?, email: String?
+        init(_ a: AIAccount) { (id, kind, provider, address, email) = (a.id, a.kind, a.provider, a.address, a.email) }
+    }
 
     public init() {}
+
+    /// It is one of the connected AIs, as it was when the person said yes.
+    /// A host that no AI may read stays shut whatever this says.
+    public func readsServers(_ a: AIAccount) -> Bool {
+        accounts.contains { $0.id == a.id && Reader($0) == Reader(a) } && (readers + serverReaders).contains(Reader(a))
+    }
+    /// Whether that yes is for terminal sessions too.
+    public func readsSessions(_ a: AIAccount) -> Bool { readsServers(a) && readers.contains(Reader(a)) }
+    /// The answer for both. Off: both ask again.
+    public mutating func setReads(_ a: AIAccount, _ on: Bool) {
+        serverReaders.removeAll { $0.id == a.id }
+        readers.removeAll { $0.id == a.id }
+        if on, accounts.contains(where: { Reader($0) == Reader(a) }) { readers.append(Reader(a)) }
+    }
+    /// A yes for an AI that is gone, or changed since, goes too.
+    public mutating func dropOldReaders() {
+        let now = accounts.map(Reader.init)
+        serverReaders.removeAll { !now.contains($0) }
+        readers.removeAll { !now.contains($0) }
+    }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self), d = AISettings()
@@ -202,6 +254,9 @@ public struct AISettings: Codable, Equatable, Sendable {
         terminal = get(.terminal, d.terminal)
         requests = get(.requests, d.requests)
         sawPlanNotice = get(.sawPlanNotice, d.sawPlanNotice)
+        serverReaders = get(.serverReaders, d.serverReaders)
+        readers = get(.readers, d.readers)
+        dropOldReaders()
     }
 
     public var canExplain: Bool { explain && !accounts.isEmpty }
@@ -215,9 +270,10 @@ public struct AISettings: Codable, Equatable, Sendable {
 
     /// Whether `a` gets a session's recent lines with a question. Nil: the
     /// person is asked first, whatever the settings are and also for an AI on
-    /// this computer. `said`: what they answered in that session, by AI.
+    /// this computer. `said`: what they answered in that session, by AI, which
+    /// wins over a yes for all of them.
     /// `never`: the host is one that no AI may read.
-    public func reads(_ a: AIAccount, _ said: [String: Bool], never: Bool = false) -> Bool? { never ? false : said[a.id] }
+    public func reads(_ a: AIAccount, _ said: [String: Bool], never: Bool = false) -> Bool? { never ? false : said[a.id] ?? (readsSessions(a) ? true : nil) }
 
     /// The other AIs that can be asked the same question.
     public func others(than a: AIAccount) -> [AIAccount] { accounts.filter { $0.id != a.id } }

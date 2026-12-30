@@ -125,7 +125,9 @@ struct FindOverlay: View {
 
     private var items: [Item] {
         let q = query.trimmingCharacters(in: .whitespaces)
-        return hosts(q) + tunnels(q) + snippets(q) + commands(q) + settings(q)
+        let hosts = hosts(q), rest = tunnels(q) + snippets(q) + commands(q) + settings(q)
+        // A plain word that is a command: Return runs it, not a login to a server of that name.
+        return hosts.map(\.id) == ["new"] && !ConnectText.isAddress(q) ? rest + hosts : hosts + rest
     }
 
     private func hosts(_ q: String) -> [Item] {
@@ -200,7 +202,9 @@ struct FindOverlay: View {
                 c(.play, "Resume all tunnels", "", "start") { app.resumeAll() },
                 c(.log, "Log and history") { app.show(.log(nav.tunnel)) },
                 c(.copy, "Copy diagnostics", "", "bug report") { app.copyDiagnostics() },
+                c(.search, "Find machines on your network", "", "discover scan lan local servers") { nav.go(.health); LanModel.shared.open = true },
                 c(.host, "Add servers from ~/.ssh/config", "", "import") { app.show(.onboarding) },
+                c(.info, "Introduction to Tunnels", "", "tour help welcome getting started onboarding") { app.show(.introduction) },
                 c(.share, "Shared links") { nav.go(.shares) },
                 c(.laptop, "Connect", "", "incoming pair computer mac linux invitation receiver reverse virtual machine vm") { nav.go(.connect) },
                 c(.key, "Keys", "", "identities generate") { nav.go(.keys) },

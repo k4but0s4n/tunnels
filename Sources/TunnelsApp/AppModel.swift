@@ -94,6 +94,10 @@ final class AppModel: ObservableObject {
         supervisor.onNotice = { notice in
             Task { @MainActor in Notifier.shared.post(notice) }
         }
+        // Written down, so that a restart doesn't try it again.
+        supervisor.onPasswordStop = { id, why in
+            Task { @MainActor in MonitorModel.shared.passwordStopped(id, why) }
+        }
         manager.onListChange = { [weak self] in
             Task { @MainActor in self?.scheduleRefresh() }
         }
@@ -119,8 +123,10 @@ final class AppModel: ObservableObject {
         manager.extraCommands["connect-devices"] = { incoming.handle($0) }
         let engine = AIModel.shared.engine
         manager.extraCommands["explain"] = { [manager] in AIModel.command($0, manager, engine) }
+        manager.extraCommands["proxmox"] = { _ in ProxmoxModel.command() }
         manager.serviceStatus = { [services] in services.words($0) }
         manager.serviceAnswered = { [services] in services.answered($0) }
+        WaysModel.shared.start(supervisor)
         // Before the tunnels start: the connections out run next to them.
         OutgoingModel.shared.start(supervisor, manager)
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
@@ -142,12 +148,17 @@ final class AppModel: ObservableObject {
         watchNetworkAndSleep()
         watchWiFi()
         manager.start()
+        SetupModel.shared.start(manager)
         IncomingModel.shared.start()
         timer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self else { return }
                 self.now = Date()
                 OutgoingModel.shared.tick()
+                SetupModel.shared.tick()
+                HealthModel.shared.tick(self.now)
+                ProxmoxModel.shared.tick(self.now)
+                WorkspacesModel.shared.tick(self.now)
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
                 if Int(self.now.timeIntervalSince1970) % 60 == 0 { WidgetBridge.shared.update(self) }
@@ -165,13 +176,10 @@ final class AppModel: ObservableObject {
         let first = openWindow == nil
         openWindow = open
         guard first else { return }
-        if opensAtStart {
-            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.show(.main(nil)) } }
-        }
-        if tunnels.isEmpty && !didOnboard && !SSHConfig.load().hostAliases.isEmpty {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
-                MainActor.assumeIsolated { self?.show(.onboarding) }
-            }
+        // Someone new walks through the introduction first; the window opens after it.
+        let new = Introduction.opensItself(seen: didOnboard, tunnels: tunnels.count, savedServers: HostsModel.shared.hosts.count)
+        if new || opensAtStart {
+            DispatchQueue.main.async { MainActor.assumeIsolated { AppModel.shared.show(new ? .introduction : .main(nil)) } }
         }
     }
 
@@ -179,6 +187,9 @@ final class AppModel: ObservableObject {
         server?.stop()
         pathMonitor?.cancel()
         history.save()
+        HealthModel.shared.save()
+        ProxmoxModel.shared.saveBook()
+        WorkspacesModel.shared.remember(at: Date())
         supervisor.shutdown()
         IncomingModel.shared.shutdown()
     }
@@ -188,6 +199,9 @@ final class AppModel: ObservableObject {
     enum Destination {
         case editor(EditorTarget)
         case log(UUID?)
+        /// The introduction, from its first page.
+        case introduction
+        /// Its last page: the servers from ~/.ssh/config.
         case onboarding
         case test(UUID?)
         case ports(UUID)
@@ -214,7 +228,7 @@ final class AppModel: ObservableObject {
             switch self {
             case .editor: return "editor"
             case .log: return "log"
-            case .onboarding: return "onboarding"
+            case .introduction, .onboarding: return "onboarding"
             case .test: return "test"
             case .ports: return "ports"
             case .share: return "share"
@@ -245,7 +259,9 @@ final class AppModel: ObservableObject {
         case .main(let place): if let place { nav.go(place) }
         case .editor(let t): openWindow(id: "editor", value: t)
         case .log(let id): openWindow(id: "log", value: id ?? tunnels.first?.id ?? UUID())
-        case .onboarding: openWindow(id: "onboarding")
+        case .introduction, .onboarding:
+            if case .introduction = d { IntroductionModel.shared.step = .welcome } else { IntroductionModel.shared.step = .yours }
+            openWindow(id: "onboarding")
         case .test(let id): if let id { openWindow(id: "test", value: id) }
         case .ports(let id): openWindow(id: "ports", value: id)
         case .share(let id): openWindow(id: "share", value: id)
@@ -283,6 +299,27 @@ final class AppModel: ObservableObject {
         show(.main(nil))
         TerminalModel.shared.open(h).typed = command
         MainNav.shared.go(.session)
+    }
+
+    /// The same for a host. With a question, Ask opens beside it.
+    func openTyping(_ command: String, on h: HostList.Host, asking question: String? = nil) {
+        show(.main(nil))
+        let tab = TerminalModel.shared.open(h)
+        (tab.typed, tab.question) = (command, question)
+        MainNav.shared.go(.session)
+    }
+
+    /// A shell in a container, at the prompt. The person pressed Shell and
+    /// Tunnels wrote it, from a plain name, so it doesn't go the way above:
+    /// there an AI's words come too, and a command like this one is refused.
+    func openShell(in c: ServerHealth.Container, on h: HostList.Host) {
+        guard let command = c.shellCommand else { return }
+        show(.main(nil))
+        let terminal = TerminalModel.shared
+        terminal.open(h).waits = command
+        MainNav.shared.go(.session)
+        // Something may run in a session that was kept: nothing is typed there.
+        if terminal.reattach(for: h) != .off { showToast("This host keeps its sessions, so type it yourself: \(command)") }
     }
 
     /// The window showing this tunnel, or this share.
@@ -757,20 +794,28 @@ final class AppModel: ObservableObject {
     private func watchWiFi() {
         let wifi = MacWiFi.shared
         wifi.onPermissionChange = { [weak self] in self?.readWiFi() }
-        if tunnels.contains(where: { $0.networkRule != nil }) {
+        if usesWiFi {
             wifi.askIfNeeded()
             supervisor.setNetworkName(wifi.current())
+            WaysModel.shared.saw(wifi.seen())
         }
         wifiTimer = Timer.scheduledTimer(withTimeInterval: 20, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.readWiFi() }
         }
     }
 
+    private var usesWiFi: Bool { tunnels.contains { $0.networkRule != nil } || manager.tunnels.contains { $0.networkRule != nil } || WaysModel.shared.usesWiFi }
+
     func readWiFi() {
-        guard tunnels.contains(where: { $0.networkRule != nil }) || manager.tunnels.contains(where: { $0.networkRule != nil }) else { return }
+        WaysModel.shared.lookForVPN()
+        guard usesWiFi else { return }
         MacWiFi.shared.askIfNeeded()
         let supervisor = supervisor
-        DispatchQueue.global().async { supervisor.setNetworkName(MacWiFi.shared.current()) }
+        DispatchQueue.global().async {
+            supervisor.setNetworkName(MacWiFi.shared.current())
+            let seen = MacWiFi.shared.seen()
+            DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.saw(seen) } }
+        }
     }
 
     private func watchNetworkAndSleep() {
@@ -778,6 +823,10 @@ final class AppModel: ObservableObject {
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
             supervisor.setNetworkName(MacWiFi.shared.current())
+            // Just joined, the name can come a moment after the network does.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { AppModel.shared.readWiFi() } }
+            let seen = MacWiFi.shared.seen()
+            DispatchQueue.main.async { MainActor.assumeIsolated { WaysModel.shared.saw(seen); WaysModel.shared.lookForVPN() } }
         }
         monitor.start(queue: DispatchQueue(label: "tunnels.network"))
         pathMonitor = monitor
@@ -870,6 +919,8 @@ final class UptimeHistory {
         switch s {
         case .up: return "up"
         case .paused: return "paused"
+        // This Mac had no network: nothing the tunnel did, so no drop.
+        case .offline: return "unknown"
         default: return "down"
         }
     }
@@ -1087,6 +1138,18 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         deliver(title: w.title, body: w.body, category: "session", id: nil, extra: ["session": session.uuidString], replacing: Self.request(session))
     }
 
+    /// A server's disk, a container or a restart: told once.
+    func post(_ a: HealthBook.Alert, name: String, _ h: ServerHealth) {
+        let w = Wording.health(a, name: name, h)
+        deliver(title: w.title, body: w.body, category: "health", id: nil, extra: ["health": a.server.host, "port": String(a.server.port)],
+                replacing: "health-\(a.server)-\(a.kind.rawValue)")
+    }
+
+    /// A server that was deleted.
+    func withdraw(server s: ServerKey) {
+        UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: HealthBook.Kind.allCases.map { "health-\(s)-\($0.rawValue)" })
+    }
+
     /// The person is looking at the session: its notification has done its job.
     func withdraw(session: UUID) {
         UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: [Self.request(session)])
@@ -1118,8 +1181,16 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         let isUpdate = response.notification.request.content.userInfo["update"] != nil
         let session = response.notification.request.content.userInfo["session"] as? String
         let isOffer = response.notification.request.content.userInfo["connect"] != nil
+        let info = response.notification.request.content.userInfo
+        let server = (info["health"] as? String).flatMap { h in (info["port"] as? String).flatMap(Int.init).map { ServerKey(host: h, port: $0) } }
         Task { @MainActor in
             let model = AppModel.shared
+            if let server {
+                MainNav.shared.show(server: server)
+                model.show(.main(.health))
+                completionHandler()
+                return
+            }
             if isOffer {
                 model.show(.main(.connect))
                 completionHandler()

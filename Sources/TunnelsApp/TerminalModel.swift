@@ -37,6 +37,16 @@ final class TerminalTab: ObservableObject, Identifiable {
     var fromSplit = false
     /// A command an AI suggested: put at the first prompt, never run.
     var typed: String?
+    /// What Ask opens with once that command is there.
+    var question: String?
+    /// The folder its shell starts in, and a command of a workspace that
+    /// waits at the first prompt. Tunnels never presses Return for it.
+    var folder: RemoteFolder?
+    var waits: String?
+    /// The workspace it was opened from.
+    var workspace: UUID?
+    /// It goes over this tunnel, and waits for it until then.
+    var after: (tunnel: UUID, until: Date)?
     /// "Ubuntu 24.04", once "Ask" looked.
     var serverKind: String?
     /// Whether an AI, by its id, reads this session with each question. Nobody
@@ -92,6 +102,8 @@ final class TerminalModel: ObservableObject {
     private var passwords: [UUID: PasswordWatch] = [:]
     /// The layouts in a window of their own instead of the main one.
     @Published private(set) var ownWindows: Set<UUID> = []
+    /// Being looked at before they close: whether a command still runs there.
+    @Published var closing: Set<UUID> = []
     @Published var snippets: [Snippet] = SnippetStore().load()
     /// The sessions whose files show beside them, one in each view.
     @Published private(set) var filesOpen: Set<UUID> = []
@@ -168,6 +180,10 @@ final class TerminalModel: ObservableObject {
     func ended(_ tab: TerminalTab, code: Int32?) {
         // What ssh printed itself: nothing here is from a server's shell.
         if tab.phase == .connecting, code == 255, let v = tab.pane {
+            // For its panel under Servers, once ssh's last words are there.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak tab, weak v] in
+                MainActor.assumeIsolated { if let tab, let v, self.tabs.contains(where: { $0 === tab }) { LoginTroubles.shared.failed(tab.host, v.firstLines) } }
+            }
             tab.identity = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved)
             // ssh's exit can arrive before its last words do: look once more.
             if tab.identity == nil {
@@ -228,6 +244,8 @@ final class TerminalModel: ObservableObject {
         letGo(tab)
         let fresh = TerminalTab(host: tab.host)
         fresh.fromSplit = tab.fromSplit
+        fresh.folder = tab.folder
+        fresh.workspace = tab.workspace
         fresh.everConnected = tab.everConnected
         fresh.tries = byHand ? 0 : tab.tries + 1
         // Its files stay, with what didn't finish and what is being edited.
@@ -252,7 +270,11 @@ final class TerminalModel: ObservableObject {
     /// The session with the keyboard.
     var active: TerminalTab? { inFront ?? current }
 
-    func hostList() -> HostList {
+    /// Every host, without those deleted from the Terminal page.
+    func hostList() -> HostList { allHosts().hiding(HostsModel.shared.deleted).shown }
+
+    /// Those too, to tell what a deletion brings back. No page lists them.
+    func allHosts() -> HostList {
         let app = AppModel.shared
         let config = SSHConfig.load()
         let fromConfig = config.hostAliases.map { config.tunnel(from: $0).0 }
@@ -276,6 +298,80 @@ final class TerminalModel: ObservableObject {
         selected = tab.id
         start(tab)
         return tab
+    }
+
+    // MARK: Workspaces
+
+    /// Opens saved views: sessions on hosts that are still there, each in its
+    /// place. `after`: a tunnel a session goes over, which has to come up
+    /// first. Returns how many opened.
+    @discardableResult
+    func open(_ views: [Workspace.View], hosts: [UUID: HostList.Host], after: [UUID: UUID] = [:], from workspace: (Int) -> UUID? = { _ in nil }) -> Int {
+        let until = Date().addingTimeInterval(45)
+        var opened: [TerminalTab] = [], first: UUID?
+        for (place, v) in views.enumerated() {
+            var v = v
+            for s in v.sessions where hosts[s.id] == nil { v.remove(s.id) }
+            let new = v.sessions.compactMap { s -> TerminalTab? in
+                guard let h = hosts[s.id] else { return nil }
+                let tab = TerminalTab(host: h)
+                tab.folder = RemoteFolder(s.folder)
+                tab.waits = s.command
+                tab.workspace = workspace(place)
+                if let t = after[s.id] { tab.after = (t, until) }
+                return tab
+            }
+            guard !new.isEmpty else { continue }
+            for t in new { recents.add(t.host.id) }
+            tabs += new
+            if let l = PaneLayout(v.shape, sessions: new.map(\.id)) { layouts.append(l) } else { layouts += new.map { PaneLayout($0.id) } }
+            first = first ?? new[0].id
+            opened += new
+        }
+        if let first { selected = first }
+        for t in opened { start(t) }
+        return opened.count
+    }
+
+    /// What is open now, to save: hosts, folders, commands and layout. A
+    /// session that waits for the network is still one of them.
+    func openViews() -> [Workspace.View] { openPlaces().map(\.view) }
+
+    /// Those with their sessions, and the workspace each was opened from.
+    func openPlaces() -> [Workspace.OpenView] {
+        layouts.compactMap { l in
+            let all = l.sessions.compactMap { tab($0) }
+            guard all.count == l.sessions.count else { return nil }
+            let saved = all.map { t -> Workspace.Session in
+                var s = Workspace.Session(t.host, says: t.says)
+                s.folder = s.folder ?? t.folder?.path
+                if reattach(for: t.host) != .off { s.command = nil }
+                return s
+            }
+            var v = Workspace.View(sessions: saved, shape: l.shape)
+            var there = all
+            for (t, s) in zip(all, saved) where !t.isLive && !retries.isWaitingForNetwork(t.id) { v.remove(s.id); there.removeAll { $0 === t } }
+            let owners = Set(there.compactMap(\.workspace))
+            return v.sessions.isEmpty ? nil : .init(view: v, sessions: there.map(\.id), owner: owners.first)
+        }
+    }
+
+    /// The sessions that wait for their tunnel: over it once it is up. When it
+    /// doesn't come up, they don't log in by themselves instead.
+    private func lookAtWaiting() {
+        for t in tabs {
+            guard t.phase == .connecting, t.pane == nil, let a = t.after else { continue }
+            let app = AppModel.shared, name = app.tunnels.first { $0.id == a.tunnel }?.name ?? "Its tunnel"
+            let state = app.state(a.tunnel)
+            if state.isUp {
+                t.after = nil
+                start(t)
+            } else if state.isFailed || a.until < Date() || app.tunnels.first(where: { $0.id == a.tunnel })?.paused != false {
+                t.after = nil
+                t.phase = .refused("\(name) isn\u{2019}t up, so this session didn\u{2019}t log in by itself.")
+                objectWillChange.send()
+            }
+        }
     }
 
     // MARK: Splits
@@ -478,6 +574,11 @@ final class TerminalModel: ObservableObject {
 
     private func start(_ tab: TerminalTab) {
         startWatch()
+        if let a = tab.after, !AppModel.shared.state(a.tunnel).isUp {
+            tab.note = "Waiting for the \(AppModel.shared.tunnels.first { $0.id == a.tunnel }?.name ?? "") tunnel"
+            return
+        }
+        tab.after = nil
         let key = serverKey(tab)
         settle(key)
         if let l = leading[key], l != tab.id {
@@ -529,6 +630,7 @@ final class TerminalModel: ObservableObject {
     }
 
     private func look() {
+        lookAtWaiting()
         for k in Array(leading.keys) { settle(k) }
         checkTyping()
         for t in tabs { if let v = t.pane { lookIfConnected(t, v) } }
@@ -637,6 +739,7 @@ final class TerminalModel: ObservableObject {
     private func connected(_ tab: TerminalTab, _ v: TunnelsTerminalView) {
         tab.phase = .connected
         tab.connectedAt = Date()
+        LoginTroubles.shared.worked(tab.host)
         objectWillChange.send()  // the sidebar's and the menu's counts
         // The host's settings were open to connect: close them.
         HostsModel.shared.closeIfUnchanged(for: tab.host.id)
@@ -671,8 +774,57 @@ final class TerminalModel: ObservableObject {
     }
 
     /// From the panel: end every tab on this host.
-    func disconnect(hostID: String) {
-        for t in tabs where t.host.id == hostID { close(t) }
+    func disconnect(hostID: String) { askToClose(tabs.filter { $0.host.id == hostID }) }
+
+    /// Closes sessions, after a question when a command still runs in one.
+    /// `name`: the workspace they are; `pausing`: its tunnels that pause too.
+    func askToClose(_ list: [TerminalTab], of name: String? = nil, pausing: [Tunnel] = [], staying: Int = 0) {
+        let list = list.filter { t in tabs.contains { $0 === t } && !closing.contains(t.id) }
+        guard !list.isEmpty || !pausing.isEmpty else { return }
+        let looks = list.map { t in
+            SessionCheck.Session(name: t.title, isUp: t.phase == .connected, kept: reattach(for: t.host) == .off ? nil : reattach(for: t.host).rawValue, hasMarks: t.watch.hasMarks,
+                                 runningSince: t.watch.runningSince, isFull: t.pane?.getTerminal().isCurrentBufferAlternate == true, connection: t.controlPath)
+        }
+        let ids = Set(list.map(\.id))
+        let ways = SessionCheck.connections(looks).compactMap { c in list.first { $0.controlPath == c }.map { (c, $0.host.server) } }
+        let builder = AppModel.shared.supervisor.builder
+        closing.formUnion(ids)
+        Task {
+            let answers = ways.isEmpty ? [:] : await Self.running(ways, builder)
+            defer { closing.subtract(ids) }
+            let v = SessionCheck.verdict(looks, answers: answers, now: Date())
+            if let q = Wording.closing(list.count, of: name, v, pausing: pausing.map(\.name), staying: staying) {
+                NSApp.activate()
+                let alert = NSAlert()
+                alert.messageText = q.title
+                alert.informativeText = q.body
+                let yes = alert.addButton(withTitle: q.button)
+                yes.hasDestructiveAction = true
+                yes.keyEquivalent = ""
+                // Return keeps what runs.
+                alert.addButton(withTitle: "Cancel").keyEquivalent = "\r"
+                guard alert.runModal() == .alertFirstButtonReturn else { return }
+            }
+            for t in list { close(t) }
+            for t in pausing { AppModel.shared.pause(t.id) }
+        }
+    }
+
+    /// Asks each server once, over the connection that is open, all at once.
+    private static func running(_ ways: [(path: String, server: Tunnel)], _ builder: SSHCommandBuilder) async -> [String: [String?]] {
+        await withTaskGroup(of: (String, [String?]?).self) { g in
+            for w in ways {
+                g.addTask {
+                    var s = RemoteScript(tunnel: w.server, controlPath: w.path, builder: builder)
+                    s.timeout = SessionCheck.time
+                    let run = s
+                    return (w.path, await Task.detached(priority: .userInitiated) { run.run(SessionCheck.script).flatMap(SessionCheck.parse) }.value)
+                }
+            }
+            var out: [String: [String?]] = [:]
+            for await (p, a) in g { if let a { out[p] = a } }
+            return out
+        }
     }
 
     func close(_ tab: TerminalTab) {
@@ -710,7 +862,7 @@ final class TerminalModel: ObservableObject {
     func plan(for tab: TerminalTab) -> [String]? {
         let saved = tab.host.saved
         let reattach = reattach(for: tab.host)
-        let command = reattach.command
+        let command = tab.folder == nil ? reattach.command : tab.folder?.start(reattach.command)
         if let h = saved, h.auth == .password, !TerminalKeychain.has(h.keychainAccount) {
             tab.phase = .refused("No password saved for \(h.name). Edit the host and type it: it goes to your Mac's Keychain.")
             return nil
@@ -766,14 +918,17 @@ final class TerminalModel: ObservableObject {
     }
 
     /// Puts a command that an AI suggested at the prompt of this session
-    /// alone, and never runs it. False when there is no prompt to put it at.
-    func put(_ c: AICommand, in tab: TerminalTab) -> Bool {
-        guard c.canBeTyped, tab.phase == .connected, let pane = tab.pane else { return false }
-        if pane.getTerminal().isCurrentBufferAlternate { AppModel.shared.showToast(Wording.AI.noPrompt); return false }
-        if asksForPassword(tab) { AppModel.shared.showToast(Wording.AI.passwordAsked); return false }
-        pane.sendAlone(c.text)
+    /// alone, and never runs it. Once: pressed again, only the keyboard goes
+    /// there. The line without the command, or nil when it isn't put there.
+    func put(_ c: AICommand, in tab: TerminalTab) -> String? {
+        guard c.canBeTyped, tab.phase == .connected, let pane = tab.pane else { return nil }
+        if pane.getTerminal().isCurrentBufferAlternate { AppModel.shared.showToast(Wording.AI.noPrompt); return nil }
+        if asksForPassword(tab) { AppModel.shared.showToast(Wording.AI.passwordAsked); return nil }
+        let p = PromptPut(c.text, line: pane.lineToCursor, after: pane.lineAfterCursor, last: pane.lastPut, now: Date())
+        if p.act == .type { pane.put(c.text) }
         pane.window?.makeFirstResponder(pane)
-        return true
+        if p.act == .taken { AppModel.shared.showToast(Wording.AI.promptTaken); return nil }
+        return p.before
     }
 
     // MARK: Typing in several sessions
@@ -906,8 +1061,16 @@ final class TerminalModel: ObservableObject {
     func startup(_ tab: TerminalTab, pane: TunnelsTerminalView) {
         defer {
             // Without Return: the person reads it, and runs it or not.
-            if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful { pane.sendAlone(safe.text) }
-            tab.typed = nil
+            if let c = tab.typed, let safe = AICommand(c), safe.risk != .careful {
+                pane.put(safe.text)
+                if let q = tab.question, !AIModel.never(tab) { AIModel.shared.openShell(tab, question: q, after: safe.text) }
+            }
+            (tab.typed, tab.question) = (nil, nil)
+            // The person's own, from a workspace, or a container's shell. Not into a program that
+            // runs already, such as a kept tmux session, or a password question.
+            if let c = tab.waits.flatMap(AICommand.init), reattach(for: tab.host) == .off,
+               !pane.getTerminal().isCurrentBufferAlternate, !asksForPassword(tab) { pane.sendAlone(c.text) }
+            tab.waits = nil
         }
         guard let id = tab.host.saved?.startupSnippet, let s = snippets.first(where: { $0.id == id }) else { return }
         if s.asksFirst {
@@ -1052,6 +1215,13 @@ final class TerminalModel: ObservableObject {
         if let notice { Notifier.shared.post(notice, session: tab.id, host: tab.host.name) }
     }
 
+    /// Ask has an answer there, or waits for the person.
+    func note(_ m: SessionWatch.Mark, _ id: UUID) {
+        guard let tab = tab(id) else { return }
+        tab.watch.note(m, watching: isWatched(tab))
+        if tab.mark != tab.watch.mark { tab.mark = tab.watch.mark }
+    }
+
     /// Takes the marks off the sessions now in view.
     func lookedAt() {
         for t in tabs where t.mark != nil && isWatched(t) {
@@ -1154,6 +1324,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         MainActor.assumeIsolated {
             if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) }
             if !answering, data.contains(13) { AIModel.shared.pressedReturn(in: self) }
+            if !answering { if data.contains(13) || data.contains(10) { lastPut = nil } else { lastPut?.touched() } }
         }
         super.send(source: source, data: data)
     }
@@ -1173,6 +1344,15 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         alone = true
         defer { alone = was }
         send(bytes)
+    }
+
+    /// What Tunnels put at the prompt last, until Return.
+    private(set) var lastPut: PromptPut.Last?
+
+    /// A command, without Return.
+    func put(_ command: String) {
+        sendAlone(command)
+        lastPut = .init(command, at: Date())
     }
 
     func sendAlone(_ text: String) { sendAlone([UInt8](text.utf8)) }
@@ -1246,20 +1426,40 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
         return lines
     }
 
-    /// The text from the start of the line to the cursor, also when it was
-    /// too long for one row.
-    var lineToCursor: String {
-        let t = getTerminal(), at = t.getCursorLocation()
+    /// A command of 300 characters in a narrow split.
+    private static let lineRows = 20
+
+    /// The cursor's row among all that are kept, also while the person has
+    /// scrolled up.
+    private var cursorRow: Int {
+        let t = getTerminal()
         var low = 0, high = Self.keptLines + 4_096
         while low < high {
             let mid = (low + high) / 2
             if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
         }
-        var row = low - t.rows + at.y
+        return low - t.rows + t.getCursorLocation().y
+    }
+
+    /// The rest of the line behind the cursor, also in the rows below.
+    var lineAfterCursor: String {
+        let t = getTerminal(), x = t.getCursorLocation().x, at = cursorRow
+        guard let first = t.bufferLine(atRow: at) else { return "" }
+        var text = x < t.cols ? first.translateToString(trimRight: false, startCol: x, endCol: t.cols) : "", row = at + 1
+        while row - at < Self.lineRows, let l = t.bufferLine(atRow: row), l.isWrapped { text += l.translateToString(trimRight: false); row += 1 }
+        return text.replacingOccurrences(of: "\0", with: " ")
+    }
+    var wholeLine: String { lineToCursor + lineAfterCursor }
+
+    /// The text from the start of the line to the cursor, also when it was
+    /// too long for one row.
+    var lineToCursor: String {
+        let t = getTerminal(), at = t.getCursorLocation()
+        var row = cursorRow
         guard let last = t.bufferLine(atRow: row) else { return "" }
         var text = last.translateToString(trimRight: false, startCol: 0, endCol: min(at.x, t.cols))
         var line = last, rows = 1
-        while line.isWrapped, rows < 4, let before = t.bufferLine(atRow: row - 1) {
+        while line.isWrapped, rows < Self.lineRows, let before = t.bufferLine(atRow: row - 1) {
             text = before.translateToString(trimRight: false) + text
             line = before
             row -= 1

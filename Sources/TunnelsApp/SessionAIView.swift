@@ -57,6 +57,7 @@ struct SessionAIBox: View {
             }
             scrolled {
                 switch shell.stage {
+                case .starts: starts
                 case .asks: asks
                 case .shows: shows
                 case .doubt: doubt
@@ -83,9 +84,22 @@ struct SessionAIBox: View {
         .focusable(shell.stage != .asks).focused($here).focusEffectDisabled()
         .onExitCommand(perform: close)
         .onAppear {
-            sentence = shell.sentence
-            Task { if shell.stage == .asks { typing = true } else { here = true } }
+            let draft = ai.drafts[tab.id]
+            if shell.stage == .asks { sentence = draft ?? shell.sentence } else { question = draft ?? "" }
+            let to = AskKeyboard.back(inTerminal: !ai.takesKeyboard(tab), hasField: hasField, focused: TerminalModel.shared.layout(with: tab)?.focus == tab.id)
+            Task {
+                if to == .field { typing = true } else if to == .panel { here = true }
+                guard to == .field, draft?.isEmpty == false else { return }
+                // A field that gets the keyboard selects its text: the next key would replace it.
+                try? await Task.sleep(for: .milliseconds(60))
+                if typing, let t = tab.pane?.window?.firstResponder as? NSTextView, t.string == draft { t.setSelectedRange(NSRange(location: (t.string as NSString).length, length: 0)) }
+            }
         }
+        .onChange(of: sentence) { _, s in if shell.stage == .asks { ai.drafts[tab.id] = s } }
+        .onChange(of: question) { _, s in if shell.stage != .asks { ai.drafts[tab.id] = s } }
+        // A follow-up that was stopped is back in the field.
+        .onChange(of: ai.drafts[tab.id]) { _, d in if hasField, shell.stage == .answer, question.isEmpty, let d, !d.isEmpty { question = d } }
+        .onChange(of: typing || here) { _, on in if on { ai.hasKeyboard(tab, terminal: false) } }
         // Someone typing in the terminal keeps typing there.
         .onChange(of: shell.busy) { _, busy in if !busy, here, shell.answer != nil { typing = true } }
         .accessibilityElement(children: .contain)
@@ -93,6 +107,7 @@ struct SessionAIBox: View {
     }
 
     private func close() { ai.closeShell(tab) }
+    private var hasField: Bool { shell.stage == .asks || shell.stage == .answer && shell.answer != nil }
 
     /// Which AI and model. After an answer it is asked the same again.
     @ViewBuilder private var models: some View {
@@ -121,6 +136,7 @@ struct SessionAIBox: View {
                 }
             }
             // The newest is at the end.
+            .onAppear { if shell.stage == .answer, shell.earlier || shell.exact { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
             .onChange(of: shell.earlier || shell.exact && shell.stage == .answer) { _, all in if all { DispatchQueue.main.async { at.scrollTo("end", anchor: .bottom) } } }
         }
     }
@@ -142,6 +158,20 @@ struct SessionAIBox: View {
         }
     }
 
+    // MARK: From a warning on Servers
+
+    @ViewBuilder private var starts: some View {
+        me(shell.sentence)
+        if shell.watch?.ran == true {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                dim(Wording.AI.running)
+            }
+        } else { dim(Wording.AI.whenRun) }
+        Button { ai.askShell(tab, shell.sentence) } label: { Tag(Wording.AI.askNow, .up) }.buttonStyle(.pill())
+        note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames))
+    }
+
     // MARK: What do you want to do?
 
     @ViewBuilder private var asks: some View {
@@ -153,12 +183,7 @@ struct SessionAIBox: View {
         }
         VStack(spacing: 8) {
             ForEach((shell.last == nil ? [] : [Wording.AI.askWhatItPrinted]) + Wording.AI.askThis, id: \.self) { q in
-                Button { ai.askShell(tab, q) } label: {
-                    let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    Text(q).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
-                        .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line)).contentShape(shape)
-                }
-                .buttonStyle(.plain)
+                AskLine(text: q) { ai.askShell(tab, q) }
             }
         }
     }
@@ -204,10 +229,11 @@ struct SessionAIBox: View {
     @ViewBuilder private var allow: some View {
         // A follow-up, or a command's result, is asked about in its own words.
         me(shell.waiting == nil ? shell.sentence : shell.more.last?.question ?? shell.sentence)
-        words(Wording.AI.letItRead(shell.account), bold: true)
-        note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
+        words(Wording.AI.letItSee(shell.account), bold: true)
+        if shell.account.modelText != nil || shell.account.isLocal { dim(Wording.AI.whereItIs(shell.account)).lineLimit(1).truncationMode(.middle).padding(.top, -8) }
+        note(Wording.AI.seesWhat(names: ai.settings.replaceNames) + " " + Wording.AI.askedOnce(shell.account))
         if let lines = shell.lines { taken(lines) }
-        if shell.exact, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
+        if shell.exact, let lines = shell.lines { CodeBox(text: lines.shown, wide: true) }
         HStack(spacing: 8) {
             Button { ai.allowReading(tab, true) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
             Button(Wording.AI.withoutRead) { ai.allowReading(tab, false) }.buttonStyle(.pill())
@@ -254,43 +280,28 @@ struct SessionAIBox: View {
                 ForEach(a.commands) { command($0, a.title, newest: i == hidden) }
             }
         }
-        if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.next, wide: true) }
+        if shell.exact, reads == true, let lines = shell.lines { CodeBox(text: lines.shown, wide: true) }
         if shell.busy {
-            HStack(spacing: 8) {
-                ProgressView().controlSize(.small)
-                Text(Wording.AI.asking).font(.system(size: 13)).foregroundStyle(Tint.dim)
-                Spacer(minLength: 4)
-                LinkButton("Stop") { ai.stopShell(tab) }
-            }
+            AIWaiting(account: shell.account, since: shell.since) { ai.stopShell(tab) }
         }
         if let p = shell.problem {
-            words(Wording.AI.title(p), bold: true)
-            words(Wording.AI.problem(p, shell.account))
-            if p == .limitReached, shell.account.kind == .chatgpt {
-                Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
-            } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(p) {
-                Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
-            } else if shell.answer == nil {
-                Button { ai.againShell(tab) } label: { Tag("Try again", .retry) }.buttonStyle(.pill(.primary))
-            }
-        }
+            AIProblemText(problem: p, account: shell.account) { if shell.answer == nil { ai.againShell(tab) } else { again() } }
+        } else if shell.isUnanswered { AIUnanswered { again() } }
     }
 
-    private func words(_ s: String, bold: Bool = false) -> some View {
-        Text(s).font(.system(size: 13, weight: bold ? .semibold : .regular)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    /// Its words may be back in the field: they go now.
+    private func again() {
+        if question == shell.more.last?.question { question = "" }
+        ai.tryAgain(tab)
     }
-    private func mono(_ s: String) -> some View {
-        Text(verbatim: s).font(.system(size: 12, weight: .medium, design: .monospaced)).lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
-    }
-    private func me(_ s: String) -> some View {
-        words(s).padding(.horizontal, 12).padding(.vertical, 8)
-            .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .frame(maxWidth: .infinity, alignment: .trailing)
-    }
+
+    private func words(_ s: String, bold: Bool = false) -> some View { AIWords(s, bold: bold) }
+    private func mono(_ s: String) -> some View { AIWords(s, mono: true) }
+    private func me(_ s: String) -> some View { AIQuestionBubble(text: s) }
 
     @ViewBuilder private func command(_ c: AIShellAnswer.Command, _ title: String, newest: Bool) -> some View {
         let shape = RoundedRectangle(cornerRadius: 10, style: .continuous), deletes = c.command.deletes
-        let watched = shell.watch.flatMap { $0.command == c.text ? $0 : nil }
+        let watched = shell.watch.flatMap { $0.command == c.text ? $0 : nil }, there = shell.atPrompt == c.text
         VStack(alignment: .leading, spacing: 9) {
             mono(c.text)
             // The newest can be run again.
@@ -304,10 +315,10 @@ struct SessionAIBox: View {
                         LinkButton(Wording.AI.readNow) { ai.readResult(tab) }.fixedSize()
                     }
                 } else if c.canBeTyped {
-                    dim(watched != nil ? Wording.AI.whenRun : Wording.AI.does(c))
+                    dim(there ? Wording.AI.atPromptText(read: watched != nil) : watched != nil ? Wording.AI.whenRun : Wording.AI.does(c))
                     HStack(spacing: 8) {
-                        Button { ai.putCommand(tab, c) } label: { Tag(Wording.AI.putAtPrompt, .enter) }
-                            .buttonStyle(.pill(.primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
+                        Button { ai.putCommand(tab, c) } label: { Tag(there ? Wording.AI.atPrompt : Wording.AI.putAtPrompt, there ? .check : .enter) }
+                            .buttonStyle(.pill(there ? .soft : .primary)).disabled(tab.phase != .connected).help(Wording.AI.notRun)
                         Button { ai.copyCommand(tab, c) } label: { Tag("Copy", .copy) }.buttonStyle(.pill())
                         Button { save(c, title) } label: { Icon(.snippets, 15) }.buttonStyle(.round(.soft, 30)).help(Wording.AI.saveSnippet).accessibilityLabel(Wording.AI.saveSnippet)
                     }
@@ -333,5 +344,92 @@ struct SessionAIBox: View {
         m.snippets.append(Snippet(name: title.isEmpty ? c.text : title, command: c.text))
         m.saveSnippets()
         AppModel.shared.showToast(Wording.AI.snippetSaved)
+    }
+}
+
+// MARK: - Shared with Ask on the Servers page
+
+/// What the AI wrote, or a command.
+struct AIWords: View {
+    let text: String
+    var bold = false, mono = false
+    init(_ text: String, bold: Bool = false, mono: Bool = false) { (self.text, self.bold, self.mono) = (text, bold, mono) }
+    var body: some View {
+        Text(verbatim: text).font(mono ? .system(size: 12, weight: .medium, design: .monospaced) : .system(size: 13, weight: bold ? .semibold : .regular))
+            .lineSpacing(3).fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+    }
+}
+
+/// What the person asked.
+struct AIQuestionBubble: View {
+    let text: String
+    var body: some View {
+        AIWords(text).padding(.horizontal, 12).padding(.vertical, 8)
+            .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .frame(maxWidth: .infinity, alignment: .trailing)
+    }
+}
+
+/// "Asking…", and after half a minute how long it has been. The seconds are
+/// for the eye: they are not read aloud.
+struct AIWaiting: View {
+    let account: AIAccount
+    let since: Date
+    let stop: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            ProgressView().controlSize(.small)
+            TimelineView(.periodic(from: since, by: 1)) { t in
+                let s = max(0, Int(t.date.timeIntervalSince(since)))
+                Text(Wording.AI.waiting(account, s)).font(.system(size: 13)).monospacedDigit().foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+                    .accessibilityLabel(s < 30 ? Wording.AI.asking : Wording.AI.waiting(account))
+            }
+            Spacer(minLength: 4)
+            LinkButton("Stop", action: stop)
+        }
+    }
+}
+
+/// Under a follow-up that was stopped. Nothing goes by itself.
+struct AIUnanswered: View {
+    let again: () -> Void
+    var body: some View {
+        Text(Wording.AI.noAnswerYet).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+        Button(action: again) { Tag("Try again", .retry) }.buttonStyle(.pill())
+    }
+}
+
+struct AIProblemText: View {
+    let problem: AIProblem
+    let account: AIAccount
+    let again: () -> Void
+    var body: some View {
+        AIWords(Wording.AI.title(problem), bold: true)
+        AIWords(Wording.AI.problem(problem, account))
+        HStack(spacing: 8) {
+            if problem == .limitReached, account.kind == .chatgpt {
+                Button { if let u = URL(string: ChatGPTSignIn.usage) { NSWorkspace.shared.open(u) } } label: { Tag(Wording.AI.manageUsage, .open) }.buttonStyle(.pill(.primary))
+                retry(.soft)
+            } else if [.signInAgain, .planNotShared, .noModel, .notInstalled].contains(problem) {
+                Button("Open Settings") { MainNav.shared.go(.settings(.agents)); MainNav.shared.reveal() }.buttonStyle(.pill(.primary))
+                retry(.soft)
+            } else { retry(.primary) }
+        }
+    }
+
+    private func retry(_ kind: Pill.Kind) -> some View { Button(action: again) { Tag("Try again", .retry) }.buttonStyle(.pill(kind)) }
+}
+
+/// A question to press, before the first one.
+struct AskLine: View {
+    let text: String
+    let action: () -> Void
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        Button(action: action) {
+            Text(text).font(.system(size: 13)).multilineTextAlignment(.leading).frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 12).padding(.vertical, 9)
+                .background(Tint.card, in: shape).overlay(shape.strokeBorder(Tint.line)).contentShape(shape)
+        }
+        .buttonStyle(.plain)
     }
 }

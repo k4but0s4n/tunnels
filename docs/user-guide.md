@@ -2,6 +2,14 @@
 
 ![The Tunnels window](images/window.png)
 
+**New in 5.0, on the Mac:** [how your servers are](#servers), with their
+[containers](#containers) and [Proxmox](#proxmox) · [workspaces](#workspaces) ·
+[one command on several servers](#run-on-several-servers) ·
+[replacing a key everywhere](#replace-a-key-everywhere) ·
+[more than one way in](#more-than-one-way-in) ·
+[the same setup on all your computers](#the-same-setup-on-all-your-computers) ·
+[picking up where you left off](#pick-up-where-you-left-off).
+
 - [First run](#first-run)
 - [The window](#the-window)
 - [The menu](#the-menu)
@@ -10,7 +18,9 @@
 - [The three kinds of forward](#the-three-kinds-of-forward)
 - [Editing a forward](#editing-a-forward)
 - [Jump hosts](#jump-hosts)
+- [More than one way in](#more-than-one-way-in)
 - [Keys](#keys)
+  - [Replace a key everywhere](#replace-a-key-everywhere)
 - [Test connection](#test-connection)
 - [Meeting a new server](#meeting-a-new-server)
 - [When it connects](#when-it-connects)
@@ -20,6 +30,7 @@
 - [New ports and Open with](#new-ports-and-open-with)
 - [Traffic](#traffic)
 - [Terminal](#terminal)
+  - [Run on several servers](#run-on-several-servers)
   - [Split view](#split-view)
   - [Type in several sessions](#type-in-several-sessions)
   - [Status and lost connections](#status-and-lost-connections)
@@ -28,6 +39,15 @@
   - [The library](#the-library)
   - [Themes](#themes)
 - [Connect](#connect)
+  - [The same setup on all your computers](#the-same-setup-on-all-your-computers)
+- [Servers](#servers)
+  - [Add a server](#add-a-server)
+  - [Monitor a server all the time](#monitor-a-server-all-the-time)
+  - [Containers](#containers)
+  - [Proxmox](#proxmox)
+  - [Find machines on your network](#find-machines-on-your-network)
+- [Workspaces](#workspaces)
+  - [Pick up where you left off](#pick-up-where-you-left-off)
 - [Sharing a port](#sharing-a-port)
 - [Asking an AI](#asking-an-ai)
 - [Shortcuts and widgets](#shortcuts-and-widgets)
@@ -38,8 +58,16 @@
 
 ## First run
 
-If you have no tunnels yet, and `~/.ssh/config` lists servers, Tunnels opens
-**Welcome to Tunnels**. It shows each `Host`, with one of these badges:
+The first time you start Tunnels, an introduction opens before the main window. It
+walks you through each part: Tunnels, Servers, Workspaces, Terminal, Connect, Shared
+links and the Library. **Next** and **Back** turn the pages, the list on the left goes to
+any of them, and **Skip the introduction** goes to the last one. The examples in it are
+made up, and nothing is sent anywhere.
+
+![The introduction, at its page about Servers](images/introduction.png)
+
+The last page, **Bring your servers**, shows each `Host` in `~/.ssh/config`, with one of
+these badges:
 
 - **Ready**: it has a key.
 - **Key has a passphrase**: it has a key, and the key has a passphrase.
@@ -48,9 +76,13 @@ If you have no tunnels yet, and `~/.ssh/config` lists servers, Tunnels opens
   passwords.
 
 Tick the servers you want, then press **Continue**. An editor opens for each
-one, already filled in, so that you can choose what to forward. **Skip, I'll
-start from scratch** opens an empty editor instead. You can come back to this
-screen from **File › Add Servers from ~/.ssh/config…**.
+one, already filled in, so that you can choose what to forward. **Start with none of
+these** opens the main window. If the file lists no servers, the page offers **Make a
+tunnel**, **Open a terminal** and **Look around first** instead.
+
+To see the introduction again, choose **Help › Introduction to Tunnels**. **File › Add
+Servers from ~/.ssh/config…** opens its last page. It doesn't open by itself if you
+already have tunnels or saved servers, for example after an update.
 
 Tunnels reads `~/.ssh/config`, but never writes to it.
 
@@ -63,6 +95,9 @@ what differs.
 Tunnels is one window with a sidebar:
 
 - **Tunnels**: your tunnels, by group.
+- **Servers**: how your servers are, with their containers and Proxmox. On the
+  Mac.
+- **Workspaces**: a job's tunnels and sessions, opened together. On the Mac.
 - **Terminal**: pick a host and work on it. Open sessions are listed under
   it, each with its folder and what is running.
 - **Connect**: use one computer from another when it can't be reached.
@@ -279,6 +314,36 @@ limit](staying-unbanned.md#at-most-3-logins-per-server-in-any-10-minutes), so
 each start of the tunnel counts as one login on the jump host and one on the
 server.
 
+## More than one way in
+
+On the Mac, a tunnel can have other ways to the same server: at home by its
+local address, elsewhere over a VPN or through another server. Tunnels takes the
+first one that fits the network you are on, and the next one when nothing
+answers. The port on your Mac stays the same whichever way it goes.
+
+![A tunnel with three ways to its server, the VPN in use](images/ways.png)
+
+1. Right-click the tunnel and choose **Ways to reach …**. The first way,
+   **Direct**, is the one it has now.
+2. Press **Add a way**. Choose when it is used: **On a Wi-Fi**, **Over a VPN**,
+   **Through a server** or **Anywhere**. Give it a name and the address there.
+3. Put them in order: drag a row, or use **Move up** in its **⋯** menu. The first
+   that fits is taken. Press **Save**.
+
+The tunnel's details show each way, with **In use** beside the one it goes by.
+
+- **For a way on a Wi-Fi, allow Location Services.** macOS counts the name of a
+  Wi-Fi as your location. Until you allow it, Tunnels can't see the name and
+  skips that way. It says so, with a button to the setting. Tunnels keeps no
+  location.
+- **A way that works stays.** When you come home, the tunnel goes on over the VPN
+  until that ends, because changing would cut what goes over it. **Reconnect
+  now** takes the first way that fits.
+- **Always the same server.** Every way has to show the identity you trusted for
+  it. If one shows another, Tunnels stops there and logs in nowhere.
+- **One login limit** for all ways. A key that was refused is never tried on the
+  next one.
+
 ## Keys
 
 Tunnels offers each server **only the key you chose**. It never tries other
@@ -326,6 +391,30 @@ secret. A `Host` in `~/.ssh/config` with `IdentityAgent` and an
 `IdentityFile` that points at a `.pub` file (the usual 1Password and
 Secretive setup) is imported this way, and so is a pasted command with
 `-o IdentityAgent=…`. A jump host still uses a key file.
+
+### Replace a key everywhere
+
+On the Mac, this swaps an old key for a new one on every server where a tunnel or
+host in Tunnels uses it. It never locks you out: the old key goes only after the
+new one has logged in.
+
+![Replacing a key: the servers that use it, one after another](images/replace-key.png)
+
+1. Make the new key first, with **Generate key** under **Keys**, or bring one of
+   your own. Unlock it if it has a passphrase.
+2. Under **Keys**, press **Check-up**, or **Replace everywhere…** in the old key's
+   details, and pick the old key and its new key. The page lists the servers that use the old one.
+3. Press **Start**, at the top right. Each server gets the new key, Tunnels logs
+   in with it once, and only then takes the old one off.
+4. After the first server it waits. Look at it, then press **Go on**. **Stop
+   here** ends it at any point.
+
+Your tunnels stay connected and use the new key from then on. If anything fails,
+that server keeps the old key and the rest wait. All servers in the list are done: you don't
+pick single ones.
+
+**Other computers and programs** that still use the old key can't log in there
+afterwards. Give them the new key first. Another copy of Tunnels counts too.
 
 ## Test connection
 
@@ -528,6 +617,12 @@ beside the session you have open (**Open as a split**) or shows its files.
 **Hide from this list** puts a host you never open (a Git server, say) under
 **Hidden** at the end of the list; you still find it by typing its name.
 
+**Delete…** takes a host off the list for good, wherever it came from: press
+the bin in its details, or right-click it. With several picked, it deletes them
+all. Tunnels asks first. A saved host's settings and its saved password go;
+your tunnels, your keys and `~/.ssh/config` stay as they are. To have the host
+back, add it with **New host**.
+
 ![Your hosts by group, with their tags, and the selected host on the right](images/hosts.png)
 
 **Filter** in the search field shows only some groups or tags. Tick them in
@@ -561,7 +656,7 @@ filled in.
 Above a session:
 
 - **Ask** answers a question about the session, or gets you a command, once you
-  connected an AI. It reads the session only after you allow it there, without
+  connected an AI. It reads the session only after you allowed that AI, without
   passwords, and never on a host with **Never let AI read this host** on. A
   command runs only when you press Return, and Ask then reads what it printed.
   To understand some output,
@@ -619,6 +714,27 @@ your `~/.ssh/config` with one key, or with a password and no key; its jump
 hosts too. If it isn't, Tunnels shows the lines to add. An entry with the host's
 name but another address counts only when your `known_hosts` has the same host
 key for both.
+
+### Run on several servers
+
+On the Mac, one command runs on a group or on the servers you pick, one after
+another.
+
+![One command on several servers, waiting after the first](images/run-on-several.png)
+
+1. Open **Snippets** and press **Run on several**.
+2. Press **Pick servers…**, tick groups or single hosts, then **Done**.
+3. Type the command. A tag says what Tunnels thinks of it: **Only reads** or
+   **Could change something**. Each row says whether it needs a login.
+4. Press **Run**.
+
+A command that only reads runs on all of them. One that could change something
+runs on the first server only: look at its answer, then press **Go on with the
+rest**. When one fails, the rest wait, and nothing is tried again by itself.
+
+Equal answers are counted together, and the server that says something else is on
+top. Click a row to read its whole answer, **Open** starts a session there, and
+**Copy as text** copies all answers. **Save as a snippet** keeps the command.
 
 ### Split view
 
@@ -681,7 +797,7 @@ there, else a plain shell), so a closed session loses nothing.
 address (or paste an ssh command such as `ssh -J bastion deploy@db -p 2222`),
 a label, group and tags, and how to log in: **Key**, **Password**, **Agent**
 (1Password, Secretive…) or **Security key**. A password is kept in your Mac's
-Keychain, for terminal hosts only; tunnels never use one. Each password login
+Keychain, for terminal hosts, and for monitoring one if you allow it; tunnels never use one. Each password login
 gets one try and counts toward the limit, and **Set up a key** switches the
 host to a key: Tunnels logs in once with the password, adds the key to
 `~/.ssh/authorized_keys` (keeping the others), checks the key with a fresh
@@ -694,8 +810,8 @@ to edit, duplicate or delete it. Any host can be edited, also a tunnel's
 server or one from `~/.ssh/config`: your changes are saved in Tunnels, and the
 tunnel and `~/.ssh/config` stay as they are. An entry there without an
 `IdentityFile` says **No key**: Edit fills in your first key, and you can pick
-another before you save. Deleting it takes your changes
-away, and the original is listed again.
+another before you save. Deleting it
+takes it off the list, and leaves the original where it is.
 
 ### Files
 
@@ -734,6 +850,10 @@ safely on your Mac (one with a line break in it, say) isn't listed.
 one and they all follow. **Known servers** lists `~/.ssh/known_hosts` with
 fingerprints, flags a server whose identity changed, and can forget one.
 
+On the Mac, **Key check-up** names keys that are short, have no passphrase or are
+used nowhere, and [Replace a key everywhere](#replace-a-key-everywhere) swaps an
+old one for a new one.
+
 ### Themes
 
 ![The terminal themes in Settings](images/themes.png)
@@ -767,7 +887,7 @@ you can't reach connects out to your computer with Connect, and you use what it
 offers back through that connection. It has to be able to reach your computer,
 on the same network, over a VPN or at a public address.](images/connect-when.png)
 
-![The Connect page: a paired laptop with its SSH, Postgres and dev server, each on a port of this Mac](images/connect.png)
+![The Connect page: two paired Macs with their SSH, Postgres and dev server, each on a port of this Mac](images/connect.png)
 
 The page has both directions:
 
@@ -806,6 +926,248 @@ then `ssh -p 2223 you@127.0.0.1`.
 - **When a computer can't connect, or pairing fails**, and you connected an AI,
   **Explain this** says why. The invitation is never sent to it. See
   [Explain a computer](ai.md#explain-a-computer-under-connect).
+
+### The same setup on all your computers
+
+On the Mac, **Same setup**, at the top of the page, keeps your tunnels, terminal
+hosts and snippets the same on the Macs you paired. Both need Tunnels 5.0.
+
+![The same setup on three Macs, with the latest changes](images/same-setup.png)
+
+1. Pair the two Macs, as above. One of them has to reach the other: over your
+   network, a VPN or a public address.
+2. Open **Connect › Same setup** and press **Use the same setup…** beside the
+   other computer.
+3. The other Mac shows what would arrive and asks for a yes as well.
+
+- **What arrives is paused**, so nothing logs in until you turn it on. If a key
+  isn't there, choose one of that computer's. If a port is taken, Tunnels offers
+  a free one.
+- **Keys and passwords are never sent.** Each computer uses its own.
+- **Each computer keeps its own on and off.**
+- **Changed on both?** Each keeps its own until you choose under **Latest
+  changes**. You are also asked before a change from there leads a tunnel that
+  is on somewhere else.
+- **Undo** takes a change back, on both, for 30 days.
+- **Save a copy to a file…** writes the setup to a file, without keys and
+  passwords. **Add from a file…** is in the menu beside this Mac.
+
+It goes over the connection you paired, straight from one to the other. Use it
+only with computers of your own: the other one gets your addresses and user
+names. Not shared: the other ways of a tunnel, workspaces, shares, project
+tunnels, and hosts with a proxy command. **Stop sharing with …** ends it; each
+Mac keeps what it has.
+
+## Servers
+
+On the Mac, **Servers** shows how your servers are: disk, memory, load and
+containers, and whether one waits for a restart. Tunnels only reads. It installs
+nothing on a server.
+
+![The Servers page: disk, memory, load and containers of each server](images/servers.png)
+
+**Where the numbers come from.** Tunnels reads a server over a connection that a
+tunnel or session has open anyway, so it takes no new login. For a server with
+nothing open to it, turn on [monitoring](#monitor-a-server-all-the-time).
+
+**How fresh they are.** The panel says how old its numbers are, in amber after 2
+minutes. The round arrow at the top, or ⌘R, reads all now, without a login.
+
+| | Read every |
+| --- | --- |
+| The server you picked, and those whose containers you opened (up to four) | 10 seconds |
+| The others, while the page is on screen | 30 seconds |
+| All, while it isn't | 1 minute |
+
+In Low Power Mode the first two are 30 seconds and a minute, and a server that
+takes more than 3 seconds to answer is read less often.
+
+**Find one.** The field at the top, or ⌘F, finds a server by its name, address,
+group, tag, node, VM number, system or containers. **Filter** keeps those that
+need a look, run, are stopped or weren't read, or one kind, group or node. Click a
+title to fold its table.
+
+**When a disk is nearly full.** At 85% you are told once, and the menu shows it
+until it is better. **See what takes space** opens a session with a command at the
+prompt, and **Ask** beside it if you connected an AI: press Return, and Ask
+[explains what it printed](ai.md#in-a-terminal-session).
+
+**Ask**, with an AI connected, answers
+[questions about a server](ai.md#about-a-server) in the panel.
+
+### Add a server
+
+**New server** has four ways:
+
+- **Over SSH…**: its address, a user, and a key or a password, which goes to your
+  Keychain. With **Show how it is all the time** on, **Add and monitor** saves the
+  server and shows its numbers in one step. Turn it off to only save the server.
+- **From Your Terminal List…**: pick several that you have already.
+- **Find on Your Network…**: [looks for machines](#find-machines-on-your-network)
+  near you.
+- **Proxmox…**: a [Proxmox server](#proxmox) with all its machines.
+
+The first time your Mac meets a server, it shows you its identity to accept, before
+anything is logged in to.
+
+**Edit…**, in a server's **⋯** menu or with a right-click, changes its name,
+address, port, user, key or password. **More options…** has the rest, on the
+Terminal page. A server that you know only from a tunnel or `~/.ssh/config` is
+saved in Tunnels by it; the tunnel and the file stay as they are. When a session
+couldn't log in, the server's panel says why, with **Edit…** and **Try again**.
+
+**Delete…** is in the same menu. It takes the server off this page and off the
+Terminal list, with its saved password and its last week, and stops monitoring
+it. Your tunnels, `~/.ssh/config`, a shared login's password and an open session
+stay. Hosts with the same address and port are one server here: they all go, and
+the question names them. In Terminal you choose between **Delete This One** and
+**Delete Both**.
+
+### Monitor a server all the time
+
+Tunnels can keep one connection to a server, so that you see how it is with
+nothing else open. **Add and monitor** turns it on for a new server. For others,
+right-click a host in Terminal and choose **Monitor in Servers…**, or pick several
+under **New server › From Your Terminal List…**.
+
+Tunnels logs in to each once and keeps that connection. After a break or a restart
+it logs in again by itself, one server after the other and within the
+[login limits](staying-unbanned.md). If a server refuses the login, it stops and the
+panel says so. **Stop monitoring** is in the same menus.
+
+**With a key**, it has to work without a question, and you have to have accepted
+the server's identity.
+
+**With a password**, a server shows **Needs your OK** until you choose:
+
+- **Use the saved password** lets Tunnels log in with the password from your
+  Keychain by itself, to this server only. It is there for servers on your own
+  network: a private address such as 192.168.1.20, or a name such as `nas.lan`.
+  **Add and monitor** says so and is that OK too; for several servers at once there
+  is a tick for each. A refusal stops it after one try. When you change the
+  server's address, port or user, the OK is gone. **Stop using its password** is in
+  the server's menu.
+- **Set up a key…** logs in once with the password, adds your key and checks it.
+  Monitoring then starts by itself, on a server that allows 3 logins in 10 minutes
+  after up to 10 minutes. A key is the safer choice, and for a server on the
+  internet the only one.
+
+A server that asks for a one-time code besides the password can't be monitored
+that way.
+
+### Containers
+
+A server with Docker or Podman has an arrow beside its name. Click it to see its
+containers under the row, also the stopped ones: a box for each Compose project,
+with processor and memory while the row is open. At most 200 are listed.
+
+![A server's containers by Compose project, and the panel of one of them](images/containers.png)
+
+Click a container for its image, ports, memory limit, restarts and what it does
+after a crash. When its health check fails or it keeps restarting, the panel says
+so on top, and so does the server's row.
+
+- **New tunnel to port…** opens the tunnel editor with that port filled in. Nothing
+  starts until you save. A port that the server gives only to itself works too.
+- **Log**, **Shell** and, in the **⋯** menu, **Restart…** open a session with the
+  command at the prompt. You press Return.
+- **Ask**, with an AI connected, answers
+  [questions about it](ai.md#about-a-server).
+
+The search field finds containers and images too, and shows only those that fit;
+**Show all 14 containers** under them shows the others. **Filter › A container
+needs a look** does the same for problems. Under **Notify me when** in a server's
+panel, **A container has a problem** tells you once when one keeps restarting or its
+health check fails.
+
+Tunnels sees what the login may see, and never uses `sudo`. **Docker answers only
+root and its group there** means that this login isn't allowed to. Docker's group
+gives a user as much power as root, so think before you add one. Of Podman you see
+that user's own containers. Kubernetes isn't read.
+
+### Proxmox
+
+**New server › Proxmox…** shows a Proxmox server's nodes, virtual machines,
+containers and storage. Each node is a box with its machines in it, the stopped ones
+last. The storage has a box of its own at the end.
+
+![Proxmox: a box for each node, with its machines](images/proxmox.png)
+
+1. In Proxmox, make a user and an API token for it. Give both the role
+   `PVEAuditor` on `/`. Tunnels refuses a token that can do more than read.
+2. In Tunnels, choose **New server › Proxmox…**. Start from a server in your
+   Terminal list to fill in its name and address. Of a cluster, add one server: it
+   reports all nodes.
+3. Compare the certificate once, before the token is sent.
+
+Click a row for its details, its last week and what to tell you about. Tunnels tells
+you once when a node's, a container's or a storage's disk is over 85%, or a node is
+offline, and, if you turn it on, when a machine stops. The arrow folds a node, and a
+folded one still says when a machine in it needs a look. **Fold all** leaves only the
+nodes.
+
+- **A VM's disk and system** come from the QEMU guest agent in it, on Proxmox 9.
+  Without one its disk shows **–**.
+- **Docker inside a machine.** Proxmox can't see it. When a server in your Terminal
+  list is the same machine, with the same name, as many cores and about the same
+  memory, **Monitor over SSH** or an open session shows its containers in its row,
+  and **Terminal** and **Files** open there.
+- **AI agents.** **Agents may read it**, in the **⋯** menu on the right, lets an agent
+  that uses [Tunnels' MCP server](agents.md) read the same numbers. It is off until
+  you turn it on.
+- **A Proxmox behind SSH.** Forward its port 8006 with a tunnel and add `127.0.0.1`
+  with that port.
+
+A new name for the connection needs nothing more; another address, port, token or
+certificate needs the secret again.
+
+### Find machines on your network
+
+**New server › Find on Your Network…** looks for machines on the Wi-Fi or cable
+your Mac is on. Pick the network and press **Search**. You get each machine's name,
+address and what answered, with **Add…** beside it.
+
+Tunnels opens a connection to port 22 (SSH) and 8006 (Proxmox) of each address once,
+sends nothing and logs in nowhere. It never looks over a VPN, and of a big network
+only at the 254 addresses around your Mac.
+
+**With several networks**, type the others, such as `10.0.20.0/24`, or tick those that
+Tunnels suggests: up to eight at once, each of at most 254 addresses, through your
+router. There, only machines that answer show, and a firewall between the networks can
+hide them all.
+
+The first time, macOS asks whether Tunnels may find devices on your local network. On
+a network that isn't yours, ask first: a search can look like an attack.
+
+## Workspaces
+
+On the Mac, a workspace opens a job in one click: its tunnels, its sessions side by
+side, and the folder of each.
+
+![A workspace, with its tunnels and sessions](images/workspaces.png)
+
+1. Open the tunnels and sessions that belong together, then press **Save as a
+   workspace…** under **Workspaces** (**Save what is open now** for your first one).
+2. Give it a name and, if you like, a shortcut from ⌃⌥1 to ⌃⌥9 that works in any app.
+3. Next time, open it from **Workspaces**. You see how many logins it takes. When it
+   is open already, **Go to it** shows it.
+
+A command you add to a session waits at its prompt until you press Return. Don't put
+a password in one.
+
+**Close all of it** closes its sessions and pauses its tunnels, except those that
+another session needs. The **×** above its sessions in the sidebar does the same.
+Sessions that are only side by side have that button too, and ⇧⌘W does it from the
+keyboard. When a command still runs, Tunnels names the sessions and asks first. If it
+can't tell, it says so and asks as well.
+
+### Pick up where you left off
+
+After a restart, Tunnels offers to bring back the sessions you had open, in their
+folders and layout. It never keeps what a session printed: each starts a new shell in
+the same folder, and one kept in tmux or zellij goes on where it was. **Settings ›
+Appearance › After a restart** chooses between asking, always bringing them back, and
+starting empty.
 
 ## Sharing a port
 
@@ -893,7 +1255,7 @@ yourself without one shows only a placeholder.
 | **Connecting…** | circling arrows | ssh has started and is logging in. |
 | **Reconnecting in 40 s** | circling arrows | The connection dropped. Tunnels tries again after the [wait](staying-unbanned.md#reconnecting). |
 | **Waiting 6 min · login limit** | clock | This server has had 3 logins in the last 10 minutes. Tunnels holds back until the oldest of them is more than 10 minutes old. |
-| **Waiting for the network** | crossed-out Wi-Fi | The Mac is offline or asleep. Tunnels tries again as soon as the network is back. |
+| **Waiting for the network** | crossed-out Wi-Fi | The Mac is offline or asleep. As soon as the network is back, a connection that survived goes on without a new login, and any other is made again. |
 | **Ready · connects when used** | bolt circle | An on-demand tunnel, waiting for an app to connect. Nothing is wrong. |
 | **Held on this network** | crossed-out Wi-Fi | Its network rule doesn't allow this network. It starts when you join one that is. |
 | **Paused** | pause circle | You paused it. |
@@ -906,7 +1268,7 @@ every tunnel in a sidebar. For the selected tunnel it shows:
 
 - **Last 24 hours:** a bar that is green while the tunnel was up, red while
   it was down and grey while it was paused. It is faint where Tunnels was not
-  running. Next to it is a summary, such as "96% up · 3 drops · longest
+  running or your Mac had no network. Next to it is a summary, such as "96% up · 3 drops · longest
   7 min". The history is kept in `history.json`, so it survives a restart.
 - **What happened:** the events, newest first, in plain words: Started,
   Connected, Dropped, Back up, Waiting, Paused, Resumed, Stopped, and "The
@@ -929,6 +1291,8 @@ Tunnels notifies you only when it matters:
   commands: see [Commands](#commands).
 - **A program on a server needs you**, such as a coding agent waiting for an
   answer. At most one a minute for each session.
+- **A disk is nearly full**, a container has a problem or a Proxmox node is
+  offline, once each. A server's panel under [Servers](#servers) has the switches.
 - **An update is available**, once per version. If macOS blocks it, Tunnels
   sends it once you allow notifications.
 
@@ -947,7 +1311,7 @@ settings on it, and ⌘K finds a single setting.
 | Page | What's there |
 | --- | --- |
 | **General** | **Open at login** (starts Tunnels without opening the window), which notifications you get, **Import** and **Export** the tunnel list, with key paths but never the keys or share passwords (see [Files](files.md#import-and-export)), and **Add servers from ~/.ssh/config**. |
-| **Appearance** | The look (match the Mac, light or dark), the terminal's theme and font, keeping sessions with tmux or zellij, the menu bar icon, the Dock icon, and what a click on the menu bar icon does. |
+| **Appearance** | The look (match the Mac, light or dark), the terminal's theme and font, keeping sessions with tmux or zellij, what happens to your sessions after a restart, the menu bar icon, the Dock icon, and what a click on the menu bar icon does. |
 | **Shortcuts** | The keys that work from any app, the ones in the window, and `tunnels://` links. |
 | **Open with** | Which app opens each service, your own rules, and whether new ports on the server are offered. |
 | **Keys and logins** | Every key your tunnels use, and whether each is ready, has a passphrase that is unlocked, or still needs unlocking. Agent keys show whether the agent offers them right now. |
