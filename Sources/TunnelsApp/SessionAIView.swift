@@ -229,8 +229,9 @@ struct SessionAIBox: View {
     @ViewBuilder private var allow: some View {
         // A follow-up, or a command's result, is asked about in its own words.
         me(shell.waiting == nil ? shell.sentence : shell.more.last?.question ?? shell.sentence)
-        words(Wording.AI.letItRead(shell.account), bold: true)
-        note(Wording.AI.readNote(shell.account, names: ai.settings.replaceNames))
+        words(Wording.AI.letItSee(shell.account), bold: true)
+        if shell.account.modelText != nil || shell.account.isLocal { dim(Wording.AI.whereItIs(shell.account)).lineLimit(1).truncationMode(.middle).padding(.top, -8) }
+        note(Wording.AI.seesWhat(names: ai.settings.replaceNames) + " " + Wording.AI.askedOnce(shell.account))
         if let lines = shell.lines { taken(lines) }
         if shell.exact, let lines = shell.lines { CodeBox(text: lines.shown, wide: true) }
         HStack(spacing: 8) {

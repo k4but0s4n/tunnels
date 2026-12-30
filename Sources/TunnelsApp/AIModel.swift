@@ -142,6 +142,8 @@ final class AIModel: ObservableObject {
         s.dropOldReaders()
         guard s != settings else { return }
         settings = s
+        // It may no longer read a session: what a command prints there isn't waited for.
+        for t in TerminalModel.shared.tabs { if let h = shells[t.id], h.stage == .answer, h.watch != nil, reads(t, h.account) != true { shells[t.id]?.watch = nil } }
         do { try s.save() } catch { AppModel.shared.notice = "The AI settings could not be saved: \(error.localizedDescription)" }
     }
 
@@ -597,12 +599,18 @@ final class AIModel: ObservableObject {
         begin(tab, s.waiting)
     }
 
-    /// The answer to "Let it read this session?". What was shown is what goes.
+    /// The answer in a session. Yes counts for all sessions and for Servers, no
+    /// for this session. What was shown is what goes.
     func allowReading(_ tab: TerminalTab, _ yes: Bool) {
         guard let s = shells[tab.id], s.stage == .allow else { return }
         // The host may have been shut to AI while this was asked.
         let yes = yes && !Self.never(tab)
-        tab.aiReads[s.account.id] = yes
+        tab.aiReads[s.account.id] = yes ? nil : false
+        if yes {
+            change { $0.setReads(s.account, true) }
+            // Disconnected meanwhile: nothing goes.
+            guard reads(tab, s.account) == true else { return cancelReading(tab) }
+        }
         shells[tab.id]?.exact = false
         if !yes { attach(tab, "", s.waiting) }
         shells[tab.id]?.waiting = nil
@@ -612,7 +620,7 @@ final class AIModel: ObservableObject {
     /// "Stop" and "Let it" beside the question.
     func setReading(_ tab: TerminalTab, _ yes: Bool) {
         guard let s = shells[tab.id] else { return }
-        // Let it: the next question shows what goes first.
+        // Let it: unless it may read all sessions, the next question asks first.
         tab.aiReads[s.account.id] = yes ? nil : false
         shells[tab.id]?.watch = nil
         objectWillChange.send()

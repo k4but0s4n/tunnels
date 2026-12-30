@@ -1005,23 +1005,21 @@ extension Wording {
         public static let askServerGets = "It gets your question and what this page shows of the server. No name, address or user."
         /// Under the field, by whether the person is asked before it goes.
         public static func askGets(box: Bool, asks: Bool) -> String { (box ? askContainerGets : askServerGets) + (asks ? " You are asked first." : "") }
-        /// `a` as its button in the panel calls it.
-        public static func letItSee(_ a: AIAccount, about name: String) -> String { "Let \(SafeText.line(a.modelText ?? a.name, limit: 60)) see what Tunnels read from \(SafeText.line(name, limit: 60))?" }
+        /// One question for Servers and Terminal. `a` as its button in the panel calls it.
+        public static func letItSee(_ a: AIAccount) -> String { "Let \(SafeText.line(a.modelText ?? a.name, limit: 60)) see your servers and Terminal sessions?" }
         /// Under it: where that is.
         public static func whereItIs(_ a: AIAccount) -> String { a.isLocal ? "\(a.name), on \(on)" : a.name }
-        public static func seesWhat(box: Bool) -> String {
-            box ? "It gets your question and this container\u{2019}s name, image, state, ports and use. Nothing of its server." : "It gets your question and the server\u{2019}s system, disk, memory, load, and its containers\u{2019} names and state."
+        /// What a yes covers, in both places.
+        public static func seesWhat(names: Bool) -> String {
+            "It gets something only when you ask. Under Servers: what Tunnels read from that server or container. In a Terminal session: the last lines there, and what a command from Ask printed after you ran it, with \(hidden(names))."
         }
-        public static func dontAskAgain(_ a: AIAccount) -> String { "Don\u{2019}t ask again for \(SafeText.line(a.modelText ?? a.name, limit: 60))" }
-        public static let dontAskHelp = "For the readings of all your servers and their containers, also after a restart. You can turn it off in Settings, AI."
-        public static let readsServers = ("May read your servers\u{2019} numbers without asking", "What Ask under Servers sends: disk, memory, load and containers of any server. Never a session, and never a host that no AI may read.")
+        public static func askedOnce(_ a: AIAccount) -> String { "You are asked once, for both. You can turn it off in Settings › AI." + (a.isLocal ? " It stays on \(on)." : "") }
+        public static let readsBoth = ("May read servers and Terminal sessions without asking", "What Ask sends: a server\u{2019}s numbers, and a session\u{2019}s last lines, with what looks like a password replaced. Never from a host that no AI may read. Off: Ask asks you again.")
+        /// A yes from before, which was for the numbers only.
+        public static let readsServers = ("May read your servers\u{2019} numbers without asking", "Disk, memory, load and containers of any server. Not a Terminal session: Ask asks you there once more.")
         /// The question names another server than the one it is asked about.
         public static func otherServer(_ other: String, _ this: String) -> String { "\(other) is another server. This goes with \(this)\u{2019}s readings." }
         public static func askAnyway(_ this: String) -> String { "Ask about \(this) anyway" }
-        /// `always`: "Don't ask again" is ticked.
-        public static func seeNote(_ a: AIAccount, always: Bool = false) -> String {
-            (always ? "Later questions, about any of your servers, send the newest readings with them." : "Later questions here send the newest readings with them, until you quit Tunnels.") + (a.isLocal ? " It stays on \(on)." : "")
-        }
         public static let putCommandNote = "Opens a session with it at the prompt. You press Return."
         public static let noHostForIt = "To run it, copy it into a session on this machine."
         public static let askNow = "Ask now"

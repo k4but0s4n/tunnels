@@ -62,8 +62,6 @@ final class ServerChats: ObservableObject {
         var cancel = AICancel()
         /// Back in the panel, with the chat kept until you quit.
         var isOpen = true
-        /// The person ticked "Don't ask again", which counts with "Allow".
-        var dontAsk = false
         /// The exact text shows.
         var exact = false
         /// What goes, or went last, to the letter.
@@ -74,12 +72,10 @@ final class ServerChats: ObservableObject {
     @Published private(set) var chats: [Key: Chat] = [:]
     /// A question on its way to the server it is about, which isn't asked yet.
     @Published private(set) var carried: (key: ServerKey, question: String)?
-    /// The AIs that may see a server's readings, until you quit.
-    private var allowed: [Key: Set<String>] = [:]
     private var ai: AIModel { .shared }
 
-    /// The person allowed it for this server until they quit, or for all.
-    func mayRead(_ k: Key, _ who: AIAccount) -> Bool { allowed[k]?.contains(who.id) == true || ai.settings.readsServers(who) }
+    /// The person allowed it, here or in a terminal session.
+    func mayRead(_ who: AIAccount) -> Bool { ai.settings.readsServers(who) }
 
     func chat(_ k: Key) -> Chat? { chats[k].flatMap { $0.isOpen && ai.settings.canUseTerminal ? $0 : nil } }
 
@@ -101,14 +97,12 @@ final class ServerChats: ObservableObject {
     func startOver(_ a: About) { if let c = chats[a.id] { fresh(a.id, c.account, a.host) } }
     func showEarlier(_ k: Key) { chats[k]?.earlier.toggle() }
     func showExact(_ k: Key) { chats[k]?.exact.toggle() }
-    func dontAsk(_ k: Key) -> Binding<Bool> { Binding(get: { self.chats[k]?.dontAsk == true }, set: { self.chats[k]?.dontAsk = $0 }) }
 
     /// A server that is gone.
     func drop(_ gone: (ServerKey) -> Bool) {
-        for k in Set(chats.keys).union(allowed.keys) where gone(k.server) {
+        for k in Array(chats.keys) where gone(k.server) {
             chats[k]?.cancel.cancel()
             chats[k] = nil
-            allowed[k] = nil
         }
     }
 
@@ -126,7 +120,7 @@ final class ServerChats: ObservableObject {
         chats[a.id]?.other = other
         guard other == nil else { return }
         chats[a.id]?.problem = nil
-        if c.answer != nil, mayRead(a.id, c.account) {
+        if c.answer != nil, mayRead(c.account) {
             chats[a.id]?.lines?.look(a.text, today: Date())
             // One without an answer was never part of what the AI is told was said.
             chats[a.id]?.more.removeAll { $0.answer == nil }
@@ -197,7 +191,7 @@ final class ServerChats: ObservableObject {
     /// they are now.
     func tryAgain(_ a: About) {
         guard let c = chats[a.id], c.isUnanswered, let q = c.more.last?.question, may(a) else { return }
-        guard mayRead(a.id, c.account) else { return first(a, q) }
+        guard mayRead(c.account) else { return first(a, q) }
         chats[a.id]?.lines?.look(a.text, today: Date())
         run(a, q)
     }
@@ -212,7 +206,9 @@ final class ServerChats: ObservableObject {
     /// The person saw what goes, and that is what goes.
     func allow(_ a: About) {
         guard let c = chats[a.id], c.stage == .allow, may(a) else { return }
-        if c.dontAsk { ai.change { $0.setReadsServers(c.account, true) } } else { allowed[a.id, default: []].insert(c.account.id) }
+        ai.change { $0.setReads(c.account, true) }
+        // Disconnected meanwhile: nothing goes.
+        guard mayRead(c.account) else { return cancelAllow(a.id) }
         run(a, nil)
     }
 
@@ -237,12 +233,12 @@ final class ServerChats: ObservableObject {
             guard chats[a.id]?.cancel === cancel, may(a) else { return }
             chats[a.id]?.busy = false
             chats[a.id]?.lines = AILines(readings: a.text, asked: c.question, on: a.host, tunnels: AppModel.shared.tunnels, replaceNames: ai.settings.replaceNames, known: known, today: Date())
-            if mayRead(a.id, c.account) { run(a, nil) } else { chats[a.id]?.stage = .allow }
+            if mayRead(c.account) { run(a, nil) } else { chats[a.id]?.stage = .allow }
         }
     }
 
     private func run(_ a: About, _ followUp: String?) {
-        guard var c = chats[a.id], !c.busy, let start = c.lines, mayRead(a.id, c.account) else { return }
+        guard var c = chats[a.id], !c.busy, let start = c.lines, mayRead(c.account) else { return }
         let cancel = AICancel(), engine = ai.engine, who = c.account
         (c.stage, c.busy, c.since, c.problem, c.cancel, c.back) = (.answer, true, Date(), nil, cancel, nil)
         chats[a.id] = c
@@ -325,7 +321,7 @@ struct ServerChatView: View {
             }
             if let o = chat.other { otherServer(o) }
             if chat.stage == .asks {
-                note(Wording.AI.askGets(box: about.box != nil, asks: !model.mayRead(about.id, chat.account)))
+                note(Wording.AI.askGets(box: about.box != nil, asks: !model.mayRead(chat.account)))
                 AskField(hint: Wording.AI.askHint(about.name, on: about.server), text: $text, busy: chat.busy, typing: $typing, send: send)
             } else if chat.stage == .answer, chat.answer != nil {
                 AskField(hint: Wording.AI.followUp, text: $text, busy: chat.busy, typing: $typing, send: send)
@@ -379,13 +375,10 @@ struct ServerChatView: View {
     }
 
     @ViewBuilder private var allow: some View {
-        AIWords(Wording.AI.letItSee(chat.account, about: about.name), bold: true)
+        AIWords(Wording.AI.letItSee(chat.account), bold: true)
         if chat.account.modelText != nil || chat.account.isLocal { Text(Wording.AI.whereItIs(chat.account)).font(.system(size: 12)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle).padding(.top, -8) }
-        note(Wording.AI.seesWhat(box: about.box != nil) + " " + Wording.AI.seeNote(chat.account, always: chat.dontAsk))
+        note(Wording.AI.seesWhat(names: ai.settings.replaceNames) + " " + Wording.AI.askedOnce(chat.account))
         exact
-        Toggle(isOn: model.dontAsk(about.id)) { Text(Wording.AI.dontAskAgain(chat.account)).font(.system(size: 12.5)).fixedSize(horizontal: false, vertical: true) }
-            .toggleStyle(.checkbox).tint(Tint.blue).help(Wording.AI.dontAskHelp)
-        if chat.dontAsk { Text(Wording.AI.dontAskHelp).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true) }
         HStack(spacing: 8) {
             Button { model.allow(about) } label: { Tag(Wording.AI.allowRead, .up) }.buttonStyle(.pill(.primary))
             Button("Cancel") { model.cancelAllow(about.id) }.buttonStyle(.pill())

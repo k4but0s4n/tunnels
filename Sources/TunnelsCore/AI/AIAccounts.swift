@@ -207,9 +207,13 @@ public struct AISettings: Codable, Equatable, Sendable {
     public var requests = true
     /// The notice about using the ChatGPT plan was shown.
     public var sawPlanNotice = false
-    /// The AIs that get what Tunnels read from any server without asking
-    /// again. Only the window sets this, for one AI at a time.
+    /// The AIs that got a yes for what Tunnels reads from servers, before one
+    /// yes was for both. Never for a session's text. It is only read now.
     public private(set) var serverReaders: [Reader] = []
+    /// The AIs that may see what Ask sends in both places, once the person
+    /// said yes to that: the readings of servers, and the last lines of
+    /// terminal sessions. Set only in the window.
+    public private(set) var readers: [Reader] = []
 
     /// A yes counts for this AI at this address, and for no other.
     public struct Reader: Codable, Equatable, Sendable {
@@ -220,19 +224,23 @@ public struct AISettings: Codable, Equatable, Sendable {
     public init() {}
 
     /// It is one of the connected AIs, as it was when the person said yes.
-    /// Only for readings: never for a session's text, and a host that no AI
-    /// may read stays shut whatever this says.
+    /// A host that no AI may read stays shut whatever this says.
     public func readsServers(_ a: AIAccount) -> Bool {
-        accounts.contains { $0.id == a.id && Reader($0) == Reader(a) } && serverReaders.contains(Reader(a))
+        accounts.contains { $0.id == a.id && Reader($0) == Reader(a) } && (readers + serverReaders).contains(Reader(a))
     }
-    public mutating func setReadsServers(_ a: AIAccount, _ on: Bool) {
+    /// Whether that yes is for terminal sessions too.
+    public func readsSessions(_ a: AIAccount) -> Bool { readsServers(a) && readers.contains(Reader(a)) }
+    /// The answer for both. Off: both ask again.
+    public mutating func setReads(_ a: AIAccount, _ on: Bool) {
         serverReaders.removeAll { $0.id == a.id }
-        if on, accounts.contains(where: { Reader($0) == Reader(a) }) { serverReaders.append(Reader(a)) }
+        readers.removeAll { $0.id == a.id }
+        if on, accounts.contains(where: { Reader($0) == Reader(a) }) { readers.append(Reader(a)) }
     }
     /// A yes for an AI that is gone, or changed since, goes too.
     public mutating func dropOldReaders() {
         let now = accounts.map(Reader.init)
         serverReaders.removeAll { !now.contains($0) }
+        readers.removeAll { !now.contains($0) }
     }
 
     public init(from decoder: Decoder) throws {
@@ -247,6 +255,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         requests = get(.requests, d.requests)
         sawPlanNotice = get(.sawPlanNotice, d.sawPlanNotice)
         serverReaders = get(.serverReaders, d.serverReaders)
+        readers = get(.readers, d.readers)
         dropOldReaders()
     }
 
@@ -261,9 +270,10 @@ public struct AISettings: Codable, Equatable, Sendable {
 
     /// Whether `a` gets a session's recent lines with a question. Nil: the
     /// person is asked first, whatever the settings are and also for an AI on
-    /// this computer. `said`: what they answered in that session, by AI.
+    /// this computer. `said`: what they answered in that session, by AI, which
+    /// wins over a yes for all of them.
     /// `never`: the host is one that no AI may read.
-    public func reads(_ a: AIAccount, _ said: [String: Bool], never: Bool = false) -> Bool? { never ? false : said[a.id] }
+    public func reads(_ a: AIAccount, _ said: [String: Bool], never: Bool = false) -> Bool? { never ? false : said[a.id] ?? (readsSessions(a) ? true : nil) }
 
     /// The other AIs that can be asked the same question.
     public func others(than a: AIAccount) -> [AIAccount] { accounts.filter { $0.id != a.id } }

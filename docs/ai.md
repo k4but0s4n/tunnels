@@ -221,21 +221,27 @@ is sent yet. You press Return, and when the command has ended, Ask goes on with
 the question. Before that you can press **Ask now**. A host with **Never let AI
 read this host** opens without the panel.
 
-**The AI reads the session once you allow it.** With your first question Tunnels
-asks, and **See the exact text** shows what would go: today's date and the end of
+**The AI reads a session once you allow it.** On the Mac, Tunnels asks this once for each AI,
+with your first question here or [under **Servers**](#about-a-server), and your yes counts for
+both. **See the exact text** shows what goes: today's date and the end of
 this session, at most 200 lines, with addresses and anything that looks like a password
 replaced. Names stay as they are, such as those of users, servers and
 containers, because the AI needs them to give you a command that works.
 
-- **Allow and ask** sends it. From then on the newest lines also go with each
-  question you ask in this session, and each time a command from Ask that you
+- **Allow and ask** sends it. From then on the newest lines of a session also go with each
+  question you ask there, and each time a command from Ask that you
   ran has ended. Nothing goes in between, and not for other commands you run.
 - **Ask without it** sends only your question and the kind of server, such as
-  "Ubuntu 24.04".
-- **Stop**, beside **Sees this session**, ends it again.
+  "Ubuntu 24.04". It is for this session.
+- **Stop**, beside **Sees this session**, ends it for this session. **Let it** undoes that.
 
-You choose for each session and for each AI, also for a model on your own
-computer, and whatever **Show me what is sent first** says in Settings. Nothing
+On the Mac, your yes is for all your sessions and servers, also after a restart. It is for
+that one AI at that address: change its address or disconnect it, and it is gone. Under
+**Settings › AI**, **May read servers and Terminal sessions without asking** turns it off, and
+both places ask again. A yes from a version that asked about servers only doesn't count here:
+Tunnels asks once more. On Linux you choose for each session.
+
+Tunnels asks for each AI, also for a model on your own computer, and whatever **Show me what is sent first** says in Settings. Nothing
 is read while a program such as `vim` fills the window.
 
 **Passwords and other secrets stay here.** Tunnels takes them out on your
@@ -308,16 +314,12 @@ A container has its own **Ask**, with its own chat. The AI then gets what the pa
 that container: its name, image, state, ports, processor, memory and restarts, and
 nothing of the server or the other containers. Its settings, environment and log are never read for it.
 
-Before the first question about a server or a container, Tunnels asks whether that AI may see
-its readings, and says what they are. **See the exact text** shows them to the letter, before
-and after they go. **Allow and ask** sends them. Later questions there send the newest readings
-with them, until you quit Tunnels. Another AI, and another server, asks again.
-
-With **Don't ask again** ticked, your yes counts for the readings of all your servers and their
-containers, also after a restart. It is off until you tick it, and it is for that one AI at that
-address: change its address or disconnect it, and it is gone. Under **Settings › AI**, **May read
-your servers' numbers without asking** turns it on and off. It never covers what is in a
-terminal session, nor a host with **Never let AI read this host**.
+Before the first question, Tunnels asks whether that AI may see your servers and Terminal
+sessions. It is one question for both places: once you pressed **Allow and ask** here or
+[in a session](#in-a-terminal-session), the other doesn't ask. **See the exact text** shows
+what goes to the letter, before and after. Later questions send the newest readings with them.
+Another AI asks again, and **Settings › AI** turns it off. A host with **Never let AI read this
+host** is never read, whatever you allowed.
 
 If your question names another server on the page, Tunnels stops before anything is sent.
 **Ask about** that one takes the question there, and you allow it there as usual, or ask about

@@ -120,11 +120,11 @@ final class ServerReaderTests: XCTestCase {
 
     func testAYesIsForOneAIAtOneAddress() throws {
         var s = AISettings(), a = own()
-        s.setReadsServers(a, true)
+        s.setReads(a, true)
         XCTAssertFalse(s.readsServers(a), "it isn't connected")
         s.accounts = [a, AIAccount(id: "b", kind: .chatgpt)]
         XCTAssertFalse(s.readsServers(a), "off until the person says so")
-        s.setReadsServers(a, true)
+        s.setReads(a, true)
         XCTAssertTrue(s.readsServers(a))
         XCTAssertFalse(s.readsServers(s.accounts[1]))
         // Kept in the file, also with another model.
@@ -142,23 +142,75 @@ final class ServerReaderTests: XCTestCase {
         moved.accounts[0] = a
         XCTAssertFalse(moved.readsServers(a))
         var off = again
-        off.setReadsServers(a, false)
+        off.setReads(a, false)
         XCTAssertFalse(off.readsServers(a))
         var without = again
         without.accounts.removeFirst()
         without.dropOldReaders()
         XCTAssertTrue(without.serverReaders.isEmpty)
         XCTAssertTrue(try JSONDecoder().decode(AISettings.self, from: Data("{}".utf8)).serverReaders.isEmpty)
-        // A session's text is another question.
-        XCTAssertNil(again.reads(a, [:]))
+        XCTAssertTrue(without.readers.isEmpty)
+    }
+
+    func testOneYesCountsForServersAndSessions() throws {
+        var s = AISettings(), a = own()
+        s.accounts = [a, AIAccount(id: "b", kind: .chatgpt)]
+        XCTAssertNil(s.reads(a, [:]), "asked first")
+        s.setReads(a, true)
+        XCTAssertTrue(s.readsServers(a))
+        XCTAssertEqual(s.reads(a, [:]), true)
+        XCTAssertNil(s.reads(s.accounts[1], [:]), "another AI is asked about")
+        XCTAssertEqual(s.reads(a, [:], never: true), false, "never this host wins")
+        XCTAssertEqual(s.reads(a, ["a": false]), false, "Stop, or without it, wins in that session")
+        // After a restart, and with another model.
+        a.model = "example-70b"
+        s.accounts[0] = a
+        let again = try JSONDecoder().decode(AISettings.self, from: JSONEncoder().encode(s))
+        XCTAssertEqual(again.reads(a, [:]), true)
+        var moved = again
+        moved.accounts[0] = own("http://10.0.0.99:4000/v1")
+        XCTAssertNil(moved.reads(moved.accounts[0], [:]), "another address")
+        XCTAssertNil(moved.reads(a, [:]))
+        moved.dropOldReaders()
+        moved.accounts[0] = a
+        XCTAssertNil(moved.reads(a, [:]), "and not back")
+        var off = again
+        off.setReads(a, false)
+        XCTAssertNil(off.reads(a, [:]), "off asks again")
+        XCTAssertFalse(off.readsServers(a))
+    }
+
+    /// "Don't ask again" said "Never a session".
+    func testAYesFromBeforeIsForServersOnly() throws {
+        let a = own()
+        var s = AISettings()
+        s.accounts = [a]
+        s.setReads(a, true)
+        var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
+        json["serverReaders"] = json.removeValue(forKey: "readers")
+        var old = try JSONDecoder().decode(AISettings.self, from: JSONSerialization.data(withJSONObject: json))
+        XCTAssertTrue(old.readsServers(a))
+        XCTAssertFalse(old.readsSessions(a))
+        XCTAssertNil(old.reads(a, [:]), "a session is asked about once more")
+        let kept = try JSONDecoder().decode(AISettings.self, from: JSONEncoder().encode(old))
+        XCTAssertNil(kept.reads(a, [:]), "also after it was saved again")
+        var off = old
+        off.setReads(a, false)
+        XCTAssertFalse(off.readsServers(a))
+        old.setReads(a, true)
+        XCTAssertEqual(old.reads(a, [:]), true)
+        XCTAssertTrue(old.serverReaders.isEmpty)
     }
 
     func testTheWords() {
-        XCTAssertEqual(Wording.AI.letItSee(own(), about: "nas"), "Let example-7b see what Tunnels read from nas?")
+        XCTAssertEqual(Wording.AI.letItSee(own()), "Let example-7b see your servers and Terminal sessions?")
         XCTAssertEqual(Wording.AI.whereItIs(own()), "10.0.0.8:4000")
-        XCTAssertEqual(Wording.AI.dontAskAgain(own()), "Don\u{2019}t ask again for example-7b")
-        XCTAssertTrue(Wording.AI.seeNote(own()).contains("until you quit"))
-        XCTAssertFalse(Wording.AI.seeNote(own(), always: true).contains("until you quit"))
+        for names in [true, false] {
+            let t = Wording.AI.seesWhat(names: names)
+            XCTAssertTrue(t.contains("Servers") && t.contains("Terminal session") && t.contains("looks like a password replaced"))
+            XCTAssertEqual(t.contains("addresses"), names)
+        }
+        XCTAssertTrue(Wording.AI.askedOnce(own()).contains("Settings"))
         XCTAssertTrue(Wording.AI.askGets(box: false, asks: true).hasSuffix("You are asked first."))
         XCTAssertFalse(Wording.AI.askGets(box: true, asks: false).contains("asked"))
     }

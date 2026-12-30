@@ -18,7 +18,7 @@ can open (mode 700), and each file in it can be read only by you (mode 600):
 - the last 24 hours of each tunnel, which app opens what, and the projects
   and AI agents you allowed;
 - which AI you connected, if any, and what it may be told, also whether it may see your servers'
-  readings without asking, but not its key;
+  readings and Terminal sessions without asking, but not its key;
 - the password of a share, if you set one. It is made to be handed out, so
   it is in plain text.
 

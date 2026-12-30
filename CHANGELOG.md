@@ -26,7 +26,7 @@ Tunnels and how a release is made.
 - **Ask opens by itself from a warning**, on the Mac: **See what takes space** and
   **See its log** under Servers now also open **Ask** beside the terminal, with
   the warning as its question. It is sent only after you pressed Return and the
-  command has ended, and you allowed Ask to read the session.
+  command has ended, and you allowed that AI to read sessions.
 - **Ask about a server**, on the Mac: **Ask** under Servers answers in the panel,
   from what Tunnels read of that server. Tunnels asks before the first
   question goes, and shows the exact text if you want it. A command from an
@@ -105,9 +105,10 @@ Tunnels and how a release is made.
   that you deleted in Terminal no longer stays under Servers when a tunnel goes there or
   `~/.ssh/config` has it too, and when another host in the list goes to the same server, the
   question offers to delete both. When a session couldn't log in, the server's panel says why.
-- **A shorter question before an AI sees a server**, on the Mac: one sentence, with the exact
-  text behind a link. **Don't ask again** lets one AI see the readings of all your servers, until
-  you turn it off under **Settings › AI**.
+- **One question before an AI sees anything**, on the Mac: Ask under Servers and Ask in a
+  Terminal session share one yes for each AI, also after a restart. The question is short and
+  says what goes, with the exact text behind a link. **Settings › AI** turns it off. A yes that
+  was for servers only doesn't open sessions: Terminal asks once more.
 - **Monitoring a server that has no key**, on the Mac: its panel under **Servers** says that
   it needs one, with **Set up a key…** beside it, and the table says **Needs a key** instead
   of "Nothing open to it". Monitoring starts by itself once the key works. When Docker doesn't
