@@ -685,6 +685,9 @@ Above a session:
   is kept. A host with a size of its own keeps it for that host only; for any
   other session it's the size in **Settings › Appearance**.
 - The window button moves the session to a window of its own, and back.
+- **⌘W** closes the session you are in and ends its connection. In a split it closes the
+  side with the keyboard. When a command still runs, Tunnels asks first. On any other
+  page it closes the window, and **File › Close Window** does that from a session too.
 
 ### Commands
 

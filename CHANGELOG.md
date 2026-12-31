@@ -38,6 +38,8 @@ Tunnels and how a release is made.
   reconnect. Now it tells you once when it starts, and updates that notification
   without a sound when the address changes.
 - **New host** in Terminal starts with the cursor in the host name or IP field.
+- **⌘W in a terminal session** closes that session, not the whole window. In a split it
+  closes the side with the keyboard. **File › Close Window** closes the window.
 - Port numbers in What's on this server have no thousands separator any more.
 
 ## [5.0.1] - 2026-12-30
