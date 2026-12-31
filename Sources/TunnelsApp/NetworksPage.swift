@@ -422,7 +422,10 @@ private struct AddNetworkSheet: View {
 private struct NetworkServiceSheet: View {
     let network: VPNNetworks.Report
     @ObservedObject private var model = NetworksModel.shared
-    @State private var name = "", host = "", port = "", local = ""
+    @State private var name = ""
+    @State private var host = ""
+    @State private var port = ""
+    @State private var local = ""
 
     private var service: ConnectService? {
         guard let p = Int(port.trimmingCharacters(in: .whitespaces)) else { return nil }
@@ -449,7 +452,9 @@ private struct NetworkServiceSheet: View {
 private struct NetworkLogInSheet: View {
     let network: VPNNetworks.Report
     @ObservedObject private var model = NetworksModel.shared
-    @State private var user = "", password = "", code = ""
+    @State private var user = ""
+    @State private var password = ""
+    @State private var code = ""
 
     var body: some View {
         Asks(title: "Connect to \(network.name)", action: "Connect", ready: !user.isEmpty && !password.isEmpty && (network.codePrompt == nil || !code.isEmpty)) {

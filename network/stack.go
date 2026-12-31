@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"syscall"
 	"time"
 
 	"gvisor.dev/gvisor/pkg/buffer"
@@ -39,6 +40,9 @@ type network struct {
 }
 
 func open(t tunnel) (*network, error) {
+	// A Mac's default holds only two packets, and drops the others.
+	syscall.SetsockoptInt(t.Fd, syscall.SOL_SOCKET, syscall.SO_RCVBUF, 1<<20)
+	syscall.SetsockoptInt(t.Fd, syscall.SOL_SOCKET, syscall.SO_SNDBUF, 1<<20)
 	f := os.NewFile(uintptr(t.Fd), "tunnel")
 	me, err := netip.ParseAddr(t.IP)
 	if err != nil || !me.Is4() {
@@ -91,7 +95,14 @@ func open(t tunnel) (*network, error) {
 				return
 			}
 			v := p.ToView()
-			f.Write(v.AsSlice())
+			// On a Mac a full buffer at openvpn's end is an error, not a wait.
+			for {
+				_, err := f.Write(v.AsSlice())
+				if !errors.Is(err, syscall.ENOBUFS) || ctx.Err() != nil {
+					break
+				}
+				time.Sleep(100 * time.Microsecond)
+			}
 			v.Release()
 			p.DecRef()
 		}
