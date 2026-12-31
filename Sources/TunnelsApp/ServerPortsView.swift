@@ -27,6 +27,9 @@ struct ServerPortsView: View {
     @State private var note: String?
     @State private var showAll = false
     @State private var reused = false
+    /// Forwards stopped here, by the server's port: Forward brings one back
+    /// as it was.
+    @State private var stopped: [Int: Forward] = [:]
 
     /// Port 22 is ssh itself; hide it unless asked.
     private var shown: [ServerPorts.Port] {
@@ -103,16 +106,19 @@ struct ServerPortsView: View {
             Text(String(p.port)).font(.body.monospacedDigit().weight(.semibold)).frame(width: 60, alignment: .leading)
             VStack(alignment: .leading, spacing: 2) {
                 Text(p.label ?? "Unknown program").foregroundStyle(p.label == nil ? .secondary : .primary)
-                Text(p.localOnly ? "Only reachable on the server: a tunnel is the way in" : "Open on the server's network")
+                Text(existing != nil ? "Forwarded to this Mac" : p.localOnly ? "Only reachable on the server: a tunnel is the way in" : "Open on the server's network")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer()
             if let f = existing {
-                Label("localhost:\(f.listenPort)", systemImage: "checkmark")
+                Label("localhost:\(String(f.listenPort))", systemImage: "checkmark")
                     .font(.callout).foregroundStyle(.secondary)
+                Button("Stop") { stop(p, f) }
+                    .disabled(tunnel.forwards.count < 2)
+                    .help(tunnel.forwards.count < 2 ? Wording.onlyForward(tunnel) : "Stop forwarding localhost:\(String(f.listenPort)). The tunnel stays.")
             } else {
                 Button("Forward") { forward(p) }
-                    .help("Add a forward from this Mac to port \(p.port) on the server")
+                    .help("Add a forward from this Mac to port \(String(p.port)) on the server")
             }
         }
         .padding(.vertical, 8)
@@ -132,7 +138,18 @@ struct ServerPortsView: View {
     }
 
     private func forward(_ p: ServerPorts.Port) {
-        let r = model.addForward(tunnel, remote: p.port, service: p.process, container: p.container)
-        if r.ok { note = r.message; problem = nil } else { problem = r.message }
+        let r = model.addForward(tunnel, remote: p.port, service: p.process, container: p.container, as: stopped[p.port])
+        if r.ok { stopped[p.port] = nil }
+        say(r)
+    }
+
+    private func stop(_ p: ServerPorts.Port, _ f: Forward) {
+        let r = model.stopForward(tunnel, remote: p.port)
+        if r.ok { stopped[p.port] = f }
+        say(r)
+    }
+
+    private func say(_ r: ControlResponse) {
+        if r.ok { note = r.message; problem = nil } else { problem = r.message; note = nil }
     }
 }

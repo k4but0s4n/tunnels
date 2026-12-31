@@ -194,6 +194,9 @@ final class Notifier: @unchecked Sendable {
     }()
 
     func send(_ n: Notice, tunnel: Tunnel? = nil) {
+        // The window and `tunnels` have the new address; a notification can't
+        // take the place of the last one here.
+        if n.kind == .moved { return }
         let title = Self.text(n.title)
         // A locked key gets a button that asks for its passphrase, in place
         // of a command nobody can copy out of a notification.

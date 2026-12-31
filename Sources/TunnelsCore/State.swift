@@ -131,6 +131,22 @@ public struct Notice: Sendable, Equatable {
     public var tunnelID: UUID
     public var title: String
     public var body: String
+    public enum Kind: Sendable { case state, shared, moved }
+    /// What it is about: a share's address, or how a tunnel is.
+    public var kind = Kind.state
+
+    public static func shared(_ t: Tunnel, at url: String) -> Notice {
+        var n = Notice(tunnelID: t.id, title: "\(t.name) is shared", body: url)
+        n.kind = .shared
+        return n
+    }
+
+    /// Nobody asked for this one: it is shown quietly, in place of the last.
+    public static func moved(_ t: Tunnel, to url: String) -> Notice {
+        var n = Notice(tunnelID: t.id, title: "\(t.name) has a new address", body: url + "\nThe old link no longer works.")
+        n.kind = .moved
+        return n
+    }
 
     public init(tunnelID: UUID, title: String, body: String) {
         self.tunnelID = tunnelID

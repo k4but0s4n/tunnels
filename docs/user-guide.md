@@ -552,8 +552,10 @@ tells about your own user's programs), Docker containers by name (or start from
 container), and whether the port is open on the server's network or only
 reachable on the server itself (so a tunnel is the only way in). **Forward**
 adds a forward from this Mac to that port, on the same number when it is free
-here (ports below 1024 move up by 8000, so 80 becomes 8080), and the tunnel
-reconnects to use it.
+here (ports below 1024 move up by 8000, so 80 becomes 8080). It becomes
+part of this tunnel, not a tunnel of its own. A tunnel that is connected stays
+connected and takes it on at once. **Stop** takes a forward away again, except
+the tunnel's only one: pause the tunnel for that.
 
 When the tunnel is connected, the listing goes over its open connection: no
 new login, nothing counted. Otherwise it is one ordinary login, so it counts

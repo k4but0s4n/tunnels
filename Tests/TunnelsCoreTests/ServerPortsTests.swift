@@ -117,6 +117,43 @@ final class ServerPortsTests: XCTestCase {
         XCTAssertEqual(ServerPorts.existingForward(in: u, to: 5432)?.listenPort, 15432)
     }
 
+    /// Forward and Stop in "What's on this server".
+    func testForwardAndStop() throws {
+        let u = FileManager.default.temporaryDirectory.appendingPathComponent("ports-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: u) }
+        let fake = try FakeSSH()
+        let sup = Supervisor(builder: SSHCommandBuilder(sshPath: fake.path, appleKeychain: false))
+        defer { sup.shutdown() }
+        let m = TunnelManager(store: TunnelStore(url: u), supervisor: sup)
+        var t = Tunnel(name: "Desk", host: "127.0.0.1", user: "u", keyPath: fake.makeKey(), forwards: [.local(3389, 3389)])
+        t.paused = true
+        m.upsert(t)
+        let port = ServerPorts.suggestedLocalPort(for: 53, taken: [])
+        let added = m.addForward(t, remote: 53, local: nil, service: "dns")
+        XCTAssertTrue(added.ok, added.message ?? "")
+        XCTAssertEqual(added.message, Wording.forwardAdded(remote: 53, local: port, tunnel: t))
+        var now = try XCTUnwrap(m.tunnel(t.id))
+        guard now.forwards.map(\.listenPort) == [3389, port] else { return XCTFail("\(now.forwards)") }
+        // Stopped, and back again as it was.
+        now.forwards[1].label = "Names"
+        m.upsert(now)
+        let f = now.forwards[1]
+        XCTAssertTrue(m.stopForward(now, remote: 53).ok)
+        now = try XCTUnwrap(m.tunnel(t.id))
+        XCTAssertEqual(now.forwards.map(\.listenPort), [3389])
+        XCTAssertTrue(m.addForward(now, remote: 53, local: nil, as: f).ok)
+        now = try XCTUnwrap(m.tunnel(t.id))
+        XCTAssertEqual(now.forwards.last, f)
+        XCTAssertFalse(m.stopForward(now, remote: 9999).ok, "nothing goes there")
+        // The last one is the tunnel itself.
+        XCTAssertTrue(m.stopForward(now, remote: 53).ok)
+        let last = m.stopForward(try XCTUnwrap(m.tunnel(t.id)), remote: 3389)
+        XCTAssertFalse(last.ok)
+        XCTAssertEqual(last.message, Wording.onlyForward(t))
+        XCTAssertEqual(m.tunnel(t.id)?.forwards.count, 1)
+        XCTAssertTrue(Wording.forwardAdded(remote: 53, local: 8053, tunnel: { var x = t; x.paused = false; return x }(), stays: true).hasSuffix("as part of the Desk tunnel."))
+    }
+
     func testCommandIsTheFixedOneAndRunsThroughSsh() throws {
         let fake = try FakeSSH()
         let bin = fake.dir.appendingPathComponent("bin")

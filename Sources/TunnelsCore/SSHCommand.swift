@@ -132,6 +132,15 @@ public struct SSHCommandBuilder: Sendable {
         return a
     }
 
+    /// Adds one forward to a running tunnel's connection, or takes it away.
+    /// It only talks to the ssh that is there: it never connects.
+    public func changeArguments(for t: Tunnel, _ f: Forward, add: Bool) -> [String] {
+        var a = ["-F", "none", "-O", add ? "forward" : "cancel"]
+        if let cp = controlPath(for: t) { a += ["-o", Self.controlPathOption(cp)] }
+        a += ["-o", "ProxyCommand=false"] + Self.forwardArgument(f)
+        return a + ["-p", String(t.port)] + (t.user.isEmpty ? [] : ["-l", t.user]) + ["--", t.host]
+    }
+
     /// The shared connection a terminal tab opens when it logs in itself,
     /// one per login (`Tunnel.connectionIdentity`), so more tabs and the file
     /// browser on that server go over it instead of logging in again.

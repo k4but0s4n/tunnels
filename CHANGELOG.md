@@ -16,6 +16,21 @@ Tunnels and how a release is made.
   download, which had no window, is gone. A copy of 4.0 to 4.2 without the
   window can't update itself any more, unless it came from a package: run the
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
+- **Adding or removing a port keeps the tunnel connected.** A tunnel that is up takes
+  the change over its open connection: no new login, and its other ports aren't cut.
+
+### Added
+
+- **What's on this server** has a **Stop** button for each port that is forwarded, and
+  says which tunnel a new port became part of.
+
+### Fixed
+
+- **A share through the free relay** sent a notification at every new address and every
+  reconnect. Now it tells you once when it starts, and updates that notification
+  without a sound when the address changes.
+- **New host** in Terminal starts with the cursor in the host name or IP field.
+- Port numbers in What's on this server have no thousands separator any more.
 
 ## [5.0.1] - 2026-12-30
 

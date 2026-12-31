@@ -580,4 +580,31 @@ final class RealSSHDTests: XCTestCase {
         XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 3, sshdLog)
         XCTAssertEqual(sshdLog.components(separatedBy: "Failed publickey").count - 1, 0)
     }
+
+    /// A port added to a tunnel that is up, and taken away again, over the
+    /// connection that is there.
+    func testForwardsComeAndGoOnTheOpenConnection() throws {
+        let cm = dir.appendingPathComponent("cm").path
+        try FileManager.default.createDirectory(atPath: cm, withIntermediateDirectories: true)
+        let s = Supervisor(builder: SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false, controlDirectory: cm))
+        sup = s
+        let t = tunnel(key: "good", forwards: [.local(18087, port)])
+        s.apply([t])
+        waitUntil(10, "up") { s.info(t.id)?.state.isUp == true }
+        waitUntil(5, "shared connection") { s.keepsConnection(t) }
+        let was = s.info(t.id)?.state
+        var more = t
+        more.forwards.append(.local(18088, port))
+        s.apply([more])
+        waitUntil(5, "the new port answers") { banner(18088) == "SSH-2.0" }
+        s.apply([t])
+        waitUntil(5, "the new port is gone") { TunnelValidator.isLocalPortFree(18088) }
+        // One that ssh was started with goes the same way.
+        var other = t
+        other.forwards = [.local(18089, port)]
+        s.apply([other])
+        waitUntil(5, "swapped") { banner(18089) == "SSH-2.0" && TunnelValidator.isLocalPortFree(18087) }
+        XCTAssertEqual(s.info(t.id)?.state, was)
+        XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 1, "one login")
+    }
 }

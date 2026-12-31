@@ -363,6 +363,125 @@ final class SupervisorIntegrationTests: XCTestCase {
         XCTAssertEqual(Wording.sameConnection(after: 120, slept: false), "No network for 2 min, same connection")
     }
 
+    // MARK: Forwards on an open connection
+
+    /// A tunnel that is up, with a socket where its shared connection is.
+    private func upWithSocket(_ dir: String) throws -> Tunnel {
+        var p = Policy()
+        p.killGrace = 0.5
+        p.portWatchFirst = 60
+        let b = SSHCommandBuilder(sshPath: fake.path, appleKeychain: false, controlDirectory: dir)
+        sup = Supervisor(policy: p, builder: b)
+        let t = tunnel()
+        sup.apply([t])
+        waitUntil(5, "up") { state(t.id)?.isUp == true }
+        let s = Process()
+        s.executableURL = URL(fileURLWithPath: "/usr/bin/perl")
+        s.arguments = ["-MIO::Socket::UNIX", "-e", "IO::Socket::UNIX->new(Local => $ARGV[0], Listen => 1) or die", b.controlPath(for: t)!]
+        try s.run()
+        s.waitUntilExit()
+        return t
+    }
+
+    private func socketDirectory() throws -> String {
+        let dir = "/tmp/tunnels-live-" + UUID().uuidString.prefix(8)
+        try FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        addTeardownBlock { try? FileManager.default.removeItem(atPath: dir) }
+        return dir
+    }
+
+    /// Adding a port and taking it away again leaves the connection alone.
+    func testForwardsChangeWithoutReconnecting() throws {
+        let t = try upWithSocket(socketDirectory())
+        let was = state(t.id), pid = sup.info(t.id)?.pid
+        XCTAssertTrue(sup.keepsConnection(t))
+        fake.setMode("test") // the open connection says yes
+        var more = t
+        more.forwards.append(.local(8053, to: "localhost", 53))
+        sup.apply([more])
+        waitUntil(5, "added") { fake.calls.count == 2 }
+        XCTAssertTrue(fake.calls[1].contains("-O forward") && fake.calls[1].contains("-L 8053:localhost:53"), fake.calls[1])
+        XCTAssertFalse(fake.calls[1].contains("9443:"), "only what is new")
+        sup.apply([t])
+        waitUntil(5, "taken away") { fake.calls.count == 3 }
+        XCTAssertTrue(fake.calls[2].contains("-O cancel") && fake.calls[2].contains("-L 8053:localhost:53"), fake.calls[2])
+        Thread.sleep(forTimeInterval: 0.3)
+        XCTAssertEqual(state(t.id), was, "its time up goes on")
+        XCTAssertEqual(sup.info(t.id)?.pid, pid)
+        XCTAssertEqual(fake.calls.count, 3)
+        XCTAssertEqual(sup.loginAttempts(for: ServerKey(host: t.host, port: 22)), 1, "no new login")
+    }
+
+    /// Two changes right after each other end with what was asked last.
+    func testQuickForwardChangesStayInOrder() throws {
+        let t = try upWithSocket(socketDirectory())
+        let pid = sup.info(t.id)?.pid
+        fake.setMode("test")
+        var one = t, two = t
+        one.forwards.append(.local(8053, to: "localhost", 53))
+        two.forwards.append(.local(8631, to: "localhost", 631))
+        sup.apply([one])
+        sup.apply([two])
+        waitUntil(5, "all three") { fake.calls.count == 4 }
+        XCTAssertTrue(fake.calls[1].contains("-O forward") && fake.calls[1].contains("8053:"))
+        XCTAssertTrue(fake.calls[2].contains("-O cancel") && fake.calls[2].contains("8053:"))
+        XCTAssertTrue(fake.calls[3].contains("-O forward") && fake.calls[3].contains("8631:"))
+        XCTAssertEqual(sup.info(t.id)?.pid, pid)
+    }
+
+    /// When the open connection won't take it, the tunnel starts over with it.
+    func testForwardThatIsRefusedReconnects() throws {
+        let t = try upWithSocket(socketDirectory())
+        let pid = sup.info(t.id)?.pid
+        fake.setMode("unreachable")
+        var more = t
+        more.forwards.append(.local(8053, to: "localhost", 53))
+        sup.apply([more])
+        waitUntil(5, "asked") { fake.calls.count >= 2 }
+        fake.setMode("ok")
+        waitUntil(15, "a new connection") { state(t.id)?.isUp == true && sup.info(t.id)?.pid != pid }
+        XCTAssertTrue(fake.calls.last!.contains("-L 9443:") && fake.calls.last!.contains("-L 8053:"), fake.calls.last!)
+    }
+
+    /// Anything else than a port still starts it over.
+    func testAnotherChangeStillReconnects() throws {
+        let t = try upWithSocket(socketDirectory())
+        let pid = sup.info(t.id)?.pid
+        var other = t
+        other.user = "you"
+        other.forwards.append(.local(8053, to: "localhost", 53))
+        sup.apply([other])
+        waitUntil(5, "a new connection") { state(t.id)?.isUp == true && sup.info(t.id)?.pid != pid }
+        XCTAssertFalse(fake.calls.contains { $0.contains(" -O ") })
+    }
+
+    /// A relay that keeps changing the address: told once, then quietly, and
+    /// the same address after a reconnect is no news.
+    func testShareIsAnnouncedOnce() {
+        sup = makeSupervisor { $0.maxLoginAttempts = 9 }
+        fake.setMode("relaymoves")
+        var t = Share.make(relay: .localhostRun, localPort: 3000, keyPath: fake.makeKey())
+        sup.apply([t])
+        let said = { () -> [Notice] in self.lock.lock(); defer { self.lock.unlock() }; return self.notices }
+        waitUntil(5, "the last address") { sup.info(t.id)?.publicURL == "https://cc3.lhr.life" }
+        XCTAssertEqual(said().map(\.kind), [.shared, .moved, .moved])
+        XCTAssertEqual(said().first?.title, "Share :3000 is shared")
+        XCTAssertEqual(said().last?.title, "Share :3000 has a new address")
+        fake.setMode("relay")
+        sup.reconnect(t.id)
+        waitUntil(5, "again") { said().count == 4 }
+        sup.reconnect(t.id)
+        waitUntil(5, "up again") { fake.calls.count == 3 && sup.info(t.id)?.publicURL != nil }
+        XCTAssertEqual(said().map(\.kind), [.shared, .moved, .moved, .moved], "the same address is no news")
+        // Stopped and shared again by the person: that is a new start.
+        t.paused = true
+        sup.apply([t])
+        t.paused = false
+        sup.apply([t])
+        waitUntil(5, "shared again") { said().count == 5 }
+        XCTAssertEqual(said().last?.kind, .shared)
+    }
+
     func testSleepAndWake() {
         sup = makeSupervisor { $0.backoff = Backoff(steps: [30]) }
         fake.setMode("drop")

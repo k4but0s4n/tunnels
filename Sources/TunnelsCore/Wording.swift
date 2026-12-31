@@ -520,10 +520,19 @@ extension Wording {
         return "\(n) port\(n == 1 ? "" : "s") listening on \(host)" + (docker > 0 ? ", \(docker) of them from Docker." : ".")
     }
 
-    /// "Added: localhost:5432 on this Mac → port 5432 on the server. Web restarts to use it."
-    public static func forwardAdded(remote: Int, local: Int, tunnel t: Tunnel) -> String {
-        "Added: localhost:\(local) on \(here) → port \(remote) on \(t.host)." + (t.paused ? "" : " \(t.name) reconnects to use it.")
+    /// "localhost:8053 on this Mac now goes to port 53 on 10.0.1.170, as part
+    /// of the Web tunnel." `stays`: over the connection that is open.
+    public static func forwardAdded(remote: Int, local: Int, tunnel t: Tunnel, stays: Bool = false) -> String {
+        t.paused ? "Added to the \(t.name) tunnel: localhost:\(local) on \(here) goes to port \(remote) on \(t.host) once you resume it."
+            : "localhost:\(local) on \(here) now goes to port \(remote) on \(t.host), as part of the \(t.name) tunnel." + (stays ? "" : " \(t.name) reconnects to use it.")
     }
+
+    /// "Stopped: localhost:8053 no longer goes to port 53 on 10.0.1.170."
+    public static func forwardStopped(remote: Int, local: Int, tunnel t: Tunnel, stays: Bool) -> String {
+        "Stopped: localhost:\(local) no longer goes to port \(remote) on \(t.host)." + (t.paused || stays ? "" : " \(t.name) reconnects without it.")
+    }
+
+    public static func onlyForward(_ t: Tunnel) -> String { "This is the only port of \(t.name). To stop it, pause the tunnel." }
 
     // MARK: Sharing
 

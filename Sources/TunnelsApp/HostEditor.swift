@@ -480,6 +480,7 @@ struct HostEditorPanel: View {
     @State private var agentError: String?
     @State private var detail: Detail?
     @State private var tagsText = ""
+    @FocusState private var inAddress: Bool
 
     enum Detail: String, Identifiable {
         case jumps, proxy, forwarding, snippet, sessions, environment, look, advanced
@@ -524,9 +525,17 @@ struct HostEditorPanel: View {
         }
         .frame(minWidth: 420, idealWidth: 440)
         .background(Look.panel, ignoresSafeAreaEdges: [])
-        .onAppear { tagsText = host.tags.joined(separator: ", ") }
-        .onChange(of: host.id) { _, _ in tagsText = host.tags.joined(separator: ", ") }
+        .onAppear { shows() }
+        .onChange(of: host.id) { _, _ in shows() }
         .sheet(item: $detail) { d in DetailSheet(detail: d, host: $host) }
+    }
+
+    /// A host in the panel. A new one starts with its address, so the cursor
+    /// goes there: a moment later, when the field is in the window.
+    private func shows() {
+        tagsText = host.tags.joined(separator: ", ")
+        guard model.draftIsNew else { return }
+        DispatchQueue.main.async { inAddress = true }
     }
 
     // MARK: Sections
@@ -538,7 +547,8 @@ struct HostEditorPanel: View {
                 VStack(alignment: .leading, spacing: 4) {
                     FieldName("Host name or IP")
                     TextField("db.staging.example.net", text: $host.host)
-                        .boxed(focus: true)
+                        .focused($inAddress)
+                        .boxed(focus: inAddress)
                 }
                 VStack(alignment: .leading, spacing: 4) {
                     FieldName("Port")

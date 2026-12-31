@@ -121,7 +121,7 @@ struct ForwardEditorView: View {
                             .textFieldStyle(.roundedBorder)
                             .frame(width: 180)
                         Text(".localhost").font(.body.monospaced())
-                        Text("instead of localhost:\(original.listenPort)")
+                        Text("instead of localhost:\(String(original.listenPort))")
                             .font(.caption).foregroundStyle(.secondary)
                     }
                 }

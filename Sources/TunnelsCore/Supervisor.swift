@@ -88,6 +88,13 @@ public final class Supervisor {
         var idleGen = 0
         /// A relay share: the address the relay printed for this connection.
         var relayURL: String?
+        /// The address the person was last told about: a relay moves a free
+        /// share to another one all the time.
+        var announced: String?
+        /// The forwards the open connection has now, as ssh was told, and
+        /// whether one is being added or taken away.
+        var carried: [Forward] = []
+        var changing = false
         /// A share with a password: the gate the forward points at.
         var gate: ShareGate?
         /// New ports on the server since it came up.
@@ -215,6 +222,9 @@ public final class Supervisor {
                         pauseRunner(r)
                     } else if !t.paused && old.paused {
                         resumeRunner(r)
+                    } else if !t.paused && old.configurationOnly != t.configurationOnly && canChangeForwards(r, from: old, to: t) {
+                        // Only ports came or went: the connection stays.
+                        changeForwards(r)
                     } else if !t.paused && old.configurationOnly != t.configurationOnly {
                         // Edited while running: start over with the new settings.
                         stopChild(r)
@@ -237,6 +247,57 @@ public final class Supervisor {
                 }
             }
         }
+    }
+
+    // MARK: Forwards on an open connection
+
+    /// Whether `t` differs from `old` only in forwards that the open
+    /// connection can take on or let go without a new login. On the queue.
+    private func canChangeForwards(_ r: Runner, from old: Tunnel, to t: Tunnel) -> Bool {
+        var (a, b) = (old.configurationOnly, t.configurationOnly)
+        (a.forwards, b.forwards) = ([], [])
+        func remote(_ x: Tunnel) -> [[String]] { x.forwards.filter { $0.kind == .remote }.map(SSHCommandBuilder.forwardArgument) }
+        // On demand, the relay holds the ports, not ssh.
+        return a == b && remote(old) == remote(t) && t.onDemand == nil && !t.forwards.isEmpty && openConnection(for: t) != nil
+    }
+
+    /// Whether a forward can be added to `t` now while it stays connected.
+    public func keepsConnection(_ t: Tunnel) -> Bool {
+        sync { runners[t.id].map { $0.tunnel.onDemand == nil && openConnection(for: $0.tunnel) != nil } ?? false }
+    }
+
+    /// Asks the open connection to let go of the forwards that are gone, then
+    /// to take the new ones: one request at a time, until it has what the
+    /// tunnel has. When it won't, the tunnel starts over with all of them.
+    private func changeForwards(_ r: Runner) {
+        guard !r.changing, !r.tunnel.paused, openConnection(for: r.tunnel) != nil else { return }
+        let has = r.carried, wants = r.tunnel.forwards.filter { $0.kind != .remote }
+        func missing(_ x: [Forward], in y: [Forward]) -> [Forward] {
+            let there = Set(y.map(SSHCommandBuilder.forwardArgument))
+            return x.filter { !there.contains(SSHCommandBuilder.forwardArgument($0)) }
+        }
+        let gone = missing(has, in: wants), new = missing(wants, in: has)
+        guard let f = gone.first ?? new.first else { changed(r); return }
+        let adds = gone.isEmpty, gen = r.gen
+        let done: (Bool) -> Void = { [weak self] ok in
+            // Another connection meanwhile: it was started with its own.
+            guard let self, r.gen == gen, self.runners[r.tunnel.id] === r else { return }
+            r.changing = false
+            if ok {
+                if adds { r.carried.append(f) } else { r.carried.removeAll { SSHCommandBuilder.forwardArgument($0) == SSHCommandBuilder.forwardArgument(f) } }
+                self.changeForwards(r)
+            } else {
+                self.stopChild(r)
+                r.retries = 0
+                self.start(r)
+            }
+        }
+        r.changing = true
+        do {
+            let child = try launcher.launch(path: builder.sshPath, arguments: builder.changeArguments(for: r.tunnel, f, add: adds),
+                                            onLine: { _ in }, onExit: { [q = queue] code in q.async { done(code == 0) } })
+            queue.asyncAfter(deadline: .now() + policy.heldCheck) { if child.isRunning { child.kill() } }
+        } catch { queue.async { done(false) } }
     }
 
     /// A line for the receiver at the other end of a connector that is up.
@@ -891,6 +952,8 @@ public final class Supervisor {
         r.launchLines = []
         r.authenticated = false
         r.relayURL = nil
+        r.changing = false
+        r.carried = r.tunnel.forwards.filter { $0.kind != .remote }
         event(r, .started, nil)
         var launched = go.tunnel
         if let relay = r.relay {
@@ -956,8 +1019,12 @@ public final class Supervisor {
         if let url = ShareRelay.named(r.tunnel.shareRelay)?.url(in: line), url != r.relayURL {
             r.relayURL = url
             if !r.authenticated { markUp(r) }
-            onNotice?(Notice(tunnelID: r.tunnel.id, title: "\(r.tunnel.name) is shared",
-                             body: url))
+            // Told once when it starts. After that a new address takes the
+            // place of the old one, and the same one is no news.
+            if url != r.announced {
+                onNotice?(r.announced == nil ? .shared(r.tunnel, at: url) : .moved(r.tunnel, to: url))
+                r.announced = url
+            }
             changed(r)
             return
         }
@@ -1136,6 +1203,7 @@ public final class Supervisor {
         stopChild(r)
         stopRelay(r)
         stopGate(r)
+        r.announced = nil
         r.upSince = nil
         r.downSince = nil
         r.lastProblem = nil
