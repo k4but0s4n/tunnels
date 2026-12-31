@@ -57,7 +57,7 @@ what's new in the [changelog](CHANGELOG.md).
   <img src="docs/images/servers.png" width="820" alt="The Servers page: disk, memory, load and containers of each server, with one that needs a look.">
 </p>
 
-Linux stays at 4.2 for now.
+On Linux, 5.1 brings the parts both share.
 
 ## Ask your own AI
 

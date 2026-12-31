@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [5.1.0] - 2026-12-30
+
+For the Mac and Linux. The Mac app has a **new Tunnels page**, Ask remembers the whole
+terminal session, and ⌥← and ⌥→ work on many more servers. On both, adding or removing a
+port no longer cuts a tunnel's connection, and a share tells you once, not again and again.
+
 ### Changed
 
 - **One Linux download, with the window.** The one-line installer now adds the
@@ -18,10 +24,9 @@ Tunnels and how a release is made.
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
 - **Adding or removing a port keeps the tunnel connected.** A tunnel that is up takes
   the change over its open connection: no new login, and its other ports aren't cut.
-
-- **Tunnels** looks and works like Servers: a table for each group, a search field with
-  **Filter**, and a row that opens to show a tunnel's ports, each with its name, both of
-  its ends and its connections. Click a port to copy, open or **Stop** it, with **Undo**.
+- **The Tunnels page**, on the Mac, looks and works like Servers: a table for each
+  group, a search field with **Filter**, and a row that opens to show a tunnel's ports,
+  each with its name, both of its ends and its connections. Click a port to copy, open or **Stop** it, with **Undo**.
   **Edit**, **Log** and **Pause** are in the **⋯** menu, and so is **Pause group**.
 - **Workspaces** says how many new connections opening one makes, in one plain line, and
   nothing when it makes none. The green and yellow login boxes are gone.
@@ -42,8 +47,8 @@ Tunnels and how a release is made.
 
 ### Fixed
 
-- **⌥← and ⌥→** in Terminal go from word to word on every server, not only where the
-  shell was set up for them. Routers, switches and access points whose command line
+- **⌥← and ⌥→** in Terminal go from word to word on many more servers, not only where
+  the shell was set up for them. Routers, switches and access points whose command line
   has no such keys get plain arrow keys instead.
 - **A share through the free relay** sent a notification at every new address and every
   reconnect. Now it tells you once when it starts, and updates that notification
@@ -1270,7 +1275,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.0.1...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.1.0...HEAD
+[5.1.0]: https://github.com/k4but0s4n/tunnels/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/k4but0s4n/tunnels/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...v5.0.0
 [4.2.0]: https://github.com/k4but0s4n/tunnels/compare/v4.1.0...v4.2.0
