@@ -22,7 +22,7 @@ openssl_sha=809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03
 if [[ ${1:-} == --docker ]]; then
   # Fetched here: the container gets no network for the build itself.
   FETCH_ONLY=1 "$0"
-  exec docker run --rm -v "$PWD":/w -w /w ubuntu:22.04 bash -c '
+  exec docker run --rm -v "$PWD":/w -w /w ubuntu:22.04 bash -ec '
     apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc make perl curl pkg-config libcap-ng-dev >/dev/null
     scripts/build-openvpn.sh; chown -R --reference=/w /w/build'
 fi
@@ -75,7 +75,7 @@ for a in $archs; do
     command -v "$cc" >/dev/null || cc=clang
     flags="$flags -D_FORTIFY_SOURCE=2 -fPIE" link="-pie -Wl,-z,relro,-z,now" extra="-ldl -lpthread"
     # Linked in, so that nothing has to be installed for it.
-    lib=$(find /usr/lib /usr/lib64 -name libcap-ng.a 2>/dev/null | head -1)
+    lib=$(find -H /usr/lib /usr/lib64 -name libcap-ng.a 2>/dev/null | head -1 || true)
     [[ -n $lib ]] || { echo "build-openvpn.sh: needs libcap-ng-dev" >&2; exit 1; }
     capng=(LIBCAPNG_CFLAGS=" " LIBCAPNG_LIBS="$lib")
   fi
