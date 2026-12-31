@@ -10,6 +10,9 @@
 - For the Tunnels Connect receiver: Go 1.27 or later. Without it,
   `scripts/build-app.sh` builds the app without the receiver; a release needs
   it.
+- For **Networks**: Go too, and on Linux what `scripts/build-openvpn.sh` names.
+  It downloads the source of OpenVPN and OpenSSL, in fixed versions with a
+  checksum, and builds them once.
 - For the end-to-end tests: Docker.
 
 If `xcode-select -p` points at the Command Line Tools, either switch it with

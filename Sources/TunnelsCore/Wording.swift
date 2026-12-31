@@ -1485,3 +1485,96 @@ extension Wording {
     public static let deleteThis = "Delete This One"
     public static func deleteAll(_ n: Int) -> String { n == 2 ? "Delete Both" : "Delete All \(n)" }
 }
+
+// MARK: - Networks reached through OpenVPN
+
+extension Wording {
+    public static func vpn(_ e: Error) -> String {
+        if let p = e as? VPNProfile.Problem { return vpnProfile(p) }
+        switch e as? VPNNetworks.Problem {
+        case .badName?: return "Give it a short name."
+        case .nameTaken?: return "That name is used already. Choose another."
+        case .notFound?: return "There is no such network or service."
+        case .badService?: return "A service needs a name, the address it has on that network, and a port: Elasticsearch, 192.168.1.20, 9200. IPv6 addresses don't work yet."
+        case .tooMany?: return "There is no room for more. Remove one first."
+        case .portTaken(let p)?: return "Port \(p) is used already on \(vpnHere). Choose another."
+        case .needsLogin?: return "This network asks for a user name and a password."
+        case .needsCode?: return "This network asks for a one-time code too."
+        case .badLogin?: return "That user name, password or code can't be right: it is empty, too long, or not one line."
+        case .profileGone?: return "The saved profile can't be read. Remove this network and add it again."
+        case .notSaved?: return "The change could not be saved, so nothing was changed. Is the disk full?"
+        case .unreadable?: return "The list of networks (networks.json) is damaged or from a newer version of Tunnels, so it is left alone. Update Tunnels, or move that file away and add your networks again."
+        case nil: return "The change could not be made. Try again."
+        }
+    }
+
+    static func vpnProfile(_ p: VPNProfile.Problem) -> String {
+        switch p {
+        case .notAProfile: return "This is not an OpenVPN profile. On OPNsense, download one under VPN, OpenVPN, Client Export, with the type File Only."
+        case .tooLong: return "This file is too long for an OpenVPN profile."
+        case .runsPrograms(let o): return "This profile asks to run a program on \(vpnHere) (\(o)), so Tunnels does not use it. Ask for a profile without that line."
+        case .file(let o): return "This profile needs another file (\(o)) that is not in it. Export it again as one file. On OPNsense that is the type File Only."
+        case .unsupported(let o): return "This profile uses something Tunnels can't do: \(o)."
+        case .lockedKey: return "The private key in this profile has a passphrase, which Tunnels can't use yet. Export the profile again without one."
+        case .noAuthority: return "This profile does not say how to recognize the firewall (it has no ca part), so Tunnels does not use it."
+        case .badLine(let n): return "Line \(n) of this profile can't be read."
+        }
+    }
+
+    /// Why a network isn't connected. `reason` is one of the helper's words.
+    static func vpnEnded(_ reason: String, server: String) -> String {
+        let place = server.split(separator: ",").first.map { SafeText.line(String($0), limit: 120) } ?? "The server"
+        switch reason {
+        case "sign-in": return "The server did not accept the sign-in. Tunnels does not try again by itself, so that you are not locked out. With one-time codes, use a new code."
+        case "certificate": return "\(place) could not prove that it is your firewall, so Tunnels did not connect. If its certificate was renewed, export the profile again."
+        case "no-name": return "The name in \(place) could not be found. Tunnels tries again."
+        case "unreachable": return "\(place) does not answer. The firewall may be off, or this network may block it. Tunnels tries again."
+        case "settings": return "OpenVPN did not accept this profile's settings. The log says which."
+        case "no-address": return "The server gave no address that Tunnels can use. It needs an IPv4 address in the tun mode."
+        case "missing", "program": return "The part of Tunnels that connects to networks is missing. Install Tunnels again."
+        case "bad-message": return "The part of Tunnels that connects to networks said something that Tunnels does not understand, so it was stopped."
+        default: return "The connection was lost. Tunnels tries again."
+        }
+    }
+
+    /// How a service on that network is doing, in a few words.
+    public static func vpnAnswer(_ answer: String?, state: String) -> String {
+        guard answer != "port-in-use" else { return "Port in use here" }
+        guard state == "up" else { return "Not connected" }
+        switch answer {
+        case "answers": return "Ready"
+        case "refused": return "Nothing listens there"
+        case "no-answer": return "No answer"
+        case "no-address": return "Name not found"
+        case "bad-address": return "Not a usable address"
+        default: return "Checking…"
+        }
+    }
+
+    /// One line on a network's state.
+    public static func vpnState(_ r: VPNNetworks.Report, now: Date) -> String {
+        switch r.state {
+        case "connecting": return "Connecting…"
+        case "up": return "Connected"
+        case "waiting":
+            let left = Int((r.until ?? now).timeIntervalSince(now).rounded(.up))
+            return left > 0 ? "Trying again in \(left) s" : "Trying again…"
+        case "failed": return "Not connected"
+        default: return "Off"
+        }
+    }
+
+    /// What protects the connection's key exchange. Said plainly when it is
+    /// not post-quantum; that depends on the firewall.
+    public static func vpnExchange(_ x: String?) -> String? {
+        guard let x, !x.isEmpty else { return nil }
+        let known = ["X25519MLKEM768", "SECP256R1MLKEM768", "SECP384R1MLKEM1024"]
+        return known.contains(x.uppercased()) ? "\(x), post-quantum" : "\(x), not post-quantum"
+    }
+
+    #if os(macOS)
+    private static let vpnHere = "this Mac"
+    #else
+    private static let vpnHere = "this computer"
+    #endif
+}

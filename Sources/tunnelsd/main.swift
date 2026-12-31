@@ -55,8 +55,15 @@ for c in ["reload", "start", "stop", "status", "list", "log", "login"] { manager
 // And the computers that connect to this one. Nothing listens until the
 // person turns it on.
 let incoming = Incoming(program: Receiver.installedPath(), identities: FileIdentityStore(), macName: ProcessInfo.processInfo.hostName)
-incoming.otherPorts = { Set(manager.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }) }
+let tunnelPorts = { Set(manager.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }) }
 for c in Incoming.commands + ["connect-devices"] { manager.extraCommands[c] = { incoming.handle($0) } }
+
+// Networks reached through their own OpenVPN server.
+let vpnPrograms = VPNNetworks.installedPrograms()
+let networks = VPNNetworks(networkProgram: vpnPrograms.network, openvpn: vpnPrograms.openvpn, profiles: FileVPNProfileStore())
+networks.otherPorts = { tunnelPorts().union(incoming.snapshot.takenPorts) }
+incoming.otherPorts = { tunnelPorts().union(networks.takenPorts) }
+for c in VPNNetworks.commands { manager.extraCommands[c] = { networks.handle($0) } }
 
 let server = ControlServer(handler: { manager.handle($0) })
 server.snapshot = {
@@ -121,6 +128,7 @@ incoming.onChange = { s in
     offered.new(s).forEach(notifier.offered)
     updates.poke()
 }
+networks.onChange = { updates.poke() }
 connector.onChange = { manager.applyAll(); updates.poke() }
 
 do {
@@ -152,6 +160,7 @@ func readWiFiName() {
 let network = NetworkWatcher { online in
     log(online ? "Network is back." : "Network is gone; waiting.")
     supervisor.setNetwork(online: online)
+    if online { networks.retryNow() }
     readWiFiName()
     updates.poke()
 }
@@ -163,6 +172,7 @@ network.start()
 let wake = WakeWatcher {
     log("Woke from sleep.")
     supervisor.didWake()
+    networks.retryNow()
     // ssh children may sit on dead connections now; ServerAlive notices
     // within 90 s. The network watcher catches a changed network at once.
     updates.poke()
@@ -171,6 +181,7 @@ wake.start()
 
 manager.start()
 do { try incoming.startIfOn() } catch { log("Tunnels Connect: \((error as? Incoming.Problem).map(Wording.incoming) ?? "\(error)")") }
+networks.start()
 log("tunnelsd \(TunnelsVersion.string): \(manager.tunnels.count) tunnel(s), socket \(AppPaths.socket.path)")
 
 // Every second: service checks. Every 15 s: refresh watchers, so "Up for…"
@@ -218,6 +229,7 @@ func handleStop(_ sig: Int32) -> DispatchSourceSignal {
         server.stop()
         tickQueue.sync { history.save() }
         incoming.shutdown()
+        networks.shutdown()
         supervisor.shutdown()
         exit(0)
     }

@@ -129,6 +129,7 @@ final class AppModel: ObservableObject {
         WaysModel.shared.start(supervisor)
         // Before the tunnels start: the connections out run next to them.
         OutgoingModel.shared.start(supervisor, manager)
+        NetworksModel.shared.start(manager, incoming)
         let server = ControlServer(handler: { [manager] req in manager.handle(req) })
         do {
             try server.start()
@@ -192,6 +193,7 @@ final class AppModel: ObservableObject {
         WorkspacesModel.shared.remember(at: Date())
         supervisor.shutdown()
         IncomingModel.shared.shutdown()
+        NetworksModel.shared.networks.shutdown()
     }
 
     // MARK: Windows
@@ -884,8 +886,10 @@ final class AppModel: ObservableObject {
 
     private func watchNetworkAndSleep() {
         let monitor = NWPathMonitor()
+        let networks = NetworksModel.shared.networks
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
+            if path.status == .satisfied { networks.retryNow() }
             supervisor.setNetworkName(MacWiFi.shared.current())
             // Just joined, the name can come a moment after the network does.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { AppModel.shared.readWiFi() } }
@@ -901,6 +905,7 @@ final class AppModel: ObservableObject {
         }
         nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [supervisor] _ in
             supervisor.didWake()
+            networks.retryNow()
         }
     }
 }

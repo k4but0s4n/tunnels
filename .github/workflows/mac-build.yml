@@ -33,6 +33,13 @@ jobs:
         run: scripts/build-app.sh
       - name: The Tunnels Connect receiver is in the app
         run: test -x build/Tunnels.app/Contents/Helpers/TunnelsReceiver.app/Contents/MacOS/tunnels-receiver
+      - name: The programs for networks are in the app, and run
+        run: |
+          cd build/Tunnels.app/Contents/Helpers
+          lipo -archs tunnels-network tunnels-openvpn
+          ./tunnels-openvpn --version | head -2
+          otool -L tunnels-openvpn
+          (cd ../../../../network && CGO_ENABLED=0 go test ./...)
       - name: Zip the app
         run: ditto -c -k --keepParent build/Tunnels.app build/Tunnels-unsigned.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

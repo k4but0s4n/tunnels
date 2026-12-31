@@ -31,6 +31,8 @@ jobs:
         with:
           go-version-file: receiver/go.mod
           cache: false
+      - name: What OpenVPN is built with
+        run: apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gcc make perl curl pkg-config libcap-ng-dev >/dev/null
       - name: Build
         run: scripts/build-linux.sh
       - name: Package (.deb)
@@ -44,6 +46,7 @@ jobs:
             build/*.tar.gz
             build/*.deb
             build/*.sha256
+            build/sources/*.tar.gz
 
   # The window (tunnels-app), on the oldest system it supports: Ubuntu 24.04.
   window:
@@ -122,4 +125,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.event.release.tag_name }}
-        run: gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
+        run: |
+          # OpenVPN's source, which its licence wants beside the downloads.
+          mv dist/sources/* dist/ && rmdir dist/sources
+          gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"

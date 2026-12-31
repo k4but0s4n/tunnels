@@ -948,6 +948,42 @@ then `ssh -p 2223 you@127.0.0.1`.
   **Explain this** says why. The invitation is never sent to it. See
   [Explain a computer](ai.md#explain-a-computer-under-connect).
 
+### Networks behind your firewall
+
+**Networks**, at the top of the page, is for servers and services on a network
+that has a firewall with OpenVPN, such as OPNsense. Nothing has to be installed on
+those servers, and you need no VPN app.
+
+1. On the firewall, export a profile for yourself. On OPNsense that is **VPN ›
+   OpenVPN › Client Export**, with the type **File Only**. It needs an OpenVPN
+   server there that you can reach from outside.
+2. In Tunnels, open **Connect › Networks** and choose that file.
+3. **Add a service…**: its name, its address on that network and its port, such as
+   Elasticsearch, `192.168.1.20`, `9200`.
+4. Turn the network on, and sign in if the profile asks for it.
+
+The service is then on `127.0.0.1`, on the port that its row shows.
+
+- **Your Mac doesn't join that network.** Only the services you added are open, and
+  only to programs on this Mac. Your other traffic and your DNS stay as they are.
+- **What the firewall allows still counts.** Its rules for OpenVPN users decide what
+  you can reach.
+- **The password is not saved.** The profile, with its private key, is in your
+  Keychain. After a sign-in that the firewall refuses, Tunnels waits for you and
+  doesn't try again, so that you are not locked out.
+- **One-time codes.** OPNsense wants the code and the password typed together, the
+  code first unless you changed that. When the connection is lost for longer, you
+  sign in again with a new code.
+- **A service with a certificate** (https) has it for its own name, not for
+  `127.0.0.1`. A browser warns about that, and a program has to be told the name:
+  `curl --resolve elastic.home:9200:127.0.0.1 https://elastic.home:9200`.
+- **The key exchange** is shown beside the firewall's address. It is post-quantum
+  (`X25519MLKEM768`) when the firewall can do it too, and says so when it isn't.
+- A profile that asks to run a program, or that needs other files, is refused.
+  Compression, IPv6 services and keys with a passphrase don't work yet.
+
+In a terminal it is `tunnels vpn`; `tunnels vpn help` lists the commands.
+
 ### The same setup on all your computers
 
 On the Mac, **Same setup**, at the top of the page, keeps your tunnels, terminal

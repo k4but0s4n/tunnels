@@ -38,8 +38,14 @@ jobs:
         run: |
           (cd receiver && go vet ./... && go test ./...)
           scripts/build-receiver.sh
-      - name: Known flaws in the receiver's modules
-        run: cd receiver && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      - name: The part for networks behind a firewall
+        env:
+          CGO_ENABLED: "0"
+        run: cd network && go vet ./... && go test ./...
+      - name: Known flaws in their modules
+        run: |
+          (cd receiver && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...)
+          cd network && go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
       - name: Build
         run: swift build --build-tests -Xswiftc -suppress-warnings
       - name: Test
@@ -48,7 +54,8 @@ jobs:
           TUNNELS_RECEIVER: ${{ github.workspace }}/build/tunnels-receiver
         run: .build/debug/TunnelsPackageTests.xctest
 
-  # On ARM the receiver has another list of system calls.
+  # On ARM the receiver has another list of system calls, and the network
+  # stack other code.
   receiver-arm:
     runs-on: ubuntu-24.04-arm
     timeout-minutes: 10
@@ -61,6 +68,7 @@ jobs:
           go-version-file: receiver/go.mod
           cache: false
       - run: cd receiver && go vet ./... && go test -v ./...
+      - run: cd network && go vet ./... && go test -v ./...
 
   # The Omarchy bar plugin: its manifest against Omarchy's own rules, and the
   # plain-JavaScript model behind the panel.
@@ -85,7 +93,7 @@ jobs:
             scripts/build-app-linux.sh scripts/test-app-linux.sh \
             scripts/get-nfpm.sh scripts/update-aur.sh scripts/sign-linux.sh scripts/sign-apt.sh \
             scripts/apt-site.sh scripts/apt-verify.sh scripts/test-apt.sh scripts/try-apt.sh \
-            scripts/build-receiver.sh scripts/try-receiver.sh \
+            scripts/build-receiver.sh scripts/build-network.sh scripts/build-openvpn.sh scripts/try-receiver.sh \
             scripts/finish-release.sh scripts/test-finish-release.sh
       - name: Who is offered which release
         run: scripts/test-finish-release.sh
@@ -103,7 +111,7 @@ jobs:
         with:
           go-version-file: receiver/go.mod
           cache: false
-      - run: scripts/build-receiver.sh
+      - run: scripts/build-receiver.sh && scripts/build-network.sh && scripts/build-openvpn.sh --docker
       - name: Build the download and the package
         run: |
           docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 bash -c '
@@ -133,7 +141,7 @@ jobs:
         with:
           go-version-file: receiver/go.mod
           cache: false
-      - run: scripts/build-receiver.sh
+      - run: scripts/build-receiver.sh && scripts/build-network.sh && scripts/build-openvpn.sh --docker
       - name: Build the packages
         run: |
           docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 bash -c '

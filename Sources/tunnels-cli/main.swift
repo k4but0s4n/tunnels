@@ -55,6 +55,7 @@ func usage(_ code: Int32 = 2) -> Never {
       tunnels run [--] COMMAND      Start this project's tunnels (.tunnels.toml), set
                                     their variables, run COMMAND, then pause them
       tunnels project               Review this project's .tunnels.toml and add its tunnels
+      tunnels vpn                   Services on a network behind an OpenVPN firewall (see: tunnels vpn help)
       tunnels up | down             Start or pause this project's tunnels
       tunnels hook SHELL            Lines for your shell (bash, zsh or fish) that start a
                                     project's tunnels in its folder, once you said yes
@@ -923,6 +924,9 @@ case "trust":
 
 case "connect":
     connectCommand(args)
+
+case "vpn":
+    vpnCommand(args)
 
 case "run":
     runInProject(args)

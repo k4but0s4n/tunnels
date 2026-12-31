@@ -25,13 +25,35 @@ struct ConnectPage: View {
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var ai = AIModel.shared
     @ObservedObject private var setup = SetupModel.shared
+    @ObservedObject private var networks = NetworksModel.shared
     @EnvironmentObject private var app: AppModel
 
     var body: some View {
+        half
+            // Its questions, such as whether to approve a computer, are asked
+            // over the other half.
+            .onChange(of: model.sheet) { _, s in if s != nil { networks.shown = false } }
+    }
+
+    @ViewBuilder private var half: some View {
+        if networks.shown {
+            VStack(spacing: 0) {
+                PageBar("Connect", networks.list.isEmpty ? "" : networks.list.count == 1 ? "1 network" : "\(networks.list.count) networks") {
+                    ConnectHalves()
+                    if !networks.list.isEmpty {
+                        Button { networks.pickProfile() } label: { Tag("Add a network…", .plus) }.buttonStyle(.pill(.primary, 32))
+                    }
+                }
+                NetworksPage()
+            }
+        } else { computers }
+    }
+
+    private var computers: some View {
         let n = model.now
         let total = n.computers.count + outgoing.macs.count
         let used = n.on || !n.computers.isEmpty
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             PageBar("Connect", setup.shown || total == 0 ? "" : total == 1 ? "1 computer" : "\(total) computers") {
                 ConnectHalves()
                 if used && !setup.shown {

@@ -53,6 +53,7 @@ where the tests can reach it.
 | `Incoming.swift`, `IncomingPage.swift`, `Receiver.swift`, `ReceiverMessages.swift` | The side of Tunnels Connect that others connect to: the paired computers, what the Connect page shows, and the receiver program. |
 | `IncomingControl.swift`, `IdentityFile.swift`, `Firewall.swift` | The same on Linux: its commands over the control socket, the receiver's key in a file, and the firewall that is on. |
 | `Connector.swift`, `Pairing.swift`, `Invitation.swift`, `ConnectFile.swift`, `ConnectActivity.swift` | The other side, which connects out, how the two pair, and their settings. The design is in [connect/decision.md](connect/decision.md). |
+| `VPNProfile.swift`, `VPNClient.swift`, `VPNNetworks.swift` | Networks behind a firewall's OpenVPN server: what is taken over from a profile (a list of what is allowed, never the file itself), one connection, and the list with its services. |
 | `WidgetHelper.swift` | Which widget helper process an update left behind, and when to end it. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
 
@@ -117,6 +118,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `LibraryPages.swift`, `KeychainView.swift` | Shared links, Snippets, Keys and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
+| `NetworksPage.swift` | Networks under Connect, and the profiles in the Keychain. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |
 | `Theme.swift` | Bringing windows to the front, the menu bar and Dock icons (`Presence`, `DockPresence`), and the look of the small windows. |
 | `PanelView.swift` | The menu under the menu bar icon. |
@@ -209,3 +211,19 @@ owns no tunnel, and everything that logs in asks tunnelsd first.
 | `ServiceTests.swift` | Sessions and tunnels sharing one login limit, and what the Linux service and the bar read: the live status fields, `watch` sending each change once, an imported tunnel staying paused, and trusting only the fingerprint that was shown. |
 
 `linux/tests/model.test.js` (run with Node) covers the bar plugin's wording.
+
+## Networks behind a firewall
+
+`network/` is a Go program, `tunnels-network`. For each network that is on, Tunnels
+starts one, and that starts `openvpn` with `--dev-node unix:`: instead of making a
+network device, openvpn hands over its packets through a socket. `tunnels-network`
+speaks TCP over them with gVisor's network stack, which is compiled in, and listens
+on `127.0.0.1` for each service. So it needs no administrator, no route changes,
+and no other program can use that network.
+
+The profile and the password go in over the input, never in an argument, the
+environment or a file. When Tunnels ends, in whatever way, the input closes and
+both programs end.
+
+`openvpn` is OpenVPN's own source, unchanged, built by `scripts/build-openvpn.sh`
+with a current OpenSSL. It is GPL-2.0, and Tunnels only starts it as a program.

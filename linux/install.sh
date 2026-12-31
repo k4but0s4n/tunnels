@@ -89,7 +89,7 @@ if [[ $action == uninstall ]]; then
     systemctl --user disable --now tunnels.service 2>/dev/null || true
   fi
   pkill -f "$bindir/tunnels tray" 2>/dev/null || true
-  rm -f "$unitdir/tunnels.service" "$bindir/tunnels" "$bindir/tunnelsd" "$bindir/tunnels-receiver" "$autostart"
+  rm -f "$unitdir/tunnels.service" "$bindir/tunnels" "$bindir/tunnelsd" "$bindir/tunnels-receiver" "$bindir/tunnels-network" "$bindir/tunnels-openvpn" "$autostart"
   have systemctl && systemctl --user daemon-reload 2>/dev/null || true
   if [[ -d $plugindir ]]; then
     have omarchy && omarchy plugin disable "$plugin_id" >/dev/null 2>&1 || true
@@ -109,6 +109,7 @@ elif [[ -x $here/bin/tunnelsd && -x $here/bin/tunnels ]]; then
   src_tunnels=$here/bin/tunnels
   src_tunnelsd=$here/bin/tunnelsd
   src_receiver=$here/bin/tunnels-receiver
+  src_networks=$here/bin
 else
   root=$(cd "$here/.." && pwd)
   [[ -f $root/Package.swift ]] || {
@@ -128,11 +129,15 @@ else
   src_tunnels=$root/.build/release/tunnels-cli
   src_tunnelsd=$root/.build/release/tunnelsd
   src_receiver=$root/build/tunnels-receiver
+  src_networks=$root/build
   if have go; then
     "$root/scripts/build-receiver.sh"
+    "$root/scripts/build-network.sh"
   elif [[ ! -x $src_receiver ]]; then
     echo "Note: without Go other computers can't connect to this one (Connect). Everything else works."
   fi
+  [[ -x $src_networks/tunnels-openvpn ]] ||
+    echo "Note: tunnels vpn needs scripts/build-openvpn.sh to be run once, before this script."
 fi
 
 if [[ $only_omarchy == no ]]; then
@@ -149,6 +154,11 @@ if [[ $only_omarchy == no ]]; then
   install -m 755 "$src_tunnelsd" "$bindir/tunnelsd.new" && mv -f "$bindir/tunnelsd.new" "$bindir/tunnelsd"
   if [[ -f $src_receiver ]]; then
     install -m 755 "$src_receiver" "$bindir/tunnels-receiver.new" && mv -f "$bindir/tunnels-receiver.new" "$bindir/tunnels-receiver"
+  fi
+  if [[ -f $src_networks/tunnels-network && -f $src_networks/tunnels-openvpn ]]; then
+    for p in tunnels-network tunnels-openvpn; do
+      install -m 755 "$src_networks/$p" "$bindir/$p.new" && mv -f "$bindir/$p.new" "$bindir/$p"
+    done
   fi
   case ":$PATH:" in
   *":$bindir:"*) ;;

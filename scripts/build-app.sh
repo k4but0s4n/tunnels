@@ -82,6 +82,18 @@ elif [ "$SIGN_IDENTITY" = "-" ]; then
 else
   echo "Go is needed to build Tunnels Connect's receiver. See docs/building.md." >&2; exit 1
 fi
+# Networks through a firewall's OpenVPN server: a Go program and openvpn itself.
+if command -v go >/dev/null; then
+  ARCHS="$ARCHS" scripts/build-network.sh
+  ARCHS="$ARCHS" scripts/build-openvpn.sh
+  install -m 755 build/tunnels-network build/tunnels-openvpn "$APP/Contents/Helpers/"
+  mkdir -p "$APP/Contents/Resources/Licences"
+  cp build/LICENSE-Network build/LICENSE-OpenVPN "$APP/Contents/Resources/Licences/"
+elif [ "$SIGN_IDENTITY" = "-" ]; then
+  echo "warning: Networks left out: Go is not installed." >&2
+else
+  echo "Go is needed to build the part for Networks. See docs/building.md." >&2; exit 1
+fi
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 
 # The app group the app shares with its widgets. On a Mac it must start with
@@ -256,6 +268,11 @@ if [ -d "$RECEIVER" ]; then
   rights="$(codesign -d --entitlements - --xml "$RECEIVER" 2>/dev/null | plutil -convert json -o - - | tr -d '{} \n' | tr ',' '\n' | sort)"
   [ "$rights" = $'"com.apple.security.app-sandbox":true\n"com.apple.security.network.server":true' ] \
     || { echo "The receiver has other entitlements than expected: $rights" >&2; exit 1; }
+fi
+if [ -f "$APP/Contents/Helpers/tunnels-openvpn" ]; then
+  # With no entitlements at all.
+  sign_plain --identifier "$BUNDLE_ID.network" "$APP/Contents/Helpers/tunnels-network"
+  sign_plain --identifier "$BUNDLE_ID.openvpn" "$APP/Contents/Helpers/tunnels-openvpn"
 fi
 sign "$APP"
 codesign --verify --deep --strict "$APP"

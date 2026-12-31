@@ -10,6 +10,8 @@ cd "$(dirname "$0")/.."
 if [[ ${1:-} == --docker ]]; then
   # The container has no Go, and the receiver needs nothing from it.
   scripts/build-receiver.sh
+  scripts/build-network.sh
+  scripts/build-openvpn.sh --docker
   exec docker run --rm -v "$PWD":/w -w /w swift:6.0-jammy@sha256:4da2faaaedf5e1d0146d4c5330b43442b22cd54e842c2737049c2e461616c2c8 scripts/build-linux.sh
 fi
 
@@ -32,11 +34,21 @@ elif [[ ! -x build/tunnels-receiver ]]; then
   echo "build-linux.sh: needs Go, or build/tunnels-receiver from scripts/build-receiver.sh" >&2
   exit 1
 fi
+# And the two for networks behind a firewall's OpenVPN server.
+if command -v go >/dev/null; then
+  scripts/build-network.sh
+elif [[ ! -x build/tunnels-network ]]; then
+  echo "build-linux.sh: needs Go, or build/tunnels-network from scripts/build-network.sh" >&2
+  exit 1
+fi
+[[ -x build/tunnels-openvpn ]] || scripts/build-openvpn.sh
 rm -rf "$out"
 mkdir -p "$out/bin"
 install -m 755 build/tunnels-receiver "$out/bin/tunnels-receiver"
 # Go and its ssh library have the same licence, which has to come along.
 install -m 644 receiver/vendor/golang.org/x/crypto/LICENSE "$out/LICENSE-Go"
+install -m 755 build/tunnels-network build/tunnels-openvpn "$out/bin/"
+install -m 644 build/LICENSE-Network build/LICENSE-OpenVPN "$out/"
 install -m 755 .build/release/tunnels-cli "$out/bin/tunnels"
 install -m 755 .build/release/tunnelsd "$out/bin/tunnelsd"
 strip "$out/bin/tunnels" "$out/bin/tunnelsd"
