@@ -671,6 +671,21 @@ public final class TunnelManager {
         return ControlResponse(ok: true, message: Wording.forwardStopped(f, tunnel: t, stays: stays))
     }
 
+    /// Undo after a stop: the same forward, where it was.
+    public func putBack(_ f: Forward, in id: UUID, at i: Int) -> ControlResponse {
+        guard let t = tunnel(id) else { return ControlResponse(ok: false, message: "That tunnel is gone.") }
+        guard !t.forwards.contains(where: { $0.id == f.id }) else { return ControlResponse(ok: true, message: nil) }
+        var updated = t
+        updated.forwards.insert(f, at: min(max(i, 0), t.forwards.count))
+        // Its own port too: ssh may not have let go of it yet.
+        let held = Set(updated.forwards.filter { $0.kind != .remote }.map(\.listenPort))
+        if let p = TunnelValidator.validate(updated, others: tunnels.filter { $0.id != id }, portsHeldByThisTunnel: held).first(where: { !$0.isWarning }) {
+            return ControlResponse(ok: false, message: p.message)
+        }
+        upsert(updated)
+        return ControlResponse(ok: true, message: nil)
+    }
+
     public func details(_ t: Tunnel) -> TunnelDetails {
         let info = supervisor.info(t.id)
         let state = info?.state ?? (t.paused ? .paused : .connecting)

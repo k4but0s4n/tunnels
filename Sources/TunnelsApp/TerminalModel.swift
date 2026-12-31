@@ -1330,6 +1330,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     }
 
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {
+        var data = data
         MainActor.assumeIsolated {
             if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) }
             if !answering, data.contains(13) {
@@ -1337,8 +1338,77 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
                 onReturn?()
             }
             if !answering { if data.contains(13) || data.contains(10) { lastPut = nil } else { lastPut?.touched() } }
+            if !answering { data = jump(data) }
         }
-        super.send(source: source, data: data)
+        if !data.isEmpty { super.send(source: source, data: data) }
+    }
+
+    // MARK: ⌥← and ⌥→ (see WordJump)
+
+    /// This server doesn't know them: Tunnels sends plain arrows.
+    private var jumpsByArrows = false
+    /// Pressed, and not known yet what the server does with it.
+    private var jumping: (id: UUID, before: WordJump.Line, presses: [Bool])?
+    /// Where the arrows sent last go; the screen follows a moment later.
+    private var aim: (line: WordJump.Line, at: Date)?
+    /// Long enough for a server far away to answer.
+    private static let jumpWait = 0.6
+
+    private var jumpLine: WordJump.Line {
+        let before = lineToCursor
+        return .init(text: before + lineAfterCursor, at: before.count)
+    }
+
+    @MainActor private func jump(_ data: ArraySlice<UInt8>) -> ArraySlice<UInt8> {
+        let t = getTerminal()
+        guard let back = WordJump.isBack(data), !t.isCurrentBufferAlternate, t.keyboardEnhancementFlags.isEmpty else {
+            jumping = nil
+            aim = nil
+            return data
+        }
+        if jumpsByArrows {
+            var from = jumpLine
+            if let aim, aim.line.text == from.text, Date().timeIntervalSince(aim.at) < Self.jumpWait { from = aim.line }
+            let sent = WordJump.arrows([back], from: from, application: t.applicationCursor)
+            aim = (sent.line, Date())
+            return sent.keys[...]
+        }
+        let keys = WordJump.keys(back: back)[...]
+        if jumping != nil { jumping?.presses.append(back); return keys }
+        let id = UUID()
+        jumping = (id, jumpLine, [back])
+        later(id) { v, now in
+            guard let j = v.jumping else { return }
+            v.jumping = nil
+            let answer = WordJump.answer(j.presses, before: j.before, after: now)
+            var keys: [UInt8] = []
+            switch answer {
+            case .leave: return
+            case .ignored: break
+            case .typed(let n): keys = Array(repeating: 0x7f, count: n)
+            }
+            keys += WordJump.arrows(j.presses, from: j.before, application: v.getTerminal().applicationCursor).keys
+            guard !keys.isEmpty else { return }
+            v.sendAlone(keys)
+            if answer != .ignored { v.jumpsByArrows = true; return }
+            // Only a line editor moves the cursor for the arrows.
+            let id = UUID()
+            v.jumping = (id, j.before, [])
+            v.later(id) { v, now in
+                v.jumping = nil
+                if now.text == j.before.text, now.at != j.before.at { v.jumpsByArrows = true }
+            }
+        }
+        return keys
+    }
+
+    @MainActor private func later(_ id: UUID, _ then: @escaping @MainActor (TunnelsTerminalView, WordJump.Line) -> Void) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.jumpWait) { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self, self.jumping?.id == id, !self.getTerminal().isCurrentBufferAlternate else { return }
+                then(self, self.jumpLine)
+            }
+        }
     }
 
     /// Only what the keyboard sends, in the session that has it.

@@ -324,7 +324,12 @@ final class AppModel: ObservableObject {
 
     /// The window showing this tunnel, or this share.
     func reveal(_ t: Tunnel) {
-        if t.isShare { MainNav.shared.share = t.id } else { MainNav.shared.tunnel = t.id }
+        if t.isShare { MainNav.shared.share = t.id } else {
+            MainNav.shared.tunnel = t.id
+            TunnelRows.shared.port = nil
+            // Not hidden by what was typed before.
+            TunnelRows.shared.filter = TunnelFilter()
+        }
         show(.main(t.isShare ? .shares : .tunnels))
     }
 
@@ -488,10 +493,36 @@ final class AppModel: ObservableObject {
 
     /// "Stop this forward", in the menus of a tunnel.
     func stopForward(_ t: Tunnel, _ f: Forward) {
+        let i = manager.tunnel(t.id)?.forwards.firstIndex { $0.id == f.id } ?? 0
         let r = manager.stopForward(t, f)
         refresh()
+        if r.ok {
+            justStopped = Stopped(tunnel: t.id, forward: f, at: i, text: r.message ?? "Stopped \(Wording.portName(f)).")
+            stoppedTask?.cancel()
+            stoppedTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if !Task.isCancelled { justStopped = nil }
+            }
+            // The Tunnels page says it, with Undo.
+            if MainNav.shared.place == .tunnels, NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true { return }
+        }
         if let m = r.message { showToast(m) }
     }
+
+    struct Stopped { var tunnel: UUID, forward: Forward, at: Int, text: String }
+    /// The forward that was stopped last, for Undo.
+    @Published private(set) var justStopped: Stopped?
+    private var stoppedTask: Task<Void, Never>?
+
+    func undoStop() {
+        guard let s = justStopped else { return }
+        dismissStopped()
+        let r = manager.putBack(s.forward, in: s.tunnel, at: s.at)
+        refresh()
+        if !r.ok, let m = r.message { showToast(m) }
+    }
+
+    func dismissStopped() { stoppedTask?.cancel(); justStopped = nil }
 
     /// AI agents' questions waiting for an answer, oldest first.
     @Published var agentQuestions: [AgentGate.Request] = []

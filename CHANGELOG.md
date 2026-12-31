@@ -19,6 +19,10 @@ Tunnels and how a release is made.
 - **Adding or removing a port keeps the tunnel connected.** A tunnel that is up takes
   the change over its open connection: no new login, and its other ports aren't cut.
 
+- **Tunnels** looks and works like Servers: a table for each group, a search field with
+  **Filter**, and a row that opens to show a tunnel's ports, each with its name, both of
+  its ends and its connections. Click a port to copy, open or **Stop** it, with **Undo**.
+  **Edit**, **Log** and **Pause** are in the **⋯** menu, and so is **Pause group**.
 - **Workspaces** says how many new connections opening one makes, in one plain line, and
   nothing when it makes none. The green and yellow login boxes are gone.
 - **Ask in a session** says in plainer words what the AI gets, and that it reads the
@@ -28,8 +32,7 @@ Tunnels and how a release is made.
 
 - **What's on this server** has a **Stop** button for each port that is forwarded, and
   says which tunnel a new port became part of.
-- **Stop a forward** from the tunnel's right-click menu, and **Stop this forward** from the
-  **…** beside each address in its details.
+- **Stop a forward** from the tunnel's right-click menu.
 - **Ask remembers the whole session**, on the Mac. It knows every command you ran since
   the session opened and whether it worked, and looks up what an earlier one printed when it
   needs that. The answer says what it read. It all stays in the app's memory until
@@ -39,6 +42,9 @@ Tunnels and how a release is made.
 
 ### Fixed
 
+- **⌥← and ⌥→** in Terminal go from word to word on every server, not only where the
+  shell was set up for them. Routers, switches and access points whose command line
+  has no such keys get plain arrow keys instead.
 - **A share through the free relay** sent a notification at every new address and every
   reconnect. Now it tells you once when it starts, and updates that notification
   without a sound when the address changes.

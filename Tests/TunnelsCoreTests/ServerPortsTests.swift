@@ -144,6 +144,14 @@ final class ServerPortsTests: XCTestCase {
         XCTAssertTrue(m.addForward(now, remote: 53, local: nil, as: f).ok)
         now = try XCTUnwrap(m.tunnel(t.id))
         XCTAssertEqual(now.forwards.last, f)
+        // Undo puts it where it was, once.
+        let first = now.forwards[0]
+        XCTAssertTrue(m.stopForward(now, first).ok)
+        XCTAssertTrue(m.putBack(first, in: t.id, at: 0).ok)
+        XCTAssertTrue(m.putBack(first, in: t.id, at: 0).ok)
+        XCTAssertEqual(m.tunnel(t.id)?.forwards, now.forwards)
+        XCTAssertFalse(m.putBack(.local(3389, 22), in: t.id, at: 0).ok, "its port was taken meanwhile")
+        XCTAssertFalse(m.putBack(first, in: UUID(), at: 0).ok)
         XCTAssertFalse(m.stopForward(now, remote: 9999).ok, "nothing goes there")
         // One that goes anywhere else, from the tunnel's menu.
         let proxy = Forward(kind: .dynamic, listenPort: ServerPorts.suggestedLocalPort(for: 1080, taken: []))

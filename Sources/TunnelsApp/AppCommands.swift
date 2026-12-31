@@ -125,7 +125,7 @@ struct AppCommands: Commands {
 
     /// In a session: its text. Anywhere else: everything.
     private func find() {
-        if let tab = session { TerminalModel.shared.find(in: tab) } else if nav.place == .health { nav.searches += 1 } else { model.show(.quickConnect) }
+        if let tab = session { TerminalModel.shared.find(in: tab) } else if nav.place == .health || nav.place == .tunnels && model.tunnels.contains(where: { !$0.isShare }) { nav.searches += 1 } else { model.show(.quickConnect) }
     }
 
     private func resizeText(_ step: TerminalFont.Step) {
