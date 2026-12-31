@@ -24,7 +24,8 @@ else here uses that network.
 func vpnCommand(_ args: [String]) -> Never {
     let rest = Array(args.dropFirst())
     switch args.first {
-    case nil, "list"? where rest.isEmpty: vpnList(json: false)
+    case nil,
+         "list"? where rest.isEmpty: vpnList(json: false)
     case "--json"? where rest.isEmpty, "list"? where rest == ["--json"]: vpnList(json: true)
     case "add"? where rest.count == 2: vpnAdd(rest[0], rest[1])
     case "service"? where rest.count == 2 || (rest.count == 4 && rest[2] == "--port"): vpnService(rest)

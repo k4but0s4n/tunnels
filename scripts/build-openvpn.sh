@@ -79,14 +79,14 @@ for a in $archs; do
     [[ -n $lib ]] || { echo "build-openvpn.sh: needs libcap-ng-dev" >&2; exit 1; }
     capng=(LIBCAPNG_CFLAGS=" " LIBCAPNG_LIBS="$lib")
   fi
-  echo "OpenSSL $openssl for $a…"
+  echo "OpenSSL $openssl for ${a}…"
   # It reads no settings file: nobody but the system can write in /var/empty.
   (cd "$d/openssl-$openssl"
    quiet env CC="$cc" CFLAGS="$flags" ./Configure "$target" no-shared no-module no-legacy no-tests no-apps no-docs no-comp no-ssl3 no-dtls1 \
      --prefix="$d/ssl" --libdir=lib --openssldir=/var/empty/tunnels
    quiet make -j"$jobs" build_sw
    quiet make install_dev)
-  echo "OpenVPN $openvpn for $a…"
+  echo "OpenVPN $openvpn for ${a}…"
   (cd "$d/openvpn-$openvpn"
    quiet env CC="$cc" CFLAGS="$flags" LDFLAGS="$link" OPENSSL_CFLAGS="-I$d/ssl/include" OPENSSL_LIBS="$d/ssl/lib/libssl.a $d/ssl/lib/libcrypto.a $extra" \
      ${capng[@]+"${capng[@]}"} ./configure ${host[@]+"${host[@]}"} --disable-lzo --disable-lz4 --enable-comp-stub --disable-plugins --disable-dco --disable-management \
