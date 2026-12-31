@@ -620,15 +620,20 @@ public final class TunnelManager {
     }
 
     /// Adds a forward to `remote` on the tunnel's server, on `local` or a
-    /// suggested free port. Saves, which restarts the tunnel if it runs.
-    public func addForward(_ t: Tunnel, remote: Int, local: Int?, service: String? = nil, container: String? = nil) -> ControlResponse {
+    /// suggested free port. A tunnel that is up takes it on as it is; any
+    /// other that runs starts again. `as`: one that was stopped, to have it
+    /// back as it was.
+    public func addForward(_ t: Tunnel, remote: Int, local: Int?, service: String? = nil, container: String? = nil, as old: Forward? = nil) -> ControlResponse {
         guard (1...65535).contains(remote) else { return ControlResponse(ok: false, message: "A port is a number from 1 to 65535.") }
         if let f = ServerPorts.existingForward(in: t, to: remote) {
             return ControlResponse(ok: true, message: "\(t.name) already reaches port \(remote) on localhost:\(f.listenPort).")
         }
-        let port = local ?? ServerPorts.suggestedLocalPort(for: remote, taken: localPortsInUse)
+        let port = old?.listenPort ?? local ?? ServerPorts.suggestedLocalPort(for: remote, taken: localPortsInUse)
         var updated = ServerPorts.adding(remote, local: port, to: t)
-        if let i = updated.forwards.lastIndex(where: { $0.kind == .local && $0.targetPort == remote }) {
+        if let old {
+            updated = t
+            updated.forwards.append(old)
+        } else if let i = updated.forwards.lastIndex(where: { $0.kind == .local && $0.targetPort == remote }) {
             updated.forwards[i].service = service
             updated.forwards[i].container = container
         }
@@ -637,8 +642,48 @@ public final class TunnelManager {
         if let p = TunnelValidator.validate(updated, others: others, portsHeldByThisTunnel: held).first(where: { !$0.isWarning }) {
             return ControlResponse(ok: false, message: p.message)
         }
+        let stays = supervisor.keepsConnection(t)
         upsert(updated)
-        return ControlResponse(ok: true, message: Wording.forwardAdded(remote: remote, local: port, tunnel: t))
+        return ControlResponse(ok: true, message: Wording.forwardAdded(remote: remote, local: port, tunnel: t, stays: stays))
+    }
+
+    /// Takes the forward to `remote` on the server away again. The tunnel's
+    /// last one stays: without any there is no tunnel.
+    public func stopForward(_ t: Tunnel, remote: Int) -> ControlResponse {
+        guard let f = ServerPorts.existingForward(in: t, to: remote) else {
+            return ControlResponse(ok: false, message: "\(t.name) has no forward to port \(remote).")
+        }
+        return stopForward(t, f)
+    }
+
+    /// The same for one that goes anywhere: to a container, a socket or
+    /// another machine, or from the server to here.
+    public func stopForward(_ t: Tunnel, _ f: Forward) -> ControlResponse {
+        // As it is now: a menu can be older than the last change.
+        guard let t = tunnel(t.id), t.forwards.contains(where: { $0.id == f.id }) else {
+            return ControlResponse(ok: false, message: "\(t.name) has no such forward any more.")
+        }
+        guard t.forwards.count > 1 else { return ControlResponse(ok: false, message: Wording.onlyForward(t)) }
+        var updated = t
+        updated.forwards.removeAll { $0.id == f.id }
+        let stays = supervisor.keepsConnection(t)
+        upsert(updated)
+        return ControlResponse(ok: true, message: Wording.forwardStopped(f, tunnel: t, stays: stays))
+    }
+
+    /// Undo after a stop: the same forward, where it was.
+    public func putBack(_ f: Forward, in id: UUID, at i: Int) -> ControlResponse {
+        guard let t = tunnel(id) else { return ControlResponse(ok: false, message: "That tunnel is gone.") }
+        guard !t.forwards.contains(where: { $0.id == f.id }) else { return ControlResponse(ok: true, message: nil) }
+        var updated = t
+        updated.forwards.insert(f, at: min(max(i, 0), t.forwards.count))
+        // Its own port too: ssh may not have let go of it yet.
+        let held = Set(updated.forwards.filter { $0.kind != .remote }.map(\.listenPort))
+        if let p = TunnelValidator.validate(updated, others: tunnels.filter { $0.id != id }, portsHeldByThisTunnel: held).first(where: { !$0.isWarning }) {
+            return ControlResponse(ok: false, message: p.message)
+        }
+        upsert(updated)
+        return ControlResponse(ok: true, message: nil)
     }
 
     public func details(_ t: Tunnel) -> TunnelDetails {

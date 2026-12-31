@@ -173,13 +173,15 @@ public struct SecretFilter: Sendable {
     /// What may be a password and may be something else: a word made like one,
     /// alone, with one other in its line, or beside a user or a login. The person decides about these.
     /// `fine`: those that they let go before.
-    public func doubts(fine: Set<String> = [], prompt: String = "") -> [String] {
+    public func doubts(fine: Set<String> = [], prompt: String = "") -> [String] { Self.doubts(in: text, fine: fine, prompt: prompt) }
+
+    static func doubts(in text: String, fine: Set<String>, prompt: String) -> [String] {
         let mine = ShellPrompt(prompt)
         var out: [String] = []
-        for l in text.components(separatedBy: "\n") where l.count <= 160 && mine?.command(in: l) == nil && Self.command(l) == nil && mine?.isAlone(l) != true {
+        for l in text.components(separatedBy: "\n") where l.count <= 160 && mine?.command(in: l) == nil && command(l) == nil && mine?.isAlone(l) != true {
             let words = l.split(whereSeparator: \.isWhitespace).map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\"',;:()[]")) }
-            guard (1...2).contains(words.count) || words.count <= 12 && Self.has(#"(?i)\b(?:user(?:name)?|login|account|admin|credentials?|auth|root)\b"#, l) else { continue }
-            for w in words where (8...64).contains(w.count) && !fine.contains(w) && !out.contains(w) && Self.isDoubtful(w) { out.append(w) }
+            guard (1...2).contains(words.count) || words.count <= 12 && has(#"(?i)\b(?:user(?:name)?|login|account|admin|credentials?|auth|root)\b"#, l) else { continue }
+            for w in words where (8...64).contains(w.count) && !fine.contains(w) && !out.contains(w) && isDoubtful(w) { out.append(w) }
         }
         return Array(out.prefix(5))
     }

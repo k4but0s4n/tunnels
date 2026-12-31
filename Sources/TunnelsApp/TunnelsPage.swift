@@ -2,48 +2,143 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-/// The Tunnels page: every tunnel in its group, and the picked one's
-/// details on the right.
+/// What the Tunnels page remembers: the rows that are open, the port that is
+/// picked, and the search.
+@MainActor final class TunnelRows: ObservableObject {
+    static let shared = TunnelRows()
+    @Published var filter = TunnelFilter() { didSet { if filter != oldValue { found = [:] } } }
+    /// The picked port of the picked tunnel. Nil: the tunnel itself.
+    @Published var port: UUID?
+    @Published private var opened: [String: Bool] = UserDefaults.standard.dictionary(forKey: "openTunnelRows") as? [String: Bool] ?? [:]
+    /// Rows opened or closed during this search only.
+    @Published private var found: [UUID: Bool] = [:]
+
+    /// A tunnel with one port has nothing to open. An only tunnel starts open.
+    func isOpen(_ t: Tunnel, only: Bool, group: String) -> Bool {
+        guard t.forwards.count > 1 else { return false }
+        if filter.findsPort(in: t, group: group) { return found[t.id] ?? true }
+        return opened[t.id.uuidString] ?? only
+    }
+
+    func open(_ t: Tunnel, _ on: Bool, group: String) {
+        if filter.findsPort(in: t, group: group) { found[t.id] = on; return }
+        opened[t.id.uuidString] = on
+        UserDefaults.standard.set(opened, forKey: "openTunnelRows")
+    }
+
+    func pick(_ t: Tunnel, _ f: Forward? = nil) { MainNav.shared.tunnel = t.id; port = f?.id }
+}
+
+/// A table of tunnels: a group, a project's folder, or those in neither.
+private struct TunnelSection: Identifiable {
+    let id: String
+    let title: String
+    var badge: String?
+    var help = ""
+    /// What the folded groups are kept under; a group's own name, which the
+    /// menu folds too.
+    let folds: String
+    var tunnels: [Tunnel]
+    var all: Int?
+    /// The variables of a project's tunnels, and its command.
+    var env: [UUID: String] = [:]
+    var command: String?
+    let pause: (Bool) -> Void
+
+    var count: String { all.map { "\(tunnels.count) of \(Wording.count($0, "tunnel"))" } ?? Wording.count(tunnels.count, "tunnel") }
+}
+
+/// The Tunnels page: a table for each group, like the Servers page, and the
+/// picked tunnel's or port's details on the right.
 struct TunnelsPage: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var nav = MainNav.shared
+    @ObservedObject private var rows = TunnelRows.shared
     @ObservedObject private var ai = AIModel.shared
+    @FocusState private var onList: Bool
+
+    static let columns: [(name: String, share: CGFloat)] = [("Tunnel", 28), ("On this Mac", 24), ("State", 19), ("Last 24 hours", 20), ("On", 9)]
+    /// Without the last 24 hours, which the panel has too: the addresses need
+    /// the room more.
+    static let narrow: [(name: String, share: CGFloat)] = [("Tunnel", 32), ("On this Mac", 31), ("State", 22), ("On", 15)]
 
     private var list: [Tunnel] { model.tunnels.filter { !$0.isShare } }
-    /// The picked tunnel, else the one that needs you, else the first shown.
-    private var picked: Tunnel? {
-        list.first { $0.id == nav.tunnel } ?? list.first { model.state($0.id).isFailed }
-            ?? model.projects.first?.tunnels.first ?? model.sections.flatMap(\.items).first { !$0.isShare } ?? list.first
-    }
 
     var body: some View {
+        let all = sections, filter = rows.filter.kept(in: all.map(\.title)), shown = filter.isOn ? all.compactMap { kept($0, filter) } : all
+        let lines = shown.flatMap(\.tunnels), picked = pick(lines, filter.isOn)
         VStack(spacing: 0) {
-            PageBar("Tunnels", model.upLine) {
-                FindButton()
+            PageBar("Tunnels", list.isEmpty ? "" : filter.isOn ? "\(lines.count) of \(list.count) shown" : Wording.tunnelsLine(list.count, up: list.filter { model.state($0.id).isUp }.count)) {
                 Button { model.show(.editor(EditorTarget())) } label: { Tag("New tunnel", .plus) }
-                    .buttonStyle(.pill(.primary, 32))
+                    .buttonStyle(.pill(.primary, padding: 14))
                     .help("New tunnel (⌘N)")
             }
             if list.isEmpty {
                 banners.padding(.horizontal, 24)
                 empty
             } else {
-                HStack(alignment: .top, spacing: 0) {
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 22) {
-                            banners
-                            groups
+                PageSearch(prompt: "Find a tunnel, server or port", help: "By name, server, group, port or what listens there", text: $rows.filter.text,
+                           count: filter.count, isOn: filter.isOn, clear: { rows.filter = TunnelFilter() }, choose: { if let t = lines.first { rows.pick(t) } }) { done in
+                    TunnelFilterMenu(filter: filter, groups: all.map { ($0.title, $0.tunnels) }, matching: lines.count, done: done)
+                }
+                .padding(EdgeInsets(top: 8, leading: 24, bottom: 4, trailing: 12))
+                PageBody(note: filter.isOn ? "" : Wording.portsNote) {
+                    banners
+                    if filter.isOn, lines.isEmpty {
+                        HStack(spacing: 6) {
+                            Text("No tunnel fits.").font(.system(size: 13)).foregroundStyle(Tint.dim)
+                            LinkButton("Show all") { rows.filter = TunnelFilter() }
                         }
-                        .padding(EdgeInsets(top: 8, leading: 24, bottom: 20, trailing: 20))
+                        .padding(.horizontal, 4).padding(.top, 14)
                     }
+                    ForEach(shown) { s in TunnelTable(section: s, picked: picked?.id, only: list.count == 1, first: s.id == shown.first?.id) }
+                } details: {
                     if let t = picked {
-                        if let k = ai.talks[t.id] { ExplainPanel(tunnel: t, talk: k).id(t.id) } else { TunnelDetails(tunnel: t).id(t.id) }
+                        if let k = ai.talks[t.id] { ExplainPanel(tunnel: t, talk: k).id(t.id) }
+                        else if let f = port(of: t) { PortDetails(tunnel: t, forward: f).id(f.id) }
+                        else { TunnelDetails(tunnel: t).id(t.id) }
                     }
                 }
-                .onMoveCommand(perform: move)
+                // The arrow keys are the list's, until the search field has the keyboard.
+                .focusable().focusEffectDisabled().focused($onList)
+                .onMoveCommand { move($0, shown, picked) }
+                .onAppear { DispatchQueue.main.async { onList = true } }
+                .onChange(of: nav.tunnel) { _, _ in onList = true }
+                .onChange(of: rows.port) { _, _ in onList = true }
             }
         }
         .sheet(item: ai.sheet { !$0.isRequest }) { SendSheet(draft: $0) }
+    }
+
+    /// The picked tunnel, else the one that needs you, else the first shown.
+    private func pick(_ shown: [Tunnel], _ filtering: Bool) -> Tunnel? {
+        shown.first { $0.id == nav.tunnel } ?? (filtering ? nil : shown.first { model.state($0.id).isFailed }) ?? shown.first
+    }
+
+    private func port(of t: Tunnel) -> Forward? { t.forwards.count > 1 ? t.forwards.first { $0.id == rows.port } : nil }
+
+    private func kept(_ s: TunnelSection, _ f: TunnelFilter) -> TunnelSection? {
+        var s = s
+        s.all = s.tunnels.count
+        s.tunnels = s.tunnels.filter { f.matches($0, group: s.title, state: TunnelFilter.state(of: model.state($0.id))) }
+        return s.tunnels.isEmpty ? nil : s
+    }
+
+    private var sections: [TunnelSection] {
+        let projects = model.projects.compactMap { p -> TunnelSection? in
+            let mine = p.tunnels.filter { !$0.isShare }
+            return mine.isEmpty ? nil : TunnelSection(id: "project \(p.directory)", title: p.name, badge: ProjectFile.fileName, help: p.directory, folds: "\tproject \(p.directory)", tunnels: mine,
+                                                      env: Dictionary(mine.compactMap { t in p.envLine(t).map { (t.id, $0) } }, uniquingKeysWith: { a, _ in a }), command: "tunnels run -- \(p.command)",
+                                                      pause: { on in for t in mine { on ? model.pause(t.id) : model.resume(t.id) } })
+        }
+        let own = model.sections, named = own.contains { $0.name != nil } || !projects.isEmpty
+        return projects + own.compactMap { s in
+            let mine = s.items.filter { !$0.isShare }
+            return mine.isEmpty ? nil : TunnelSection(id: "group \(s.key)", title: s.name ?? (named ? "Personal" : "All tunnels"), folds: s.name ?? "\tpersonal", tunnels: mine,
+                                                      pause: { on in
+                                                          if let g = s.name { model.setGroupPaused(g, on) } else { for t in mine { on ? model.pause(t.id) : model.resume(t.id) } }
+                                                      })
+        }
     }
 
     @ViewBuilder private var banners: some View {
@@ -54,48 +149,24 @@ struct TunnelsPage: View {
                 Button { model.dismissUndo() } label: { Icon(.close, 13) }.buttonStyle(.round(.ghost, 28)).accessibilityLabel("Dismiss")
             }
         }
-    }
-
-    @ViewBuilder private var groups: some View {
-        let projects = model.projects
-        ForEach(projects) { p in
-            let mine = p.tunnels.filter { !$0.isShare }
-            if !mine.isEmpty {
-                TunnelGroup(title: p.name, badge: ProjectFile.fileName, help: p.directory, tunnels: mine, folds: nil,
-                            pause: { on in for t in mine { on ? model.pause(t.id) : model.resume(t.id) } }) {
-                    ForEach(mine) { t in
-                        TunnelRow(tunnel: t, selected: t.id == picked?.id, env: p.envLine(t))
-                        Rule()
-                    }
-                    RunLine(command: "tunnels run -- \(p.command)")
-                }
-            }
-        }
-        let sections = model.sections
-        let named = sections.contains { $0.name != nil } || !projects.isEmpty
-        ForEach(sections, id: \.key) { s in
-            let mine = s.items.filter { !$0.isShare }
-            if !mine.isEmpty {
-                TunnelGroup(title: s.name ?? (named ? "Personal" : "All tunnels"), badge: nil, help: nil, tunnels: mine, folds: s.name,
-                            pause: { on in
-                                if let g = s.name { model.setGroupPaused(g, on) } else { for t in mine { on ? model.pause(t.id) : model.resume(t.id) } }
-                            }) {
-                    ForEach(mine) { t in
-                        TunnelRow(tunnel: t, selected: t.id == picked?.id)
-                        if t.id != mine.last?.id { Rule() }
-                    }
-                }
+        if let s = model.justStopped {
+            NoteBar(text: s.text) {
+                Button("Undo") { model.undoStop() }.buttonStyle(.pill(.primary, 28))
+                Button { model.dismissStopped() } label: { Icon(.close, 13) }.buttonStyle(.round(.ghost, 28)).accessibilityLabel("Dismiss")
             }
         }
     }
 
-    /// The arrow keys walk the list.
-    private func move(_ d: MoveCommandDirection) {
-        let order = model.projects.flatMap(\.tunnels) + model.sections.filter { !($0.name.map(model.isCollapsed) ?? false) }.flatMap(\.items)
-        let ids = order.filter { !$0.isShare }.map(\.id)
-        guard let now = picked?.id, let i = ids.firstIndex(of: now) else { return }
-        if d == .down, i + 1 < ids.count { nav.tunnel = ids[i + 1] }
-        if d == .up, i > 0 { nav.tunnel = ids[i - 1] }
+    /// The arrow keys walk the rows, and the ports of those that are open.
+    private func move(_ d: MoveCommandDirection, _ shown: [TunnelSection], _ picked: Tunnel?) {
+        guard let picked else { return }
+        let order = shown.filter { $0.all != nil || !model.isCollapsed($0.folds) }.flatMap { s in
+            s.tunnels.flatMap { t in [(t, nil)] + (rows.isOpen(t, only: list.count == 1, group: s.title) ? t.forwards.map { (t, Optional($0)) } : []) }
+        }
+        let at = port(of: picked)?.id
+        guard let i = order.firstIndex(where: { $0.0.id == picked.id && $0.1?.id == at }) ?? order.firstIndex(where: { $0.0.id == picked.id }) else { return }
+        if d == .down, i + 1 < order.count { rows.pick(order[i + 1].0, order[i + 1].1) }
+        if d == .up, i > 0 { rows.pick(order[i - 1].0, order[i - 1].1) }
     }
 
     private var empty: some View {
@@ -111,26 +182,34 @@ struct TunnelsPage: View {
     }
 }
 
-/// "Connect or find anything  ⌘K"
-struct FindButton: View {
+private struct TunnelFilterMenu: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var rows = TunnelRows.shared
+    let filter: TunnelFilter
+    let groups: [(title: String, tunnels: [Tunnel])]
+    let matching: Int
+    let done: () -> Void
+
     var body: some View {
-        Button { MainNav.shared.finding = true } label: {
-            HStack(spacing: 8) {
-                Icon(.search, 15)
-                Text("Connect or find anything").lineLimit(1)
-                Spacer(minLength: 0)
-                Key("⌘K")
+        let all = groups.flatMap(\.tunnels), states = all.map { TunnelFilter.state(of: model.state($0.id)) }
+        VStack(alignment: .leading, spacing: 0) {
+            ScrollView {
+                HStack(alignment: .top, spacing: 16) {
+                    FilterColumn("How it is", TunnelFilter.State.allCases.map { s in (s.title, states.filter { $0 == s }.count, filter.states.contains(s), { rows.filter.toggle(s) }) })
+                    FilterColumn("Group", groups.map { g in (g.title, g.tunnels.count, filter.has(group: g.title), { rows.filter.toggle(group: g.title) }) })
+                }
             }
-            .font(.system(size: 13))
-            .foregroundStyle(Tint.dim)
-            .padding(.leading, 11).padding(.trailing, 8)
-            .frame(width: 250, height: 32)
-            .background(Tint.card, in: Capsule())
-            .overlay(Capsule().strokeBorder(Tint.edge))
-            .contentShape(Capsule())
+            .frame(maxHeight: 380).fixedSize(horizontal: false, vertical: true)
+            Rule().padding(.top, 10).padding(.bottom, 8)
+            HStack(spacing: 8) {
+                Text(filter.isOn ? "\(matching) of \(all.count)" : "All \(all.count)").font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.leading, 6)
+                Spacer()
+                if filter.count > 0 { LinkButton("Clear") { rows.filter = TunnelFilter(text: rows.filter.text) } }
+                Button("Done", action: done).buttonStyle(.pill(.soft, 28)).keyboardShortcut(.defaultAction)
+            }
         }
-        .buttonStyle(.plain)
-        .accessibilityLabel("Connect or find anything")
+        .padding(EdgeInsets(top: 14, leading: 12, bottom: 10, trailing: 12))
+        .frame(width: 440)
     }
 }
 
@@ -152,45 +231,56 @@ struct NoteBar<Actions: View>: View {
     }
 }
 
-/// A group's name, how many are up, Pause group, and its card of rows. The
-/// name folds the group, here and in the menu.
-struct TunnelGroup<Rows: View>: View {
-    @EnvironmentObject private var model: AppModel
-    let title: String
-    let badge: String?
-    let help: String?
-    let tunnels: [Tunnel]
-    /// The group's name when it can be folded.
-    let folds: String?
-    let pause: (Bool) -> Void
-    @ViewBuilder let rows: Rows
 
-    private var folded: Bool { folds.map(model.isCollapsed) ?? false }
+/// A title that folds its table, with Pause group in its menu, and the table.
+private struct TunnelTable: View {
+    @EnvironmentObject private var model: AppModel
+    @ObservedObject private var rows = TunnelRows.shared
+    let section: TunnelSection
+    let picked: UUID?
+    let only: Bool
+    let first: Bool
+    @State private var narrow = false
 
     var body: some View {
-        let up = tunnels.filter { model.state($0.id).isUp }.count
-        let running = tunnels.contains { !$0.paused }
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Button { if let g = folds { model.toggleCollapsed(g) } } label: {
-                    HStack(spacing: 8) {
-                        Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
-                        if let badge { Key(badge).help(help ?? "") }
-                        Text("\(up) of \(tunnels.count) up").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                        if folded { Icon(.right, 13).foregroundStyle(Tint.dim) }
-                    }
-                    .contentShape(Rectangle())
+        let s = section, folded = s.all == nil && model.isCollapsed(s.folds)
+        HStack(spacing: 6) {
+            Button { model.toggleCollapsed(s.folds) } label: {
+                HStack(spacing: 6) {
+                    GroupTitle(title: s.title, text: s.count)
+                    if let b = s.badge { Key(b) }
+                    if s.all == nil { Icon(folded ? .right : .down, 13).foregroundStyle(Tint.dim) }
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.plain)
-                .disabled(folds == nil)
-                .help(folds == nil ? "" : folded ? "Show the group" : "Fold the group")
-                .accessibilityLabel("\(title), \(up) of \(tunnels.count) up")
-                Spacer()
-                LinkButton(running ? "Pause group" : "Resume group") { pause(running) }
+                .contentShape(Rectangle())
             }
-            .padding(.horizontal, 4)
-            if !folded { VStack(spacing: 0) { rows }.whiteCard() }
+            .buttonStyle(.plain).disabled(s.all != nil).help(s.help)
+            .accessibilityLabel("\(s.title), \(s.count), \(folded ? "folded" : "shown")")
+            IconMenu(glyph: .more, label: "More for \(s.title)", size: 24) { pause }
         }
+        .contextMenu { pause }
+        .padding(.top, first ? 0 : GroupTitle.apart)
+        if !folded {
+            TableCard(columns: narrow ? TunnelsPage.narrow : TunnelsPage.columns) {
+                let indent = s.tunnels.contains { $0.forwards.count > 1 }
+                ForEach(s.tunnels) { t in
+                    let open = rows.isOpen(t, only: only, group: s.title), port = t.id == picked && t.forwards.count > 1 ? t.forwards.first { $0.id == rows.port }?.id : nil
+                    TunnelRow(tunnel: t, env: s.env[t.id], indent: indent, narrow: narrow, opened: t.forwards.count > 1 ? open : nil, selected: t.id == picked && port == nil) {
+                        // Closing it leaves what is picked, unless that was one of the ports that go.
+                        if !open || port != nil { rows.pick(t) }
+                        rows.open(t, !open, group: s.title)
+                    }
+                    if open { PortRows(tunnel: t, picked: port, narrow: narrow) }
+                }
+                if let c = s.command { Rule(); RunLine(command: c) }
+            }
+            .onGeometryChange(for: Bool.self) { $0.size.width < 510 } action: { narrow = $0 }
+        }
+    }
+
+    @ViewBuilder private var pause: some View {
+        let running = section.tunnels.contains { !$0.paused }
+        Button(running ? "Pause group" : "Resume group") { section.pause(running) }
     }
 }
 
@@ -198,41 +288,156 @@ struct TunnelRow: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var ways = WaysModel.shared
     let tunnel: Tunnel
-    let selected: Bool
     var env: String?
+    /// Room for the arrow, which some row of the table has.
+    var indent = false
+    var narrow = false
+    /// Nil with one port.
+    var opened: Bool?
+    let selected: Bool
+    var toggle: () -> Void = {}
 
     var body: some View {
-        let state = model.state(tunnel.id)
-        let down = model.serviceDown(tunnel.id), look = down ? .noAnswer : Status.of(state, now: model.now)
-        HStack(spacing: 12) {
-            Button { MainNav.shared.tunnel = tunnel.id } label: {
-                HStack(spacing: 12) {
-                    Badge(status: look)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(tunnel.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Tint.text)
-                        Text(Wording.plainRoute(tunnel)).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                        if let env { Text(env).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Tint.dim) }
-                    }
-                    .lineLimit(1)
-                    Spacer(minLength: 8)
-                    if !model.newPorts(tunnel.id).isEmpty, state.isUp {
-                        Text("New port").font(.system(size: 11.5, weight: .medium)).foregroundStyle(Tint.blueText)
-                            .padding(.horizontal, 8).padding(.vertical, 2).background(Tint.blueBack, in: Capsule())
-                    }
-                    if state.isUp, let w = ways.tag(tunnel, model.info[tunnel.id]?.way) { WordTag(w) }
-                    Text(look.words).font(.system(size: 12.5, weight: .medium)).monospacedDigit().foregroundStyle(look.color).fixedSize()
-                }
-                .lineLimit(1)
-                .contentShape(Rectangle())
+        let ports = Wording.portsCell(tunnel)
+        TableRow(shares: (narrow ? TunnelsPage.narrow : TunnelsPage.columns).map(\.share), selected: selected, action: { TunnelRows.shared.pick(tunnel) }) {
+            VStack(alignment: .leading, spacing: 1) {
+                TwoLines(tunnel.name, Wording.shortHost(tunnel.host), size: 13.5)
+                if let env { Text(env).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(Tint.dim).lineLimit(1) }
             }
-            .buttonStyle(.plain)
-            .simultaneousGesture(TapGesture(count: 2).onEnded { model.openFirst(tunnel) })
-            .accessibilityAddTraits(selected ? .isSelected : [])
-            RunSwitch(tunnel: tunnel)
+            .padding(.leading, indent ? ServerRow.arrow : 0)
+            TwoLines(ports.line, ports.under, size: 13, weight: .regular).help(tunnel.forwards.map(Wording.describe).joined(separator: "\n"))
+            state
+            if !narrow { DropsCell(id: tunnel.id) }
+            Color.clear.frame(width: 1, height: 1)
         }
-        .padding(.horizontal, 14).padding(.vertical, 11)
-        .background(selected ? Tint.selected : .clear, in: Rectangle())
+        .simultaneousGesture(TapGesture(count: 2).onEnded { model.openFirst(tunnel) })
         .contextMenu { TunnelActions(tunnel: tunnel) }
+        .overlay(alignment: .leading) {
+            if let opened {
+                Button(action: toggle) { Icon(opened ? .down : .right, 14, weight: 2.2).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).foregroundStyle(Tint.dim).padding(.leading, 6)
+                    .help(opened ? "Hide its ports" : "Show its ports")
+                    .accessibilityLabel("Ports of \(tunnel.name)").accessibilityValue(opened ? "shown" : "hidden")
+            }
+        }
+        .overlay(alignment: .trailing) { RunSwitch(tunnel: tunnel).padding(.trailing, 12) }
+    }
+
+    /// "Up 3 h" and the way it goes, or a new port. What takes two lines has
+    /// nothing under it.
+    private var state: some View {
+        let s = model.state(tunnel.id), look = model.serviceDown(tunnel.id) ? .noAnswer : Status.of(s, now: model.now)
+        let new = s.isUp && !model.newPorts(tunnel.id).isEmpty, way = s.isUp && ways.book.ways(for: tunnel) != nil ? model.info[tunnel.id]?.way?.name : nil
+        return VStack(alignment: .leading, spacing: 1) {
+            Text(look.words).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(look.color).lineLimit(new || way != nil ? 1 : 2).fixedSize(horizontal: false, vertical: true)
+            if new { Text("New port").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.link).lineLimit(1) }
+            else if let way { Text(way).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1) }
+        }
+        .help(look.words)
+    }
+}
+
+/// "No drops" over the last 24 hours, small.
+private struct DropsCell: View {
+    @EnvironmentObject private var model: AppModel
+    let id: UUID
+    var body: some View {
+        let known = model.history.summary(id, now: model.now).percentUp != nil, n = model.history.drops(id, now: model.now).count
+        VStack(alignment: .leading, spacing: 5) {
+            Text(Wording.dropsCell(n, known: known)).font(.system(size: 12.5, weight: .medium)).foregroundStyle(known ? Tint.text : Tint.dim).lineLimit(1)
+            HStack(spacing: 0) {
+                ForEach(Array(model.history.segments(id, now: model.now, count: 24).enumerated()), id: \.offset) { _, s in
+                    Rectangle().fill(s == .up ? Tint.okBar : s == .down ? Tint.warnBar : Tint.line)
+                }
+            }
+            .frame(height: 6).clipShape(Capsule())
+        }
+        .frame(maxWidth: 92, alignment: .leading)
+    }
+}
+
+/// A tunnel's ports under its row, as a server's containers are.
+private struct PortRows: View {
+    @EnvironmentObject private var model: AppModel
+    let tunnel: Tunnel
+    let picked: UUID?
+    let narrow: Bool
+    static let least: [CGFloat] = [0, 104, 82, 90]
+    static let columns: [(name: String, share: CGFloat)] = [("Port", 30), ("On this Mac", 28), ("On the server", 22), ("In use", 20)]
+    private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            Rule()
+            VStack(alignment: .leading, spacing: 0) {
+                Columns(shares: Self.columns.map(\.share), least: Self.least) {
+                    ForEach(Self.columns.indices, id: \.self) { i in Text(Self.columns[i].name).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).lineLimit(1) }
+                }
+                .padding(.horizontal, 12).padding(.vertical, 6).accessibilityHidden(true)
+                Rule()
+                VStack(alignment: .leading, spacing: 6) {
+                    VStack(spacing: 0) {
+                        ForEach(tunnel.forwards) { f in
+                            row(f)
+                            if f.id != tunnel.forwards.last?.id { Rule() }
+                        }
+                    }
+                    .background(Tint.card).clipShape(Self.shape).overlay(Self.shape.strokeBorder(Tint.edge).allowsHitTesting(false))
+                    if tunnel.shareRelay == nil { LinkButton("Add a port…", size: 13) { model.show(.ports(tunnel.id)) }.help("What\u{2019}s on this server") }
+                }
+                .padding(EdgeInsets(top: 12, leading: 12, bottom: 8, trailing: 12))
+            }
+            .padding(EdgeInsets(top: 4, leading: narrow ? 0 : 28, bottom: 0, trailing: 0))
+            .background(Tint.inset, in: Rectangle())
+        }
+        .accessibilityElement(children: .contain).accessibilityLabel("Ports of \(tunnel.name)")
+    }
+
+    private func row(_ f: Forward) -> some View {
+        let use = Wording.portUse(model.portUse(tunnel, f)), busy = (model.portUse(tunnel, f) ?? 0) > 0
+        return Button { TunnelRows.shared.pick(tunnel, f) } label: {
+            Columns(shares: Self.columns.map(\.share), least: Self.least) {
+                Text(Wording.portName(f)).font(.system(size: 13, weight: .medium)).foregroundStyle(Tint.text)
+                Text(Wording.portHere(f)).font(.system(size: 13)).foregroundStyle(Tint.text).truncationMode(.middle)
+                Text(Wording.portThere(f)).font(.system(size: 13)).foregroundStyle(Tint.text).truncationMode(.middle)
+                Text(use ?? "–").font(.system(size: 13)).monospacedDigit().foregroundStyle(busy ? Tint.green : Tint.dim)
+            }
+            .lineLimit(1).frame(minHeight: 38)
+            .background(picked == f.id ? Tint.selected : .clear, in: Rectangle())
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(Wording.describe(f))
+        .simultaneousGesture(TapGesture(count: 2).onEnded { if f.kind == .local, model.state(tunnel.id).isUp { model.openInApp(f) } })
+        .contextMenu { PortActions(tunnel: tunnel, forward: f) }
+        .accessibilityLabel([Wording.portName(f), Wording.portHere(f), Wording.portThere(f), use].compactMap { $0 }.joined(separator: ", "))
+        .accessibilityAddTraits(picked == f.id ? .isSelected : [])
+    }
+}
+
+/// All that one port can do.
+private struct PortActions: View {
+    @EnvironmentObject private var model: AppModel
+    let tunnel: Tunnel
+    let forward: Forward
+    var body: some View {
+        if forward.kind == .local {
+            Section("Open with") { OpenWithItems(forward: forward) }.disabled(!model.state(tunnel.id).isUp)
+            Divider()
+        }
+        if forward.kind != .remote { Button("Copy its address") { model.copyAddress(forward) } }
+        Button("Edit this port…") { model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: forward.id))) }
+        Divider()
+        Button("Stop this port") { model.stopForward(tunnel, forward) }.disabled(tunnel.forwards.count < 2)
+    }
+}
+
+extension AppModel {
+    /// The connections open through a port now. Nil when that isn't known:
+    /// the tunnel is down, or the port is on the server.
+    func portUse(_ t: Tunnel, _ f: Forward) -> Int? {
+        guard f.kind != .remote, state(t.id).isUp, let r = traffic[t.id] else { return nil }
+        return r.perPort[f.listenPort] ?? 0
     }
 }
 
@@ -264,7 +469,57 @@ struct RunLine: View {
     }
 }
 
+
 // MARK: - Details
+
+/// The panel for one port of a tunnel with several.
+private struct PortDetails: View {
+    @EnvironmentObject private var model: AppModel
+    let tunnel: Tunnel
+    let forward: Forward
+
+    var body: some View {
+        let f = forward, s = model.state(tunnel.id), up = s.isUp, use = model.portUse(tunnel, f)
+        let down = up && tunnel.healthCheck?.port == f.listenPort && model.serviceDown(tunnel.id), look = down ? .noAnswer : Status.of(s, now: model.now)
+        let app = f.kind == .local ? model.openApp(f) : .copyAddress
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 8) {
+                Badge(status: up && !down ? Status(glyph: .open, color: look.color, back: look.back, words: look.words) : look, size: 40)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(Wording.portName(f)).font(.system(size: 16, weight: .bold)).help(Wording.portName(f))
+                    Text(up && !down ? ((use ?? 0) > 0 ? "In use" : "Ready") : look.words).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(look.color)
+                    Text(Wording.portHere(f)).font(.system(size: 12)).foregroundStyle(Tint.dim).truncationMode(.middle)
+                }
+                .lineLimit(1)
+                Spacer(minLength: 0)
+                IconMenu(glyph: .more, label: "More for \(Wording.portName(f))", size: 30) { PortActions(tunnel: tunnel, forward: f) }
+            }
+            LinkButton("On \(tunnel.name)") { TunnelRows.shared.port = nil }.padding(-4).help("Back to \(tunnel.name)")
+            Rule()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 12) {
+                    if down { ServiceBox(tunnel: tunnel) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        Fact("On this Mac", Wording.portHere(f))
+                        Fact("On the server", f.kind == .dynamic ? "Anywhere it reaches" : Wording.portThere(f), lines: 2)
+                        if let u = Wording.portUse(use) { Fact("In use", u) }
+                        if let u = f.publicURL { Fact("Its link", u, lines: 2) }
+                        if let c = f.container { Fact("Container", c) }
+                        Fact("Who can use it", Wording.portUsers(f), lines: 2)
+                    }
+                }
+            }
+            .scrollIndicators(.never)
+            HStack(spacing: 6) {
+                Button { model.copyAddress(f) } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.primary)).help("Copy its address")
+                if app != .copyAddress { Button { model.openInApp(f) } label: { Tag("Open", .open) }.disabled(!up).help(TunnelDetails.openTitle(f, app)) }
+                Button { model.stopForward(tunnel, f) } label: { Tag("Stop", .close) }.help("Stops this port. The tunnel stays connected.")
+            }
+            .buttonStyle(.pill())
+        }
+        .detailsPanel()
+    }
+}
 
 struct TunnelDetails: View {
     @EnvironmentObject private var model: AppModel
@@ -272,96 +527,100 @@ struct TunnelDetails: View {
     let tunnel: Tunnel
 
     private var state: TunnelState { model.state(tunnel.id) }
-    private var locals: [Forward] { tunnel.forwards.filter { $0.kind == .local } }
     /// The way it goes, when its server has more than one.
     private var way: ServerWay? { model.info[tunnel.id]?.way }
 
     var body: some View {
         let down = model.serviceDown(tunnel.id), look = down ? .noAnswer : Status.of(state, now: model.now)
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
-                Badge(status: look, size: 40)
+                Badge(status: state.isUp && !down ? Status(glyph: .tunnel, color: look.color, back: look.back, words: look.words) : look, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(tunnel.name).font(.system(size: 16, weight: .bold)).lineLimit(1).help(tunnel.name)
-                    Text(look.words + (state.isUp ? way.map { ", " + Wording.byWay($0) } ?? "" : "")).font(.system(size: 13, weight: .medium)).monospacedDigit().foregroundStyle(look.color).lineLimit(1)
+                    Text(tunnel.name).font(.system(size: 16, weight: .bold)).help(tunnel.name)
+                    Text(look.words).font(.system(size: 12.5, weight: .semibold)).monospacedDigit().foregroundStyle(look.color).help(look.words)
+                    Text(state.isUp ? way?.name ?? Wording.shortHost(tunnel.host) : Wording.shortHost(tunnel.host)).font(.system(size: 12)).foregroundStyle(Tint.dim)
                 }
+                .lineLimit(1)
                 Spacer(minLength: 0)
-                IconMenu(glyph: .more, label: "More actions", size: 28) { TunnelActions(tunnel: tunnel) }
+                IconMenu(glyph: .more, label: "More for \(tunnel.name)", size: 30) { TunnelActions(tunnel: tunnel) }
             }
-            VStack(spacing: 8) {
-                // Opening it would only show the same.
-                if !down { primary }
-                HStack(spacing: 6) {
-                    Button { model.show(.terminal(tunnel.id)) } label: { Tag("Terminal", .terminal) }
-                        .help(state.isUp ? "A shell on \(tunnel.host) over this tunnel's connection: no new login"
-                                         : "A shell on \(tunnel.host): one login" + (Wording.showsLogins(tunnel) ? ", \(Wording.countsToward(model.supervisor.loginLimit(for: tunnel)))" : ""))
-                    Button { model.show(.terminalFiles(tunnel.id)) } label: { Tag("Files", .files) }
-                        .help("Browse, upload and edit files on \(tunnel.host)")
-                    Button { model.show(.share(tunnel.id)) } label: { Tag("Share", .share) }
-                        .help("Share a port from this Mac through \(tunnel.host)")
-                }
-                .buttonStyle(.pill(.soft, 32, wide: true, padding: 6))
+            if tunnel.paused {
+                Button { model.resume(tunnel.id) } label: { Tag("Resume", .play) }.buttonStyle(.pill(.primary, 30, wide: true))
+            } else if !state.isUp, !isReady {
+                Button { model.reconnect(tunnel.id) } label: { Tag("Reconnect now", .retry) }.buttonStyle(.pill(.primary, 30, wide: true))
+                    .disabled(state == .offline)
             }
-            Rule()
             ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 12) {
                     if case .failed(let m) = state { FailureBox(tunnel: tunnel, message: m) }
                     if down { ServiceBox(tunnel: tunnel) }
                     if state.isUp { ForEach(model.newPorts(tunnel.id), id: \.port) { NewPortBox(tunnel: tunnel, port: $0) } }
-                    if let w = ways.book.ways(for: tunnel) {
-                        WaysList(tunnel: tunnel, ways: w, now: state.isUp ? way : nil, offline: state == .offline)
-                        Rule()
-                        recent
-                        Rule()
-                    }
-                    facts
+                    DayBar(id: tunnel.id, height: 48, count: 24)
                     Rule()
-                    DayBar(id: tunnel.id)
+                    ports(down)
+                    Rule()
+                    facts
+                    if let w = ways.book.ways(for: tunnel) {
+                        Rule()
+                        WaysList(tunnel: tunnel, ways: w, now: state.isUp ? way : nil, offline: state == .offline)
+                    }
+                    recent
                     more
                 }
             }
             .scrollIndicators(.never)
             HStack(spacing: 6) {
-                Button { model.show(.editor(EditorTarget(id: tunnel.id))) } label: { Tag("Edit", .edit) }
-                Button { model.show(.log(tunnel.id)) } label: { Tag("Log", .log) }
-                Spacer(minLength: 0)
-                if tunnel.paused {
-                    Button { model.resume(tunnel.id) } label: { Tag("Resume", .play) }
-                } else {
-                    Button { model.pause(tunnel.id) } label: { Tag("Pause", .pause) }
-                }
+                Button { model.show(.terminal(tunnel.id)) } label: { Tag("Terminal", .terminal) }
+                    .help(state.isUp ? "A shell on \(tunnel.host) over this tunnel's connection: no new login"
+                                     : "A shell on \(tunnel.host): one login" + (Wording.showsLogins(tunnel) ? ", \(Wording.countsToward(model.supervisor.loginLimit(for: tunnel)))" : ""))
+                Button { model.show(.terminalFiles(tunnel.id)) } label: { Tag("Files", .files) }
+                    .help("Browse, upload and edit files on \(tunnel.host)")
+                Button { model.show(.share(tunnel.id)) } label: { Tag("Share", .share) }
+                    .help("Share a port from this Mac through \(tunnel.host)")
             }
             .buttonStyle(.pill())
         }
         .detailsPanel()
     }
 
-    /// "Open in TablePlus" and other apps; Resume or Reconnect when it's down.
-    @ViewBuilder private var primary: some View {
-        if tunnel.paused {
-            Button { model.resume(tunnel.id) } label: { Tag("Resume", .play) }.buttonStyle(.pill(.primary, 34, wide: true))
-        } else if !state.isUp, !isReady {
-            Button { model.reconnect(tunnel.id) } label: { Tag("Reconnect now", .retry) }.buttonStyle(.pill(.primary, 34, wide: true))
-                .disabled(state == .offline)
-        } else if let f = locals.first {
-            let app = model.openApp(f)
-            HStack(spacing: 6) {
-                Button { model.openInApp(f) } label: { Tag(Self.openTitle(f, app), app == .copyAddress ? .copy : .open) }
-                    .buttonStyle(.pill(.primary, 34, wide: true))
-                IconMenu(glyph: .down, label: "Open with another app", kind: .soft, size: 34) {
-                    ForEach(locals) { l in
-                        if locals.count > 1 {
-                            Section(l.label ?? "localhost:\(String(l.listenPort))") { OpenWithItems(forward: l) }
-                        } else {
-                            OpenWithItems(forward: l)
+    /// Its ports by name; a click shows one. A tunnel with one port opens it
+    /// and copies it from here.
+    private func ports(_ down: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("Ports").font(.system(size: 12.5, weight: .semibold))
+                Spacer(minLength: 8)
+                Text(Wording.count(tunnel.forwards.count, "port")).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            }
+            .padding(.bottom, 2)
+            ForEach(tunnel.forwards) { f in
+                let line = Fact(Wording.portName(f), Wording.portHere(f)).help(Wording.describe(f))
+                if tunnel.forwards.count > 1 {
+                    Button { TunnelRows.shared.pick(tunnel, f) } label: { line.contentShape(Rectangle()) }.buttonStyle(.plain)
+                } else { line }
+            }
+            if tunnel.forwards.count == 1, let f = tunnel.forwards.first {
+                let app = f.kind == .local ? model.openApp(f) : .copyAddress, up = state.isUp || isReady
+                Fact("On the server", f.kind == .dynamic ? "Anywhere it reaches" : Wording.portThere(f), lines: 2)
+                if let u = Wording.portUse(model.portUse(tunnel, f)) { Fact("In use", u) }
+                HStack(spacing: 6) {
+                    // Opening it would only show that nothing answers.
+                    if app != .copyAddress, up, !down {
+                        Button { model.openInApp(f) } label: { Tag(Self.openTitle(f, app), .open) }.buttonStyle(.pill(.primary, 30))
+                        Button { model.copyAddress(f) } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.soft, 30)).help("Copy its address")
+                    } else {
+                        Button { model.copyAddress(f) } label: { Tag("Copy address", .copy) }.buttonStyle(.pill(up ? .primary : .soft, 30))
+                    }
+                    if f.kind == .local {
+                        IconMenu(glyph: .down, label: "Open with another app", kind: .soft, size: 30) {
+                            OpenWithItems(forward: f)
+                            Divider()
+                            Button("Choose for every tunnel…") { MainNav.shared.go(.settings(.openWith)) }
                         }
                     }
-                    Divider()
-                    Button("Choose for every tunnel…") { MainNav.shared.go(.settings(.openWith)) }
                 }
+                .padding(.top, 6)
             }
-        } else if let f = tunnel.forwards.first {
-            Button { model.copyAddress(f) } label: { Tag("Copy address", .copy) }.buttonStyle(.pill(.primary, 34, wide: true))
         }
     }
 
@@ -378,10 +637,10 @@ struct TunnelDetails: View {
 
     @ViewBuilder private var facts: some View {
         let budget = model.supervisor.loginBudget(for: ServerKey(host: tunnel.host, port: tunnel.port))
-        VStack(alignment: .leading, spacing: 4) {
-            ForEach(tunnel.forwards) { f in ForwardFact(tunnel: tunnel, forward: f, only: tunnel.forwards.count == 1) }
+        VStack(alignment: .leading, spacing: 0) {
             Fact("Server", tunnel.host + (tunnel.port == 22 ? "" : ":\(String(tunnel.port))"))
-            Fact("Login", "\(tunnel.user), with \(tunnel.keyDescription)")
+            Fact("Login", tunnel.user)
+            Fact("Key", tunnel.keyDescription, lines: 2)
             if !tunnel.jumpChain.isEmpty { Fact("Through", tunnel.jumpChain.map(\.host).joined(separator: " → ")) }
             if Wording.showsLogins(tunnel) { Fact("Logins left", Wording.loginsLeft(used: budget.used, limit: budget.limit, freesAt: budget.freesAt, now: model.now)) }
         }
@@ -404,7 +663,6 @@ struct TunnelDetails: View {
                 }
             }
         }
-        if ways.book.ways(for: tunnel) == nil { recent }
         if model.watchPorts, state.isUp, !model.newPorts(tunnel.id).isEmpty { note(Wording.portWatchNote, Tint.dim) }
     }
 
@@ -417,6 +675,7 @@ struct TunnelDetails: View {
             return x == y ? a.offset < b.offset : x > y
         }.map(\.element)
         if !events.isEmpty {
+            Rule()
             VStack(alignment: .leading, spacing: 6) {
                 Text(way != nil && events.allSatisfy { Calendar.current.isDateInToday($0.date) } ? "Today" : "Recently").font(.system(size: 12.5, weight: .semibold))
                 ForEach(events.indices, id: \.self) { i in
@@ -449,54 +708,12 @@ private struct OpenWithItems: View {
     }
 }
 
-/// "On this Mac   localhost:5432  ⧉", with its own actions when a tunnel
-/// has more than one forward.
-private struct ForwardFact: View {
-    @EnvironmentObject private var model: AppModel
-    let tunnel: Tunnel
-    let forward: Forward
-    let only: Bool
-
-    private var name: String {
-        if let l = forward.label, !only { return l }
-        return forward.kind == .remote ? "On the server" : "On this Mac"
-    }
-
-    private var address: String {
-        switch forward.kind {
-        case .remote: return "\(Route.short(tunnel.host)):\(String(forward.listenPort))"
-        case .local, .dynamic: return "localhost:\(String(forward.listenPort))"
-        }
-    }
-
-    var body: some View {
-        HStack(spacing: 0) {
-            // Its local address doesn't change with the way to the server.
-            Fact(name, address + (only && forward.kind != .remote && WaysModel.shared.book.ways(for: tunnel) != nil ? ", the same whichever way" : ""), lines: 2)
-                .help(Wording.describe(forward))
-            if forward.kind != .remote, model.state(tunnel.id).isUp, let n = model.traffic[tunnel.id]?.perPort[forward.listenPort], n > 0 {
-                Text(Wording.forwardConnections(n)).font(.system(size: 11.5)).foregroundStyle(Tint.dim).fixedSize()
-            }
-            if !only {
-                IconMenu(glyph: .more, label: "Actions for \(address)", size: 26) {
-                    if forward.kind == .local {
-                        Button(TunnelDetails.openTitle(forward, model.openApp(forward))) { model.openInApp(forward) }.disabled(!model.state(tunnel.id).isUp)
-                    }
-                    Button("Edit this forward…") { model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: forward.id))) }
-                }
-            }
-            Button { model.copyAddress(forward) } label: { Icon(.copy, 15) }
-                .buttonStyle(.round(.ghost, 26))
-                .help("Copy \(address)")
-                .accessibilityLabel("Copy \(address)")
-        }
-    }
-}
-
-/// The last 24 hours, in 32 bars and a sentence.
+/// The last 24 hours, in bars and a sentence.
 struct DayBar: View {
     @EnvironmentObject private var model: AppModel
     let id: UUID
+    var height: CGFloat = 26
+    var count = 32
 
     var body: some View {
         let sum = model.history.summary(id, now: model.now)
@@ -510,14 +727,14 @@ struct DayBar: View {
                 Text(words).font(.system(size: 12)).foregroundStyle(Tint.dim).lineLimit(1)
             }
             HStack(alignment: .bottom, spacing: 3) {
-                ForEach(Array(model.history.segments(id, now: model.now, count: 32).enumerated()), id: \.offset) { _, s in
+                ForEach(Array(model.history.segments(id, now: model.now, count: count).enumerated()), id: \.offset) { _, s in
                     RoundedRectangle(cornerRadius: 2)
                         .fill(s == .up ? Tint.green.opacity(0.75) : s == .down ? Tint.amber : Tint.off.opacity(s == .paused ? 0.9 : 0.4))
                         // Shorter too, so a gap isn't told by colour alone.
-                        .frame(height: s == .up ? 26 : s == .down ? 12 : 5)
+                        .frame(height: s == .up ? height : s == .down ? height * 0.46 : 5)
                 }
             }
-            .frame(height: 26, alignment: .bottom)
+            .frame(height: height, alignment: .bottom)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Last 24 hours: \(words)" + (sum.percentUp.map { ", \($0)% up" } ?? ""))
@@ -675,6 +892,11 @@ struct TunnelActions: View {
                 Menu("Edit a forward") {
                     ForEach(tunnel.forwards) { f in
                         Button(f.label ?? Wording.forwardRoute(f)) { model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: f.id))) }
+                    }
+                }
+                Menu("Stop a forward") {
+                    ForEach(tunnel.forwards) { f in
+                        Button(f.label ?? Wording.forwardRoute(f)) { model.stopForward(tunnel, f) }
                     }
                 }
             }

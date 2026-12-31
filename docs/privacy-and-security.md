@@ -36,6 +36,8 @@ passwords, also to a file only you can read.
 - What an AI was asked and answered. What goes to one, and what never does, is in
   [AI in Tunnels](ai.md#what-is-sent). Passwords and other secrets are
   [taken out](ai.md#in-a-terminal-session) before a question leaves.
+- What you ran in a terminal session, and what it printed. While an AI is connected, the
+  Mac app keeps it in memory for **Ask** until the session closes, never in a file.
 - Passwords for tunnels. A tunnel only ever logs in with a key.
 - A terminal host's password in a file. If you choose **Password** for a
   saved terminal host, it goes to your Mac's Keychain (item "Tunnels terminal

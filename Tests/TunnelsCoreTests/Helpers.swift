@@ -89,6 +89,12 @@ final class FakeSSH {
             echo "Connect to http://localhost:3000 or https://admin.localhost.run/ for an account"
             echo "4f2a9c.lhr.life tunneled with tls termination, https://4f2a9c.lhr.life"
             cat > /dev/null; exit 0 ;;
+          relaymoves)
+            # The relay takes the address away and gives another, twice, and
+            # says the last one again.
+            echo "Authenticated to $host ([127.0.0.1]:22) using \"publickey\"." >&2
+            for a in aa1 bb2 cc3 cc3; do echo "$a.lhr.life tunneled with tls termination, https://$a.lhr.life"; done
+            cat > /dev/null; exit 0 ;;
           run)
             # Runs the remote command here, with fake ss and docker from
             # "$d/bin" first in PATH (see ServerPortsTests).

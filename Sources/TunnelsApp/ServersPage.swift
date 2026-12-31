@@ -342,39 +342,61 @@ struct ReadAge: View {
     }
 }
 
-/// The field over the list, which stays when the list scrolls.
-struct ServerSearch: View {
-    @ObservedObject private var health = HealthModel.shared
+/// The field over a page's list, which stays when the list scrolls, with its
+/// Filter button.
+struct PageSearch<Filters: View>: View {
     @ObservedObject private var nav = MainNav.shared
-    let filter: ServerFilter
-    let sections: [ServerSection]
-    let matching: Int
+    let prompt: String
+    let help: String
+    @Binding var text: String
+    /// How many boxes are ticked.
+    let count: Int
+    let isOn: Bool
+    let clear: () -> Void
     /// Return was pressed.
     let choose: () -> Void
+    @ViewBuilder let filters: (_ done: @escaping () -> Void) -> Filters
     @State private var open = false
     @FocusState private var typing: Bool
 
     var body: some View {
         HStack(spacing: 10) {
             Icon(.search, 16).foregroundStyle(Tint.dim)
-            TextField("", text: $health.filter.text, prompt: Text("Find a server, container or image").foregroundColor(Tint.dim))
+            TextField("", text: $text, prompt: Text(prompt).foregroundColor(Tint.dim))
                 .textFieldStyle(.plain).font(.system(size: 13.5)).focused($typing).onSubmit(choose)
-                .help("By name, address, tag, node, system, container or image").accessibilityLabel("Find a server, container or image")
-                .onExitCommand { health.filter.text = ""; typing = false }
-            if filter.isOn {
-                Button { health.filter = ServerFilter() } label: { Icon(.close, 14).frame(width: 24, height: 24).contentShape(Rectangle()) }
+                .help(help).accessibilityLabel(prompt)
+                .onExitCommand { text = ""; typing = false }
+            if isOn {
+                Button(action: clear) { Icon(.close, 14).frame(width: 24, height: 24).contentShape(Rectangle()) }
                     .buttonStyle(.plain).foregroundStyle(Tint.dim).help("Show all").accessibilityLabel("Show all")
             } else if !typing { Key("⌘F") }
-            Button { open.toggle() } label: { Tag(filter.count > 0 ? "Filter, \(filter.count)" : "Filter", .funnel) }
-                .buttonStyle(FilterPill(on: filter.count > 0 || open))
-                .accessibilityLabel(filter.count > 0 ? "Filter, \(filter.count) on" : "Filter")
-                .popover(isPresented: $open, arrowEdge: .bottom) { ServerFilterMenu(filter: filter, sections: sections, matching: matching) { open = false } }
+            Button { open.toggle() } label: { Tag(count > 0 ? "Filter, \(count)" : "Filter", .funnel) }
+                .buttonStyle(FilterPill(on: count > 0 || open))
+                .accessibilityLabel(count > 0 ? "Filter, \(count) on" : "Filter")
+                .popover(isPresented: $open, arrowEdge: .bottom) { filters { open = false } }
         }
         .padding(.leading, 14).padding(.trailing, 6)
         .frame(height: 40)
         .background(Tint.card, in: Capsule())
         .overlay(Capsule().strokeBorder(Tint.edge))
         .onChange(of: nav.searches) { _, _ in typing = true }
+        // The window gives its first field the keyboard; the list has it here.
+        .onAppear { DispatchQueue.main.async { typing = false } }
+    }
+}
+
+struct ServerSearch: View {
+    @ObservedObject private var health = HealthModel.shared
+    let filter: ServerFilter
+    let sections: [ServerSection]
+    let matching: Int
+    let choose: () -> Void
+
+    var body: some View {
+        PageSearch(prompt: "Find a server, container or image", help: "By name, address, tag, node, system, container or image", text: $health.filter.text,
+                   count: filter.count, isOn: filter.isOn, clear: { health.filter = ServerFilter() }, choose: choose) { done in
+            ServerFilterMenu(filter: filter, sections: sections, matching: matching, done: done)
+        }
     }
 }
 
@@ -393,10 +415,10 @@ struct ServerFilterMenu: View {
             ScrollView {
                 HStack(alignment: .top, spacing: 16) {
                     VStack(alignment: .leading, spacing: 12) {
-                        column("How it is", ServerFilter.State.allCases.map { s in (s.title, e.filter { $0.states.contains(s) }.count, filter.states.contains(s), { health.filter.toggle(s) }) }.filter { $0.1 > 0 || $0.2 || $0.0 != ServerFilter.State.box.title })
-                        column("What it is", ServerFilter.Kind.allCases.map { k in (k.title, e.filter { $0.kind == k }.count, filter.kinds.contains(k), { health.filter.toggle(k) }) }.filter { $0.1 > 0 || $0.2 })
+                        FilterColumn("How it is", ServerFilter.State.allCases.map { s in (s.title, e.filter { $0.states.contains(s) }.count, filter.states.contains(s), { health.filter.toggle(s) }) }.filter { $0.1 > 0 || $0.2 || $0.0 != ServerFilter.State.box.title })
+                        FilterColumn("What it is", ServerFilter.Kind.allCases.map { k in (k.title, e.filter { $0.kind == k }.count, filter.kinds.contains(k), { health.filter.toggle(k) }) }.filter { $0.1 > 0 || $0.2 })
                     }
-                    column("Group", titles.map { t in (t, e.filter { $0.group.lowercased() == t.lowercased() }.count, filter.has(group: t), { health.filter.toggle(group: t) }) })
+                    FilterColumn("Group", titles.map { t in (t, e.filter { $0.group.lowercased() == t.lowercased() }.count, filter.has(group: t), { health.filter.toggle(group: t) }) })
                 }
             }
             .frame(maxHeight: 380).fixedSize(horizontal: false, vertical: true)
@@ -411,8 +433,16 @@ struct ServerFilterMenu: View {
         .padding(EdgeInsets(top: 14, leading: 12, bottom: 10, trailing: 12))
         .frame(width: 440)
     }
+}
 
-    private func column(_ title: String, _ boxes: [(name: String, count: Int, on: Bool, toggle: () -> Void)]) -> some View {
+/// Ticked boxes under a title, with how many rows each has.
+struct FilterColumn: View {
+    typealias Box = (name: String, count: Int, on: Bool, toggle: () -> Void)
+    let title: String
+    let boxes: [Box]
+    init(_ title: String, _ boxes: [Box]) { self.title = title; self.boxes = boxes }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             Text(title).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim).padding(.horizontal, 6).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
             ForEach(boxes, id: \.name) { b in

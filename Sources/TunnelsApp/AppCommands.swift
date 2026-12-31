@@ -37,6 +37,11 @@ struct AppCommands: Commands {
             Button("Import Tunnels…") { TunnelFiles.importList() }
             Button("Export Tunnels…") { TunnelFiles.exportList() }
         }
+        // In place of the system's Close, which always closes the window.
+        CommandGroup(replacing: .saveItem) {
+            Button("Close") { closeInFront() }.keyboardShortcut("w")
+            Button("Close Window") { Self.closeWindow() }
+        }
         CommandGroup(after: .textEditing) {
             Button("Find…") { find() }.keyboardShortcut("f")
             Button("Connect or Find Anything…") {
@@ -106,9 +111,21 @@ struct AppCommands: Commands {
         return tab
     }
 
+    /// ⌘W: the session with the keyboard, or ⌘K when it is open. In any other
+    /// window or page, the window. Asked when pressed: the menu isn't told
+    /// when another window comes to the front.
+    private func closeInFront() {
+        let terminal = TerminalModel.shared
+        if let tab = terminal.inFront { terminal.askToClose([tab]); return }
+        guard NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true else { Self.closeWindow(); return }
+        if nav.finding { nav.finding = false } else if let tab = session { terminal.askToClose([tab]) } else { Self.closeWindow() }
+    }
+
+    private static func closeWindow() { NSApp.sendAction(#selector(NSWindow.performClose(_:)), to: nil, from: nil) }
+
     /// In a session: its text. Anywhere else: everything.
     private func find() {
-        if let tab = session { TerminalModel.shared.find(in: tab) } else if nav.place == .health { nav.searches += 1 } else { model.show(.quickConnect) }
+        if let tab = session { TerminalModel.shared.find(in: tab) } else if nav.place == .health || nav.place == .tunnels && model.tunnels.contains(where: { !$0.isShare }) { nav.searches += 1 } else { model.show(.quickConnect) }
     }
 
     private func resizeText(_ step: TerminalFont.Step) {

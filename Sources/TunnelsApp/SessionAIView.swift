@@ -66,10 +66,10 @@ struct SessionAIBox: View {
                 }
             }
             if shell.stage == .asks {
-                note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames))
+                note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames, commands: true))
                 field($sentence, Wording.AI.askHint) { ai.askShell(tab, sentence) }
             } else if shell.stage == .answer, shell.answer != nil {
-                if reads == true, let lines = shell.lines, !lines.next.isEmpty { taken(lines) }
+                if reads == true, let lines = shell.lines, !lines.seesNothing { taken(lines) }
                 field($question, Wording.AI.followUp) { ai.followUpShell(tab, question); question = "" }
             }
         }
@@ -170,7 +170,7 @@ struct SessionAIBox: View {
             }
         } else { dim(Wording.AI.whenRun) }
         Button { ai.askShell(tab, shell.sentence) } label: { Tag(Wording.AI.askNow, .up) }.buttonStyle(.pill())
-        note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames))
+        note(Wording.AI.askGets(shell.server, reads: reads, names: ai.settings.replaceNames, commands: true))
     }
 
     // MARK: What do you want to do?
@@ -276,6 +276,10 @@ struct SessionAIBox: View {
         ForEach(shell.earlier ? Array(turns.indices) : [hidden], id: \.self) { i in
             me(turns[i].question)
             if let a = turns[i].answer {
+                ForEach(Array(a.looked.enumerated()), id: \.offset) { _, c in
+                    HStack(spacing: 6) { Icon(.eye, 14); Text(verbatim: Wording.AI.lookedUp(c)).font(.system(size: 12)).lineLimit(1).truncationMode(.tail) }
+                        .foregroundStyle(Tint.dim).help(c)
+                }
                 if !a.title.isEmpty { words(a.title, bold: true) }
                 if !a.text.isEmpty { words(a.text) }
                 ForEach(a.commands) { command($0, a.title, newest: i == hidden) }

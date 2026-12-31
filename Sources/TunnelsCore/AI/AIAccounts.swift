@@ -210,10 +210,13 @@ public struct AISettings: Codable, Equatable, Sendable {
     /// The AIs that got a yes for what Tunnels reads from servers, before one
     /// yes was for both. Never for a session's text. It is only read now.
     public private(set) var serverReaders: [Reader] = []
-    /// The AIs that may see what Ask sends in both places, once the person
-    /// said yes to that: the readings of servers, and the last lines of
-    /// terminal sessions. Set only in the window.
+    /// The same, when a yes was for a session's last lines and not for what
+    /// was run there before. It counts for servers. It is only read now.
     public private(set) var readers: [Reader] = []
+    /// The AIs that may see what Ask sends in both places, once the person
+    /// said yes to that: the readings of servers, and the commands of terminal
+    /// sessions with what they printed. Set only in the window.
+    public private(set) var wholeReaders: [Reader] = []
 
     /// A yes counts for this AI at this address, and for no other.
     public struct Reader: Codable, Equatable, Sendable {
@@ -226,21 +229,23 @@ public struct AISettings: Codable, Equatable, Sendable {
     /// It is one of the connected AIs, as it was when the person said yes.
     /// A host that no AI may read stays shut whatever this says.
     public func readsServers(_ a: AIAccount) -> Bool {
-        accounts.contains { $0.id == a.id && Reader($0) == Reader(a) } && (readers + serverReaders).contains(Reader(a))
+        accounts.contains { $0.id == a.id && Reader($0) == Reader(a) } && (wholeReaders + readers + serverReaders).contains(Reader(a))
     }
     /// Whether that yes is for terminal sessions too.
-    public func readsSessions(_ a: AIAccount) -> Bool { readsServers(a) && readers.contains(Reader(a)) }
+    public func readsSessions(_ a: AIAccount) -> Bool { readsServers(a) && wholeReaders.contains(Reader(a)) }
     /// The answer for both. Off: both ask again.
     public mutating func setReads(_ a: AIAccount, _ on: Bool) {
         serverReaders.removeAll { $0.id == a.id }
         readers.removeAll { $0.id == a.id }
-        if on, accounts.contains(where: { Reader($0) == Reader(a) }) { readers.append(Reader(a)) }
+        wholeReaders.removeAll { $0.id == a.id }
+        if on, accounts.contains(where: { Reader($0) == Reader(a) }) { wholeReaders.append(Reader(a)) }
     }
     /// A yes for an AI that is gone, or changed since, goes too.
     public mutating func dropOldReaders() {
         let now = accounts.map(Reader.init)
         serverReaders.removeAll { !now.contains($0) }
         readers.removeAll { !now.contains($0) }
+        wholeReaders.removeAll { !now.contains($0) }
     }
 
     public init(from decoder: Decoder) throws {
@@ -256,6 +261,7 @@ public struct AISettings: Codable, Equatable, Sendable {
         sawPlanNotice = get(.sawPlanNotice, d.sawPlanNotice)
         serverReaders = get(.serverReaders, d.serverReaders)
         readers = get(.readers, d.readers)
+        wholeReaders = get(.wholeReaders, d.wholeReaders)
         dropOldReaders()
     }
 

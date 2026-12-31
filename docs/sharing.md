@@ -138,7 +138,9 @@ What to know:
   through your own server.
 - **Traffic passes through localhost.run's servers**, which Tunnels doesn't
   run. Share a dev server or a demo, nothing private.
-- The address changes after a few hours, and each time you share again.
+- The address changes often, about every 20 minutes, and each time you share
+  again. Tunnels tells you once when the share starts; after that its one
+  notification is updated without a sound.
 - Tunnels makes a key just for relays (`relay_ed25519` in its folder), so the
   relay never sees a key that opens your own servers.
 - The rules are the same as for any server: one key, no password tries, the

@@ -24,6 +24,9 @@ public struct ShellPrompt: Equatable, Sendable {
         head = String(whole.prefix { $0.isLetter || $0.isNumber || "@._-[(".contains($0) })
     }
 
+    /// Itself, without what was typed.
+    var bare: String { whole }
+
     private static func trimmed(_ s: String) -> String { String(s.reversed().drop { $0 == " " }.reversed()) }
 
     /// Nothing is typed behind it.

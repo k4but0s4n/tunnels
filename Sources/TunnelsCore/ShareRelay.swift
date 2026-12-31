@@ -33,12 +33,12 @@ public struct ShareRelay: Hashable, Sendable, Identifiable {
     public var note: String
     public var website: String
 
-    /// localhost.run: free, no account. With a key, the address stays the
-    /// same for a few hours; it changes after that.
+    /// localhost.run: free, no account. It gives a free share another
+    /// address every 20 minutes or so, on the same connection.
     public static let localhostRun = ShareRelay(
         id: "localhost.run", name: "localhost.run", host: "localhost.run", port: 22, user: "tunnels", remotePort: 80,
         domains: ["lhr.life", "lhr.pro"],
-        note: "Free, no account. The address changes after a few hours, and each time you share again.",
+        note: "Free, no account. The address changes often, about every 20 minutes, and each time you share again.",
         website: "https://localhost.run")
 
     public static let all: [ShareRelay] = [.localhostRun]

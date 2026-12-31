@@ -16,6 +16,42 @@ Tunnels and how a release is made.
   download, which had no window, is gone. A copy of 4.0 to 4.2 without the
   window can't update itself any more, unless it came from a package: run the
   [one-line installer](docs/linux.md#omarchy-and-arch-in-one-line) once.
+- **Adding or removing a port keeps the tunnel connected.** A tunnel that is up takes
+  the change over its open connection: no new login, and its other ports aren't cut.
+
+- **Tunnels** looks and works like Servers: a table for each group, a search field with
+  **Filter**, and a row that opens to show a tunnel's ports, each with its name, both of
+  its ends and its connections. Click a port to copy, open or **Stop** it, with **Undo**.
+  **Edit**, **Log** and **Pause** are in the **⋯** menu, and so is **Pause group**.
+- **Workspaces** says how many new connections opening one makes, in one plain line, and
+  nothing when it makes none. The green and yellow login boxes are gone.
+- **Ask in a session** says in plainer words what the AI gets, and that it reads the
+  session only if you allow it.
+
+### Added
+
+- **What's on this server** has a **Stop** button for each port that is forwarded, and
+  says which tunnel a new port became part of.
+- **Stop a forward** from the tunnel's right-click menu.
+- **Ask remembers the whole session**, on the Mac. It knows every command you ran since
+  the session opened and whether it worked, and looks up what an earlier one printed when it
+  needs that. The answer says what it read. It all stays in the app's memory until
+  the session closes, and passwords are taken out as before. Because an AI can now see more
+  than the last lines, Tunnels asks once more whether it may read your sessions.
+  [What it gets](docs/ai.md#in-a-terminal-session).
+
+### Fixed
+
+- **⌥← and ⌥→** in Terminal go from word to word on every server, not only where the
+  shell was set up for them. Routers, switches and access points whose command line
+  has no such keys get plain arrow keys instead.
+- **A share through the free relay** sent a notification at every new address and every
+  reconnect. Now it tells you once when it starts, and updates that notification
+  without a sound when the address changes.
+- **New host** in Terminal starts with the cursor in the host name or IP field.
+- **⌘W in a terminal session** closes that session, not the whole window. In a split it
+  closes the side with the keyboard. **File › Close Window** closes the window.
+- Port numbers in What's on this server have no thousands separator any more.
 
 ## [5.0.1] - 2026-12-30
 

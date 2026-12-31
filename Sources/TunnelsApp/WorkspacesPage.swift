@@ -117,7 +117,7 @@ private struct WorkspaceDetails: View {
     let workspace: Workspace
 
     var body: some View {
-        let w = workspace, plan = model.plan(w), cost = Wording.openCost(plan)
+        let w = workspace, cost = Wording.openCost(model.plan(w))
         let open = !model.openSessions(w).isEmpty
         VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 8) {
@@ -147,15 +147,9 @@ private struct WorkspaceDetails: View {
                                 Note("Each command waits at its prompt. It runs when you press Return.", size: 12)
                             }
                         }
-                        Rule()
+                        if cost != nil { Rule() }
                     }
-                    InfoBox(kind: cost.good ? .ok : .warn) {
-                        HStack(spacing: 8) {
-                            Icon(cost.good ? .shield : .key, 16).foregroundStyle(cost.good ? Tint.green : Tint.amber)
-                            Text(cost.title).font(.system(size: 13, weight: .semibold))
-                        }
-                        Note(cost.body, color: Tint.text)
-                    }
+                    if let cost { Note(cost, size: 12) }
                 }
             }
             .scrollIndicators(.never)
@@ -273,8 +267,8 @@ private struct PickUpSheet: View {
     private func word(_ w: OpenPlan.Way) -> String {
         switch w {
         case .tunnel: return "Over its tunnel"
-        case .session: return "Over the same login"
-        case .login: return "1 login"
+        case .session: return "Same connection"
+        case .login: return "New connection"
         case .gone: return "Not in your hosts"
         }
     }

@@ -324,7 +324,12 @@ final class AppModel: ObservableObject {
 
     /// The window showing this tunnel, or this share.
     func reveal(_ t: Tunnel) {
-        if t.isShare { MainNav.shared.share = t.id } else { MainNav.shared.tunnel = t.id }
+        if t.isShare { MainNav.shared.share = t.id } else {
+            MainNav.shared.tunnel = t.id
+            TunnelRows.shared.port = nil
+            // Not hidden by what was typed before.
+            TunnelRows.shared.filter = TunnelFilter()
+        }
         show(.main(t.isShare ? .shares : .tunnels))
     }
 
@@ -474,11 +479,50 @@ final class AppModel: ObservableObject {
     func pauseAll() { manager.setAllPaused(true) }
     func resumeAll() { manager.setAllPaused(false) }
     /// Adds a forward to `remote` on the tunnel's server (What's on this server?).
-    func addForward(_ t: Tunnel, remote: Int, service: String? = nil, container: String? = nil) -> ControlResponse {
-        let r = manager.addForward(t, remote: remote, local: nil, service: service, container: container)
+    func addForward(_ t: Tunnel, remote: Int, service: String? = nil, container: String? = nil, as old: Forward? = nil) -> ControlResponse {
+        let r = manager.addForward(t, remote: remote, local: nil, service: service, container: container, as: old)
         refresh()
         return r
     }
+
+    func stopForward(_ t: Tunnel, remote: Int) -> ControlResponse {
+        let r = manager.stopForward(t, remote: remote)
+        refresh()
+        return r
+    }
+
+    /// "Stop this forward", in the menus of a tunnel.
+    func stopForward(_ t: Tunnel, _ f: Forward) {
+        let i = manager.tunnel(t.id)?.forwards.firstIndex { $0.id == f.id } ?? 0
+        let r = manager.stopForward(t, f)
+        refresh()
+        if r.ok {
+            justStopped = Stopped(tunnel: t.id, forward: f, at: i, text: r.message ?? "Stopped \(Wording.portName(f)).")
+            stoppedTask?.cancel()
+            stoppedTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 10_000_000_000)
+                if !Task.isCancelled { justStopped = nil }
+            }
+            // The Tunnels page says it, with Undo.
+            if MainNav.shared.place == .tunnels, NSApp.keyWindow?.identifier?.rawValue.hasPrefix("main") == true { return }
+        }
+        if let m = r.message { showToast(m) }
+    }
+
+    struct Stopped { var tunnel: UUID, forward: Forward, at: Int, text: String }
+    /// The forward that was stopped last, for Undo.
+    @Published private(set) var justStopped: Stopped?
+    private var stoppedTask: Task<Void, Never>?
+
+    func undoStop() {
+        guard let s = justStopped else { return }
+        dismissStopped()
+        let r = manager.putBack(s.forward, in: s.tunnel, at: s.at)
+        refresh()
+        if !r.ok, let m = r.message { showToast(m) }
+    }
+
+    func dismissStopped() { stoppedTask?.cancel(); justStopped = nil }
 
     /// AI agents' questions waiting for an answer, oldest first.
     @Published var agentQuestions: [AgentGate.Request] = []
@@ -1095,7 +1139,12 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         flushScheduled = false
         let batch = pending
         pending = []
-        let stops = batch.filter { !$0.title.hasSuffix(" is back up") }
+        // One notification for each share, however often its address changes.
+        for (id, news) in Dictionary(grouping: batch.filter { $0.kind != .state }, by: \.tunnelID) {
+            guard let n = news.last else { continue }
+            deliver(title: n.title, body: n.body, category: "back", id: id, replacing: "share-" + id.uuidString, quiet: news.allSatisfy { $0.kind == .moved })
+        }
+        let stops = batch.filter { $0.kind == .state && !$0.title.hasSuffix(" is back up") }
         let backs = batch.filter { $0.title.hasSuffix(" is back up") }
         if stops.count > 1 {
             let names = stops.compactMap { n in AppModel.shared.tunnels.first { $0.id == n.tunnelID }?.name }
@@ -1157,7 +1206,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
 
     private static func request(_ session: UUID) -> String { "session-" + session.uuidString }
 
-    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:], replacing: String? = nil) {
+    private func deliver(title: String, body: String, category: String, id: UUID?, extra: [String: String] = [:], replacing: String? = nil, quiet: Bool = false) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.body = body
@@ -1165,13 +1214,15 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
         var info: [String: String] = extra
         if let id { info["tunnel"] = id.uuidString }
         content.userInfo = info
+        // Only in the list: no banner, no sound.
+        if quiet { content.interruptionLevel = .passive }
         let req = UNNotificationRequest(identifier: replacing ?? UUID().uuidString, content: content, trigger: nil)
         UNUserNotificationCenter.current().add(req)
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
                                             withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-        completionHandler([.banner, .sound])
+        completionHandler(notification.request.content.interruptionLevel == .passive ? [.list] : [.banner, .sound])
     }
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,

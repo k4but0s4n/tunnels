@@ -111,22 +111,32 @@ sidebar's edge to make it wider or narrower; double-click it for the usual
 width. Closing the window stops nothing: tunnels and sessions keep running,
 and the menu bar icon or the Dock icon opens it again.
 
-**Each tunnel is a row**: its name, its route such as "localhost:5432 →
-db-staging", its status in words, and a switch. On, Tunnels keeps it up;
-off, it is paused. Click a row to see it on the right:
+**Each group is a table, with a row for each tunnel**: its name and server, its
+address on this Mac, its status in words, the last 24 hours, and a switch. On,
+Tunnels keeps it up; off, it is paused. The field on top finds a tunnel by its name,
+server, group or port (⌘F), and **Filter** shows only those that are up, not up or
+paused, or some groups.
 
-- **Open in TablePlus**, or whichever app fits the service; the arrow next
-  to it picks another app. Double-clicking the row does the same.
+A tunnel with several ports says how many, and has an arrow. Click the arrow to see
+each port: its name, its address on this Mac, where it goes on the server, and how many
+connections are open through it now. **Add a port…** lists what runs on the server.
+
+Click a tunnel to see it on the right:
+
+- The last 24 hours: a bar for each stretch of time, with the drops in words.
+- Its ports. With one port, **Open in TablePlus**, or whichever app fits the
+  service, and **Copy**; the arrow next to them picks another app. Double-clicking the
+  row does the same.
+- Its server, its login, its key, the jump hosts it goes through, and how many logins
+  are left before the limit.
+- The traffic now, and the service check with **Check now**.
 - **Terminal**, **Files** and **Share**, over the tunnel's own connection.
-- Where it is on this Mac (with a copy button), its server, its login, the
-  jump hosts it goes through, and how many logins are left before the limit.
-- With several forwards, each one with its own button, connections and menu.
-- The traffic now, the service check with **Check now**, and the last 24
-  hours: a bar for each stretch of time, with the drops in words.
-- **Edit**, **Log**, and **Pause** or **Resume**. The **⋯** button and a
-  right-click hold the rest: **Reconnect now**, **Test connection…**,
-  **What's on this server…**, **Copy the command**, **Group**, **Remove** and
-  more.
+- The **⋯** button and a right-click hold the rest: **Pause**, **Reconnect now**,
+  **Test connection…**, **What's on this server…**, **Edit…**, **Show log**, **Copy the
+  command**, **Group**, **Remove** and more.
+
+Click a port to see it instead, with **Copy**, **Open** and **Stop**. Stopping a port
+leaves the tunnel and its other ports connected, and **Undo** shows for a few seconds.
 
 A tunnel that stopped says why there, with the one button that fixes it:
 **Choose a key**, **Unlock key…**, **Check its identity** or **Edit tunnel**,
@@ -134,8 +144,8 @@ then **Try again** and **See the log**. With an AI connected, **Explain this**
 says what the log means and what to try: see [Asking an AI](#asking-an-ai).
 
 **Groups.** Give tunnels a **Group** in the editor (Work, Home lab…), or
-right-click a row → **Group**. Each group shows how many of it are up, with
-**Pause group** or **Resume group**; click its name to fold it.
+right-click a row → **Group**. Each group shows how many tunnels it has, with
+**Pause group** or **Resume group** in its **⋯** menu; click its name to fold it.
 
 **Removing a tunnel** takes it off the list at once; **Undo** shows for a few
 seconds. For 30 days it also stays under **Tunnels › Recently removed** in the
@@ -552,8 +562,12 @@ tells about your own user's programs), Docker containers by name (or start from
 container), and whether the port is open on the server's network or only
 reachable on the server itself (so a tunnel is the only way in). **Forward**
 adds a forward from this Mac to that port, on the same number when it is free
-here (ports below 1024 move up by 8000, so 80 becomes 8080), and the tunnel
-reconnects to use it.
+here (ports below 1024 move up by 8000, so 80 becomes 8080). It becomes
+part of this tunnel, not a tunnel of its own. A tunnel that is connected stays
+connected and takes it on at once. **Stop** takes a forward away again, except
+the tunnel's only one: pause the tunnel for that. **Stop a forward** in the tunnel's
+right-click menu does the same, and so does **Stop** when you click the port on the
+Tunnels page.
 
 When the tunnel is connected, the listing goes over its open connection: no
 new login, nothing counted. Otherwise it is one ordinary login, so it counts
@@ -594,8 +608,8 @@ the editor next to **In the browser**. From a terminal, `tunnels open NAME
 The details of a connected tunnel show the connections open through its
 forwards and how fast data goes each way: **↓** is coming down from the server
 to this computer, **↑** is going up. The line next to it is the last minute.
-With several forwards, each says how many connections it has ("2 open") or
-"idle".
+With several forwards, the tunnel's table of ports says how many connections each has
+("2 connections") or "Not now".
 
 Tunnels reads these every 2 seconds from the system's counters for ssh's
 own sockets (`nettop` on a Mac, `ss` on Linux). Nothing is relayed through
@@ -658,7 +672,8 @@ Above a session:
 - **Ask** answers a question about the session, or gets you a command, once you
   connected an AI. It reads the session only after you allowed that AI, without
   passwords, and never on a host with **Never let AI read this host** on. A
-  command runs only when you press Return, and Ask then reads what it printed.
+  command runs only when you press Return, and Ask then reads what it printed. It knows
+  every command you ran since the session opened, and looks up what an earlier one printed.
   To understand some output,
   select it, right-click and choose **Explain these lines…**. See
   [AI in Tunnels](ai.md#in-a-terminal-session).
@@ -672,6 +687,9 @@ Above a session:
 - **Split** opens another session on the same server beside this one, over the
   same connection. See [Split view](#split-view).
 - **Find** (⌘F) searches the terminal and its scrollback.
+- **⌥←** and **⌥→** go from word to word. On a router, switch or access point whose own
+  command line doesn't know these keys, Tunnels moves the cursor with plain arrow keys
+  instead. The first press there takes a moment, while Tunnels finds that out.
 - **Select All** (⌘A) and **Copy** (⌘C) take the whole session, not only what
   you see: its last 25,000 lines. In a program that fills the window (`less`,
   `vim`, `tmux`) they take only what's on screen, because the program keeps the
@@ -680,6 +698,9 @@ Above a session:
   is kept. A host with a size of its own keeps it for that host only; for any
   other session it's the size in **Settings › Appearance**.
 - The window button moves the session to a window of its own, and back.
+- **⌘W** closes the session you are in and ends its connection. In a split it closes the
+  side with the keyboard. When a command still runs, Tunnels asks first. On any other
+  page it closes the window, and **File › Close Window** does that from a session too.
 
 ### Commands
 
@@ -1149,7 +1170,7 @@ side, and the folder of each.
 1. Open the tunnels and sessions that belong together, then press **Save as a
    workspace…** under **Workspaces** (**Save what is open now** for your first one).
 2. Give it a name and, if you like, a shortcut from ⌃⌥1 to ⌃⌥9 that works in any app.
-3. Next time, open it from **Workspaces**. You see how many logins it takes. When it
+3. Next time, open it from **Workspaces**. You see how many new connections it makes, if any. When it
    is open already, **Go to it** shows it.
 
 A command you add to a session waits at its prompt until you press Return. Don't put
