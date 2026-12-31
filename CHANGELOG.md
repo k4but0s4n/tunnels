@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [5.2.0] - 2026-12-31
+
+For the Mac only: nothing changes on Linux, which stays at 5.1. Servers shows your
+**VMware ESXi** hosts beside Proxmox, with the IP addresses and network traffic of each
+machine, and a restart that waits for you at the prompt.
+
 ### Added
 
 - **VMware ESXi**, on the Mac, beside Proxmox: each host with its machines and storage,
@@ -1295,7 +1301,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.1.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.2.0...HEAD
+[5.2.0]: https://github.com/k4but0s4n/tunnels/compare/v5.1.0...v5.2.0
 [5.1.0]: https://github.com/k4but0s4n/tunnels/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/k4but0s4n/tunnels/compare/v5.0.0...v5.0.1
 [5.0.0]: https://github.com/k4but0s4n/tunnels/compare/v4.2.0...v5.0.0

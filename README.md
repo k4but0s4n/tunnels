@@ -18,7 +18,7 @@ on the same servers, shows how those servers are, and gives a local port a publi
 link, all in one app for macOS and Linux. Everything reconnects by itself after sleep or a network
 change, and it **cannot get your address banned** by the server's fail2ban.
 New in 5.0, on the Mac: [your servers' health, workspaces, one command on several
-servers, and a key replaced everywhere](#new-in-50-on-the-mac).
+servers, and a key replaced everywhere](#new-in-5-on-the-mac).
 
 - **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
   tunnels, servers, workspaces, a terminal with split view, files, Connect, shared
@@ -38,10 +38,10 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-5.0.mp4"><img src="docs/media/tunnels-5.0.gif" width="100%" alt="Tour of Tunnels. A short introduction opens the first time. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox and ESXi hosts side by side, with the IP addresses and the network traffic of a machine; that machine added over SSH with its address filled in, and restarted with a command that waits at the prompt; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
+  <a href="docs/media/tunnels-5.2.mp4"><img src="docs/media/tunnels-5.2.gif" width="100%" alt="Tour of Tunnels. A short introduction opens the first time. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox and ESXi hosts side by side, with the IP addresses and the network traffic of a machine; that machine added over SSH with its address filled in, and restarted with a command that waits at the prompt; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
 </p>
 
-## New in 5.0, on the Mac
+## New in 5, on the Mac
 
 | | What you get |
 | --- | --- |
@@ -57,7 +57,7 @@ what's new in the [changelog](CHANGELOG.md).
   <img src="docs/images/servers.png" width="820" alt="The Servers page: disk, memory, load and containers of each server, with one that needs a look.">
 </p>
 
-On Linux, 5.1 brings the parts both share.
+On Linux, the newest version is 5.1, with the parts both share.
 
 ## Ask your own AI
 
