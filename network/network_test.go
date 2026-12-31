@@ -314,6 +314,14 @@ func children(pid int) []string {
 	return all
 }
 
+// runs says whether a process goes on. One that has ended stays listed as a
+// zombie (Z) where nothing collects it, as in a container without an init.
+func runs(pid string) bool {
+	out, _ := exec.Command("ps", "-o", "stat=", "-p", pid).Output()
+	s := strings.TrimSpace(string(out))
+	return s != "" && !strings.HasPrefix(s, "Z")
+}
+
 // However it ends, openvpn must not go on.
 func TestLeavesNothingBehind(t *testing.T) {
 	for name, end := range map[string]func(*child){
@@ -329,7 +337,7 @@ func TestLeavesNothingBehind(t *testing.T) {
 			}
 			end(c)
 			for i := 0; ; i++ {
-				if exec.Command("kill", "-0", kids[0]).Run() != nil {
+				if !runs(kids[0]) {
 					break
 				}
 				if i > 50 {
