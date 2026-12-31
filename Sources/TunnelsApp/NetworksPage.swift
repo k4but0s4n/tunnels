@@ -492,7 +492,7 @@ private struct Below<C: View>: View {
     }
 }
 
-private struct ServerLine: View {
+private struct FirewallLine: View {
     @Binding var host: String
     @Binding var port: String
     @Binding var tcp: Bool
@@ -584,7 +584,7 @@ private struct AddNetworkSheet: View {
     }
 
     @ViewBuilder private var typed: some View {
-        ServerLine(host: $host, port: $port, tcp: $tcp)
+        FirewallLine(host: $host, port: $port, tcp: $tcp)
         Below("Sign in with") { Pick("Sign in with", [(.password, "Password"), (.certificate, "Certificate"), (.both, "Both")], $signIn) }
         if signIn != .password {
             FileLine(title: "Certificate", name: own.isEmpty ? nil : own.map(\.name).joined(separator: ", "), hint: "A .p12 file, or the certificate and its key: choose both files at once.",
@@ -666,7 +666,7 @@ private struct EditNetworkSheet: View {
         } else {
             Asks(title: "Edit \(network.name)", action: "Save", width: 560, ready: !name.isEmpty && (profile != nil || !host.isEmpty)) {
                 Line(name: "Name") { TextField("", text: $name) }
-                if profile == nil { ServerLine(host: $host, port: $port, tcp: $tcp) }
+                if profile == nil { FirewallLine(host: $host, port: $port, tcp: $tcp) }
                 FileLine(title: "New profile", name: profile?.name, hint: "Only if the firewall gave you another one, such as after a renewed certificate. Your services stay.",
                          choose: { if let p = model.pickProfile() { profile = p } }, clear: { profile = nil })
                 if network.fingerprint != nil {
