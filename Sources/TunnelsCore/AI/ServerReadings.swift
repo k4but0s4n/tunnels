@@ -38,13 +38,13 @@ public enum ServerReadings {
     static let most = 40
 
     /// `readAt`: nil when it is from now.
-    public static func text(_ h: ServerHealth, kind: ProxmoxReading.Item.Kind? = nil, trend: HealthBook.Trend? = nil, readAt: Date? = nil, now: Date = Date()) -> String {
+    public static func text(_ h: ServerHealth, kind: ProxmoxReading.Item.Kind? = nil, on: ProxmoxServer.Kind = .proxmox, trend: HealthBook.Trend? = nil, readAt: Date? = nil, now: Date = Date()) -> String {
         var l: [String] = []
         switch kind {
-        case .node?: l.append("What it is: a Proxmox node")
-        case .machine?: l.append("What it is: a virtual machine on Proxmox")
-        case .container?: l.append("What it is: a container on Proxmox")
-        case .storage?: l.append("What it is: a storage on Proxmox")
+        case .node?: l.append("What it is: \(on == .esxi ? "an ESXi host" : "a Proxmox node")")
+        case .machine?: l.append("What it is: a virtual machine on \(on.title)")
+        case .container?: l.append("What it is: a container on \(on.title)")
+        case .storage?: l.append("What it is: a storage on \(on.title)")
         case nil: l.append("What it is: a server")
         }
         l.append("Read: " + (readAt.map { Wording.ago($0, now: now) } ?? "just now"))

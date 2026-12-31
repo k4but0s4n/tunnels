@@ -32,7 +32,7 @@ final class ServerChats: ObservableObject {
 
         var id: Key { Key(server: key, box: box?.container.id) }
         var questions: [String] { box.map { ServerReadings.questions($0.container) } ?? ServerReadings.questions(health) }
-        var text: String { box.map { ServerReadings.text($0.container, $0.use, readAt: readAt) } ?? ServerReadings.text(health, kind: kind, trend: trend, readAt: readAt) }
+        var text: String { box.map { ServerReadings.text($0.container, $0.use, readAt: readAt) } ?? ServerReadings.text(health, kind: kind, on: item?.on ?? .proxmox, trend: trend, readAt: readAt) }
         /// A host that is no longer there, or got a flag since, counts as now.
         @MainActor var never: Bool {
             if let item, host == nil, let h = item.host(in: TerminalModel.shared.allHosts().all) { return h.neverAI(HostsModel.shared.hosts) }

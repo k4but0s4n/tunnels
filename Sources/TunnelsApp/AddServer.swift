@@ -12,6 +12,12 @@ struct AddServerSheet: View {
         var name = "", address = ""
         /// A server to change, instead of a new one.
         var old: HostList.Host?
+        /// What Proxmox or ESXi says it can be reached at, and which of them.
+        var addresses: [ProxmoxReading.Address] = []
+        var from: String?
+        var user: String?
+        /// A host that is added to restart this machine on it.
+        var restarts: String?
     }
     @ObservedObject private var hosts = HostsModel.shared
     @Environment(\.dismiss) private var dismiss
@@ -20,6 +26,7 @@ struct AddServerSheet: View {
     let done: (ServerKey) -> Void
     var full: () -> Void = {}
 
+    @FocusState private var inUser: Bool
     @State private var address = ""
     @State private var user = NSUserName()
     @State private var port = "22"
@@ -45,12 +52,21 @@ struct AddServerSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(start.old.map { "Edit \($0.name)" } ?? "Add a server over SSH").lineLimit(1).font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text(start.old.map { "Edit \($0.name)" } ?? start.restarts.map { "Add \(start.name) to restart \($0)" } ?? "Add a server over SSH").lineLimit(1).font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
                 Text(note).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
             }
             line("Address") { TextField("192.168.1.20, web-1.example.com or user@server", text: $address) }
+            if let from = start.from {
+                HStack(spacing: 8) {
+                    Note(start.addresses.contains { $0.ip == address } ? "From \(from)." : start.addresses.isEmpty ? "\(from) doesn\u{2019}t know its address." : "\(from) knows another one.")
+                    if start.addresses.count > 1 || start.addresses.count == 1 && address != start.addresses[0].ip {
+                        Menu("Its addresses") { ForEach(start.addresses, id: \.self) { a in Button(a.on.map { "\(a.ip), \($0)" } ?? a.ip) { address = a.ip } } }.fixedSize()
+                    }
+                }
+                .padding(.leading, 92).padding(.top, -8)
+            }
             line("User") {
-                if let identity { Text(identity.user).font(.system(size: 13)); Spacer(minLength: 0) } else { TextField("The user to log in as", text: $user) }
+                if let identity { Text(identity.user).font(.system(size: 13)); Spacer(minLength: 0) } else { TextField("The user to log in as", text: $user).focused($inUser) }
                 Text("Port").font(.system(size: 13)).foregroundStyle(Tint.dim)
                 TextField("22", text: $port).frame(width: 64).accessibilityLabel("Port")
             }
@@ -97,7 +113,7 @@ struct AddServerSheet: View {
                 LinkButton("More options…", action: more).help("The full settings on the Terminal page: jump hosts, proxy, agent and more")
                 Spacer(minLength: 8)
                 Button("Cancel") { dismiss() }.buttonStyle(.pill()).keyboardShortcut(.cancelAction)
-                Button(start.old != nil ? (newYes ? "Save and monitor" : "Save") : monitors ? "Add and monitor" : "Add", action: start.old == nil ? add : save).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
+                Button(start.old != nil ? (newYes ? "Save and monitor" : "Save") : start.restarts != nil ? "Add and go on" : monitors ? "Add and monitor" : "Add", action: start.old == nil ? add : save).buttonStyle(.pill(.primary)).keyboardShortcut(.defaultAction).disabled(address.trimmingCharacters(in: .whitespaces).isEmpty)
             }
         }
         .textFieldStyle(.roundedBorder)
@@ -110,6 +126,7 @@ struct AddServerSheet: View {
     }
 
     private var note: String {
+        if let r = start.restarts { return "Restart opens a terminal on \(start.name), which isn\u{2019}t in your Terminal list yet. The login that reads \(r) can\u{2019}t restart it." }
         guard let old = start.old else { return monitors ? "It is saved in your list, and you see how it is right away." : "It is saved in your list. Tunnels doesn\u{2019}t log in until you open a session." }
         return (old.editNote.map { $0 + " " } ?? "") + "It changes in your Terminal list too. Sessions that are open stay as they are."
     }
@@ -146,6 +163,10 @@ struct AddServerSheet: View {
 
     private func fill() {
         (name, address, key) = (start.name, start.address, hosts.firstKey)
+        if let u = start.user { user = u }
+        // It is added for the restart: reading it all the time is another yes.
+        if start.restarts != nil { monitor = false }
+        if start.from != nil, !start.address.isEmpty { DispatchQueue.main.async { inUser = true } }
         guard let old = start.old else { return }
         var b = old.saved.flatMap { hosts.host($0.id) } ?? old.editable
         if old.needsKey { b.identity = hosts.firstKey }

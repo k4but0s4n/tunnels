@@ -63,15 +63,15 @@ final class LanSearchTests: XCTestCase {
 
     func testASearch() {
         let jobs = Box<[String]>([]), steps = Box(0)
-        let a: [String: LanSearch.Reply] = ["192.168.1.20:22": .open(line: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3"), "192.168.1.10:8006": .open(line: ""), "192.168.1.10:22": .open(line: "SSH-2.0-OpenSSH_10.0 Debian-7"), "192.168.1.40:22": .refused, "192.168.1.41:22": .open(line: "hello"), "192.168.1.50:8006": .refused]
+        let a: [String: LanSearch.Reply] = ["192.168.1.20:22": .open(line: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3"), "192.168.1.10:8006": .open(line: ""), "192.168.1.10:22": .open(line: "SSH-2.0-OpenSSH_10.0 Debian-7"), "192.168.1.40:22": .refused, "192.168.1.41:22": .open(line: "hello"), "192.168.1.50:8006": .refused, "192.168.1.60:902": .open(line: "220 VMware Authentication Daemon Version 1.10: SSL Required"), "192.168.1.61:902": .open(line: "220 mail")]
         let w = wire([net("en0", "192.168.1.5")], jobs, a, table: "? (192.168.1.30) at a:b:c:d:e:f on en0 ifscope [ethernet]")
-        let r = LanSearch.run(home, known: ["192.168.1.50"], wire: w, stop: { false }) { d, of, _ in steps.with { $0 = d }; XCTAssertEqual(of, 505) }
+        let r = LanSearch.run(home, known: ["192.168.1.50"], wire: w, stop: { false }) { d, of, _ in steps.with { $0 = d }; XCTAssertEqual(of, 758) }
         XCTAssertEqual(r.ending, .done)
-        XCTAssertEqual(r.found.map(\.line), ["SSH, Debian, Proxmox", "192.168.1.20, SSH, Ubuntu", "No SSH", "No SSH", "No SSH", "No SSH"])
-        XCTAssertEqual(r.found.map(\.address), ["192.168.1.10", "192.168.1.20", "192.168.1.30", "192.168.1.40", "192.168.1.41", "192.168.1.50"])
+        XCTAssertEqual(r.found.map(\.line), ["SSH, Debian, Proxmox", "192.168.1.20, SSH, Ubuntu", "ESXi", "No SSH", "No SSH", "No SSH", "No SSH", "No SSH"])
+        XCTAssertEqual(r.found.map(\.address), ["192.168.1.10", "192.168.1.20", "192.168.1.60", "192.168.1.30", "192.168.1.40", "192.168.1.41", "192.168.1.50", "192.168.1.61"])
         XCTAssertEqual(r.found[1].name, "web-1")
-        XCTAssertNil(r.found[2].name)
-        XCTAssertEqual(steps.with { $0 }, 505)
+        XCTAssertNil(r.found[3].name)
+        XCTAssertEqual(steps.with { $0 }, 758)
         let l = jobs.with { $0 }
         XCTAssertEqual(Set(l).count, l.count, "each address and port once")
         XCTAssertFalse(l.contains("192.168.1.50:22"), "a server in the lists isn't asked on port 22")
@@ -128,7 +128,7 @@ final class LanSearchTests: XCTestCase {
 
     func testASearchOfAnotherNetwork() throws {
         let p = try XCTUnwrap(LanSearch.routed("10.0.20.0/24", over: [home])), here = [net("en0", "192.168.1.5")], jobs = Box<[String]>([])
-        let r = LanSearch.run(p, known: ["10.0.20.9"], wire: wire(here, jobs, ["10.0.20.7:22": .open(line: "SSH-2.0-OpenSSH_9.6 Debian"), "10.0.20.8:8006": .refused], table: "? (10.0.20.30) at a:b:c:d:e:f on en0 ifscope [ethernet]"), stop: { false }) { _, of, _ in XCTAssertEqual(of, 507) }
+        let r = LanSearch.run(p, known: ["10.0.20.9"], wire: wire(here, jobs, ["10.0.20.7:22": .open(line: "SSH-2.0-OpenSSH_9.6 Debian"), "10.0.20.8:8006": .refused], table: "? (10.0.20.30) at a:b:c:d:e:f on en0 ifscope [ethernet]"), stop: { false }) { _, of, _ in XCTAssertEqual(of, 761) }
         XCTAssertEqual(r.ending, .done)
         XCTAssertEqual(r.found.map(\.address), ["10.0.20.7", "10.0.20.8"], "the Mac's own table says nothing about it")
         XCTAssertEqual(jobs.with { $0.count }, LanSearch.count(p, known: ["10.0.20.9"], asked: []))
@@ -175,7 +175,7 @@ final class LanSearchTests: XCTestCase {
         let s = try listener("SSH-2.0-OpenSSH_9.6p1 Ubuntu-3\r\nmore")
         defer { close(s.fd) }
         var got: LanSearch.Reply?
-        LanSearch.ask([("127.0.0.1", s.port)], over: "lo0", ssh: s.port, may: { _ in true }, stop: { false }) { got = $2 }
+        LanSearch.ask([("127.0.0.1", s.port)], over: "lo0", reads: [s.port], may: { _ in true }, stop: { false }) { got = $2 }
         XCTAssertEqual(got, .open(line: "SSH-2.0-OpenSSH_9.6p1 Ubuntu-3"))
     }
 }

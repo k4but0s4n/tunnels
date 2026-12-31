@@ -68,7 +68,7 @@ final class ServerDeletionTests: XCTestCase {
         XCTAssertEqual(Wording.deleteAll(3), "Delete All 3")
         let vm = Wording.deleteHosts([l[0]], open: 0, inServers: true, machine: "build-vm")
         XCTAssertEqual(vm.title, "Delete the SSH login of \u{201C}build-vm\u{201D}?")
-        XCTAssertTrue(vm.body.contains("The machine stays in Proxmox"))
+        XCTAssertTrue(vm.body.contains("The machine itself stays"))
         var s = saved("C", "10.0.0.7")
         s.identityID = UUID()
         XCTAssertTrue(Wording.deleteHosts(list([s]).all, open: 0).body.contains("The password of a shared login stays"))

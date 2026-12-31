@@ -38,7 +38,7 @@ libraries: [Sparkle](https://sparkle-project.org) for signed updates and
 what's new in the [changelog](CHANGELOG.md).
 
 <p align="center">
-  <a href="docs/media/tunnels-5.0.mp4"><img src="docs/media/tunnels-5.0.gif" width="100%" alt="Tour of Tunnels 5.0. A short introduction opens the first time. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox, node by node; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
+  <a href="docs/media/tunnels-5.0.mp4"><img src="docs/media/tunnels-5.0.gif" width="100%" alt="Tour of Tunnels. A short introduction opens the first time. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox and ESXi hosts side by side, with the IP addresses and the network traffic of a machine; that machine added over SSH with its address filled in, and restarted with a command that waits at the prompt; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
 </p>
 
 ## New in 5.0, on the Mac
@@ -46,7 +46,7 @@ what's new in the [changelog](CHANGELOG.md).
 | | What you get |
 | --- | --- |
 | **[Servers](docs/user-guide.md#servers)** | Disk, memory, load and containers of each server at a glance, and a word when one needs a look. Docker and Podman by Compose project. Tunnels only reads, and installs nothing. |
-| **[Proxmox](docs/user-guide.md#proxmox)** | Nodes, virtual machines, containers and storage, with a token that can't change anything. AI agents can read it too, if you allow it. |
+| **[Proxmox and ESXi](docs/user-guide.md#proxmox-and-esxi)** | Hosts, virtual machines, containers and storage, with their IP addresses and network traffic, and a login that can't change anything. **Restart…** puts the command at the prompt of the right host, for you to run. AI agents can read it too, if you allow it. |
 | **[Workspaces](docs/user-guide.md#workspaces)** | A job's tunnels, sessions and folders in one click. After a restart, you [pick up where you left off](docs/user-guide.md#pick-up-where-you-left-off). |
 | **[Run on several servers](docs/user-guide.md#run-on-several-servers)** | One command, one server after another. One that could change something waits after the first. |
 | **[Replace a key everywhere](docs/user-guide.md#replace-a-key-everywhere)** | The old key goes only after the new one has logged in, so you are never locked out. |

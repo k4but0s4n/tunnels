@@ -16,11 +16,11 @@ struct ServersPage: View {
     @ObservedObject private var hosts = HostsModel.shared
 
     var body: some View {
-        let own = OwnServers.sections(now: model.now, besides: !proxmox.servers.isEmpty), pve = proxmox.servers.map { ($0, proxmox.sections($0, now: model.now)) }
-        let all = own + pve.flatMap(\.1)
+        let own = OwnServers.sections(now: model.now, besides: !proxmox.servers.isEmpty), store = proxmox.storage(now: model.now), pve = proxmox.servers.map { ($0, proxmox.sections($0, now: model.now)) }
+        let all = own + pve.flatMap(\.1) + [store].compactMap { $0 }
         let filter = health.filter.kept(in: all.map(\.title))
-        let shownOwn = own.compactMap { $0.kept(filter) }, shownPve = pve.map { p in (p.0, p.1.compactMap { $0.kept(filter) }) }
-        let lines = (shownOwn + shownPve.flatMap(\.1)).flatMap(\.rows), pick = self.pick(all.flatMap(\.rows), lines, filter.isOn)
+        let shownOwn = own.compactMap { $0.kept(filter) }, shownPve = pve.map { p in (p.0, p.1.compactMap { $0.kept(filter) }) }, shownStore = store?.kept(filter)
+        let lines = (shownOwn + shownPve.flatMap(\.1) + [shownStore].compactMap { $0 }).flatMap(\.rows), pick = self.pick(all.flatMap(\.rows), lines, filter.isOn)
         // With a search: the servers over SSH in it, and which containers fit.
         let found = filter.isOn ? lines.map { (line: $0, boxes: filter.found(in: $0.entry)) } : [], onlyBoxes = !found.isEmpty && found.allSatisfy { !$0.boxes.isEmpty }
         // Nodes and machines are servers too; a storage isn't.
@@ -30,14 +30,14 @@ struct ServersPage: View {
                 RefreshServers()
                 Menu {
                     Button("Over SSH…") { adding = .init() }
-                    Button("Proxmox…") { proxmox.adding = .init() }
+                    Button("Proxmox or ESXi…") { proxmox.adding = .init() }
                     Button("From Your Terminal List…") { monitor.picking = true }
                     Divider()
                     Button("Find on Your Network…") { lan.open = true }
                 } label: { Tag("New server", .plus) }
                     .menuStyle(.button).menuIndicator(.hidden).buttonStyle(.pill(.primary, padding: 14)).fixedSize()
             }
-            if proxmox.broken { NoteBar(text: "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read, so no Proxmox server shows. It is left as it is.") { EmptyView() }.padding(.horizontal, 24) }
+            if proxmox.broken { NoteBar(text: "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read, so no Proxmox or ESXi server shows. It is left as it is.") { EmptyView() }.padding(.horizontal, 24) }
             if health.servers.isEmpty && proxmox.servers.isEmpty {
                 EmptyNote(glyph: .host, title: "How your servers are",
                           text: "Add a server, or a tunnel to one. While something is open to it, you see its disk, memory, load and containers here, and hear about it before a full disk takes a tunnel down.") {
@@ -45,12 +45,12 @@ struct ServersPage: View {
                     Button("From your Terminal list…") { monitor.picking = true }.buttonStyle(.pill(.soft, 34))
                     Button("Find on your network…") { lan.open = true }.buttonStyle(.pill(.soft, 34))
                     Button("New tunnel") { model.show(.editor(EditorTarget())) }.buttonStyle(.pill(.soft, 34))
-                    Button("Add Proxmox…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft, 34))
+                    Button("Add Proxmox or ESXi…") { proxmox.adding = .init() }.buttonStyle(.pill(.soft, 34))
                 }
             } else {
                 ServerSearch(filter: filter, sections: all, matching: lines.count) { choose(found.first { !$0.boxes.isEmpty }.map { ($0.line, $0.boxes) }) }.padding(EdgeInsets(top: 8, leading: 24, bottom: 4, trailing: 12))
                 ScrollViewReader { scroll in
-                    PageBody(note: filter.isOn ? "" : [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote].filter { !$0.isEmpty }.joined(separator: " "), onHover: { HeldRows.shared.on = $0 }) {
+                    PageBody(note: filter.isOn ? "" : [health.servers.isEmpty ? "" : Wording.healthNote, proxmox.servers.isEmpty ? "" : Wording.proxmoxNote(Set(proxmox.servers.map(\.kind)))].filter { !$0.isEmpty }.joined(separator: " "), onHover: { HeldRows.shared.on = $0 }) {
                         if filter.isOn, lines.isEmpty {
                             HStack(spacing: 6) {
                                 Text("No server fits.").font(.system(size: 13)).foregroundStyle(Tint.dim)
@@ -59,7 +59,7 @@ struct ServersPage: View {
                             .padding(.horizontal, 4).padding(.top, 14)
                         }
                         ForEach(shownOwn) { s in ServerTable(section: s, selected: pick, first: s.id == shownOwn.first?.id) }
-                        ForEach(shownPve, id: \.0.id) { ProxmoxTable(server: $0.0, sections: $0.1, selected: pick, filtering: filter.isOn, first: shownOwn.isEmpty && $0.0.id == shownPve.first?.0.id) }
+                        if !shownPve.isEmpty { ProxmoxTable(all: shownPve.map { .init(server: $0.0, sections: $0.1) }, storage: shownStore, selected: pick, filtering: filter.isOn, first: shownOwn.isEmpty) }
                     } details: { details(all.flatMap(\.rows).first { $0.id == pick }, filter.isOn) }
                     .onAppear { health.shownAt = Date(); show(health.reveal, scroll, all) }
                     .task(id: Searched(on: filter.isOn, shown: found.compactMap { over($0.line)?.key }, found: found.compactMap { $0.boxes.isEmpty ? nil : over($0.line)?.key })) {
@@ -148,7 +148,7 @@ struct ServerLine: Identifiable {
     var needsLook: Bool { !entry.states.isDisjoint(with: [.warns, .box]) }
 }
 
-/// A table with its title, or the box of a Proxmox node.
+/// A table with its title, or the box of a Proxmox node or an ESXi host.
 struct ServerSection: Identifiable {
     enum Kind { case servers, node, storage }
     let id: String
@@ -203,18 +203,27 @@ struct ServerSection: Identifiable {
 }
 
 extension ProxmoxModel {
-    /// Its nodes, the machines of each node, and its storage.
+    /// Its nodes, and the machines of each node.
     func sections(_ s: ProxmoxServer, now: Date) -> [ServerSection] {
         guard let r = states[s.id]?.reading, !r.items.isEmpty else { return [] }
-        let nodes = r.all(.node), groups = Dictionary(r.byNode.map { ($0.node, $0.items) }, uniquingKeysWith: +), storage = r.all(.storage)
-        func line(_ i: ProxmoxReading.Item, _ group: String) -> ServerLine { ServerLine(id: i.key(s.id), entry: entry(i, of: s, group, now: now), what: .item(s, i)) }
+        let nodes = r.all(.node), groups = Dictionary(r.byNode.map { ($0.node, $0.items) }, uniquingKeysWith: +)
+        func line(_ i: ProxmoxReading.Item, _ group: String) -> ServerLine { self.line(i, of: s, group, now) }
         // Those that are off come last.
         func lines(_ l: [ProxmoxReading.Item], _ group: String) -> [ServerLine] { HeldRows.shared.keep((l.filter(\.isUp) + l.filter { !$0.isUp }).map { line($0, group) }, "\(s.id) \(group)") { $0.id } }
         let lost = r.byNode.filter { g in !nodes.contains { $0.name == g.node } }.flatMap(\.items)
         return nodes.map { n in ServerSection(id: "\(s.id) on \(n.name)", title: n.name, kind: .node, node: line(n, n.name), lines: lines(groups[n.name] ?? [], n.name)) }
             + (lost.isEmpty ? [] : [ServerSection(id: "\(s.id) machines", title: "Machines", kind: .node, lines: lines(lost, "Machines"))])
-            // Folded unless it was opened, so its id says so.
-            + (storage.isEmpty ? [] : [ServerSection(id: "\(s.id) storage opened", title: "Storage", kind: .storage, lines: storage.map { line($0, "Storage") })])
+    }
+
+    private func line(_ i: ProxmoxReading.Item, of s: ProxmoxServer, _ group: String, _ now: Date) -> ServerLine { ServerLine(id: i.key(s.id), entry: entry(i, of: s, group, now: now), what: .item(s, i)) }
+
+    /// The storage of all of them, in one box.
+    func storage(now: Date) -> ServerSection? {
+        // Two ESXi hosts with the same datastore: it is one.
+        var seen = Set<String>()
+        let l = servers.flatMap { s in (states[s.id]?.reading?.all(.storage) ?? []).filter { $0.on == .proxmox || seen.insert($0.id).inserted }.map { line($0, of: s, "Storage", now) } }
+        // Folded unless it was opened, so its id says so.
+        return l.isEmpty ? nil : ServerSection(id: "storage opened", title: "Storage", kind: .storage, lines: l)
     }
 
     private func entry(_ i: ProxmoxReading.Item, of s: ProxmoxServer, _ group: String, now: Date) -> ServerFilter.Entry {
@@ -621,6 +630,7 @@ struct ServerDetails: View {
                         Rule()
                         facts(h)
                         Rule()
+                        if let place, place.item.isUp { TrafficGraph(server: place.server, item: place.item); Rule() }
                         containers(h, now != nil)
                         Rule()
                     } else {
@@ -719,6 +729,8 @@ struct ServerDetails: View {
             Fact("System", Wording.systemLine(h) ?? "Not known")
             Fact("Updates", h.restartNeeded.map { $0 ? "Restart needed" : "No restart needed" } ?? "Not known")
             if let place {
+                StartedFact(server: place.server, item: place.item)
+                AddressFact(server: place.server, item: place.item)
                 if place.item.kind == .node {
                     let own = ProxmoxModel.shared.states[place.server.id]?.reading?.byNode.first { $0.node == place.item.name }?.items ?? []
                     Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)

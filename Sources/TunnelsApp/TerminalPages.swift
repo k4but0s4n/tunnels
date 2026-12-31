@@ -821,7 +821,7 @@ struct HostActions: View {
         Button("Files") { TerminalModel.shared.showFiles(host) }
         EditorButtons(host: host)
         if ProxmoxServer.start(from: host) != nil {
-            Button("Add as Proxmox…") { MainNav.shared.go(.health); MainNav.shared.reveal(); ProxmoxModel.shared.adding = .init(from: host) }
+            Button("Add as Proxmox or ESXi…") { MainNav.shared.go(.health); MainNav.shared.reveal(); ProxmoxModel.shared.adding = .init(from: host) }
         }
         Divider()
         Button("Edit host…") { Self.edit(host) }

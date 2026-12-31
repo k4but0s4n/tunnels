@@ -30,6 +30,8 @@ enum Tint {
     static let edge = pair(0xd5d7dc, 0x46474d)
     static let blue = pair(0x0a62d6, 0x2f7cf0)
     static let blueBack = pair(0xe4eefc, 0x22385c)
+    /// Beside the blue in a graph.
+    static let violet = pair(0x7a5bd0, 0xa48bf0)
     static let blueText = pair(0x0a50b0, 0xa9ccff)
     /// A link or a group's action: the button blue in light, softer in dark.
     static let link = pair(0x0a62d6, 0xa9ccff)

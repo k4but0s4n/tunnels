@@ -136,7 +136,7 @@ final class LanModel: ObservableObject {
 
     private func take(_ k: Known) {
         known = k
-        let l = k.ssh.map { (address: $0.key, name: $0.value) } + k.proxmox.map { a in (address: a, name: k.ssh[a] ?? "Proxmox") }
+        let l = k.ssh.map { (address: $0.key, name: $0.value) } + k.proxmox.map { a in (address: a, name: k.ssh[a] ?? "a virtualization host") }
         // One that is ticked stays where it is.
         suggested = LanSearch.suggested(l, here: places, typed: typed)
     }
@@ -161,7 +161,7 @@ struct LanSheet: View {
             }
             networks
             if model.found == nil {
-                Note("Tunnels opens a connection to two ports of each address, 22 for SSH and 8006 for Proxmox, and closes it again. It logs in nowhere and sends nothing. On a network that isn\u{2019}t yours, ask first: a search can look like an attack.")
+                Note("Tunnels opens a connection to three ports of each address, 22 for SSH, 8006 for Proxmox and 902 for ESXi, and closes it again. It logs in nowhere and sends nothing. On a network that isn\u{2019}t yours, ask first: a search can look like an attack.")
             }
             if model.busy {
                 HStack(spacing: 10) {
@@ -237,7 +237,7 @@ struct LanSheet: View {
                 }
                 .padding(.top, 2)
                 if let problem { Text(problem).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.red).fixedSize(horizontal: false, vertical: true) }
-                if model.chosen.contains(where: \.isRouted) { Note("In another network only machines that answer on one of the two ports show. A firewall between your networks can hide them.", size: 12) }
+                if model.chosen.contains(where: \.isRouted) { Note("In another network only machines that answer on one of the three ports show. A firewall between your networks can hide them.", size: 12) }
                 if model.chosen.count > LanSearch.most { Text("Pick at most \(LanSearch.most) networks at a time.").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.amber) }
             }
             .disabled(model.busy)
@@ -264,7 +264,7 @@ struct LanSheet: View {
     }
 
     private func list(_ f: [LanSearch.Machine]) -> some View {
-        let shown = f.filter { (all || $0.hasSSH || $0.hasProxmox) && FindText.matches(text, [$0.name ?? "", $0.line, $0.address, model.known.ssh[$0.address] ?? ""]) }
+        let shown = f.filter { (all || $0.isKnown) && FindText.matches(text, [$0.name ?? "", $0.line, $0.address, model.known.ssh[$0.address] ?? ""]) }
         return VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 10) {
                 Icon(.search, 15).foregroundStyle(Tint.dim)
@@ -302,10 +302,10 @@ struct LanSheet: View {
     private func row(_ m: LanSearch.Machine) -> some View {
         let mine = model.known.ssh[m.address], pve = model.known.proxmox.contains(m.address)
         return HStack(spacing: 10) {
-            InfoDot(glyph: m.hasProxmox ? .ports : m.hasSSH || mine != nil ? .host : .laptop, kind: m.hasSSH || m.hasProxmox || mine != nil ? .blue : .off)
-            TwoLines(m.name ?? mine ?? m.address, (m.name == nil && mine != nil ? m.address + ", " : "") + (mine != nil && !m.hasSSH && !m.hasProxmox ? (m.name == nil ? "" : m.address + ", ") + "in your list" : m.line), size: 13.5)
-            if mine != nil || pve { Text(mine.map { $0 == m.name || m.name == nil ? "In your list" : "In your list as \($0)" } ?? "Proxmox in your list").font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1) }
-            if m.hasProxmox, !pve { Button("Add Proxmox…") { proxmox = .init(found: (m.name ?? "", m.address)) }.buttonStyle(.pill(.soft, 28)) }
+            InfoDot(glyph: m.hasProxmox || m.hasESXi ? .ports : m.hasSSH || mine != nil ? .host : .laptop, kind: m.isKnown || mine != nil ? .blue : .off)
+            TwoLines(m.name ?? mine ?? m.address, (m.name == nil && mine != nil ? m.address + ", " : "") + (mine != nil && !m.isKnown ? (m.name == nil ? "" : m.address + ", ") + "in your list" : m.line), size: 13.5)
+            if mine != nil || pve { Text(mine.map { $0 == m.name || m.name == nil ? "In your list" : "In your list as \($0)" } ?? "\(m.hasESXi ? "ESXi" : "Proxmox") in your list").font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1) }
+            if m.hasProxmox || m.hasESXi, !pve { Button(m.hasESXi ? "Add ESXi…" : "Add Proxmox…") { proxmox = .init(found: (m.name ?? "", m.address), kind: m.hasESXi ? .esxi : .proxmox) }.buttonStyle(.pill(.soft, 28)) }
             if m.hasSSH, mine == nil { Button("Add…") { adding = .init(name: m.name ?? "", address: m.address) }.buttonStyle(.pill(.soft, 28)).accessibilityLabel("Add \(m.name ?? m.address)") }
         }
         .padding(.horizontal, 12).padding(.vertical, 8)

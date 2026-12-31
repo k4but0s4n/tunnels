@@ -9,7 +9,7 @@ public struct ServerFilter: Equatable, Sendable {
     }
     public enum Kind: Int, CaseIterable, Sendable {
         case server, node, machine, container, storage
-        public var title: String { ["Server over SSH", "Proxmox node", "Virtual machine", "LXC container", "Storage"][rawValue] }
+        public var title: String { ["Server over SSH", "Proxmox or ESXi host", "Virtual machine", "LXC container", "Storage"][rawValue] }
     }
 
     /// One row, as the filter sees it.

@@ -1,13 +1,14 @@
 import SwiftUI
 import TunnelsCore
 
-/// A Proxmox server on the Servers page: a box for each node, whose title is
-/// the node and whose rows are its machines, then its storage.
+/// The Proxmox servers and ESXi hosts on the Servers page, as one: a box for
+/// each node or host, whose rows are its machines, then all their storage.
 struct ProxmoxTable: View {
+    struct Part: Identifiable { let server: ProxmoxServer, sections: [ServerSection]; var id: UUID { server.id } }
     @ObservedObject private var model = ProxmoxModel.shared
     @ObservedObject private var health = HealthModel.shared
-    let server: ProxmoxServer
-    let sections: [ServerSection]
+    let all: [Part]
+    let storage: ServerSection?
     let selected: ServerKey?
     /// While filtering, only what fits shows.
     let filtering: Bool
@@ -16,42 +17,44 @@ struct ProxmoxTable: View {
     @State private var size = ProxmoxColumns.wide
 
     var body: some View {
-        let st = model.states[server.id], title = model.servers.count > 1 ? "Proxmox \(server.name)" : "Proxmox"
-        if !filtering, st?.problem != nil || st?.reading?.items.isEmpty != false {
-            GroupTitle(title: title, text: named(st?.problem == nil ? "asking it…" : "not read"), large: true).padding(.top, first ? 0 : GroupTitle.apart)
-            status(st)
-        }
-        if !sections.isEmpty {
-            let nodes = sections.filter { $0.kind == .node }.map(\.id), folded = nodes.allSatisfy(health.folded.contains)
+        let nodes = all.flatMap(\.sections).map(\.id), folded = nodes.allSatisfy(health.folded.contains)
+        // While filtering, nothing is left of those that don't fit.
+        if !filtering || !nodes.isEmpty || storage != nil {
             HStack(spacing: 8) {
-                GroupTitle(title: title, text: count(st?.reading), large: true)
+                GroupTitle(title: "Virtualization", text: count, large: true)
                 Spacer(minLength: 0)
-                if !filtering, !nodes.isEmpty { LinkButton(folded ? "Open all" : "Fold all") { health.fold(nodes, !folded) }.help(folded ? "Show the machines of all nodes" : "Show only the nodes") }
+                if !filtering, !nodes.isEmpty { LinkButton(folded ? "Open all" : "Fold all") { health.fold(nodes, !folded) }.help(folded ? "Show the machines of all hosts" : "Show only the hosts") }
             }
             .padding(.top, first ? 0 : GroupTitle.apart)
-            if !nodes.isEmpty { ProxmoxColumns.Titles(size: size).padding(.vertical, -2) }
-            ForEach(sections) { s in
-                Group { if s.kind == .storage { ProxmoxStorage(section: s, selected: selected) } else { ProxmoxNode(section: s, selected: selected, size: size) } }
+            if !nodes.isEmpty { ProxmoxColumns.Titles(size: size).padding(.vertical, -2).onGeometryChange(for: ProxmoxColumns.self) { .fitting($0.size.width) } action: { size = $0 } }
+            ForEach(all) { p in
+                let st = model.states[p.server.id]
+                // An ESXi host that shows as offline says why in its details.
+                let off = p.server.kind == .esxi && st?.reading?.all(.node).first?.isUp == false
+                if !filtering, (st?.problem != nil && !off) || st?.reading?.items.isEmpty != false { status(p.server, st) }
+                ForEach(p.sections) { ProxmoxNode(section: $0, server: p.server, selected: selected, size: size) }
             }
-            .onGeometryChange(for: ProxmoxColumns.self) { .fitting($0.size.width) } action: { size = $0 }
+            if let storage { ProxmoxStorage(section: storage, selected: selected) }
         }
     }
 
-    private func count(_ r: ProxmoxReading?) -> String {
-        if filtering { return named("\(sections.flatMap(\.rows).count) of \(r?.items.count ?? 0) shown") }
-        return named(Wording.count(r?.all(.node).count ?? 0, "node") + ", " + Wording.count(r?.all(.machine, .container).count ?? 0, "machine"))
+    private var count: String {
+        let read = all.compactMap { model.states[$0.id]?.reading }
+        if filtering { return "\(all.flatMap(\.sections).flatMap(\.rows).count + (storage?.lines.count ?? 0)) of \(read.reduce(0) { $0 + $1.items.count }) shown" }
+        if read.isEmpty { return all.contains { model.states[$0.id]?.problem == nil } ? "asking\u{2026}" : "not read" }
+        return Wording.count(read.reduce(0) { $0 + $1.all(.node).count }, "host") + ", " + Wording.count(read.reduce(0) { $0 + $1.all(.machine, .container).count }, "machine")
     }
 
-    /// With more than one, the title has the name.
-    private func named(_ s: String) -> String { model.servers.count > 1 ? s : "\(server.name), \(s)" }
-
-    private func status(_ st: ProxmoxModel.State?) -> some View {
+    private func status(_ server: ProxmoxServer, _ st: ProxmoxModel.State?) -> some View {
         Button { model.pick(server, nil) } label: {
             HStack(spacing: 12) {
                 InfoDot(glyph: st?.problem == nil ? .retry : .alert, kind: st?.problem == nil ? .off : .warn)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(server.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
-                    Text(st?.problem.map(Wording.proxmox) ?? "\(server.host):\(server.port)").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                    HStack(spacing: 7) {
+                        Text(server.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1)
+                        ProxmoxBadge(kind: server.kind)
+                    }
+                    Text(st?.problem.map { Wording.proxmox($0, server.kind) } ?? "\(server.host):\(server.port)").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
                         .multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: 0)
@@ -59,6 +62,17 @@ struct ProxmoxTable: View {
             .padding(.horizontal, 14).padding(.vertical, 11).contentShape(Rectangle())
         }
         .buttonStyle(.plain).whiteCard()
+    }
+}
+
+/// "ESXi", beside a name.
+struct ProxmoxBadge: View {
+    let kind: ProxmoxServer.Kind
+    var body: some View {
+        Text(kind.title).font(.system(size: 11, weight: .semibold)).foregroundStyle(Tint.dim).fixedSize()
+            .padding(.horizontal, 6).padding(.vertical, 1.5)
+            .background(Tint.card, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Tint.switchOff))
     }
 }
 
@@ -133,6 +147,7 @@ private struct ProxmoxNode: View {
     @ObservedObject private var model = ProxmoxModel.shared
     @ObservedObject private var health = HealthModel.shared
     let section: ServerSection
+    let server: ProxmoxServer
     let selected: ServerKey?
     let size: ProxmoxColumns
     private static let shape = RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -161,7 +176,7 @@ private struct ProxmoxNode: View {
         let looks = section.lines.filter(\.needsLook).count
         if let n = section.node, case .item(let p, let i) = n.what {
             let inside = model.server(n.id, now: app.now)?.health, picked = n.id == selected && health.box == nil
-            let under = [section.count, folded && looks > 0 ? nil : i.isUp ? i.uptime.map { "up \(Wording.duration($0))" } : nil].compactMap { $0 }.joined(separator: ", ")
+            let under = [server.kind == .proxmox && server.name != i.name ? server.name : nil, section.count, folded && looks > 0 ? nil : i.isUp ? i.uptime.map { "up \(Wording.duration($0))" } : nil].compactMap { $0 }.joined(separator: ", ")
             Button { model.pick(p, i) } label: {
                 HStack(spacing: size.gap) {
                     title(i.name, under, folded ? looks : 0).frame(maxWidth: .infinity, alignment: .leading)
@@ -172,7 +187,7 @@ private struct ProxmoxNode: View {
             }
             .buttonStyle(.plain).help(i.name)
             .accessibilityElement(children: .ignore)
-            .accessibilityLabel(([i.name, "Proxmox node", under, folded && looks > 0 ? Self.look(looks) : ""].filter { !$0.isEmpty } + ProxmoxColumns.spoken(i, inside)).joined(separator: ", "))
+            .accessibilityLabel(([i.name, "\(server.kind.title) \(server.kind.host)", under, folded && looks > 0 ? Self.look(looks) : ""].filter { !$0.isEmpty } + ProxmoxColumns.spoken(i, inside)).joined(separator: ", "))
             .accessibilityAddTraits(picked ? [.isButton, .isSelected, .isHeader] : [.isButton, .isHeader]).accessibilityAction { model.pick(p, i) }
             .overlay(alignment: .leading) { arrow(folded) }
             .id(n.id)
@@ -191,8 +206,22 @@ private struct ProxmoxNode: View {
     private func title(_ name: String, _ under: String, _ looks: Int) -> some View {
         HStack(spacing: 9) {
             if size != .narrow { Icon(.host, 17).foregroundStyle(section.node == nil ? Tint.dim : Tint.blueText) }
-            VStack(alignment: .leading, spacing: 1) {
+            // Where the badge would cut the name, the line below says what it is.
+            ViewThatFits(in: .horizontal) {
+                if size != .narrow { words(name, under, looks, badge: true) }
+                words(name, "\(server.kind.title), \(under)", looks, badge: false)
+            }
+            .lineLimit(1)
+        }
+    }
+
+    private func words(_ name: String, _ under: String, _ looks: Int, badge: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: 7) {
                 Text(name).font(.system(size: 14.5, weight: .bold)).foregroundStyle(Tint.text)
+                if badge { ProxmoxBadge(kind: server.kind) }
+            }
+            Group {
                 if looks > 0 {
                     ViewThatFits(in: .horizontal) {
                         (Text(under + ", ").foregroundStyle(Tint.dim) + Text(Self.look(looks)).foregroundStyle(Tint.amber).fontWeight(.semibold)).font(.system(size: 12))
@@ -200,7 +229,8 @@ private struct ProxmoxNode: View {
                     }
                 } else { Text(under).font(.system(size: 12)).foregroundStyle(Tint.dim) }
             }
-            .lineLimit(1)
+            // Only the name and the badge decide whether both fit.
+            .frame(minWidth: 0, idealWidth: 0, maxWidth: .infinity, alignment: .leading)
         }
     }
 
@@ -349,17 +379,17 @@ private struct ProxmoxStorage: View {
     }
 }
 
-/// "Proxmox › pve › VM 102", under a name in the panel.
+/// "Proxmox › pve › VM 102" or "ESXi › esxi-1 › VM", under a name in the panel.
 struct ProxmoxPath: View {
     @ObservedObject private var model = ProxmoxModel.shared
     let server: ProxmoxServer
     let item: ProxmoxReading.Item
     var body: some View {
         HStack(spacing: 2) {
-            link(model.servers.count > 1 ? server.name : "Proxmox", help: "The connection to \(server.name)") { model.pick(server, nil) }
+            link(server.kind == .proxmox && model.servers.filter { $0.kind == .proxmox }.count > 1 ? server.name : server.kind.title, help: "The connection to \(server.name)") { model.pick(server, nil) }
             if item.kind != .node, !item.node.isEmpty {
                 next
-                if let n = model.states[server.id]?.reading?.all(.node).first(where: { $0.name == item.node }) { link(n.name, help: "The node \(n.name)") { model.pick(server, n) } }
+                if let n = model.states[server.id]?.reading?.all(.node).first(where: { $0.name == item.node }) { link(n.name, help: "The \(server.kind.host) \(n.name)") { model.pick(server, n) } }
                 else { Text(item.node).padding(4) }
             }
             next
@@ -396,8 +426,8 @@ struct ProxmoxActions: View {
     @ObservedObject private var model = ProxmoxModel.shared
     let server: ProxmoxServer
     var body: some View {
-        Button("Proxmox connection and agents…") { model.pick(server, nil) }
-        Button("Read Proxmox now") { model.read(server) }.disabled(model.states[server.id]?.busy == true)
+        Button("\(server.kind.title) connection and agents…") { model.pick(server, nil) }
+        Button("Read \(server.kind.title) now") { model.read(server) }.disabled(model.states[server.id]?.busy == true)
         Button("Change the connection…") { model.adding = .init(old: server) }
         Button("Remove \(server.name)…", role: .destructive) { model.askToRemove(server) }
     }
@@ -442,7 +472,7 @@ struct ProxmoxItemDetails: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 12) {
                     if w.contains(.offline) {
-                        InfoBox { Note("Proxmox says this node doesn\u{2019}t answer. Its machines show as they were last known.", size: 13, color: Tint.text) }
+                        InfoBox { Note(server.kind == .esxi ? "\(model.states[server.id]?.problem.map { Wording.proxmox($0, .esxi) } ?? "Your Mac can\u{2019}t reach this host.") How its machines are isn\u{2019}t known." : "Proxmox says this node doesn\u{2019}t answer. Its machines show as they were last known.", size: 13, color: Tint.text) }
                     }
                     if w.contains(.disk), let d = h.disk { diskBox(d, key) }
                     if let host, !HealthModel.shared.isOpen(ServerKey(host: host.server.host, port: host.server.port)) { LoginTroubleBox(host: host) }
@@ -454,11 +484,12 @@ struct ProxmoxItemDetails: View {
                         WeekBars(title: memory ? "Memory" : "Disk", days: model.book.week(key, now: app.now), first: e.samples.first?.percent, now: memory ? h.memoryPercent : h.disk?.percent, warns: !memory)
                         Rule()
                     }
+                    if item.kind != .storage, item.isUp { TrafficGraph(server: server, item: item); Rule() }
                     if item.kind == .machine || item.kind == .container, item.isUp { containers; Rule() }
                     VStack(alignment: .leading, spacing: 9) {
                         Text("Notify me when").font(.system(size: 12.5, weight: .semibold))
                         if item.kind != .machine || h.disk != nil { SwitchLine(title: "\(item.kind == .storage ? "It" : "Its disk") is over \(HealthBook.diskFull)%", on: model.tells(.disk, key)) }
-                        if item.kind == .node { SwitchLine(title: "It is offline", on: model.tells(.offline, key)) }
+                        if item.kind == .node { SwitchLine(title: server.kind == .esxi ? "Your Mac can\u{2019}t reach it" : "It is offline", on: model.tells(.offline, key)) }
                         if item.kind == .machine || item.kind == .container { SwitchLine(title: "It stops", on: model.tells(.stopped, key)) }
                     }
                 }
@@ -496,9 +527,9 @@ struct ProxmoxItemDetails: View {
             } else if host.map({ HealthModel.shared.isOpen(ServerKey(host: $0.server.host, port: $0.server.port)) }) == true {
                 Note("It is read over SSH in a moment.")
             } else {
-                Note("Proxmox can\u{2019}t see inside this machine. Open a session, or monitor it, to see its containers here.")
+                Note("\(server.kind.title) can\u{2019}t see inside this machine. Open a session, or monitor it, to see its containers here.")
                 if let host { Button { monitor.ask([host]) } label: { Tag("Monitor over SSH", .eye) }.buttonStyle(.pill(.soft, 28)).help("\(host.name) from your Terminal list: \(host.address)") }
-                else if looked { Button { adding = .init(name: item.name) } label: { Tag("Add it over SSH…", .plus) }.buttonStyle(.pill(.soft, 28)).help("Saves it in your Terminal list, under this name") }
+                else if looked { Button { let l = item.addresses(near: server.host); adding = .init(name: item.name, address: l.first?.ip ?? "", addresses: l, from: server.kind.title) } label: { Tag("Add it over SSH…", .plus) }.buttonStyle(.pill(.soft, 28)).help("Saves it in your Terminal list, under this name") }
             }
         }
     }
@@ -507,7 +538,8 @@ struct ProxmoxItemDetails: View {
         InfoBox {
             (Text("\(Wording.gigabytes(d.freeKB)) left of \(Wording.gigabytes(d.totalKB))\(d.mount == "/" ? "" : " on \(SafeText.line(d.mount, limit: 40))").").bold() + Text(" " + Wording.diskTrend(model.book.trend(key))))
                 .font(.system(size: 13)).lineSpacing(3.5).fixedSize(horizontal: false, vertical: true)
-            if let host {
+            // An ESXi host has other commands, and its disk is a datastore.
+            if let host, server.kind == .proxmox || item.kind != .node {
                 Button { app.openTyping(ServerHealth.spaceCommand(d), on: host, asking: Wording.AI.diskQuestion(d, trend: model.book.trend(key), user: host.server.user)) } label: { Tag("See what takes space", .enter) }.buttonStyle(.pill(.primary, 28)).padding(.top, 2)
                     .help("On \(host.name) from your Terminal list: \(host.address)")
                 Note("Opens Terminal, with a command that only reads at the prompt. You press Return.", size: 12, color: Tint.text)
@@ -521,20 +553,169 @@ struct ProxmoxItemDetails: View {
                 Fact("Used", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? "Not known")
                 Fact("Where", Wording.proxmoxUnder(item))
             } else {
-                let unknown = item.status == "unknown"
+                let unknown = item.status == "unknown" || (item.on == .esxi && item.kind == .node && !item.isUp)
                 Fact("CPU", item.cpuLine)
                 Fact("Memory", Wording.memoryLine(h) ?? item.memoryOf.map { "\(Wording.gigabytes($0 / 1024))" + (unknown ? ", use not known" : ", not in use") } ?? "Not known")
                 if h.load != nil { Fact("Load", Wording.loadLine(h) ?? "Not known") }
                 Fact("Disk", h.disk.map { "\(Wording.gigabytes($0.usedKB)) of \(Wording.gigabytes($0.totalKB))" } ?? item.diskOf.flatMap { $0 > 0 ? "\(Wording.gigabytes($0 / 1024)), use not known" : nil } ?? "Not known", lines: 2)
                 Fact("System", unknown ? "Not known" : item.isUp ? item.system?.replacingOccurrences(of: " GNU/Linux", with: "") ?? "Not known" : "Not running", lines: 2)
-                if item.isUp, let u = item.uptime { Fact("Started", Wording.duration(u) + " ago") }
+                StartedFact(server: server, item: item)
+                AddressFact(server: server, item: item)
                 if item.kind == .node {
                     let own = model.states[server.id]?.reading?.byNode.first { $0.node == item.name }?.items ?? []
                     Fact("Machines", own.isEmpty ? "None" : own.map(\.name).joined(separator: ", "), lines: 3)
                 }
-                if item.kind == .machine, item.isUp, h.disk == nil { Note("Its disk shows when the QEMU guest agent runs in it, and the token may ask it (Proxmox 9).").padding(.top, 6) }
+                if item.kind == .machine, item.isUp, h.disk == nil || item.addresses.isEmpty {
+                    Note("Its \(h.disk != nil ? "address shows" : item.addresses.isEmpty ? "address and disk show" : "disk shows") when \(server.kind == .esxi ? "VMware Tools runs in it." : "the QEMU guest agent runs in it, and the token may ask it (Proxmox 9).")").padding(.top, 6)
+                }
             }
         }
+    }
+}
+
+/// When it started, with the way to restart it.
+struct StartedFact: View {
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+    var body: some View {
+        if item.isUp, item.uptime != nil || item.restartCommand(user: "") != nil {
+            HStack(spacing: 0) {
+                Fact("Started", item.uptime.map { Wording.duration($0) + " ago" } ?? "Not known")
+                if item.restartCommand(user: "") != nil { RestartButton(server: server, item: item) }
+            }
+        }
+    }
+}
+
+/// Opens a terminal on the host the machine runs on, with the command at the
+/// prompt. The login that reads can't restart anything.
+struct RestartButton: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var model = ProxmoxModel.shared
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+    @State private var adding: AddServerSheet.Start?
+
+    var body: some View {
+        Button(action: go) { Tag("Restart…", .retry) }.buttonStyle(.pill(.soft, 24, padding: 8)).fixedSize()
+            .help("Opens a terminal on \(item.node) with the command at the prompt. You press Return.")
+            .sheet(item: $adding) { AddServerSheet(start: $0, done: added).foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue) }
+    }
+
+    private func go() {
+        guard let r = model.states[server.id]?.reading else { return }
+        if let h = r.host(ofNode: item.node, at: server.host, in: TerminalModel.shared.hostList().all) { return app.openRestart(item, on: h) }
+        let nodes = r.all(.node), node = nodes.first { $0.name == item.node }
+        // The address of the connection is this host's when there is no other.
+        var l = node?.addresses(near: server.host) ?? []
+        if nodes.count == 1 { l = [l.first { $0.ip == server.host } ?? .init(ip: server.host)] + l.filter { $0.ip != server.host } }
+        adding = .init(name: item.node, address: l.first?.ip ?? "", addresses: l, from: server.kind.title, user: "root", restarts: item.name)
+    }
+
+    private func added(_ k: ServerKey) {
+        guard let h = TerminalModel.shared.hostList().all.first(where: { ServerKey(host: $0.server.host, port: $0.server.port) == k }) else { return }
+        app.openRestart(item, on: h)
+    }
+}
+
+/// Where it can be reached.
+struct AddressFact: View {
+    @EnvironmentObject private var app: AppModel
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+    private static let most = 4
+
+    var body: some View {
+        let l = item.addresses(near: server.host)
+        if l.isEmpty {
+            if item.isUp { Fact("IP address", "Not known") }
+        } else {
+            HStack(alignment: .firstTextBaseline, spacing: 8) {
+                Text(l.count == 1 ? "IP address" : "IP addresses").foregroundStyle(Tint.dim).frame(width: 96, alignment: .leading)
+                VStack(alignment: .leading, spacing: 3) {
+                    ForEach(l.prefix(Self.most), id: \.self) { a in
+                        HStack(spacing: 6) {
+                            Text(a.ip).fontWeight(.medium).textSelection(.enabled).truncationMode(.middle).help(a.ip).layoutPriority(1)
+                            if let on = a.on { Text(on).foregroundStyle(Tint.dim).truncationMode(.tail).help(on) }
+                        }
+                        .lineLimit(1).accessibilityElement(children: .combine)
+                    }
+                    if l.count > Self.most { Text("and \(l.count - Self.most) more").foregroundStyle(Tint.dim).help(l.dropFirst(Self.most).map(\.ip).joined(separator: "\n")) }
+                }
+                Spacer(minLength: 0)
+                if l.count == 1 {
+                    Button { copy(l[0].ip) } label: { Icon(.copy, 13) }.buttonStyle(.plain).foregroundStyle(Tint.dim).help("Copy the address").accessibilityLabel("Copy the address")
+                } else {
+                    Menu { ForEach(l, id: \.self) { a in Button("Copy \(a.ip)") { copy(a.ip) } } } label: { Icon(.copy, 13) }
+                        .menuStyle(.button).buttonStyle(.plain).menuIndicator(.hidden).fixedSize().foregroundStyle(Tint.dim).help("Copy an address").accessibilityLabel("Copy an address")
+                }
+            }
+            .font(.system(size: 12.5)).padding(.vertical, 4)
+        }
+    }
+
+    private func copy(_ ip: String) { app.copy(ip, toast: "Copied \(ip)") }
+}
+
+/// The last hour: what came in above the line, what went out below it, both
+/// to the same scale. The only number is the highest.
+struct TrafficGraph: View {
+    @ObservedObject private var model = ProxmoxModel.shared
+    let server: ProxmoxServer
+    let item: ProxmoxReading.Item
+
+    var body: some View {
+        let key = item.key(server.id), t = model.traffic[key]
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 10) {
+                Text("Network, last hour").font(.system(size: 12.5, weight: .semibold))
+                Spacer(minLength: 0)
+                if case .some(.some) = t { legend("In", Tint.blue); legend("Out", Tint.violet) }
+            }
+            if case .some(.some(let t)) = t { graph(t) }
+            else if t == nil { Color.clear.frame(height: 76) }
+            else { Note("\(server.kind.title) has no numbers for it yet.") }
+        }
+        .task(id: key) { await model.followTraffic(server, item) }
+    }
+
+    private func legend(_ s: String, _ c: Color) -> some View {
+        HStack(spacing: 5) { RoundedRectangle(cornerRadius: 2).fill(c).frame(width: 8, height: 8); Text(s).font(.system(size: 12)).foregroundStyle(Tint.dim) }.accessibilityHidden(true)
+    }
+
+    private func graph(_ t: ProxmoxReading.Traffic) -> some View {
+        let all = t.topInto + t.topOut, up = all > 0 ? t.topInto / all : 0.5
+        return VStack(spacing: 5) {
+            ZStack {
+                TrafficShape(values: t.points.map(\.into), top: all, line: up, up: true).fill(Tint.blue)
+                TrafficShape(values: t.points.map(\.out), top: all, line: up, up: false).fill(Tint.violet)
+                GeometryReader { g in Rectangle().fill(Tint.edge).frame(height: 1).offset(y: g.size.height * up) }
+            }
+            .frame(height: 56)
+            HStack {
+                Text(Wording.trafficStart(t)); Spacer(); Text(all > 0 ? "Peak \(Wording.bits(t.top))" : "No traffic").monospacedDigit(); Spacer(); Text("Now")
+            }
+            .font(.system(size: 11.5)).foregroundStyle(Tint.dim)
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(all > 0 ? "Network since \(Wording.trafficStart(t)): at most \(Wording.bits(t.topInto)) in and \(Wording.bits(t.topOut)) out" : "No network traffic since \(Wording.trafficStart(t))")
+    }
+}
+
+private struct TrafficShape: Shape {
+    let values: [Double], top: Double
+    /// Where nothing is, from the top, 0 to 1.
+    let line: Double
+    let up: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        guard values.count > 1, top > 0 else { return p }
+        let y = r.minY + r.height * line, step = r.width / CGFloat(values.count - 1)
+        p.move(to: .init(x: r.minX, y: y))
+        for (n, v) in values.enumerated() { p.addLine(to: .init(x: r.minX + CGFloat(n) * step, y: y + (up ? -1 : 1) * r.height * v / top)) }
+        p.addLine(to: .init(x: r.maxX, y: y))
+        p.closeSubpath()
+        return p
     }
 }
 
@@ -555,7 +736,7 @@ struct ProxmoxDetails: View {
             HStack(spacing: 8) {
                 InfoDot(glyph: p != nil ? .alert : st?.reading == nil ? .host : .check, kind: p != nil ? .warn : st?.reading == nil ? .off : .ok, size: 40)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(server.name).font(.system(size: 16, weight: .bold))
+                    HStack(spacing: 7) { Text(server.name).font(.system(size: 16, weight: .bold)); ProxmoxBadge(kind: server.kind) }
                     Text(p != nil ? "Not read" : st?.readAt.map { Wording.readAgo($0, now: app.now) } ?? "Asking it…")
                         .font(.system(size: 12.5, weight: .semibold)).monospacedDigit().accessibilityLabel(p != nil ? "Not read" : st?.readAt.map { Wording.readAgo($0, now: app.now, spoken: true) } ?? "Asking it…").foregroundStyle(p != nil ? Tint.amber : st?.reading == nil ? Tint.dim : Tint.green)
                 }
@@ -571,7 +752,7 @@ struct ProxmoxDetails: View {
                 VStack(alignment: .leading, spacing: 12) {
                     if let p {
                         InfoBox {
-                            Note(Wording.proxmox(p), size: 13, color: Tint.text)
+                            Note(Wording.proxmox(p, server.kind), size: 13, color: Tint.text)
                             HStack(spacing: 8) {
                                 if p == .certificate { Button("Look at the new one…") { model.adding = .init(old: server) } }
                                 else { Button("Try again") { model.read(server) }.disabled(st?.busy == true) }
@@ -581,14 +762,14 @@ struct ProxmoxDetails: View {
                     }
                     VStack(alignment: .leading, spacing: 0) {
                         Fact("Address", "\(server.host):\(server.port)")
-                        Fact("Token", server.token, lines: 2)
+                        Fact(server.kind == .esxi ? "User" : "Token", server.token, lines: 2)
                         if let pin = server.pin { Fact("Certificate", Self.inLines(pin), lines: 4).padding(.top, 4) } else { Fact("Certificate", "Trusted by this Mac") }
                     }
                     Rule()
                     SwitchLine(title: "Agents may read it", on: Binding(get: { server.agents }, set: { model.setAgents(server, $0) }))
                     Note("With this on, an AI agent that uses Tunnels (MCP) sees these names and numbers. It can\u{2019}t change anything.")
                     Rule()
-                    Note("Read every 30 seconds while Servers is on screen, and else every minute, with a token that can only read. Its secret is in your Keychain.")
+                    Note("Read every 30 seconds while Servers is on screen, and else every minute, with a \(server.kind == .esxi ? "user that can only read. The password" : "token that can only read. Its secret") is in your Keychain.")
                 }
             }
             .scrollIndicators(.never)
@@ -602,6 +783,7 @@ struct ProxmoxSheet: View {
     @ObservedObject private var model = ProxmoxModel.shared
     @Environment(\.dismiss) private var dismiss
     let draft: ProxmoxModel.Draft
+    @State private var kind = ProxmoxServer.Kind.proxmox
     @State private var name = ""
     @State private var address = ""
     @State private var token = ""
@@ -620,26 +802,31 @@ struct ProxmoxSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(draft.old == nil ? "Add a Proxmox server" : "Change \(draft.old!.name)").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
-                Text("Tunnels reads its nodes, machines and storage. It can\u{2019}t change anything.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Text(draft.old == nil ? "Add a Proxmox or ESXi server" : "Change \(draft.old!.name)").font(.system(size: 17, weight: .bold)).accessibilityAddTraits(.isHeader)
+                Text("Tunnels reads its hosts, machines and storage. It can\u{2019}t change anything.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
             if let seen {
-                Note("It shows a certificate that your Mac doesn\u{2019}t know, which is usual for Proxmox. Compare it before the token is sent. In Proxmox, click the node, then System, Certificates, and open pveproxy-ssl.pem, or pve-ssl.pem if that is the only one.", size: 13, color: Tint.text)
-                Text(Proxmox.fingerprint(seen.pin)).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Tint.side, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Note(kind == .esxi ? "It shows a certificate that your Mac doesn\u{2019}t know, which is usual for ESXi. Compare it before the password is sent. In the ESXi Shell of the host, run:" : "It shows a certificate that your Mac doesn\u{2019}t know, which is usual for Proxmox. Compare it before the token is sent. In Proxmox, click the node, then System, Certificates, and open pveproxy-ssl.pem, or pve-ssl.pem if that is the only one.", size: 13, color: Tint.text)
+                if kind == .esxi { code("openssl x509 -noout -fingerprint -sha256 -in /etc/vmware/ssl/rui.crt") }
+                code(Proxmox.fingerprint(seen.pin))
             } else {
-                Note("In Proxmox, under Datacenter, Permissions: make a user such as monitor@pve, and an API token for it. Then add the role PVEAuditor on / twice, once for the user and once for the token. Tunnels refuses a token that can do more.")
+                if draft.old == nil {
+                    Picker("What it is", selection: $kind) { ForEach(ProxmoxServer.Kind.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented).labelsHidden()
+                }
+                if kind == .esxi { Note("On the ESXi host, make a user for Tunnels with a password of its own, and give it the role Read-only under Host, Actions, Permissions. Tunnels refuses a user that can do more.") }
+                else { Note("In Proxmox, under Datacenter, Permissions: make a user such as monitor@pve, and an API token for it. Then add the role PVEAuditor on / twice, once for the user and once for the token. Tunnels refuses a token that can do more. Of a cluster, add one server.") }
                 if !hosts.isEmpty {
                     line("Start from") {
                         Menu("A server in Terminal") { ForEach(hosts) { h in Button("\(h.name) (\(h.server.host))") { fill(h) } } }.fixedSize()
                         Spacer(minLength: 0)
                     }
                 }
-                line("Name") { TextField("Home lab", text: $name) }
-                line("Address") { TextField("192.168.1.10 or 127.0.0.1:8006", text: $address) }
-                if detour { Note("SSH reaches this server through another one, so this address may not answer your Mac. If so, make a tunnel to its port 8006, and enter 127.0.0.1 with the tunnel\u{2019}s port here.") }
-                line("Token ID") { TextField("monitor@pve!tunnels", text: $token) }
-                line("Secret") { SecureField(draft.old == nil ? "Shown once by Proxmox" : "Only for a new address or token", text: $secret) }
+                line("Name") { TextField(kind == .esxi ? "esxi-1" : "Home lab", text: $name) }
+                line("Address") { TextField(kind == .esxi ? "192.168.1.20" : "192.168.1.10 or 127.0.0.1:8006", text: $address) }
+                if detour { Note("SSH reaches this server through another one, so this address may not answer your Mac. If so, make a tunnel to its port \(kind.port), and enter 127.0.0.1 with the tunnel\u{2019}s port here.") }
+                line(kind == .esxi ? "User" : "Token ID") { TextField(kind == .esxi ? "tunnels" : "monitor@pve!tunnels", text: $token) }
+                line(kind == .esxi ? "Password" : "Secret") { SecureField(draft.old != nil ? "Only for a new address or \(kind == .esxi ? "user" : "token")" : kind == .esxi ? "Kept in your Keychain" : "Shown once by Proxmox", text: $secret) }
+                if kind == .esxi { Note("Needs ESXi \(ESXi.least) or newer. Add each host by itself: a vCenter isn\u{2019}t read.") }
                 Toggle("AI agents that use Tunnels may read it", isOn: $agents).toggleStyle(.checkbox).font(.system(size: 13))
             }
             if let problem { Text(problem).font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.red).textSelection(.enabled).fixedSize(horizontal: false, vertical: true) }
@@ -657,6 +844,7 @@ struct ProxmoxSheet: View {
         .padding(24)
         .frame(width: 540)
         .onAppear {
+            kind = draft.old?.kind ?? draft.kind
             guard let o = draft.old else {
                 var seen = Set<String>()
                 hosts = TerminalModel.shared.hostList().all.filter { ProxmoxServer.start(from: $0) != nil && seen.insert($0.id).inserted }
@@ -667,7 +855,13 @@ struct ProxmoxSheet: View {
             (name, token, agents) = (o.name, o.token, o.agents)
             address = o.host.contains(":") ? "[\(o.host)]:\(o.port)" : "\(o.host):\(o.port)"
         }
+        .onChange(of: kind) { _, _ in if draft.old == nil { (token, secret, problem) = ("", "", nil) } }
         .onDisappear { work?.cancel(); secret = "" }
+    }
+
+    private func code(_ s: String) -> some View {
+        Text(s).font(.system(size: 12.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Tint.side, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     private func line<C: View>(_ n: String, @ViewBuilder _ c: () -> C) -> some View {
@@ -677,7 +871,7 @@ struct ProxmoxSheet: View {
         }
     }
 
-    /// Only the name and the address: the token is Proxmox's own.
+    /// Only the name and the address: the login is its own.
     private func fill(_ h: HostList.Host) {
         guard let s = ProxmoxServer.start(from: h) else { return }
         (name, address, detour, problem) = (s.name, s.address, !s.direct, nil)
@@ -685,29 +879,30 @@ struct ProxmoxSheet: View {
 
     private func next() {
         problem = nil
-        let secret = self.secret.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A password may end in a space, a token's secret can't.
+        let secret = kind == .esxi ? self.secret : self.secret.trimmingCharacters(in: .whitespacesAndNewlines)
         if let seen {
             var s = seen.server
             s.pin = seen.pin
             return go { problem = await model.add(s, secret: secret); self.seen = nil; if problem == nil { dismiss() } }
         }
-        guard let (host, port) = ProxmoxServer.place(address) else { problem = "Enter its address, such as 192.168.1.10 or pve.example.com."; return }
+        guard let (host, port) = ProxmoxServer.place(address, kind) else { problem = "Enter its address, such as 192.168.1.10 or pve.example.com."; return }
         let n = name.trimmingCharacters(in: .whitespaces)
-        let s = ProxmoxServer(id: draft.old?.id ?? UUID(), name: n.isEmpty ? Wording.shortHost(host) : n, host: host, port: port,
+        let s = ProxmoxServer(id: draft.old?.id ?? UUID(), kind: kind, name: n.isEmpty ? Wording.shortHost(host) : n, host: host, port: port,
                               token: token.trimmingCharacters(in: .whitespaces), agents: agents)
         if let p = s.problem { problem = p; return }
         if let o = draft.old, secret.isEmpty {
             var same = s
             same.pin = o.pin
             // Nothing is asked, and the saved secret goes nowhere new.
-            guard same.isSameTarget(as: o) else { problem = "Type the secret again, as the address or the token changed. The saved one only goes where it went before."; return }
+            guard same.isSameTarget(as: o) else { problem = "Type the \(kind == .esxi ? "password" : "secret") again, as the address or the \(kind == .esxi ? "user" : "token") changed. The saved one only goes where it went before."; return }
             problem = model.rename(same)
             if problem == nil { dismiss() }
             return
         }
         go {
             switch await ProxmoxWire.look(s) {
-            case .failure(let p): problem = Wording.proxmox(p)
+            case .failure(let p): problem = Wording.proxmox(p, kind)
             case .success(let c):
                 if c.trusted { problem = await model.add(s, secret: secret); if problem == nil { dismiss() } }
                 else if let o = draft.old, o.pin == c.sha256, o.host == s.host, o.port == s.port {

@@ -56,7 +56,7 @@ public enum Introduction {
                                    "It can start by itself when a program needs it.",
                                    "Keys only, and the server's identity is always checked."]
             case .servers: return ["Processor, memory, disks and services, over SSH. Nothing is installed on the server.",
-                                   "Docker and Podman containers, and the machines in a Proxmox.",
+                                   "Docker and Podman containers, and the machines on Proxmox and ESXi.",
                                    "Find the machines on your own network."]
             case .workspaces: return ["Tunnels, terminals and web pages, saved together with their layout.",
                                       "After a restart, Tunnels offers to bring them back.",

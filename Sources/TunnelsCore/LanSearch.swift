@@ -4,13 +4,15 @@ import Darwin
 #endif
 
 /// "Find on your network": the machines on the network that this computer is
-/// on. It runs only when the person presses it. It opens a connection to two
+/// on. It runs only when the person presses it. It opens a connection to three
 /// ports of each address and closes it again: nothing is sent, and nobody is
 /// logged in. No address outside a home or office network can be asked, nor
 /// one behind a VPN. Another network behind the same router is asked only when
 /// the person typed or ticked it.
 public enum LanSearch {
     public static let ssh = 22, proxmox = 8006
+    /// Where ESXi says what it is by itself.
+    public static let esxi = 902
     /// Connections at a time, seconds for each, and seconds between searches.
     static let together = 32
     static let wait: TimeInterval = 1
@@ -112,7 +114,7 @@ public enum LanSearch {
     }
 
     /// The connections that a search of these will open.
-    public static func count(_ p: Place, known: Set<String>, asked: Set<String>) -> Int { p.addresses.reduce(0) { $0 + (known.contains($1) || asked.contains($1) ? 1 : 2) } }
+    public static func count(_ p: Place, known: Set<String>, asked: Set<String>) -> Int { p.addresses.reduce(0) { $0 + (known.contains($1) || asked.contains($1) ? 2 : 3) } }
 
     public struct Machine: Equatable, Sendable, Identifiable {
         public let address: String
@@ -120,20 +122,22 @@ public enum LanSearch {
         /// Something answers on port 22, and what it says it is.
         public var hasSSH = false
         public var system: String?
-        public var hasProxmox = false
+        public var hasProxmox = false, hasESXi = false
+        /// Something of its own answers.
+        public var isKnown: Bool { hasSSH || hasProxmox || hasESXi }
         public var id: String { address }
-        public init(address: String, name: String? = nil, hasSSH: Bool = false, system: String? = nil, hasProxmox: Bool = false) {
-            (self.address, self.name, self.hasSSH, self.system, self.hasProxmox) = (address, name, hasSSH, system, hasProxmox)
+        public init(address: String, name: String? = nil, hasSSH: Bool = false, system: String? = nil, hasProxmox: Bool = false, hasESXi: Bool = false) {
+            (self.address, self.name, self.hasSSH, self.system, self.hasProxmox, self.hasESXi) = (address, name, hasSSH, system, hasProxmox, hasESXi)
         }
         /// "192.168.1.20, SSH, Ubuntu"
         public var line: String {
-            ([name == nil ? nil : address] + (hasSSH ? ["SSH"] : []) + [system] + (hasProxmox ? ["Proxmox"] : []) + (hasSSH || hasProxmox ? [] : ["No SSH"])).compactMap { $0 }.joined(separator: ", ")
+            ([name == nil ? nil : address] + (hasSSH ? ["SSH"] : []) + [system] + (hasProxmox ? ["Proxmox"] : []) + (hasESXi ? ["ESXi"] : []) + (isKnown ? [] : ["No SSH"])).compactMap { $0 }.joined(separator: ", ")
         }
     }
 
-    /// With SSH or Proxmox first, then by address.
+    /// With SSH, Proxmox or ESXi first, then by address.
     public static func sorted(_ l: some Sequence<Machine>) -> [Machine] {
-        l.sorted { a, b in (a.hasSSH || a.hasProxmox ? 0 : 1, number(a.address) ?? 0) < (b.hasSSH || b.hasProxmox ? 0 : 1, number(b.address) ?? 0) }
+        l.sorted { a, b in (a.isKnown ? 0 : 1, number(a.address) ?? 0) < (b.isKnown ? 0 : 1, number(b.address) ?? 0) }
     }
 
     /// The system in an SSH server's first line. Only words from this list
@@ -144,6 +148,9 @@ public enum LanSearch {
         let known = [("ubuntu", "Ubuntu"), ("raspbian", "Raspberry Pi OS"), ("debian", "Debian"), ("freebsd", "FreeBSD"), ("openssh_for_windows", "Windows"), ("dropbear", "a small device")]
         return (true, known.first { l.contains($0.0) }?.1)
     }
+
+    /// "220 VMware Authentication Daemon Version 1.10: SSL Required, …"
+    static func isESXi(_ line: String) -> Bool { line.hasPrefix("220 VMware Authentication Daemon") }
 
     /// A name from the network's name server. Anyone there may have chosen
     /// it, so only a plain one counts, and it is only a label.
@@ -166,7 +173,7 @@ public enum LanSearch {
     }
 
     public enum Reply: Equatable, Sendable {
-        /// `line`: what an SSH server said first.
+        /// `line`: what an SSH server, or an ESXi, said first.
         case open(line: String)
         /// It said no: a machine is there.
         case refused
@@ -178,7 +185,7 @@ public enum LanSearch {
     #if canImport(Darwin)
     /// Opens a connection to each address and port once. Blocks until all are
     /// done or `stop` says so. `may` is asked right before each connection.
-    static func ask(_ jobs: [(address: String, port: Int)], over interface: String, wait: TimeInterval = LanSearch.wait, ssh: Int = LanSearch.ssh, may: (String) -> Bool,
+    static func ask(_ jobs: [(address: String, port: Int)], over interface: String, wait: TimeInterval = LanSearch.wait, reads: Set<Int> = [ssh, esxi], may: (String) -> Bool,
                     stop: () -> Bool, got: (String, Int, Reply) -> Void) {
         struct Open { var fd: Int32, address: String, port: Int, began: Date, until: Date, reads = false, bytes: [UInt8] = [] }
         let index = if_nametoindex(interface)
@@ -222,7 +229,7 @@ public enum LanSearch {
                 } else if !o.reads {
                     var e: Int32 = 0, n = socklen_t(MemoryLayout<Int32>.size)
                     if getsockopt(o.fd, SOL_SOCKET, SO_ERROR, &e, &n) != 0 { e = errno }
-                    if e != 0 { done = why(e, o.began) } else if o.port != ssh { done = .open(line: "") } else { (o.reads, o.until) = (true, Date().addingTimeInterval(wait)) }
+                    if e != 0 { done = why(e, o.began) } else if !reads.contains(o.port) { done = .open(line: "") } else { (o.reads, o.until) = (true, Date().addingTimeInterval(wait)) }
                 } else {
                     var b = [UInt8](repeating: 0, count: 255)
                     let n = recv(o.fd, &b, b.count, 0)
@@ -300,7 +307,7 @@ public enum LanSearch {
             switch r {
             case .open(let line):
                 var m = found[a] ?? Machine(address: a)
-                if port == proxmox { m.hasProxmox = true } else {
+                if port == proxmox { m.hasProxmox = true } else if port == esxi { m.hasESXi = isESXi(line) } else {
                     let s = system(line)
                     m.hasSSH = s.isSSH
                     m.system = s.name
@@ -315,7 +322,7 @@ public enum LanSearch {
         guard here() else { return (.moved, [], asked) }
         for (a, r) in asked where place.may(a) && !known.contains(a) { take(a, ssh, r) }
         let all = place.addresses
-        let jobs = all.filter { !known.contains($0) && asked[$0] == nil }.map { (address: $0, port: ssh) } + all.map { (address: $0, port: proxmox) }
+        let jobs = all.filter { !known.contains($0) && asked[$0] == nil }.map { (address: $0, port: ssh) } + [proxmox, esxi].flatMap { p in all.map { (address: $0, port: p) } }
         // In parts, to see in time that this computer has moved.
         for start in stride(from: 0, to: jobs.count, by: 64) {
             if stop() { return (.stopped, sorted(found.values), said) }
@@ -332,7 +339,7 @@ public enum LanSearch {
         guard here() else { return (.moved, sorted(found.values), said) }
         if place.isRouted {
             // A firewall that says no for each address isn't a machine on each.
-            let no = found.values.filter { !$0.hasSSH && !$0.hasProxmox }
+            let no = found.values.filter { !$0.isKnown }
             if no.count * 10 >= all.count * 8 { for m in no { found[m.address] = nil } }
         } else {
             // Only of the own network: through a router nobody else is known.

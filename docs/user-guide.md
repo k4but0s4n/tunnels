@@ -3,7 +3,7 @@
 ![The Tunnels window](images/window.png)
 
 **New in 5.0, on the Mac:** [how your servers are](#servers), with their
-[containers](#containers) and [Proxmox](#proxmox) · [workspaces](#workspaces) ·
+[containers](#containers) and [Proxmox and ESXi](#proxmox-and-esxi) · [workspaces](#workspaces) ·
 [one command on several servers](#run-on-several-servers) ·
 [replacing a key everywhere](#replace-a-key-everywhere) ·
 [more than one way in](#more-than-one-way-in) ·
@@ -44,7 +44,7 @@
   - [Add a server](#add-a-server)
   - [Monitor a server all the time](#monitor-a-server-all-the-time)
   - [Containers](#containers)
-  - [Proxmox](#proxmox)
+  - [Proxmox and ESXi](#proxmox-and-esxi)
   - [Find machines on your network](#find-machines-on-your-network)
 - [Workspaces](#workspaces)
   - [Pick up where you left off](#pick-up-where-you-left-off)
@@ -95,8 +95,8 @@ what differs.
 Tunnels is one window with a sidebar:
 
 - **Tunnels**: your tunnels, by group.
-- **Servers**: how your servers are, with their containers and Proxmox. On the
-  Mac.
+- **Servers**: how your servers are, with their containers, and Proxmox and
+  ESXi. On the Mac.
 - **Workspaces**: a job's tunnels and sessions, opened together. On the Mac.
 - **Terminal**: pick a host and work on it. Open sessions are listed under
   it, each with its folder and what is running.
@@ -1026,7 +1026,8 @@ prompt, and **Ask** beside it if you connected an AI: press Return, and Ask
 - **From Your Terminal List…**: pick several that you have already.
 - **Find on Your Network…**: [looks for machines](#find-machines-on-your-network)
   near you.
-- **Proxmox…**: a [Proxmox server](#proxmox) with all its machines.
+- **Proxmox or ESXi…**: a [Proxmox server or an ESXi host](#proxmox-and-esxi) with all
+  its machines.
 
 The first time your Mac meets a server, it shows you its identity to accept, before
 anything is logged in to.
@@ -1106,41 +1107,70 @@ root and its group there** means that this login isn't allowed to. Docker's grou
 gives a user as much power as root, so think before you add one. Of Podman you see
 that user's own containers. Kubernetes isn't read.
 
-### Proxmox
+### Proxmox and ESXi
 
-**New server › Proxmox…** shows a Proxmox server's nodes, virtual machines,
-containers and storage. Each node is a box with its machines in it, the stopped ones
-last. The storage has a box of its own at the end.
+**New server › Proxmox or ESXi…** shows the hosts, virtual machines, containers and
+storage of Proxmox servers and VMware ESXi hosts, all under **Virtualization**. Each
+host is a box with its machines in it, the stopped ones last. All storage is in a box
+of its own at the end.
 
-![Proxmox: a box for each node, with its machines](images/proxmox.png)
+![Virtualization: a box for each Proxmox or ESXi host, with its machines](images/proxmox.png)
+
+**A Proxmox server:**
 
 1. In Proxmox, make a user and an API token for it. Give both the role
    `PVEAuditor` on `/`. Tunnels refuses a token that can do more than read.
-2. In Tunnels, choose **New server › Proxmox…**. Start from a server in your
-   Terminal list to fill in its name and address. Of a cluster, add one server: it
-   reports all nodes.
+2. In Tunnels, choose **New server › Proxmox or ESXi…**, then **Proxmox**. Start from a
+   server in your Terminal list to fill in its name and address. Of a cluster, add one
+   server: it reports all nodes.
 3. Compare the certificate once, before the token is sent.
 
-Click a row for its details, its last week and what to tell you about. Tunnels tells
-you once when a node's, a container's or a storage's disk is over 85%, or a node is
-offline, and, if you turn it on, when a machine stops. The arrow folds a node, and a
-folded one still says when a machine in it needs a look. **Fold all** leaves only the
-nodes.
+**An ESXi host**, with ESXi 8.0 U3j (build 25429389) or newer. A host that was updated
+with the offline bundle may say build 25410958, which is the same update:
 
-- **A VM's disk and system** come from the QEMU guest agent in it, on Proxmox 9.
-  Without one its disk shows **–**.
-- **Docker inside a machine.** Proxmox can't see it. When a server in your Terminal
-  list is the same machine, with the same name, as many cores and about the same
-  memory, **Monitor over SSH** or an open session shows its containers in its row,
+1. On the host, make a user with a password of its own, and give it the role
+   **Read-only** under **Host › Actions › Permissions**. Tunnels refuses a user that can
+   do more than read.
+2. In Tunnels, choose **New server › Proxmox or ESXi…**, then **ESXi**. Add each host by
+   itself: a vCenter isn't read.
+3. Compare the certificate once, before the password is sent. The window shows the
+   command that prints it on the host.
+
+Click a row for its details with its IP addresses, its last week, its network traffic of
+the last hour, and what to tell you about. Tunnels tells
+you once when a host's, a machine's or a storage's disk is over 85%, or a Proxmox node is
+offline, and, if you turn it on, when a machine stops or an ESXi host can't be reached.
+The arrow folds a host, and a folded one still says when a machine in it needs a look.
+**Fold all** leaves only the hosts.
+
+- **A VM's disk and IP addresses** come from the QEMU guest agent in it, on Proxmox 9, or
+  from VMware Tools on ESXi. Without one its disk shows **–**, and its address isn't
+  known. Addresses that only work inside the machine, such as Docker's, are left out.
+- **Add it over SSH…** fills in the machine's address. When it has several, choose
+  another one under **Its addresses**.
+- **Restart…**, beside **Started**, opens a terminal on the host the machine runs on, with
+  the command at the prompt: `qm reboot 104`, `pct reboot 200` for a container, or
+  `vim-cmd vmsvc/power.reboot 12` on ESXi. Nothing happens until you press Return. The
+  host has to be in your Terminal list, and if it isn't, Tunnels offers to add it first.
+  On ESXi the machine needs VMware Tools for a clean restart. Without them the command is
+  a hard reset, and Tunnels says so before.
+- **An ESXi host's disk** is its fullest datastore. One that several hosts share shows
+  once under **Storage**.
+- **An ESXi host that can't be reached** three times in a row shows as offline. The
+  notification for it is off at first, as a Mac that leaves the network can't reach it
+  either.
+- **Docker inside a machine.** Proxmox and ESXi can't see it. When a server in your
+  Terminal list is the same machine, with the same name, as many cores and about the
+  same memory, **Monitor over SSH** or an open session shows its containers in its row,
   and **Terminal** and **Files** open there.
 - **AI agents.** **Agents may read it**, in the **⋯** menu on the right, lets an agent
   that uses [Tunnels' MCP server](agents.md) read the same numbers. It is off until
   you turn it on.
-- **A Proxmox behind SSH.** Forward its port 8006 with a tunnel and add `127.0.0.1`
-  with that port.
+- **One behind SSH.** Forward its port, 8006 for Proxmox and 443 for ESXi, with a tunnel
+  and add `127.0.0.1` with the tunnel's port.
 
-A new name for the connection needs nothing more; another address, port, token or
-certificate needs the secret again.
+A new name for the connection needs nothing more; another address, port, login or
+certificate needs the secret or password again.
 
 ### Find machines on your network
 
@@ -1148,7 +1178,7 @@ certificate needs the secret again.
 your Mac is on. Pick the network and press **Search**. You get each machine's name,
 address and what answered, with **Add…** beside it.
 
-Tunnels opens a connection to port 22 (SSH) and 8006 (Proxmox) of each address once,
+Tunnels opens a connection to port 22 (SSH), 8006 (Proxmox) and 902 (ESXi) of each address once,
 sends nothing and logs in nowhere. It never looks over a VPN, and of a big network
 only at the 254 addresses around your Mac.
 
@@ -1312,8 +1342,8 @@ Tunnels notifies you only when it matters:
   commands: see [Commands](#commands).
 - **A program on a server needs you**, such as a coding agent waiting for an
   answer. At most one a minute for each session.
-- **A disk is nearly full**, a container has a problem or a Proxmox node is
-  offline, once each. A server's panel under [Servers](#servers) has the switches.
+- **A disk is nearly full**, a container has a problem, a Proxmox node is
+  offline or, if you turn it on, an ESXi host can't be reached, once each. A server's panel under [Servers](#servers) has the switches.
 - **An update is available**, once per version. If macOS blocks it, Tunnels
   sends it once you allow notifications.
 

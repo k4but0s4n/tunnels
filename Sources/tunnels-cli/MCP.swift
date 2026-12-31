@@ -35,7 +35,7 @@ enum MCPServer {
     ] + macTools
 
     #if os(macOS)
-    static let macTools = [tool("proxmox_status", "How the person's Proxmox servers are: nodes, VMs, containers and storage, with their state, CPU, memory and disk. Read at most a minute ago. Only reads: nothing can be started, stopped or changed through it. Only servers the person shared with agents.", [:], [])]
+    static let macTools = [tool("proxmox_status", "How the person's Proxmox and VMware ESXi servers are: hosts, VMs, containers and storage, with their state, CPU, memory and disk. Read at most a minute ago. Only reads: nothing can be started, stopped or changed through it. Only servers the person shared with agents.", [:], [])]
     #else
     static let macTools: [[String: Any]] = []
     #endif

@@ -5,7 +5,7 @@ import Security
 import SwiftUI
 import TunnelsCore
 
-/// The secrets of Proxmox tokens, in the login Keychain and nowhere else.
+/// The secrets of Proxmox tokens and the passwords of ESXi users, in the login Keychain and nowhere else.
 enum ProxmoxKeychain {
     private static func query(_ id: UUID) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: ProxmoxServer.keychainService, kSecAttrAccount as String: id.uuidString]
@@ -53,6 +53,16 @@ enum ProxmoxWire {
         }
     }
 
+    static func ask(_ s: ProxmoxServer, _ a: ESXi.Ask, session: String? = nil) async -> (answer: ESXi.Answer, session: String?) {
+        guard let request = ESXi.request(s, a, session: session) else { return (.no(.refused), nil) }
+        switch await run(s, send: request, allow: { c in s.pin.map { $0 == c.sha256 } ?? c.trusted }) {
+        case .failure(let p): return (.no(p), nil)
+        case .success(let raw):
+            guard let r = ESXi.reply(raw) else { return (.no(.strange), nil) }
+            return (ESXi.check(status: r.status, r.body), r.session)
+        }
+    }
+
     final class Box<T: Sendable>: @unchecked Sendable {
         private let lock = NSLock()
         private var v: T?
@@ -77,6 +87,7 @@ enum ProxmoxWire {
             conn?.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [self] d, _, done, error in
                 if let d { got += d }
                 if got.count > Proxmox.mostBytes + 65_536 { return finish(.failure(.strange)) }
+                if Proxmox.isWhole(got) { return finish(.success(got)) }
                 if done || error != nil { return finish(got.isEmpty ? .failure(.unreachable("it closed the connection.")) : .success(got)) }
                 receive()
             }
@@ -129,7 +140,85 @@ enum ProxmoxWire {
     }
 }
 
-/// The Proxmox servers under Servers, how they are now, and what
+/// The logins to ESXi hosts, in memory only. One is used for all readings, as
+/// the host counts its sessions and writes each login in its log.
+private actor ESXiLogins {
+    static let shared = ESXiLogins()
+    private struct Login { var server: ProxmoxServer, about: ESXi.About, session: String, counters: ESXi.Counters }
+    private var all: [UUID: Login] = [:]
+
+    func end(_ id: UUID) async { if let l = all.removeValue(forKey: id) { _ = await ProxmoxWire.ask(l.server, .logout(l.about), session: l.session) } }
+
+    private func login(_ s: ProxmoxServer, _ password: String) async -> Result<Login, Proxmox.Problem> {
+        // Its version first: the password isn't sent to one that isn't read.
+        let about: ESXi.About
+        switch await ProxmoxWire.ask(s, .about).answer {
+        case .no(let p): return .failure(p)
+        case .loggedOut: return .failure(.strange)
+        case .ok(let d):
+            switch ESXi.about(d) {
+            case .failure(let p): return .failure(p)
+            case .success(let a): if let p = a.problem { return .failure(p) }; about = a
+            }
+        }
+        let r = await ProxmoxWire.ask(s, .login(about, user: s.token, password: password))
+        switch r.answer {
+        case .no(let p): return .failure(p)
+        case .loggedOut: return .failure(.refused)
+        case .ok:
+            guard let session = r.session else { return .failure(.strange) }
+            var l = Login(server: s, about: about, session: session, counters: .init())
+            if case .ok(let d) = await ProxmoxWire.ask(s, .counters(about), session: session).answer { l.counters = ESXi.counters(d) }
+            return .success(l)
+        }
+    }
+
+    /// What the user may do is asked each time: a role can grow later.
+    func read(_ s: ProxmoxServer, _ password: String) async -> Result<ProxmoxReading, Proxmox.Problem> {
+        if let l = all[s.id], !l.server.isSameTarget(as: s) { await end(s.id) }
+        for again in [false, true] {
+            let l: Login
+            if let known = all[s.id] { l = known } else {
+                switch await login(s, password) {
+                case .failure(let p): return .failure(p)
+                case .success(let new): l = new; all[s.id] = new
+                }
+            }
+            switch await ProxmoxWire.ask(s, .everything(l.about), session: l.session).answer {
+            case .loggedOut:
+                all[s.id] = nil
+                if again { return .failure(.refused) }
+            case .no(let p): return .failure(p)
+            case .ok(let d):
+                if let p = await more(s, l, d) { await end(s.id); return .failure(p) }
+                var load: Double?
+                if let n = l.counters.load, let h = ESXi.hostID(d), case .ok(let x) = await ProxmoxWire.ask(s, .load(l.about, host: h, counter: n), session: l.session).answer { load = ESXi.load(x) }
+                return ESXi.reading(d, name: s.name, about: l.about, load: load).map { .success($0) } ?? .failure(.strange)
+            }
+        }
+        return .failure(.strange)
+    }
+
+    /// Over the login that is there: this never logs in.
+    func traffic(_ s: ProxmoxServer, _ i: ProxmoxReading.Item) async -> ProxmoxReading.Traffic? {
+        guard let l = all[s.id], l.server.isSameTarget(as: s), let ask = ESXi.Ask.traffic(of: i, l.about, l.counters),
+              case .ok(let d) = await ProxmoxWire.ask(s, ask, session: l.session).answer else { return nil }
+        return ESXi.traffic(d, l.counters)
+    }
+
+    /// Nil when the user can read, and nothing else.
+    private func more(_ s: ProxmoxServer, _ l: Login, _ d: Data) async -> Proxmox.Problem? {
+        switch ESXi.roles(d) {
+        case .onlyRead: return nil
+        case .no(let p): return p
+        case .unknown(let ids):
+            guard case .ok(let r) = await ProxmoxWire.ask(s, .roles(l.about), session: l.session).answer else { return .tooMuch([]) }
+            return ESXi.roles(r, ids)
+        }
+    }
+}
+
+/// The Proxmox servers and ESXi hosts under Servers, how they are now, and what
 /// `tunnels mcp` may pass on of them.
 @MainActor
 final class ProxmoxModel: ObservableObject {
@@ -194,6 +283,7 @@ final class ProxmoxModel: ObservableObject {
         var from: HostList.Host?
         /// A machine found on the network.
         var found: (name: String, address: String)?
+        var kind = ProxmoxServer.Kind.proxmox
     }
 
     private init() {
@@ -222,6 +312,8 @@ final class ProxmoxModel: ObservableObject {
         let p = ProxmoxReading.places(servers.compactMap { s in states[s.id]?.reading.map { (id: s.id, reading: $0) } }, all)
         if p.same != inside { inside = p.same }
         if p.waiting != waiting { waiting = p.waiting }
+        let twice = ProxmoxReading.toldElsewhere(servers.compactMap { s in states[s.id]?.reading.map { (s.id, $0) } }) { self.book[$0].tells(.disk) }
+        if twice != toldElsewhere { toldElsewhere = twice }
         var kept: [String: [String]] = [:]
         for s in servers {
             let id = s.id.uuidString
@@ -255,18 +347,21 @@ final class ProxmoxModel: ObservableObject {
         return (s, h)
     }
 
+    /// The same disk is told of at another row (see there).
+    @Published private(set) var toldElsewhere: Set<ServerKey> = []
+
     /// Its warnings, without those that are told over SSH already.
-    func kinds(_ l: [HealthBook.Kind], _ k: ServerKey, _ now: Date) -> [HealthBook.Kind] { server(k, now: now) == nil ? l : l.filter { $0 != .disk } }
+    func kinds(_ l: [HealthBook.Kind], _ k: ServerKey, _ now: Date) -> [HealthBook.Kind] { server(k, now: now) == nil && !toldElsewhere.contains(k) ? l : l.filter { $0 != .disk } }
 
     /// Those that need a look, for the menu.
     func menuWarnings(now: Date) -> [(item: ProxmoxReading.Item, key: ServerKey, kinds: [HealthBook.Kind])] {
         servers.flatMap { s in fresh(s, now: now).map { i in let k = i.key(s.id); return (i, k, kinds(book.menuWarnings(k, now: now), k, now)) } }.filter { !$0.2.isEmpty }
     }
 
-    private func keep(_ r: ProxmoxReading, of s: ProxmoxServer) {
+    private func keep(_ r: ProxmoxReading, of s: ProxmoxServer, at: Date? = nil) {
         var alerts: [(HealthBook.Alert, ProxmoxReading.Item)] = []
         var b = book
-        let now = states[s.id]?.readAt ?? Date()
+        let now = at ?? states[s.id]?.readAt ?? Date()
         for i in r.items { alerts += b.take(i.health, from: i.key(s.id), now: now).map { ($0, i) } }
         book = b
         for (a, i) in alerts where !kinds([a.kind], i.key(s.id), now).isEmpty { Notifier.shared.post(a, name: i.name, i.health) }
@@ -324,6 +419,13 @@ final class ProxmoxModel: ObservableObject {
         let secret: String?
         if let given { secret = given } else { secret = await Task.detached { ProxmoxKeychain.read(s.id) }.value }
         guard let secret else { return .failure(.refused) }
+        if s.kind == .esxi {
+            // A password that was just typed is tried, not the login from before.
+            if given != nil { await ESXiLogins.shared.end(s.id) }
+            let r = await ESXiLogins.shared.read(s, secret)
+            if given != nil, r.isFailure { await ESXiLogins.shared.end(s.id) }
+            return r
+        }
         switch await ProxmoxWire.ask(s, .rights, secret: secret) {
         case .failure(let p): return .failure(p)
         case .success(let d): if let p = Proxmox.rights(d) { return .failure(p) }
@@ -337,7 +439,7 @@ final class ProxmoxModel: ObservableObject {
     private func got(_ r: Result<ProxmoxReading, Proxmox.Problem>, from s: ProxmoxServer) {
         // Removed or changed meanwhile.
         guard isStill(s) else { return }
-        var st = states[s.id] ?? State()
+        var st = states[s.id] ?? State(), lost: [ProxmoxReading.Item] = []
         st.busy = false
         st.took = max(0, Date().timeIntervalSince(st.began))
         if let a = asked[s.id], st.began >= a || r.isFailure { asked[s.id] = nil }
@@ -349,21 +451,28 @@ final class ProxmoxModel: ObservableObject {
             st.failures += 1
             // Another machine may answer there now.
             if p.stops { st.reading = nil }
+            // Nobody else says that an ESXi host is off. Not after one hiccup.
+            else if s.kind == .esxi, case .unreachable = p, st.failures == 3, let r = st.reading {
+                st.reading = r.lost
+                lost = r.lost.all(.node)
+            }
         }
         st.next = Date().addingTimeInterval(Proxmox.wait(failures: st.failures))
         states[s.id] = st
         look()
         publish()
+        if !lost.isEmpty { keep(ProxmoxReading(items: lost), of: s, at: Date()) }
         if st.problem == nil { more(s) }
     }
 
-    private func isStill(_ s: ProxmoxServer) -> Bool { servers.contains { $0.id == s.id && $0.host == s.host && $0.port == s.port && $0.token == s.token && $0.pin == s.pin } }
+    private func isStill(_ s: ProxmoxServer) -> Bool { servers.contains { $0.isSameTarget(as: s) } }
 
     /// The nodes' load and what the guest agents say, a few at a time, right
     /// after a reading that worked. Then the book takes it all as one.
     private func more(_ s: ProxmoxServer) {
         guard var st = states[s.id], let r = st.reading, !st.asking else { return }
-        let due = st.extras.due(r, now: Date())
+        // An ESXi host says it all at once.
+        let due = s.kind == .esxi ? [] : st.extras.due(r, now: Date())
         guard !due.isEmpty else { states[s.id] = st; return keep(r, of: s) }
         st.asking = true
         states[s.id] = st
@@ -393,21 +502,48 @@ final class ProxmoxModel: ObservableObject {
         }
     }
 
+    /// The last hour's traffic of the row that shows, by its key. Nil in it:
+    /// asked, and there is none.
+    @Published private(set) var traffic: [ServerKey: ProxmoxReading.Traffic?] = [:]
+
+    /// Once a minute for as long as its details show. Nothing else needs it.
+    func followTraffic(_ s: ProxmoxServer, _ i: ProxmoxReading.Item) async {
+        let k = i.key(s.id)
+        while !Task.isCancelled {
+            let t = await Self.traffic(s, i)
+            guard !Task.isCancelled, isStill(s) else { return }
+            // One that failed leaves what is there, and is tried again soon.
+            if t != nil || traffic[k] == nil { traffic[k] = .some(t) }
+            try? await Task.sleep(for: .seconds(t == nil ? 20 : 60))
+        }
+        traffic[k] = nil
+    }
+
+    private static func traffic(_ s: ProxmoxServer, _ i: ProxmoxReading.Item) async -> ProxmoxReading.Traffic? {
+        if s.kind == .esxi { return await ESXiLogins.shared.traffic(s, i) }
+        guard let ask = Proxmox.Ask.traffic(of: i), let secret = await Task.detached(operation: { ProxmoxKeychain.read(s.id) }).value,
+              case .success(let d) = await ProxmoxWire.ask(s, ask, secret: secret) else { return nil }
+        return Proxmox.traffic(d)
+    }
+
     // MARK: Changing the list
 
     /// Checks everything before it is kept. Nil when it worked.
     func add(_ s: ProxmoxServer, secret: String) async -> String? {
         guard !broken else { return "proxmox.json in Tunnels\u{2019} folder can\u{2019}t be read. Nothing was changed." }
         if let p = s.problem { return p }
-        guard ProxmoxServer.isSecret(secret) else { return "The secret looks like 12345678-1234-1234-1234-123456789abc. Proxmox shows it once, when you make the token." }
+        guard s.takes(secret: secret) else { return s.kind == .esxi ? "Type the password of the ESXi user." : "The secret looks like 12345678-1234-1234-1234-123456789abc. Proxmox shows it once, when you make the token." }
         switch await Self.read(s, secret: secret) {
-        case .failure(let p): return Wording.proxmox(p)
+        case .failure(let p): return Wording.proxmox(p, s.kind)
         case .success(let d):
-            guard ProxmoxKeychain.save(secret, for: s.id) else { return "The token couldn\u{2019}t be saved in your Keychain." }
+            guard ProxmoxKeychain.save(secret, for: s.id) else { return "The \(s.kind == .esxi ? "password" : "token") couldn\u{2019}t be saved in your Keychain." }
             var list = servers
             if let i = list.firstIndex(where: { $0.id == s.id }) { list[i] = s } else { list.append(s) }
             guard save(list) else { return "Couldn\u{2019}t save proxmox.json." }
             states[s.id] = State(reading: d, readAt: Date(), next: Date().addingTimeInterval(Proxmox.every))
+            // A Mac that leaves the network can't reach it either: only for
+            // those who ask to hear about it.
+            if s.kind == .esxi, let h = d.all(.node).first, book[h.key(s.id)].tells[.offline] == nil { book.setTells(false, .offline, for: h.key(s.id)) }
             pick(s, nil)
             look()
             publish()
@@ -420,11 +556,13 @@ final class ProxmoxModel: ObservableObject {
     /// secret stay as they are, and nothing is asked.
     func rename(_ s: ProxmoxServer) -> String? {
         if let p = s.problem { return p }
-        guard let i = servers.firstIndex(where: { $0.isSameTarget(as: s) }) else { return "Type the secret again: this isn\u{2019}t the same server and token any more." }
+        guard let i = servers.firstIndex(where: { $0.isSameTarget(as: s) }) else { return "Type the \(s.kind == .esxi ? "password" : "secret") again: this isn\u{2019}t the same server and login any more." }
         var l = servers
         (l[i].name, l[i].agents) = (s.name, s.agents)
         guard save(l) else { return "Couldn\u{2019}t save proxmox.json." }
         publish()
+        // An ESXi host's row goes by this name.
+        if s.kind == .esxi, states[s.id]?.busy != true, states[s.id]?.problem?.stops != true { read(l[i]) }
         return nil
     }
 
@@ -436,11 +574,12 @@ final class ProxmoxModel: ObservableObject {
     func askToRemove(_ s: ProxmoxServer) {
         let alert = NSAlert()
         alert.messageText = "Remove \(s.name)?"
-        alert.informativeText = "Its token is deleted from your Keychain. Nothing changes in Proxmox: delete the token there too, if you don\u{2019}t need it any more."
+        alert.informativeText = s.kind == .esxi ? "Its password is deleted from your Keychain. Nothing changes on the ESXi host: delete the user there too, if you don\u{2019}t need it any more." : "Its token is deleted from your Keychain. Nothing changes in Proxmox: delete the token there too, if you don\u{2019}t need it any more."
         alert.addButton(withTitle: "Remove").hasDestructiveAction = true
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn, save(servers.filter { $0.id != s.id }) else { return }
         ProxmoxKeychain.delete(s.id)
+        if s.kind == .esxi { Task { await ESXiLogins.shared.end(s.id) } }
         states[s.id] = nil
         ServerChats.shared.drop { $0.host.hasPrefix(Proxmox.keyStart(s.id)) }
         if picked == s.id { (picked, row) = (nil, nil) }
@@ -463,12 +602,12 @@ final class ProxmoxModel: ObservableObject {
     nonisolated private static let shown = ProxmoxWire.Box<[(server: ProxmoxServer, reading: ProxmoxReading?, readAt: Date?, problem: String?)]>()
 
     private func publish() {
-        Self.shown.value = servers.filter(\.agents).map { s in (s, states[s.id]?.reading, states[s.id]?.readAt, states[s.id]?.problem.map(Wording.proxmox)) }
+        Self.shown.value = servers.filter(\.agents).map { s in (s, states[s.id]?.reading, states[s.id]?.readAt, states[s.id]?.problem.map { Wording.proxmox($0, s.kind) }) }
     }
 
     nonisolated static func command() -> ControlResponse {
         let l = shown.value ?? []
-        guard !l.isEmpty else { return ControlResponse(ok: false, message: "No Proxmox server is shared with agents. The person can add one under Servers in Tunnels, and turn on \u{201C}Agents may read it\u{201D}.") }
+        guard !l.isEmpty else { return ControlResponse(ok: false, message: "No Proxmox or ESXi server is shared with agents. The person can add one under Servers in Tunnels, and turn on \u{201C}Agents may read it\u{201D}.") }
         return ControlResponse(ok: true, message: Wording.proxmoxText(l, now: Date()))
     }
 }

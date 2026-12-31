@@ -4,7 +4,7 @@ Tunnels is a client only. It has no server, no account and no telemetry.
 Nothing leaves your Mac except the SSH connections you set up, the check for
 updates, which you can turn off, questions to an AI, if you connect one
 and ask, a search for machines on your own network, when you press
-**Search**, a Proxmox server you added, and your setup, if you keep the same one on another computer of
+**Search**, a Proxmox server or ESXi host you added, and your setup, if you keep the same one on another computer of
 yours.
 
 ## What Tunnels stores
@@ -101,7 +101,7 @@ passwords, also to a file only you can read.
   runs in your session, and changes nothing. Only the name of that program comes
   back, and it isn't kept.
 - A search of your own network, on the Mac, only when you press **Search** under
-  **Find on Your Network…**. It tries ports 22 and 8006 of each private address of
+  **Find on Your Network…**. It tries ports 22, 8006 and 902 of each private address of
   the networks you ticked once, through your Wi-Fi or cable, at most 254 a network and
   eight networks, and closes each connection
   without sending anything. It then reads which addresses your Mac knows
@@ -165,12 +165,22 @@ terminal host you saved with **Password**, as described above.
 - **A Proxmox server.** Tunnels takes only a token that can't change anything:
   it asks Proxmox what the token may do, each time, and refuses one with more
   than reading rights. It has no code to start, stop or change a machine. From a
-  VM's guest agent it asks only for the disks and the system. The
+  VM's guest agent it asks only for the disks, the system and the IP addresses. The
   token's secret is in your Keychain. It is sent only after the server showed the
   certificate you confirmed, or one your Mac trusts, and never to another address.
   A refused token isn't tried again by itself. Names from Proxmox are plain text, and
   agents are told to treat them as data. Agents see nothing of it until you
   turn on **Agents may read it**.
+- **An ESXi host.** Tunnels takes only a user that can't change anything: it asks the
+  host for the user's roles on everything it reads, each time, and refuses one with more
+  than reading rights. It has no code to start, stop or change a machine. The password is
+  in your Keychain. It is sent only after the host showed the certificate you confirmed,
+  or one your Mac trusts, and only to a version Tunnels reads. The login that ESXi gives
+  back is kept in memory only. A refused password isn't tried again by itself. Names and
+  agents are as with Proxmox.
+- **Restart…** for a VM or container doesn't use those logins. It opens your own terminal
+  on the host and puts one command at the prompt, made from the machine's number alone.
+  Tunnels never presses Return.
 - **What a command answers on several servers.** It is shown as plain text and
   never kept in a file or run.
 - **Another way to a server.** Each way must show the host key that you

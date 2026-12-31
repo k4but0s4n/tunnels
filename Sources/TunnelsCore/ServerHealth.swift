@@ -664,8 +664,8 @@ extension Wording {
             return ("\(name): a container keeps restarting", "\(a.detail ?? "One") starts and stops again. Tells you once, not every minute.")
         case .restart:
             return ("\(name) needs a restart", "Its updates wait for one. Tunnels to it come back by themselves after.")
-        case .offline: return ("\(name) is offline", "Proxmox says this node doesn\u{2019}t answer. Tells you once, not every minute.")
-        case .stopped: return ("\(name) stopped", "Proxmox says it doesn\u{2019}t run any more. Tells you once, not every minute.")
+        case .offline: return ("\(name) is offline", "It doesn\u{2019}t answer any more. Tells you once, not every minute.")
+        case .stopped: return ("\(name) stopped", "It doesn\u{2019}t run any more. Tells you once, not every minute.")
         }
     }
 

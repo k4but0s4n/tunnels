@@ -119,7 +119,16 @@ it, so nothing reads it. Open one, or turn on
 Tunnels never uses `sudo`. See [Containers](user-guide.md#containers).
 
 **Proxmox refuses the token, or Tunnels does.** The token and its user both need the
-role `PVEAuditor` on `/`, and nothing more. See [Proxmox](user-guide.md#proxmox).
+role `PVEAuditor` on `/`, and nothing more. See [Proxmox and ESXi](user-guide.md#proxmox-and-esxi).
+
+**ESXi refuses the user, or Tunnels does.** The user needs the role **Read-only** on the
+host, and nothing more, also on no single machine. After too many wrong passwords ESXi
+locks a user for some minutes. A host older than 8.0 U3j (build 25429389) has to be
+updated first.
+
+**A VM's IP address says "Not known".** Proxmox and ESXi only know it from a program inside
+the VM: the QEMU guest agent, read on Proxmox 9, or VMware Tools on ESXi. Install and start
+it there, then wait up to five minutes.
 
 **After a sleep, "Up" shows a longer time than you expected.** The time counts from the
 login. A connection often survives a sleep, and the details then say "Slept 16 min, same

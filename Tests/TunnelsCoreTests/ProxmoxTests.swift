@@ -51,12 +51,16 @@ final class ProxmoxTests: XCTestCase {
     /// Nothing here can ask for a change, and only these addresses are asked.
     func testWhatIsAsked() {
         let secret = "12345678-1234-1234-1234-123456789abc"
-        let all: [Proxmox.Ask] = [.rights, .resources, .node("pve-1"), .disks(node: "pve", vm: 101), .system(node: "pve", vm: 101)]
+        let all: [Proxmox.Ask] = [.rights, .resources, .node("pve-1"), .disks(node: "pve", vm: 101), .system(node: "pve", vm: 101), .addresses(node: "pve", vm: 101), .inContainer(node: "pve", vm: 200), .ofNode("pve"),
+                                  .traffic(node: "pve", vm: nil, container: false), .traffic(node: "pve", vm: 101, container: false), .traffic(node: "pve", vm: 200, container: true)]
         XCTAssertEqual(all.map(\.path), ["/api2/json/access/permissions", "/api2/json/cluster/resources", "/api2/json/nodes/pve-1/status",
-                                         "/api2/json/nodes/pve/qemu/101/agent/get-fsinfo", "/api2/json/nodes/pve/qemu/101/agent/get-osinfo"])
+                                         "/api2/json/nodes/pve/qemu/101/agent/get-fsinfo", "/api2/json/nodes/pve/qemu/101/agent/get-osinfo",
+                                         "/api2/json/nodes/pve/qemu/101/agent/network-get-interfaces", "/api2/json/nodes/pve/lxc/200/interfaces", "/api2/json/nodes/pve/network",
+                                         "/api2/json/nodes/pve/rrddata?timeframe=hour&cf=AVERAGE", "/api2/json/nodes/pve/qemu/101/rrddata?timeframe=hour&cf=AVERAGE", "/api2/json/nodes/pve/lxc/200/rrddata?timeframe=hour&cf=AVERAGE"])
         // A node's name can't lead to another address.
         for n in ["", "..", "a/b", "a b", "a\r\nX: y", "a?x", "a%2f", "é", String(repeating: "a", count: 64)] {
             XCTAssertNil(Proxmox.Ask.node(n).path, n)
+            for a in [Proxmox.Ask.ofNode(n), .inContainer(node: n, vm: 1), .addresses(node: n, vm: 1), .traffic(node: n, vm: nil, container: false)] { XCTAssertNil(a.path, n) }
             XCTAssertNil(Proxmox.request(server(), .disks(node: n, vm: 1), secret: secret), n)
         }
         for a in all {
@@ -190,14 +194,16 @@ final class ProxmoxTests: XCTestCase {
                                        .init(kind: .container, id: "lxc/3", name: "dns", node: "pve", number: 3, status: "running"),
                                        .init(kind: .machine, id: "qemu/4", name: "odd", node: "../x", number: 4, status: "running")])
         var x = ProxmoxExtras()
+        let addresses = Proxmox.Ask.addresses(node: "pve", vm: 1), box = Proxmox.Ask.inContainer(node: "pve", vm: 3)
         let disks = Proxmox.Ask.disks(node: "pve", vm: 1), system = Proxmox.Ask.system(node: "pve", vm: 1)
-        XCTAssertEqual(x.due(r, now: now).map(\.ask), [.node("pve"), disks, system])
+        XCTAssertEqual(x.due(r, now: now).map(\.ask), [.node("pve"), .ofNode("pve"), disks, system, addresses, box])
         x.got(Data(#"{"data":{"loadavg":["0.52","0.4","0.3"],"pveversion":"pve-manager/9.0.3/02ab"}}"#.utf8), .node("pve"), id: "node/pve", now: now)
         x.got(Data(#"{"data":{"result":{"name":"Debian GNU/Linux","version-id":"13","id":"debian"}}}"#.utf8), system, id: "qemu/1", now: now)
         x.got(Data("""
         {"data":{"result":[{"mountpoint":"/","type":"ext4","used-bytes":\(30 * gb),"total-bytes":\(100 * gb)},{"mountpoint":"/data","type":"xfs","used-bytes":\(91 * gb),"total-bytes":\(100 * gb)},
         {"mountpoint":"/snap/x/1","type":"squashfs","used-bytes":5,"total-bytes":5},{"mountpoint":"/boot/efi","type":"vfat","used-bytes":\(2 * gb),"total-bytes":\(2 * gb)},{"mountpoint":"/bad","used-bytes":9,"total-bytes":1},{"name":"x"}]}}
         """.utf8), disks, id: "qemu/1", now: now)
+        for (a, id) in [(addresses, "qemu/1"), (box, "lxc/3"), (.ofNode("pve"), "node/pve")] { x.got(nil, a, id: id, now: now) }
         let a = x.added(to: r).items
         XCTAssertEqual([a[0].load, a[1].load], [0.52, nil])
         XCTAssertEqual([a[0].system, a[1].system, a[2].system], ["Proxmox 9.0.3", "Debian GNU/Linux 13", nil])

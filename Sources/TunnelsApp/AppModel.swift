@@ -314,12 +314,32 @@ final class AppModel: ObservableObject {
     /// there an AI's words come too, and a command like this one is refused.
     func openShell(in c: ServerHealth.Container, on h: HostList.Host) {
         guard let command = c.shellCommand else { return }
+        openWaiting(command, on: h)
+    }
+
+    /// The restart of a machine, on the host it runs on. Tunnels wrote it too,
+    /// from the machine's number, and only the person presses Return.
+    func openRestart(_ i: ProxmoxReading.Item, on h: HostList.Host) {
+        guard let command = i.restartCommand(user: h.server.user) else { return }
+        // Said before, so it can't be missed at the prompt.
+        if i.restartsHard {
+            let a = NSAlert()
+            a.messageText = "\(i.name) can only be reset"
+            a.informativeText = "VMware Tools doesn\u{2019}t run in it, so ESXi can\u{2019}t ask it to restart. The command is a hard reset, like the button on a computer: what isn\u{2019}t saved in it is lost. It waits at the prompt until you press Return."
+            a.addButton(withTitle: "Open Terminal")
+            a.addButton(withTitle: "Cancel")
+            guard a.runModal() == .alertFirstButtonReturn else { return }
+        }
+        openWaiting(command, on: h, saying: "Press Return to \(i.restartsHard ? "reset" : "restart") \(i.name).")
+    }
+
+    private func openWaiting(_ command: String, on h: HostList.Host, saying text: String? = nil) {
         show(.main(nil))
         let terminal = TerminalModel.shared
         terminal.open(h).waits = command
         MainNav.shared.go(.session)
         // Something may run in a session that was kept: nothing is typed there.
-        if terminal.reattach(for: h) != .off { showToast("This host keeps its sessions, so type it yourself: \(command)") }
+        if terminal.reattach(for: h) != .off { showToast("This host keeps its sessions, so type it yourself: \(command)") } else if let text { showToast(text) }
     }
 
     /// The window showing this tunnel, or this share.

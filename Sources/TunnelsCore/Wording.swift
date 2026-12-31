@@ -1474,7 +1474,7 @@ extension Wording {
             let many = others.count > 1
             out.append("\(names) in your Terminal list \(many ? "go" : "goes") to the same server, so it stays under Servers if you delete only this one. \u{201C}\(deleteAll(others.count + 1))\u{201D} takes \(many ? "them" : "that one") away too\(others.contains { $0.saved != nil } ? ", with \(many ? "their saved passwords" : "its saved password if it has one")" : ""), and the server from Servers.")
         }
-        if machine != nil { out.append("The machine stays in Proxmox and in its node here.") }
+        if machine != nil { out.append("The machine itself stays, and so does its row here.") }
         if own.contains(where: { $0.identityID != nil && $0.auth == .password }) { out.append("The password of a shared login stays, for the other hosts that use it.") }
         out.append("Your tunnels, your keys and ~/.ssh/config stay as they are, and nothing changes on the server\(one ? "" : "s").")
         if open > 0 { out.append(open == 1 ? "The session that is open stays open." : "The \(open) sessions that are open stay open.") }

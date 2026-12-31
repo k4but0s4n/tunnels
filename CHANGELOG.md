@@ -9,6 +9,26 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **VMware ESXi**, on the Mac, beside Proxmox: each host with its machines and storage,
+  their state, CPU, memory and disk, with a user that can only read. It needs ESXi 8.0 U3j
+  (build 25429389) or newer. [How to add one](docs/user-guide.md#proxmox-and-esxi).
+- **Find on Your Network** finds ESXi hosts too. For that it also tries port 902.
+- **IP addresses and network traffic** in the details of Proxmox's and ESXi's hosts, VMs
+  and containers: each address with a copy button, and a graph of the last hour.
+- **Restart…** for a VM or container opens a terminal on its host with the command at the
+  prompt. You press Return.
+
+### Changed
+
+- **Proxmox and ESXi share one place** under Servers, **Virtualization**: a box for each
+  host, with one box for all their storage, and one form to add either.
+
+### Fixed
+
+- **Add it over SSH…** on a Proxmox machine left the address empty. It is filled in now.
+
 ## [5.1.0] - 2026-12-30
 
 For the Mac and Linux. The Mac app has a **new Tunnels page**, Ask remembers the whole
