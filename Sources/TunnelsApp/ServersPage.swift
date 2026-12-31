@@ -752,7 +752,7 @@ struct WeekBars: View {
     var warns = true
 
     var body: some View {
-        let days = now.map { n in Array(days.dropLast()) + [max(n, days.last.flatMap { $0 } ?? 0)] } ?? self.days
+        let days = now.map { n in Array(self.days.dropLast()) + [max(n, self.days.last.flatMap { $0 } ?? 0)] } ?? self.days
         let known = days.compactMap { $0 }
         if let a = known.first, let b = now ?? known.last {
             VStack(alignment: .leading, spacing: 8) {
