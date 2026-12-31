@@ -326,7 +326,10 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(problem("Grafana", 19222), .portTaken(19222))
         XCTAssertEqual(problem("Grafana", 80), .badService)
         XCTAssertNil(problem("Grafana", 19201))
-        XCTAssertFalse(n.reports[0].services[0].isWeb)
+        // Nobody said how it opens, so the port does; and what was said counts.
+        XCTAssertEqual(n.reports[0].services.map(\.web), [.http, WebScheme.none])
+        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.0.20.42", port: 3000), web: WebScheme.none)
+        XCTAssertEqual(n.reports[0].services[0].here, "127.0.0.1:19201")
         XCTAssertThrowsError(try n.editService(UUID(), on: id, to: elastic))
         // It is all there after a new start, and a list of before is read too.
         XCTAssertEqual(try make(Self.up).reports[0].services[0].localPort, 19201)

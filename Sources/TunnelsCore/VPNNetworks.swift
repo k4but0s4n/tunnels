@@ -16,8 +16,10 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
         public var service: ConnectService
         /// Its port on 127.0.0.1 here.
         public var localPort: Int
-        /// It is a web page, http or https.
+        /// How it opens in the browser. Nil when the person didn't say: then
+        /// the port says it, as for a tunnel.
         public var web: WebScheme?
+        var opensAs: WebScheme { web ?? Forward.guessWeb(port: 0, targetPort: service.port) }
     }
     public var id: UUID
     public var name: String
@@ -329,7 +331,8 @@ public final class VPNNetworks {
         }
     }
 
-    /// Nil keeps its port here.
+    /// Nil keeps its port here. Unlike in a new one, an address without http
+    /// is meant so: the person saw it with http before.
     public func editService(_ service: UUID, on id: UUID, to s: ConnectService, localPort: Int? = nil, web: WebScheme? = nil) throws {
         let others = otherPorts()
         try locked {
@@ -342,7 +345,7 @@ public final class VPNNetworks {
                 guard (1024...65535).contains(port) else { throw Problem.badService }
                 guard !taken.contains(port), IncomingPorts.isFree(port) else { throw Problem.portTaken(port) }
             }
-            try change { $0[i].services[k] = .init(id: service, service: s, localPort: port, web: web == .some(.none) ? nil : web) }
+            try change { $0[i].services[k] = .init(id: service, service: s, localPort: port, web: web) }
             clients[id]?.set(list(file.networks[i]))
         }
     }
@@ -420,7 +423,7 @@ public final class VPNNetworks {
             file.networks.map { n in
                 let c = clients[n.id], answers = c?.answers ?? [:]
                 var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: !Self.connectsAlone(n),
-                               services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.web, answer: answers[$0.id.uuidString]) },
+                               services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.opensAs, answer: answers[$0.id.uuidString]) },
                                keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint)
                 switch c?.state ?? .off {
                 case .off: break

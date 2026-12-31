@@ -966,7 +966,8 @@ those servers, and you need no VPN app.
      OpenVPN › Client Export**, with the type **File Only**.
 2. **Add a service…** in the network's card: a name and its address there. A web page
    starts with `http://` or `https://`, such as `http://192.168.1.20:3000`, and gets
-   an **Open** button. Anything else is an address and a port: `192.168.1.20:22`.
+   an **Open** button. Without that, Tunnels goes by the port: 3000 is a web page, 22
+   isn't. **Edit…** changes it.
 3. Turn the network on, and sign in if it asks for it.
 
 The service is then on `127.0.0.1`, on the port that its row shows.
