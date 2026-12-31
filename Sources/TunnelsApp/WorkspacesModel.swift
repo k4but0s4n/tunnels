@@ -135,12 +135,12 @@ final class WorkspacesModel: ObservableObject {
 
     /// `seen`: the number of logins was on the screen when it was pressed.
     func open(_ w: Workspace, seen: Bool = false) {
-        let p = plan(w), cost = Wording.openCost(p)
-        if p.logins > 0, !seen {
+        let p = plan(w)
+        if let cost = Wording.openCost(p), !seen {
             NSApp.activate()
             let alert = NSAlert()
-            alert.messageText = "Open \u{201C}\(w.name)\u{201D} with \(cost.title)?"
-            alert.informativeText = cost.body
+            alert.messageText = "Open \u{201C}\(w.name)\u{201D}?"
+            alert.informativeText = cost
             alert.addButton(withTitle: "Open")
             alert.addButton(withTitle: "Cancel")
             guard alert.runModal() == .alertFirstButtonReturn else { return }

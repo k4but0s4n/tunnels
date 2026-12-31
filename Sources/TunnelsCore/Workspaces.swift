@@ -446,21 +446,9 @@ extension Wording {
         return t.isEmpty ? s : s + ", and " + t
     }
 
-    /// The box in a workspace's details.
-    public static func openCost(_ p: OpenPlan) -> (title: String, body: String, good: Bool) {
-        let n = p.ways.filter { $0 != .gone }.count
-        if p.logins == 0 {
-            let who = n == 0 ? "Its tunnels are up already."
-                : n == 1 ? "The session goes over a connection that is open."
-                : "All \(spelled(n)) sessions go over tunnels that are up."
-            return ("No new login", who + " If one needs a login, you see how many before it opens.", true)
-        }
-        var parts: [String] = []
-        if !p.starting.isEmpty { parts.append(count(p.starting.count, "tunnel") + (p.starting.count == 1 ? " starts" : " start")) }
-        let s = p.ways.filter { $0 == .login }.count
-        if s > 0 { parts.append(count(s, "session") + (s == 1 ? " logs in by itself" : " log in by themselves")) }
-        return (count(p.logins, "new login"), parts.joined(separator: ", and ") + ". Each counts toward its server\u{2019}s limit.", false)
-    }
+    /// In a workspace's details, and before one opens from elsewhere: how many
+    /// connections it makes. Nil when it needs none, as there is nothing to know.
+    public static func openCost(_ p: OpenPlan) -> String? { p.logins == 0 ? nil : "Opens \(count(p.logins, "new connection"))." }
 
     static func spelled(_ n: Int) -> String { n < 10 ? ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine"][max(n, 0)] : String(n) }
 

@@ -217,5 +217,10 @@ final class ServerReaderTests: XCTestCase {
         XCTAssertTrue(Wording.AI.askedOnce(own()).contains("Settings"))
         XCTAssertTrue(Wording.AI.askGets(box: false, asks: true).hasSuffix("You are asked first."))
         XCTAssertFalse(Wording.AI.askGets(box: true, asks: false).contains("asked"))
+        XCTAssertEqual(Wording.AI.askGets("Ubuntu 24.04", reads: nil, names: false, commands: true), "The AI gets only your question and this server\u{2019}s system (Ubuntu 24.04). It reads this session only if you allow it.")
+        XCTAssertEqual(Wording.AI.askGets(nil, reads: false, names: false), "The AI gets only your question. It can\u{2019}t read this session.")
+        XCTAssertEqual(Wording.AI.askGets(nil, reads: true, names: false), "The AI gets your question and the last lines here. Anything that looks like a password is hidden.")
+        XCTAssertEqual(Wording.AI.askGets("Ubuntu 24.04", reads: true, names: true, commands: true),
+                       "The AI gets your question, this server\u{2019}s system (Ubuntu 24.04), the last lines here and your commands with what they printed. Addresses and anything that looks like a password are hidden.")
     }
 }

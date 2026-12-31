@@ -1043,11 +1043,13 @@ extension Wording {
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
         /// `commands`: with the list of what was run there.
         public static func askGets(_ server: String?, reads: Bool?, names: Bool, commands: Bool = false) -> String {
-            let kind = server.map { " and the kind of server (\($0))" } ?? ""
+            let system = server.map { "this server\u{2019}s system (\($0))" }, asked = "your question" + (system.map { " and " + $0 } ?? "")
             switch reads {
-            case true?: return "It gets your question\(kind), \(commands ? "the last lines here and the commands you ran" : "and the last lines here"), with \(hidden(names))."
-            case false?: return "It gets your question\(kind). Nothing from the screen."
-            case nil: return "It gets your question\(kind). You choose whether it also reads this session."
+            case true?:
+                let all = ["your question", system, "the last lines here", commands ? "your commands with what they printed" : nil].compactMap { $0 }
+                return "The AI gets \(all.dropLast().joined(separator: ", ")) and \(all[all.count - 1]). \(names ? "Addresses and anything" : "Anything") that looks like a password \(names ? "are" : "is") hidden."
+            case false?: return "The AI gets only \(asked). It can\u{2019}t read this session."
+            case nil: return "The AI gets only \(asked). It reads this session only if you allow it."
             }
         }
         private static func hidden(_ names: Bool) -> String { (names ? "addresses and " : "") + "anything that looks like a password replaced" }

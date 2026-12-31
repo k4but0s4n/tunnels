@@ -19,6 +19,11 @@ Tunnels and how a release is made.
 - **Adding or removing a port keeps the tunnel connected.** A tunnel that is up takes
   the change over its open connection: no new login, and its other ports aren't cut.
 
+- **Workspaces** says how many new connections opening one makes, in one plain line, and
+  nothing when it makes none. The green and yellow login boxes are gone.
+- **Ask in a session** says in plainer words what the AI gets, and that it reads the
+  session only if you allow it.
+
 ### Added
 
 - **What's on this server** has a **Stop** button for each port that is forwarded, and

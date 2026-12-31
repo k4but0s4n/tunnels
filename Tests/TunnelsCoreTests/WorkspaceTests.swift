@@ -136,14 +136,13 @@ final class WorkspaceTests: XCTestCase {
         // All up.
         var p = OpenPlan(sessions: [web, web, db], tunnels: [tunnel], running: [tunnel.id]) { _ in .tunnel }
         XCTAssertEqual(p.logins, 0)
-        XCTAssertEqual(Wording.openCost(p).title, "No new login")
-        XCTAssertTrue(Wording.openCost(p).body.hasPrefix("All three sessions go over tunnels that are up."))
+        XCTAssertNil(Wording.openCost(p))
         // The tunnel first, and its sessions over it; two on another server share one.
         p = OpenPlan(sessions: [web, web, erp, erp, nil], tunnels: [tunnel], running: []) { _ in nil }
         XCTAssertEqual(p.ways, [.tunnel, .tunnel, .login, .session, .gone])
         XCTAssertEqual(p.waitsFor, [0: tunnel.id, 1: tunnel.id])
         XCTAssertEqual(p.logins, 2)
-        XCTAssertEqual(Wording.openCost(p).title, "2 new logins")
+        XCTAssertEqual(Wording.openCost(p), "Opens 2 new connections.")
         // Another key is another login.
         p = OpenPlan(sessions: [host("web-1", key: "/k/other")], tunnels: [tunnel], running: [tunnel.id]) { _ in nil }
         XCTAssertEqual(p.ways, [.login])

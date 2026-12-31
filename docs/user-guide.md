@@ -1157,7 +1157,7 @@ side, and the folder of each.
 1. Open the tunnels and sessions that belong together, then press **Save as a
    workspace…** under **Workspaces** (**Save what is open now** for your first one).
 2. Give it a name and, if you like, a shortcut from ⌃⌥1 to ⌃⌥9 that works in any app.
-3. Next time, open it from **Workspaces**. You see how many logins it takes. When it
+3. Next time, open it from **Workspaces**. You see how many new connections it makes, if any. When it
    is open already, **Go to it** shows it.
 
 A command you add to a session waits at its prompt until you press Return. Don't put
