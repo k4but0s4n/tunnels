@@ -135,6 +135,11 @@ final class ESXiTests: XCTestCase {
 
     func testAnswersThatAreMadeToHurt() throws {
         XCTAssertNil(ESXi.body(Data("<!DOCTYPE x [<!ENTITY a \"b\">]><Envelope><Body><x>&a;</x></Body></Envelope>".utf8)))
+        // Nor in an encoding where that isn't seen.
+        let own = "<!DOCTYPE x [<!ENTITY a \"b\">]><Envelope><Body><x>&a;</x></Body></Envelope>", fine = "<Envelope><Body><x>é</x></Body></Envelope>"
+        for e in [String.Encoding.utf16, .utf16LittleEndian, .utf16BigEndian, .utf32] { XCTAssertNil(ESXi.body(try XCTUnwrap(own.data(using: e)))); XCTAssertNil(ESXi.body(try XCTUnwrap(fine.data(using: e)))) }
+        XCTAssertNil(ESXi.body(Data(("<?xml version=\"1.0\" encoding=\"UTF-7\"?>" + own.replacingOccurrences(of: "<!", with: "+ADwAIQ-")).utf8)))
+        for start in ["", "\u{FEFF}", "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n", "\u{FEFF}<?xml version=\"1.0\"?>"] { XCTAssertEqual(ESXi.body(Data((start + fine).utf8))?.text, "é", start) }
         XCTAssertNil(ESXi.body(soap(String(repeating: "<a>", count: 100_000))))
         XCTAssertNil(ESXi.body(soap(String(repeating: "<a>", count: 80) + String(repeating: "</a>", count: 80))))
         let a = try about(), all = everything()

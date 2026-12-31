@@ -176,11 +176,20 @@ extension ESXi {
         func parser(_ p: XMLParser, foundCharacters s: String) { open[open.count - 1].text += s }
     }
 
+    /// Only UTF-8, and read as that whatever it says of itself: in another
+    /// encoding the look for "<!" would find nothing.
+    private static func utf8(_ d: Data) -> Data? {
+        guard !d.contains(0), let t = String(data: d, encoding: .utf8) else { return nil }
+        let l = t.drop { $0.isWhitespace || $0 == "\u{FEFF}" }
+        guard l.hasPrefix("<?xml") else { return Data(l.utf8) }
+        return l.range(of: "?>").map { Data(l[$0.upperBound...].utf8) }
+    }
+
     /// The part inside the envelope. Nil unless it is one whole answer.
     static func body(_ d: Data) -> Part? {
         // An answer never defines anything of its own.
-        guard d.count <= Proxmox.mostBytes, d.range(of: Data("<!".utf8)) == nil else { return nil }
-        let p = XMLParser(data: d), r = Reader()
+        guard d.count <= Proxmox.mostBytes, d.range(of: Data("<!".utf8)) == nil, let plain = utf8(d) else { return nil }
+        let p = XMLParser(data: plain), r = Reader()
         p.delegate = r
         p.shouldResolveExternalEntities = false
         return p.parse() ? r.top["Envelope"]?["Body"]?.parts.first : nil

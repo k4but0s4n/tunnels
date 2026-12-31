@@ -97,6 +97,64 @@ final class HostileInputTests: XCTestCase {
         each(#"{"data":{"result":{"name":"Debian GNU/Linux","version-id":"13"}}}"#, 1500) { d, _ in _ = Proxmox.system(d) }
     }
 
+    /// The addresses, the traffic and the command that waits at a prompt.
+    func testWhatAMachineSaysOfItsNetwork() {
+        func good(_ l: [ProxmoxReading.Address]?, _ x: String) { for a in l ?? [] { XCTAssertTrue(ConnectService.isIP(a.ip), x); XCTAssertNil(a.on?.rangeOfCharacter(from: .controlCharacters), x) } }
+        each(#"{"data":{"result":[{"name":"ens18","ip-addresses":[{"ip-address":"192.168.1.31"},{"ip-address":"2001:db8::1"}]}]}}"#, 1500) { d, x in good(Proxmox.machineAddresses(d), x) }
+        each(#"{"data":[{"name":"eth0","inet":"192.168.1.5/24","inet6":"2001:db8::5/64"}]}"#, 1500) { d, x in good(Proxmox.containerAddresses(d), x) }
+        each(#"{"data":[{"iface":"vmbr0","address":"192.168.1.10","type":"bridge"}]}"#, 1500) { d, x in good(Proxmox.nodeAddresses(d), x) }
+        each(#"{"data":[{"time":1767190000,"netin":1200.5,"netout":90},{"time":1767190060,"netin":5e6,"netout":1},{"time":1767190120}]}"#, 1500) { d, _ in
+            if let t = Proxmox.traffic(d) { XCTAssertTrue(t.top.isFinite); _ = (Wording.bits(t.top), Wording.trafficStart(t)) }
+        }
+        each(#"{"data":[{"type":"qemu","id":"qemu/104","vmid":104,"name":"a","node":"pve","status":"running","uptime":5}]}"#, 1500) { d, x in
+            for i in Proxmox.resources(d)?.items ?? [] { if let c = i.restartCommand(user: "me") { XCTAssertNotNil(c.range(of: "^sudo (qm|pct) reboot [0-9]+$", options: .regularExpression), x) } }
+        }
+    }
+
+    #if canImport(Darwin)
+    func testESXi() throws {
+        func soap(_ s: String) -> String { "<?xml version=\"1.0\" encoding=\"UTF-8\"?><Envelope><Body>\(s)</Body></Envelope>" }
+        let s = ProxmoxServer(kind: .esxi, name: "esxi", host: "192.0.2.3", token: "tunnels"), now = Date()
+        let hello = soap("<R><returnval><rootFolder>root</rootFolder><propertyCollector>pc</propertyCollector><about><version>8.0.3</version><build>25429389</build><apiType>HostAgent</apiType></about><sessionManager>sm</sessionManager><perfManager>pm</perfManager><authorizationManager>am</authorizationManager></returnval></R>")
+        let about = try ESXi.about(Data(hello.utf8)).get()
+        each(hello, 1500) { d, x in
+            guard case .success(let a) = ESXi.about(d) else { return }
+            _ = (a.problem, a.system)
+            // What it says goes into later requests: it can't add a line or a part there.
+            let r = ESXi.request(s, .everything(a), session: nil).map { String(decoding: $0, as: UTF8.self) } ?? ""
+            XCTAssertEqual(r.components(separatedBy: "\r\n").count, ESXi.request(s, .everything(about), session: nil).map { String(decoding: $0, as: UTF8.self).components(separatedBy: "\r\n").count }, x)
+            XCTAssertEqual(r.filter { $0 == "<" }.count, ESXi.Ask.everything(about).body.filter { $0 == "<" }.count + 5, x)
+        }
+        func object(_ t: String, _ id: String, _ v: [(String, String)]) -> String { "<returnval><obj type=\"\(t)\">\(id)</obj><propSet><name>effectiveRole</name><val><int>-2</int></val></propSet>" + v.map { "<propSet><name>\($0.0)</name><val>\($0.1)</val></propSet>" }.joined() + "</returnval>" }
+        let all = soap("<RetrievePropertiesResponse>" + object("HostSystem", "ha-host", [("runtime.connectionState", "connected"), ("summary.hardware.cpuMhz", "2000"), ("summary.hardware.numCpuCores", "24"), ("summary.hardware.memorySize", "137438953472"), ("summary.quickStats", "<overallCpuUsage>8640</overallCpuUsage><overallMemoryUsage>93184</overallMemoryUsage><uptime>5443200</uptime>"), ("config.network.vnic", "<HostVirtualNic><device>vmk0</device><spec><ip><ipAddress>192.168.1.20</ipAddress></ip></spec></HostVirtualNic>")])
+            + object("VirtualMachine", "12", [("name", "mail"), ("runtime.powerState", "poweredOn"), ("runtime.maxCpuUsage", "8000"), ("summary.config.numCpu", "4"), ("summary.config.memorySizeMB", "16384"), ("summary.storage", "<committed>100</committed><uncommitted>50</uncommitted>"), ("summary.quickStats", "<overallCpuUsage>720</overallCpuUsage><hostMemoryUsage>8192</hostMemoryUsage><uptimeSeconds>7200</uptimeSeconds>"),
+                                              ("guest.disk", "<GuestDiskInfo><diskPath>/</diskPath><capacity>100000000000</capacity><freeSpace>36000000000</freeSpace></GuestDiskInfo>"), ("guest.toolsRunningStatus", "guestToolsRunning"), ("guest.net", "<GuestNicInfo><network>VM Network</network><ipAddress>192.168.1.41</ipAddress><deviceConfigId>4000</deviceConfigId></GuestNicInfo>")])
+            + object("Datastore", "d1", [("summary.name", "ds"), ("summary.url", "ds:///vmfs/volumes/aa-1/"), ("summary.type", "VMFS"), ("summary.accessible", "true"), ("summary.capacity", "2000000000000"), ("summary.freeSpace", "180000000000")]) + "</RetrievePropertiesResponse>")
+        XCTAssertEqual(ESXi.reading(Data(all.utf8), name: "esxi", about: about, load: 1)?.items.count, 3)
+        XCTAssertEqual(ESXi.roles(Data(all.utf8)), .onlyRead)
+        each(all, 3000) { d, x in
+            _ = (ESXi.roles(d), ESXi.hostID(d))
+            guard let r = ESXi.reading(d, name: "esxi", about: about, load: 1) else { return }
+            for i in r.items {
+                for a in i.addresses { XCTAssertTrue(ConnectService.isIP(a.ip), x) }
+                if let c = i.restartCommand(user: "root") { XCTAssertNotNil(c.range(of: "^vim-cmd vmsvc/power\\.(reset|reboot) [0-9]+$", options: .regularExpression), x) }
+                _ = i.health
+            }
+            _ = (r.lost, Wording.proxmoxText([(s, r, now, nil)], now: now))
+        }
+        let n = ESXi.Counters(load: 1, received: 2, sent: 3)
+        each(soap("<Q><returnval><value><id><counterId>2</counterId></id><value>5</value><value>-1</value><value>7</value><value>9</value><value>9</value><value>9</value></value><value><id><counterId>3</counterId></id><value>5</value><value>-1</value><value>7</value><value>9</value><value>9</value><value>9</value></value></returnval></Q>"), 1500) { d, _ in
+            _ = ESXi.load(d)
+            if let t = ESXi.traffic(d, n) { XCTAssertTrue(t.top.isFinite); _ = (Wording.bits(t.top), Wording.trafficStart(t)) }
+        }
+        each(soap("<Fault><detail><InvalidLoginFault type=\"InvalidLogin\"></InvalidLoginFault></detail></Fault>"), 1500) { d, _ in _ = (ESXi.check(status: 500, d), ESXi.counters(d), ESXi.roles(d, [12])) }
+        each("HTTP/1.1 200 OK\r\nSet-Cookie: vmware_soap_session=\"52-abc\"; Path=/\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nhello\r\n0\r\n\r\n") { d, x in
+            _ = Proxmox.isWhole(d)
+            if let c = ESXi.reply(d)?.session { XCTAssertNotNil(c.range(of: "^[A-Za-z0-9_-]+$", options: .regularExpression), x) }
+        }
+    }
+    #endif
+
     func testAnotherComputersSetup() throws {
         let t = Tunnel(name: "db", host: "db.example.com", user: "me", keyPath: "/k/id", forwards: [Forward(kind: .local, listenPort: 5432, targetHost: "localhost", targetPort: 5432)])
         let h = SavedHost(label: "web", host: "web.example.com", user: "me")
