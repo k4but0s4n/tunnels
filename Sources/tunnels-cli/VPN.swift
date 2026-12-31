@@ -99,7 +99,7 @@ private func vpnAdd(_ name: String, _ path: String) -> Never {
     let r = askVPN("add", .init(name: name, profile: String(decoding: d, as: UTF8.self)))
     guard let n = r.vpn?.first(where: { $0.name == name }) else { exit(1) }
     print("Added \(SafeText.line(n.name)): \(SafeText.line(n.server)).")
-    print("The file \(SafeText.line(path)) still holds your key. Delete it if you don't need it.")
+    print("Tunnels has its own copy now. Delete \(SafeText.line(path)) if you don't need it: it can hold your key.")
     print("Next: tunnels vpn service \"\(SafeText.line(n.name))\" Elasticsearch=192.168.1.20:9200")
     exit(0)
 }

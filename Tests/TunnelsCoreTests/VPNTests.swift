@@ -81,7 +81,7 @@ final class VPNTests: XCTestCase {
             XCTAssertEqual(problem(o + " /tmp/x"), .runsPrograms(o))
             XCTAssertEqual(problem("  \"\(o)\" '/tmp/x'"), .runsPrograms(o))
         }
-        for (l, what) in [("dev tap0", "dev tap"), ("config other.ovpn", "config"), ("management 127.0.0.1 7505", "management"), ("http-proxy 10.0.0.1 80", "http-proxy"),
+        for (l, what) in [("dev tap0", "dev tap"), ("config other.ovpn", "config"), ("management-external-key", "management-external-key"), ("http-proxy 10.0.0.1 80", "http-proxy"),
                           ("secret static.key", "secret"), ("askpass /etc/x", "askpass"), ("cd /tmp", "cd"), ("--up /tmp/x", "--up"), ("comp-lzo", "comp-lzo"), ("comp-lzo adaptive", "comp-lzo adaptive"), ("compress lz4-v2", "compress lz4-v2"), ("proto sctp", "proto sctp"), ("no-such-thing 1", "no-such-thing")] {
             XCTAssertEqual(problem(l), .unsupported(what), l)
         }
@@ -115,6 +115,41 @@ final class VPNTests: XCTestCase {
         XCTAssertTrue(p.text.contains("key-direction \"1\""))
         // A client's certificate must not do for the firewall's.
         XCTAssertTrue(p.text.contains("remote-cert-tls \"server\""))
+    }
+
+    /// As Check Point Harmony SASE gives it: a password only, and older options.
+    func testAProfileWithoutAKeyAndWithOlderOptions() throws {
+        let p = try VPNProfile("""
+        #route-nopull
+        client
+        dev tun
+        proto udp
+        port 1195
+        cipher AES-256-GCM
+        remote-cert-tls server
+        remote "192.0.2.7"
+        resolv-retry infinite
+        nobind
+        tun-mtu 1500
+        tun-mtu-extra 32
+        mssfix 1450
+        persist-key
+        persist-tun
+        auth-user-pass
+        comp-lzo no
+        verb 3
+        <ca>
+        \(Self.pem("CERTIFICATE"))
+        \(Self.pem("CERTIFICATE"))
+
+        </ca>
+        """)
+        XCTAssertEqual(p.server, "192.0.2.7:1195, UDP")
+        XCTAssertTrue(p.asksPassword)
+        XCTAssertTrue(p.text.contains("tun-mtu-extra \"32\"\nmssfix \"1450\"\ncomp-lzo \"no\"\n"), p.text)
+        XCTAssertEqual(p.text.components(separatedBy: "BEGIN CERTIFICATE").count, 3)
+        XCTAssertEqual(try VPNProfile(p.text), p)
+        XCTAssertTrue(try VPNProfile("ncp-ciphers AES-256-GCM\nmanagement /tmp/x unix\n" + Self.opnsense).text.contains("data-ciphers \"AES-256-GCM\""))
     }
 
     func testTheLoginGoesInAndNowhereElse() throws {

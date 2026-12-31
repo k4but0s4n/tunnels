@@ -56,9 +56,10 @@ public struct VPNProfile: Equatable, Sendable {
         "tls-version-min": 1...2, "tls-version-max": 1...1, "tls-cert-profile": 1...1,
         "verify-x509-name": 1...2, "remote-cert-tls": 1...1, "remote-cert-ku": 0...16, "remote-cert-eku": 1...1,
         "key-direction": 1...1, "peer-fingerprint": 1...1,
-        "tun-mtu": 1...2, "fragment": 1...2, "mssfix": 0...2,
+        "tun-mtu": 1...2, "tun-mtu-extra": 1...1, "tun-mtu-max": 1...1, "link-mtu": 1...1, "fragment": 1...2, "mssfix": 0...2,
         "keepalive": 2...2, "ping": 1...1, "ping-restart": 1...1, "explicit-exit-notify": 0...1,
-        "reneg-sec": 1...2, "hand-window": 1...1, "tran-window": 1...1,
+        "reneg-sec": 1...2, "hand-window": 1...1, "tran-window": 1...1, "reneg-bytes": 1...1, "reneg-pkts": 1...1,
+        "remote-random-hostname": 0...0, "compat-mode": 1...1, "verify-hash": 1...2,
         "comp-lzo": 0...1, "compress": 0...1, "allow-compression": 1...1,
     ]
     /// Options that say how openvpn sets up a device, routes and its own log
@@ -73,6 +74,10 @@ public struct VPNProfile: Equatable, Sendable {
         "disable-dco", "mtu-disc", "mtu-test", "log", "log-append", "status", "status-version", "syslog", "suppress-timestamps", "machine-readable-output",
         "writepid", "daemon", "remap-usr1", "replay-window", "opt-verify", "single-session", "tls-timeout", "engine", "providers", "ncp-disable", "script-security", "inactive",
         "session-timeout", "up-delay", "up-restart", "down-pre", "client-cert-not-required", "static-key-mode", "ping-timer-rem", "ping-exit", "management-query-passwords", "tcp-nodelay", "socket-flags",
+        "tun-ipv6", "ecdh-curve", "disable-occ", "allow-nonadmin", "allow-recursive-routing", "max-routes", "route-ipv6-gateway", "route-table", "ip-remote-hint",
+        "echo", "parameter", "service", "mlock", "shaper", "passtos", "mark", "bind-dev", "preresolve", "tcp-queue-limit", "bcast-buffers", "tls-exit", "prng",
+        "hash-size", "dhcp-internal", "dhcp-pre-release", "rdns-internal", "lladdr", "compat-names", "no-name-remapping", "http-proxy-retry", "auth-user-pass-optional",
+        "management", "management-hold", "management-log-cache", "management-forget-disconnect", "management-signal", "management-up-down",
     ]
     private static let programs: Set<String> = [
         "up", "down", "route-up", "route-pre-down", "ipchange", "tls-verify", "tls-crypt-v2-verify", "auth-user-pass-verify", "client-connect", "client-crresponse", "client-disconnect",
@@ -157,6 +162,7 @@ public struct VPNProfile: Equatable, Sendable {
             case "static-challenge":
                 guard w.count >= 2 else { throw Problem.badLine(number) }
                 codePrompt = SafeText.line(w[1], limit: 80)
+            case "ncp-ciphers" where w.count == 2: lines.append(["data-ciphers", w[1]])
             case "ns-cert-type": lines.append(["remote-cert-tls", "server"])
             case "dev" where w.count > 1 && w[1].hasPrefix("tap"), "dev-type" where w.count > 1 && w[1] == "tap": throw Problem.unsupported("dev tap")
             case "comp-lzo" where w.count == 1 || w[1] != "no", "compress" where w.count > 1 && !["stub", "stub-v2", "migrate"].contains(w[1]):

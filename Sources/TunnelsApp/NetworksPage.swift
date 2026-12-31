@@ -410,7 +410,7 @@ private struct AddNetworkSheet: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Dim("The profile holds a private key. Tunnels keeps it in the Keychain of this Mac. The file itself stays where it is: delete it if you don't need it.")
+            Dim("A profile can hold a private key, so Tunnels keeps it in the Keychain of this Mac. The file itself stays where it is: delete it if you don't need it.")
         } run: {
             let n = name.trimmingCharacters(in: .whitespaces), t = profile
             model.change { _ = try $0.add(name: n, profile: t) }
