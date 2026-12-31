@@ -292,6 +292,193 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(got("networks.json"), "{\"version\":9}")
     }
 
+    func testAddressesAsAPersonWritesThem() {
+        func a(_ s: String) -> String? { VPNAddress(s).map { "\($0.web.rawValue) \($0.host) \($0.port)" } }
+        XCTAssertEqual(a("http://10.0.20.42:3000"), "http 10.0.20.42 3000")
+        XCTAssertEqual(a(" HTTPS://kibana.lan/app/home?x=1:2 "), "https kibana.lan 443")
+        XCTAssertEqual(a("http://nas.lan"), "http nas.lan 80")
+        XCTAssertEqual(a("192.168.1.20:22"), "none 192.168.1.20 22")
+        for bad in ["", "192.168.1.20", "10.0.0.1:", "10.0.0.1:0", "10.0.0.1:70000", "10.0.0.1:3,000", "http://", "http://user@10.0.0.1:1", "ftp://10.0.0.1:21", "a b:1", "[::1]:80", "10.0.0.1:+80"] { XCTAssertNil(a(bad), bad) }
+        XCTAssertEqual(VPNAddress.text("10.0.20.42", 3000, .http), "http://10.0.20.42:3000")
+        XCTAssertEqual(VPNAddress.text("10.0.20.42", 3000, WebScheme.none), "10.0.20.42:3000")
+    }
+
+    func testAServiceIsEdited() throws {
+        let n = try make(Self.up)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        let s = try n.addService(elastic, to: id, localPort: 19200, web: .https)
+        XCTAssertEqual(n.reports[0].services[0].here, "https://127.0.0.1:19200")
+        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)))
+        until("answers") { n.reports[0].services[0].answer == "answers" }
+        try n.addService(.init(name: "SSH", host: "192.168.1.20", port: 22), to: id, localPort: 19222)
+        XCTAssertEqual(n.reports[0].services[0].answer, "answers")
+        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.0.20.42", port: 3000), web: .http)
+        let r = n.reports[0].services[0]
+        XCTAssertEqual([r.service.name, r.here, r.there], ["Grafana", "http://127.0.0.1:19200", "http://10.0.20.42:3000"])
+        XCTAssertEqual(r.id, s.id)
+        // What the old address answered says nothing of the new one.
+        XCTAssertNil(r.answer)
+        until("told") { self.got().contains("10.0.20.42") }
+        func problem(_ name: String, _ port: Int?) -> VPNNetworks.Problem? {
+            do { try n.editService(s.id, on: id, to: .init(name: name, host: "10.0.20.42", port: 3000), localPort: port); return nil } catch { return error as? VPNNetworks.Problem }
+        }
+        XCTAssertEqual(problem("ssh", nil), .nameTaken)
+        XCTAssertEqual(problem("Grafana", 19222), .portTaken(19222))
+        XCTAssertEqual(problem("Grafana", 80), .badService)
+        XCTAssertNil(problem("Grafana", 19201))
+        XCTAssertFalse(n.reports[0].services[0].isWeb)
+        XCTAssertThrowsError(try n.editService(UUID(), on: id, to: elastic))
+        // It is all there after a new start, and a list of before is read too.
+        XCTAssertEqual(try make(Self.up).reports[0].services[0].localPort, 19201)
+    }
+
+    func testKeepsAPasswordOnlyWhenAsked() throws {
+        let n = try make(Self.up)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        let file = dir.appendingPathComponent("networks/\(id.uuidString.lowercased()).password").path
+        func pw(_ s: String) -> Secret { Secret(Data(s.utf8)) }
+        try n.connect(id, user: "gian", password: pw("geheim"))
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        try n.connect(id, user: "gian", password: pw("geheim"), keep: true)
+        XCTAssertEqual(try FileManager.default.attributesOfItem(atPath: file)[.posixPermissions] as? Int, 0o600)
+        XCTAssertFalse(got("networks.json").contains("geheim"))
+        try n.disconnect(id)
+        XCTAssertFalse(n.reports[0].needsLogin)
+        XCTAssertTrue(n.reports[0].keepsPassword)
+        try n.connect(id)
+        until("up") { n.reports[0].state == "up" }
+        // Another user's password isn't this one.
+        XCTAssertThrowsError(try n.connect(id, user: "other")) { XCTAssertEqual($0 as? VPNNetworks.Problem, .needsLogin) }
+        n.shutdown()
+        let again = try make(Self.up)
+        again.start()
+        until("up again") { again.reports[0].state == "up" }
+        try again.forgetPassword(id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        XCTAssertThrowsError(try again.connect(id))
+        try again.connect(id, user: "gian", password: pw("x"), keep: true)
+        try again.connect(id, user: "gian", password: pw("x"), keep: false)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+        try again.connect(id, user: "gian", password: pw("x"), keep: true)
+        try again.remove(id)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file))
+    }
+
+    func testForgetsAPasswordThatIsRefused() throws {
+        let n = try make(#"echo '{"event":"failed","reason":"sign-in"}'; exit 1"#)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)), keep: true)
+        until("forgotten") { !n.reports[0].keepsPassword }
+        XCTAssertTrue(n.reports[0].needsLogin)
+        XCTAssertThrowsError(try n.connect(id))
+        // With a code it was more likely the code.
+        let c = try n.add(name: "Codes", profile: "static-challenge \"Code\" 1\n" + Self.opnsense)
+        try n.connect(c, user: "gian", password: Secret(Data("x".utf8)), code: Secret(Data("1".utf8)), keep: true)
+        until("failed") { n.reports[1].state == "failed" }
+        usleep(100_000)
+        XCTAssertTrue(n.reports[1].keepsPassword)
+        XCTAssertTrue(n.reports[1].needsLogin)
+        XCTAssertThrowsError(try n.connect(c)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .needsCode) }
+        try n.connect(c, code: Secret(Data("2".utf8)))
+    }
+
+    static let print = (0..<32).map { String(format: "%02X", $0 * 7 % 256) }.joined(separator: ":")
+
+    func testAServerWithoutAProfile() throws {
+        XCTAssertEqual(try VPNServer("vpn.example.com").remote, .init(host: "vpn.example.com", port: 1194, tcp: false))
+        XCTAssertEqual(try VPNServer("vpn.example.com:443", tcp: true).remote, .init(host: "vpn.example.com", port: 443, tcp: true))
+        XCTAssertEqual(try VPNServer("[2001:db8::1]:1195").remote.port, 1195)
+        XCTAssertEqual(try VPNServer("2001:db8::1").remote.host, "2001:db8::1")
+        for bad in ["", "a b", "x:0", "x:y", "http://x", "[::1", "-x"] { XCTAssertThrowsError(try VPNServer(bad), bad) }
+
+        var s = try VPNServer("vpn.example.com")
+        XCTAssertTrue(s.needsLook)
+        XCTAssertEqual(try s.profile().fingerprint, VPNServer.nobody)
+        s.fingerprint = Self.print
+        XCTAssertFalse(s.needsLook)
+        XCTAssertEqual(try s.profile().fingerprint, Self.print)
+        XCTAssertFalse(try s.profile().text.contains("<ca>"))
+        XCTAssertEqual(try VPNProfile(s.profile().text), try s.profile())
+        s.fingerprint = nil
+        s.asksPassword = false
+        XCTAssertThrowsError(try s.profile()) { XCTAssertEqual($0 as? VPNServer.Problem, .noCertificate) }
+        s.identity = try VPNServer.identity([Data(Self.pem("PRIVATE KEY").utf8), Data(("text\n" + Self.pem("CERTIFICATE")).utf8)])
+        s.authority = try VPNServer.certificates(Data([0x30, 0x82, 1, 2, 3]))
+        s.tlsKey = try VPNServer.tlsKey(Data(("# comment\n" + Self.pem("OpenVPN Static key V1")).utf8))
+        s.tlsUse = .auth
+        s.digest = "SHA256"
+        let p = try s.profile()
+        XCTAssertNil(p.fingerprint)
+        for part in ["key-direction \"1\"\nauth \"SHA256\"", "remote-cert-tls \"server\"", "<tls-auth>\n-----BEGIN OpenVPN", "<key>\n-----BEGIN PRIVATE", "<ca>\n-----BEGIN CERTIFICATE-----\nMIIBAgM=\n"] { XCTAssertTrue(p.text.contains(part), part + "\n" + p.text) }
+        s.oldCompression = true
+        XCTAssertTrue(try s.profile().text.contains("comp-lzo \"no\"\n"))
+        s.digest = "none"
+        XCTAssertThrowsError(try s.profile())
+        let encrypted = Data((Self.pem("ENCRYPTED PRIVATE KEY") + "\n" + Self.pem("CERTIFICATE")).utf8)
+        XCTAssertThrowsError(try VPNServer.identity([encrypted])) { XCTAssertEqual($0 as? VPNServer.Problem, .lockedKey) }
+        XCTAssertThrowsError(try VPNServer.tlsKey(encrypted))
+        XCTAssertThrowsError(try VPNServer.certificates(Data("hello".utf8)))
+    }
+
+    func testAsksWhoTheServerIs() throws {
+        let line = #"echo '{"event":"log","line":"TLS Error: --tls-verify/--peer-fingerprint certificate hash verification failed. (got certificate fingerprint: "# + Self.print.lowercased() + #")"}'"#
+        let n = try make(line)
+        XCTAssertEqual(try n.look(VPNServer("vpn.example.com").profile()), Self.print)
+        let id = try n.add(name: "Office", profile: { var s = try VPNServer("vpn.example.com"); s.fingerprint = VPNServer.nobody; return try s.profile().text }())
+        XCTAssertEqual(try n.look(id), Self.print)
+        try n.trust(id, Self.print)
+        XCTAssertEqual(n.reports[0].fingerprint, Self.print)
+        XCTAssertThrowsError(try n.trust(id, "00"))
+        let silent = try make(#"echo '{"event":"failed","reason":"unreachable"}'; exit 1"#)
+        XCTAssertThrowsError(try silent.look(VPNServer("vpn.example.com").profile())) { XCTAssertTrue(Wording.vpn($0).contains("does not answer"), "\($0)") }
+    }
+
+    func testANetworkIsEdited() throws {
+        let n = try make(Self.up)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        try n.addService(elastic, to: id)
+        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)), keep: true)
+        until("up") { n.reports[0].state == "up" }
+        try n.edit(id, name: "House", server: .init(host: "fw2.example.com", port: 443, tcp: true))
+        until("up there") { self.got().contains("remote fw2.example.com 443 tcp-client") && n.reports[0].state == "up" }
+        XCTAssertEqual(n.reports[0].name, "House")
+        XCTAssertEqual(n.reports[0].server, "fw2.example.com:443, TCP")
+        XCTAssertEqual(n.reports[0].services.count, 1)
+        try n.forgetPassword(id)
+        try n.edit(id, name: "House", profile: Self.opnsense)
+        XCTAssertEqual(n.reports[0].server, "fw.example.com:1194, UDP")
+        XCTAssertEqual(n.reports[0].state, "off")
+        XCTAssertThrowsError(try n.edit(id, name: "House", profile: "hello"))
+        XCTAssertThrowsError(try n.edit(id, name: "House", server: .init(host: "a b", port: 1, tcp: false)))
+        XCTAssertEqual(n.reports[0].server, "fw.example.com:1194, UDP")
+    }
+
+    func testOpensAP12() throws {
+        let openssl = "/usr/bin/openssl"
+        guard FileManager.default.isExecutableFile(atPath: openssl) else { throw XCTSkip("no openssl") }
+        func run(_ a: [String]) throws {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: openssl)
+            p.arguments = a
+            p.currentDirectoryURL = dir
+            p.standardError = FileHandle.nullDevice
+            try p.run()
+            p.waitUntilExit()
+            XCTAssertEqual(p.terminationStatus, 0, a[0])
+        }
+        try run(["req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=ca", "-days", "2"])
+        try run(["req", "-newkey", "rsa:2048", "-nodes", "-keyout", "me.key", "-out", "me.csr", "-subj", "/CN=me"])
+        try run(["x509", "-req", "-in", "me.csr", "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", "2", "-out", "me.pem", "-days", "2"])
+        try run(["pkcs12", "-export", "-in", "me.pem", "-inkey", "me.key", "-certfile", "ca.pem", "-out", "me.p12", "-passout", "pass:ge heim"])
+        let d = try Data(contentsOf: dir.appendingPathComponent("me.p12"))
+        XCTAssertTrue(VPNServer.isP12(d))
+        let i = try VPNServer.openP12(d, passphrase: Secret(Data("ge heim".utf8)))
+        XCTAssertEqual(i.certificate, try VPNServer.certificates(Data(contentsOf: dir.appendingPathComponent("me.pem"))))
+        XCTAssertEqual(i.authority, try VPNServer.certificates(Data(contentsOf: dir.appendingPathComponent("ca.pem"))))
+        XCTAssertTrue(i.key.hasPrefix("-----BEGIN PRIVATE KEY-----"))
+        XCTAssertThrowsError(try VPNServer.openP12(d, passphrase: Secret(Data("x".utf8)))) { XCTAssertEqual($0 as? VPNServer.Problem, .lockedFile) }
+    }
+
     func testOverTheControlSocket() throws {
         let n = try make(Self.up)
         func ask(_ c: String, _ change: VPNNetworks.Change) throws -> ControlResponse {

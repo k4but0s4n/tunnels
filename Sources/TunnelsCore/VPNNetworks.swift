@@ -7,7 +7,8 @@ import Darwin
 
 /// A network that Tunnels reaches through its OpenVPN server, and the
 /// services on it that are wanted here. What is secret (the profile, with its
-/// private key) is in a `VPNProfileStore`; the password is kept nowhere.
+/// private key, and the password if the person wants it kept) is in a
+/// `VPNProfileStore`.
 public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
     public struct Service: Codable, Equatable, Identifiable, Sendable {
         public var id: UUID
@@ -15,6 +16,8 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
         public var service: ConnectService
         /// Its port on 127.0.0.1 here.
         public var localPort: Int
+        /// It is a web page, http or https.
+        public var web: WebScheme?
     }
     public var id: UUID
     public var name: String
@@ -29,6 +32,10 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
     /// The person wants it connected.
     public var on: Bool
     public var services: [Service]
+    /// The password is in the store too.
+    public var keepsPassword: Bool?
+    /// The server's own certificate, when that is how it is known.
+    public var fingerprint: String?
 }
 
 /// Where the profiles are: the Keychain on a Mac, a private file on Linux.
@@ -36,16 +43,27 @@ public protocol VPNProfileStore: AnyObject {
     func load(_ id: UUID) throws -> String?
     func save(_ profile: String, _ id: UUID) throws
     func remove(_ id: UUID) throws
+    func password(_ id: UUID) throws -> Secret?
+    /// Nil forgets it.
+    func keep(_ password: Secret?, _ id: UUID) throws
 }
 
 public final class FileVPNProfileStore: VPNProfileStore {
     enum Problem: Error { case notPrivate }
     private let directory: URL
     public init(directory: URL = AppPaths.directory) { self.directory = directory.appendingPathComponent("networks", isDirectory: true) }
-    private func url(_ id: UUID) -> URL { directory.appendingPathComponent(id.uuidString.lowercased() + ".ovpn") }
+    private func url(_ id: UUID, _ kind: String = "ovpn") -> URL { directory.appendingPathComponent(id.uuidString.lowercased() + "." + kind) }
 
-    public func load(_ id: UUID) throws -> String? {
-        let fd = open(url(id).path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
+    public func load(_ id: UUID) throws -> String? { try read(url(id)).map { String(decoding: $0, as: UTF8.self) } }
+    public func save(_ profile: String, _ id: UUID) throws { try write(Data(profile.utf8), url(id)) }
+    public func remove(_ id: UUID) throws { try delete(url(id)) }
+    public func password(_ id: UUID) throws -> Secret? { try read(url(id, "password")).map { Secret($0) } }
+    public func keep(_ password: Secret?, _ id: UUID) throws {
+        if let p = password { try write(p.bytes, url(id, "password")) } else { try delete(url(id, "password")) }
+    }
+
+    private func read(_ url: URL) throws -> Data? {
+        let fd = open(url.path, O_RDONLY | O_CLOEXEC | O_NOFOLLOW | O_NONBLOCK)
         guard fd >= 0 else {
             if errno == ENOENT { return nil }
             throw Problem.notPrivate
@@ -53,36 +71,38 @@ public final class FileVPNProfileStore: VPNProfileStore {
         let f = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         var st = stat()
         guard fstat(fd, &st) == 0, (st.st_mode & S_IFMT) == S_IFREG, st.st_uid == geteuid(), st.st_mode & 0o077 == 0 else { throw Problem.notPrivate }
-        return try f.read(upToCount: VPNProfile.mostRead).map { String(decoding: $0, as: UTF8.self) }
+        return try f.read(upToCount: VPNProfile.mostRead)
     }
 
-    public func save(_ profile: String, _ id: UUID) throws {
+    private func write(_ data: Data, _ url: URL) throws {
         try AppPaths.makePrivateFolder(directory)
         chmod(directory.path, 0o700)
         // Private from its first moment.
-        let new = url(id).path + ".new"
+        let new = url.path + ".new"
         unlink(new)
         let fd = open(new, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC | O_NOFOLLOW, 0o600)
         guard fd >= 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         let f = FileHandle(fileDescriptor: fd, closeOnDealloc: true)
         do {
-            try f.write(contentsOf: Data(profile.utf8))
-            guard fsync(fd) == 0, rename(new, url(id).path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+            try f.write(contentsOf: data)
+            guard fsync(fd) == 0, rename(new, url.path) == 0 else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
         } catch {
             unlink(new)
             throw error
         }
     }
 
-    public func remove(_ id: UUID) throws {
-        guard unlink(url(id).path) == 0 || errno == ENOENT else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
+    private func delete(_ url: URL) throws {
+        guard unlink(url.path) == 0 || errno == ENOENT else { throw POSIXError(.init(rawValue: errno) ?? .EIO) }
     }
 }
 
 /// The networks, their connections, and what the app and `tunnels vpn` ask.
 public final class VPNNetworks {
     public enum Problem: Error, Equatable {
-        case badName, nameTaken, notFound, badService, tooMany, portTaken(Int), needsLogin, badLogin, needsCode, profileGone, notSaved
+        case badName, nameTaken, notFound, badService, tooMany, portTaken(Int), needsLogin, badLogin, needsCode, profileGone, notSaved, badServer
+        /// Why the server didn't show its certificate.
+        case noLook(String)
         /// The list was written by a newer version, or can't be read.
         case unreadable
     }
@@ -93,6 +113,11 @@ public final class VPNNetworks {
             public var id: UUID
             public var service: ConnectService
             public var localPort: Int
+            public var web: WebScheme?
+            /// "http://127.0.0.1:3000", and the same for there.
+            public var here: String { VPNAddress.text("127.0.0.1", localPort, web) }
+            public var there: String { VPNAddress.text(service.host, service.port, web) }
+            public var isWeb: Bool { web == .http || web == .https }
             /// answers, refused, no-answer, no-address, port-in-use or
             /// bad-address; nil while that isn't known.
             public var answer: String?
@@ -113,6 +138,10 @@ public final class VPNNetworks {
         /// As openvpn names it: "X25519MLKEM768".
         public var exchange: String?
         public var services: [Service]
+        public var keepsPassword = false
+        public var fingerprint: String?
+        /// Nothing has to be typed before it can connect.
+        public var connectsAlone: Bool { !needsLogin }
     }
 
     public struct Change: Codable, Equatable, Sendable {
@@ -124,8 +153,10 @@ public final class VPNNetworks {
         public var serviceID: UUID?
         public var localPort: Int?
         public var user: String?, password: String?, code: String?
+        public var keep: Bool?
+        public var web: WebScheme?
         public init(id: UUID? = nil, name: String? = nil, profile: String? = nil, service: ConnectService? = nil, serviceID: UUID? = nil,
-                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil) {
+                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil) {
             self.id = id
             self.name = name
             self.profile = profile
@@ -135,6 +166,8 @@ public final class VPNNetworks {
             self.user = user
             self.password = password
             self.code = code
+            self.keep = keep
+            self.web = web
         }
     }
 
@@ -198,7 +231,7 @@ public final class VPNNetworks {
             try ready()
             guard file.networks.count < Self.most else { throw Problem.tooMany }
             try free(name, except: nil)
-            let n = VPNNetwork(id: UUID(), name: name, server: p.server, asksPassword: p.asksPassword, codePrompt: p.codePrompt, user: nil, on: false, services: [])
+            let n = VPNNetwork(id: UUID(), name: name, server: p.server, asksPassword: p.asksPassword, codePrompt: p.codePrompt, user: nil, on: false, services: [], fingerprint: p.fingerprint)
             do { try profiles.save(p.text, n.id) } catch { throw Problem.notSaved }
             do { try change { $0.append(n) } } catch {
                 try? profiles.remove(n.id)
@@ -216,33 +249,101 @@ public final class VPNNetworks {
         }
     }
 
+    /// Another address for the server, or another profile, such as one with a
+    /// renewed certificate. The services stay. Connects again if it was on.
+    public func edit(_ id: UUID, name: String, server: VPNProfile.Remote? = nil, profile text: String? = nil) throws {
+        try locked {
+            let i = try index(id), n = file.networks[i]
+            try free(name, except: id)
+            var p = try saved(id)
+            if let text { p = try VPNProfile(text) }
+            if let s = server, s != p.remotes.first {
+                guard ConnectService.isHost(s.host), (1...65535).contains(s.port) else { throw Problem.badServer }
+                p = p.at(s)
+            }
+            try replace(i, p) { $0.name = name }
+            if n.on, clients[id] != nil, file.networks[i].server != n.server || text != nil { again(id) }
+        }
+    }
+
+    /// The person compared this certificate with the firewall's.
+    public func trust(_ id: UUID, _ fingerprint: String) throws {
+        try locked {
+            let i = try index(id), p = try saved(id)
+            guard VPNServer.isFingerprint(fingerprint), p.fingerprint != nil else { throw Problem.badServer }
+            try replace(i, p.trusting(fingerprint)) { _ in }
+            if file.networks[i].on { again(id) }
+        }
+    }
+
+    /// The certificate that the server shows now. Waits for it, up to half a
+    /// minute; no login is sent.
+    public func look(_ p: VPNProfile) throws -> String {
+        // openvpn wants a login or a key before it starts at all.
+        guard let secret = p.forOpenVPN(p.asksPassword ? .init(user: "-", password: Secret(Data("-".utf8)), code: Secret(Data("-".utf8))) : nil) else { throw Problem.badServer }
+        switch VPNClient.look(secret, programs) {
+        case .success(let f): return f
+        case .failure(let e): throw Problem.noLook(Wording.vpnNoLook(e.reason, server: p.server))
+        }
+    }
+    public func look(_ id: UUID) throws -> String {
+        let p = try locked { _ = try index(id); return try saved(id) }
+        guard p.fingerprint != nil else { throw Problem.badServer }
+        return try look(p.trusting(VPNServer.nobody))
+    }
+
+    public func forgetPassword(_ id: UUID) throws {
+        try locked {
+            let i = try index(id)
+            do { try profiles.keep(nil, id) } catch { throw Problem.notSaved }
+            try change { $0[i].keepsPassword = nil }
+        }
+    }
+
     /// Ends the connection and deletes the profile with its key.
     public func remove(_ id: UUID) throws {
         try locked {
             let i = try index(id)
             clients.removeValue(forKey: id)?.stop()
-            do { try profiles.remove(id) } catch { throw Problem.notSaved }
+            do { try profiles.keep(nil, id); try profiles.remove(id) } catch { throw Problem.notSaved }
             try change { $0.remove(at: i) }
         }
     }
 
     @discardableResult
-    public func addService(_ s: ConnectService, to id: UUID, localPort: Int? = nil) throws -> VPNNetwork.Service {
+    public func addService(_ s: ConnectService, to id: UUID, localPort: Int? = nil, web: WebScheme? = nil) throws -> VPNNetwork.Service {
         // Asked before the lock: Connect asks for the ports here the same way.
         let others = otherPorts()
         return try locked {
             let i = try index(id)
-            guard s.isValid, !s.isLocal, !s.host.contains(":") else { throw Problem.badService }
+            try fits(s, i, except: nil)
             guard file.networks[i].services.count < Self.mostServices else { throw Problem.tooMany }
-            guard !file.networks[i].services.contains(where: { $0.service.name.lowercased() == s.name.lowercased() }) else { throw Problem.nameTaken }
             let taken = others.union(file.networks.flatMap { $0.services.map(\.localPort) })
             let port = localPort ?? IncomingPorts.suggest(for: s, taken: taken)
             guard (1024...65535).contains(port) else { throw Problem.badService }
             guard !taken.contains(port), localPort == nil || IncomingPorts.isFree(port) else { throw Problem.portTaken(port) }
-            let new = VPNNetwork.Service(id: UUID(), service: s, localPort: port)
+            let new = VPNNetwork.Service(id: UUID(), service: s, localPort: port, web: web == .some(.none) ? nil : web)
             try change { $0[i].services.append(new) }
             clients[id]?.set(list(file.networks[i]))
             return new
+        }
+    }
+
+    /// Nil keeps its port here.
+    public func editService(_ service: UUID, on id: UUID, to s: ConnectService, localPort: Int? = nil, web: WebScheme? = nil) throws {
+        let others = otherPorts()
+        try locked {
+            let i = try index(id)
+            guard let k = file.networks[i].services.firstIndex(where: { $0.id == service }) else { throw Problem.notFound }
+            try fits(s, i, except: service)
+            let old = file.networks[i].services[k].localPort, port = localPort ?? old
+            if port != old {
+                let taken = others.union(file.networks.flatMap { $0.services.map(\.localPort) })
+                guard (1024...65535).contains(port) else { throw Problem.badService }
+                guard !taken.contains(port), IncomingPorts.isFree(port) else { throw Problem.portTaken(port) }
+            }
+            try change { $0[i].services[k] = .init(id: service, service: s, localPort: port, web: web == .some(.none) ? nil : web) }
+            clients[id]?.set(list(file.networks[i]))
         }
     }
 
@@ -255,12 +356,14 @@ public final class VPNNetworks {
         }
     }
 
-    public func connect(_ id: UUID, user: String? = nil, password: Secret? = nil, code: Secret? = nil) throws {
+    /// `keep`: save the password too, or forget a saved one. Without a
+    /// password the saved one is used.
+    public func connect(_ id: UUID, user: String? = nil, password: Secret? = nil, code: Secret? = nil, keep: Bool? = nil) throws {
         try locked {
-            let i = try index(id), n = file.networks[i]
-            var text: String?
-            do { text = try profiles.load(id) } catch { throw Problem.profileGone }
-            guard let text, let p = try? VPNProfile(text) else { throw Problem.profileGone }
+            let i = try index(id), n = file.networks[i], p = try saved(id)
+            var password = password
+            // It belongs to the user name it was saved with.
+            if password == nil, n.keepsPassword == true, user == nil || user == n.user { password = (try? profiles.password(id)) ?? nil }
             var login: VPNProfile.Login?
             if p.asksPassword {
                 guard let user = user ?? n.user, let password else { throw Problem.needsLogin }
@@ -268,8 +371,12 @@ public final class VPNNetworks {
                 login = .init(user: user, password: password, code: code)
             }
             guard let secret = p.forOpenVPN(login) else { throw Problem.badLogin }
+            if let login, let keep {
+                do { try profiles.keep(keep ? login.password : nil, id) } catch { throw Problem.notSaved }
+            }
             try change {
                 $0[i].on = true
+                if login != nil, let keep { $0[i].keepsPassword = keep ? true : nil }
                 if let login { $0[i].user = login.user }
             }
             client(id).start(secret, services: list(file.networks[i]))
@@ -292,9 +399,9 @@ public final class VPNNetworks {
     // MARK: Start, wake, stop
 
     /// Connects those that were connected when Tunnels stopped and that need
-    /// no password.
+    /// nothing from the person.
     public func start() {
-        for n in locked({ file.networks }) where n.on && !n.asksPassword { try? connect(n.id) }
+        for n in locked({ file.networks }) where n.on && Self.connectsAlone(n) { try? connect(n.id) }
     }
 
     public func retryNow() { locked { Array(clients.values) }.forEach { $0.retryNow() } }
@@ -312,14 +419,18 @@ public final class VPNNetworks {
         locked {
             file.networks.map { n in
                 let c = clients[n.id], answers = c?.answers ?? [:]
-                var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: n.asksPassword,
-                               services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, answer: answers[$0.id.uuidString]) })
+                var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: !Self.connectsAlone(n),
+                               services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.web, answer: answers[$0.id.uuidString]) },
+                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint)
                 switch c?.state ?? .off {
                 case .off: break
                 case .connecting: r.state = "connecting"; r.needsLogin = false
                 case .up(let since, let x): r.state = "up"; r.since = since; r.exchange = x.isEmpty ? nil : x; r.needsLogin = false
                 case .waiting(let until, let why): r.state = "waiting"; r.until = until; r.problem = Wording.vpnEnded(why, server: n.server); r.needsLogin = false
-                case .failed(let why): r.state = "failed"; r.problem = Wording.vpnEnded(why, server: n.server)
+                case .failed(let why):
+                    r.state = "failed"
+                    if why == "sign-in" { r.needsLogin = true }
+                    r.problem = Wording.vpnEnded(why, server: n.server)
                 }
                 return r
             }
@@ -328,7 +439,7 @@ public final class VPNNetworks {
 
     // MARK: The control socket
 
-    public static let commands = ["list", "add", "remove", "rename", "add-service", "remove-service", "connect", "disconnect", "check", "log"].map { "vpn-" + $0 }
+    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log"].map { "vpn-" + $0 }
 
     public func handle(_ r: ControlRequest) -> ControlResponse {
         let c = r.vpn ?? Change()
@@ -344,13 +455,21 @@ public final class VPNNetworks {
             case "vpn-rename": try rename(id(), to: c.name ?? "")
             case "vpn-add-service":
                 guard let s = c.service else { throw Problem.badService }
-                try addService(s, to: id(), localPort: c.localPort)
+                try addService(s, to: id(), localPort: c.localPort, web: c.web)
+            case "vpn-edit-service":
+                guard let s = c.service else { throw Problem.badService }
+                guard let which = c.serviceID else { throw Problem.notFound }
+                try editService(which, on: id(), to: s, localPort: c.localPort, web: c.web)
+            case "vpn-look":
+                guard let p = c.profile else { throw Problem.badServer }
+                out.output = [try look(VPNProfile(p))]
+            case "vpn-forget-password": try forgetPassword(id())
             case "vpn-remove-service":
                 guard let s = c.serviceID else { throw Problem.notFound }
                 try removeService(s, from: id())
             case "vpn-connect":
                 func secret(_ s: String?) -> Secret? { s.map { Secret(Data($0.utf8)) } }
-                try connect(id(), user: c.user, password: secret(c.password), code: secret(c.code))
+                try connect(id(), user: c.user, password: secret(c.password), code: secret(c.code), keep: c.keep)
             case "vpn-disconnect": try disconnect(id())
             case "vpn-check": try check(id())
             case "vpn-log": out.output = try log(id())
@@ -380,6 +499,44 @@ public final class VPNNetworks {
         guard ConnectService.isLabel(name, max: 64) else { throw Problem.badName }
         guard !file.networks.contains(where: { $0.id != id && $0.name.lowercased() == name.lowercased() }) else { throw Problem.nameTaken }
     }
+    private static func connectsAlone(_ n: VPNNetwork) -> Bool { !n.asksPassword || n.keepsPassword == true && n.codePrompt == nil }
+    private func fits(_ s: ConnectService, _ i: Int, except id: UUID?) throws {
+        guard s.isValid, !s.isLocal, !s.host.contains(":") else { throw Problem.badService }
+        guard !file.networks[i].services.contains(where: { $0.id != id && $0.service.name.lowercased() == s.name.lowercased() }) else { throw Problem.nameTaken }
+    }
+    private func saved(_ id: UUID) throws -> VPNProfile {
+        guard let text = (try? profiles.load(id)) ?? nil, let p = try? VPNProfile(text) else { throw Problem.profileGone }
+        return p
+    }
+    private func replace(_ i: Int, _ p: VPNProfile, _ more: (inout VPNNetwork) -> Void) throws {
+        let id = file.networks[i].id, old = try? profiles.load(id)
+        if old != p.text { do { try profiles.save(p.text, id) } catch { throw Problem.notSaved } }
+        do {
+            try change {
+                $0[i].server = p.server
+                $0[i].asksPassword = p.asksPassword
+                $0[i].codePrompt = p.codePrompt
+                $0[i].fingerprint = p.fingerprint
+                more(&$0[i])
+            }
+        } catch {
+            if let old, old != p.text { try? profiles.save(old, id) }
+            throw error
+        }
+    }
+    /// With its new settings. One that needs a login waits for the person.
+    private func again(_ id: UUID) {
+        do { try connect(id) } catch { try? disconnect(id) }
+    }
+    /// A saved password that the server refuses is of no use, and trying it
+    /// at every start would lock the person out. With a one-time code it is
+    /// more likely the code that was wrong.
+    private func refused(_ id: UUID) {
+        locked {
+            guard let i = try? index(id), file.networks[i].codePrompt == nil, file.networks[i].keepsPassword == true, case .failed("sign-in")? = clients[id]?.state else { return }
+            try? forgetPassword(id)
+        }
+    }
     /// Saved first: what isn't on disk doesn't count.
     private func change(_ body: (inout [VPNNetwork]) -> Void) throws {
         var f = file
@@ -399,6 +556,7 @@ public final class VPNNetworks {
         if let c = clients[id] { return c }
         let c = VPNClient(programs: programs, timing: timing)
         c.onChange = { [weak self] in self?.changed() }
+        c.onRefused = { [weak self] in self?.told.async { self?.refused(id) } }
         clients[id] = c
         return c
     }

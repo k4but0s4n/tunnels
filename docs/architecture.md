@@ -53,7 +53,7 @@ where the tests can reach it.
 | `Incoming.swift`, `IncomingPage.swift`, `Receiver.swift`, `ReceiverMessages.swift` | The side of Tunnels Connect that others connect to: the paired computers, what the Connect page shows, and the receiver program. |
 | `IncomingControl.swift`, `IdentityFile.swift`, `Firewall.swift` | The same on Linux: its commands over the control socket, the receiver's key in a file, and the firewall that is on. |
 | `Connector.swift`, `Pairing.swift`, `Invitation.swift`, `ConnectFile.swift`, `ConnectActivity.swift` | The other side, which connects out, how the two pair, and their settings. The design is in [connect/decision.md](connect/decision.md). |
-| `VPNProfile.swift`, `VPNClient.swift`, `VPNNetworks.swift` | Networks behind a firewall's OpenVPN server: what is taken over from a profile (a list of what is allowed, never the file itself), one connection, and the list with its services. |
+| `VPNProfile.swift`, `VPNServer.swift`, `VPNClient.swift`, `VPNNetworks.swift` | Networks behind a firewall's OpenVPN server: what is taken over from a profile (a list of what is allowed, never the file itself), one connection, and the list with its services. |
 | `WidgetHelper.swift` | Which widget helper process an update left behind, and when to end it. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
 

@@ -6,45 +6,53 @@ import TunnelsCore
 // Networks reached through a firewall's own OpenVPN server, on the Connect
 // page: each with the services that are wanted from it, on ports of this Mac.
 
-/// A profile in the login Keychain, for its private key. It is not synced, and
+/// A profile in the login Keychain, for its private key, and the password if
+/// the person wants it kept. Neither is synced, and
 /// only Tunnels may read it without asking the person.
 final class KeychainVPNProfileStore: VPNProfileStore {
     struct Refused: Error { let status: OSStatus }
-    private static let service = "Tunnels network"
+    private static let profile = "Tunnels network", password = "Tunnels network password"
 
-    private func query(_ id: UUID) -> [String: Any] {
+    private func query(_ id: UUID, _ service: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: Self.service,
+         kSecAttrService as String: service,
          kSecAttrAccount as String: id.uuidString,
          kSecAttrSynchronizable as String: false]
     }
 
-    func load(_ id: UUID) throws -> String? {
-        var q = query(id)
+    private func read(_ id: UUID, _ service: String) throws -> Data? {
+        var q = query(id, service)
         q[kSecReturnData as String] = true
         q[kSecMatchLimit as String] = kSecMatchLimitOne
         var out: CFTypeRef?
         let status = SecItemCopyMatching(q as CFDictionary, &out)
         if status == errSecItemNotFound { return nil }
         guard status == errSecSuccess, let d = out as? Data else { throw Refused(status: status) }
-        return String(decoding: d, as: UTF8.self)
+        return d
     }
 
-    func save(_ profile: String, _ id: UUID) throws {
-        let data = Data(profile.utf8)
-        var status = SecItemUpdate(query(id) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
+    private func write(_ data: Data, _ id: UUID, _ service: String) throws {
+        var status = SecItemUpdate(query(id, service) as CFDictionary, [kSecValueData as String: data] as CFDictionary)
         if status == errSecItemNotFound {
-            var q = query(id)
+            var q = query(id, service)
             q[kSecValueData as String] = data
-            q[kSecAttrLabel as String] = Self.service
+            q[kSecAttrLabel as String] = service
             status = SecItemAdd(q as CFDictionary, nil)
         }
         guard status == errSecSuccess else { throw Refused(status: status) }
     }
 
-    func remove(_ id: UUID) throws {
-        let status = SecItemDelete(query(id) as CFDictionary)
+    private func delete(_ id: UUID, _ service: String) throws {
+        let status = SecItemDelete(query(id, service) as CFDictionary)
         guard status == errSecSuccess || status == errSecItemNotFound else { throw Refused(status: status) }
+    }
+
+    func load(_ id: UUID) throws -> String? { try read(id, Self.profile).map { String(decoding: $0, as: UTF8.self) } }
+    func save(_ profile: String, _ id: UUID) throws { try write(Data(profile.utf8), id, Self.profile) }
+    func remove(_ id: UUID) throws { try delete(id, Self.profile) }
+    func password(_ id: UUID) throws -> Secret? { try read(id, Self.password).map { Secret($0) } }
+    func keep(_ password: Secret?, _ id: UUID) throws {
+        if let p = password { try write(p.bytes, id, Self.password) } else { try delete(id, Self.password) }
     }
 }
 
@@ -53,15 +61,17 @@ final class NetworksModel: ObservableObject {
     static let shared = NetworksModel()
 
     enum Sheet: Identifiable, Equatable {
-        case add(profile: String, file: String)
-        case service(UUID), logIn(UUID), log(UUID), rename(UUID), remove(UUID)
+        case add
+        /// Another service, or a change to one.
+        case service(UUID, UUID?)
+        case edit(UUID), logIn(UUID), log(UUID), remove(UUID)
         var id: String {
             switch self {
-            case .add(_, let f): return "add " + f
-            case .service(let i): return "service \(i)"
+            case .add: return "add"
+            case .service(let i, let s): return "service \(i) \(s?.uuidString ?? "")"
+            case .edit(let i): return "edit \(i)"
             case .logIn(let i): return "login \(i)"
             case .log(let i): return "log \(i)"
-            case .rename(let i): return "rename \(i)"
             case .remove(let i): return "remove \(i)"
             }
         }
@@ -105,21 +115,27 @@ final class NetworksModel: ObservableObject {
 
     /// Does it away from the main thread, then closes the sheet or says why not.
     func change(_ body: @escaping (VPNNetworks) throws -> Void) {
+        ask(body) { NetworksModel.shared.sheet = nil }
+    }
+
+    /// Does it away from the main thread, then goes on with what came of it.
+    func ask<T>(_ body: @escaping (VPNNetworks) throws -> T, then: @escaping @MainActor (T) -> Void) {
         guard !busy else { return }
         busy = true
         problem = nil
         let n = networks
         work.async {
-            var why: String?
-            do { try body(n) } catch { why = Wording.vpn(error) }
+            let r = Result { try body(n) }
             let all = n.reports
-            DispatchQueue.main.async { [why] in
+            DispatchQueue.main.async {
                 MainActor.assumeIsolated {
                     let m = NetworksModel.shared
                     m.busy = false
                     m.list = all
-                    m.problem = why
-                    if why == nil { m.sheet = nil }
+                    switch r {
+                    case .success(let v): then(v)
+                    case .failure(let e): m.problem = Wording.vpn(e)
+                    }
                 }
             }
         }
@@ -127,24 +143,36 @@ final class NetworksModel: ObservableObject {
 
     func turn(_ n: VPNNetworks.Report, on: Bool) {
         if !on { return change { try $0.disconnect(n.id) } }
-        if n.asksPassword { ask(.logIn(n.id)) } else { change { try $0.connect(n.id) } }
+        if n.needsLogin { ask(.logIn(n.id)) } else { change { try $0.connect(n.id) } }
     }
 
-    func pickProfile() {
+    /// The files a person picks, with their names; nil when they pick none.
+    func pick(_ message: String, several: Bool = false) -> [(name: String, data: Data)]? {
         problem = nil
         let p = NSOpenPanel()
-        p.message = "Choose the OpenVPN profile (.ovpn) that you exported from the firewall"
-        p.allowsMultipleSelection = false
-        guard p.runModal() == .OK, let u = p.url else { return }
-        guard let f = try? FileHandle(forReadingFrom: u), let d = try? f.read(upToCount: 600_000) else {
-            problem = "\(u.lastPathComponent) can't be read."
-            return
+        p.message = message
+        p.allowsMultipleSelection = several
+        guard p.runModal() == .OK, !p.urls.isEmpty else { return nil }
+        var out: [(name: String, data: Data)] = []
+        for u in p.urls.prefix(4) {
+            guard let f = try? FileHandle(forReadingFrom: u), let d = try? f.read(upToCount: 600_000) else {
+                problem = "\(u.lastPathComponent) can't be read."
+                return nil
+            }
+            out.append((u.lastPathComponent, d))
         }
-        let text = String(decoding: d, as: UTF8.self)
-        do {
-            _ = try VPNProfile(text)
-            sheet = .add(profile: text, file: u.lastPathComponent)
-        } catch { problem = Wording.vpn(error) }
+        return out
+    }
+
+    /// A profile that Tunnels can use, or what is wrong with it.
+    func pickProfile() -> (name: String, text: String)? {
+        guard let f = pick("Choose the OpenVPN profile (.ovpn) that you exported from the firewall")?.first else { return nil }
+        let text = String(decoding: f.data, as: UTF8.self)
+        do { _ = try VPNProfile(text) } catch {
+            problem = Wording.vpn(error)
+            return nil
+        }
+        return (f.name, text)
     }
 }
 
@@ -208,8 +236,8 @@ private struct NetworksStart: View {
                     .font(.system(size: 13.5)).lineSpacing(3).foregroundStyle(Tint.dim).multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: 560)
             }
-            Button("Choose an OpenVPN profile…") { model.pickProfile() }.buttonStyle(.pill(.primary, 34))
-            Text("On OPNsense: VPN, OpenVPN, Client Export, with the type File Only.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            Button("Add a network…") { model.ask(.add) }.buttonStyle(.pill(.primary, 34))
+            Text("Type your server, or use a profile file (.ovpn) from the firewall.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
         }
         .padding(24)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -221,93 +249,114 @@ private struct NetworkGroup: View {
     @ObservedObject private var model = NetworksModel.shared
     @EnvironmentObject private var app: AppModel
 
+    /// Where the names begin, so that the services stand under their network.
+    private static let indent: CGFloat = 60
+
     var body: some View {
-        let n = network, look = n.look(app.now)
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 12) {
-                Badge(status: look)
-                VStack(alignment: .leading, spacing: 1) {
-                    HStack(spacing: 8) {
-                        Text(n.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Tint.text)
-                        Text(look.words).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(look.color).monospacedDigit()
-                    }
-                    Text([n.server, n.state == "up" ? Wording.vpnExchange(n.exchange) : nil].compactMap { $0 }.joined(separator: " · "))
-                        .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                }
-                .lineLimit(1)
-                .accessibilityElement(children: .combine)
-                Spacer(minLength: 8)
-                LinkButton("Add a service…") { model.ask(.service(n.id)) }
-                IconMenu(glyph: .more, label: "More for \(n.name)", size: 26) {
-                    if n.state == "up" { Button("Look again") { model.change { try $0.check(n.id) } } }
-                    Button("Log…") { model.ask(.log(n.id)) }
-                    Button("Rename…") { model.ask(.rename(n.id)) }
-                    Divider()
-                    Button("Remove…", role: .destructive) { model.ask(.remove(n.id)) }
-                }
-                Toggle("Connect to \(n.name)", isOn: Binding(get: { n.isOn }, set: { model.turn(n, on: $0) }))
-                    .toggleStyle(Switch()).disabled(model.busy)
+        let n = network
+        VStack(alignment: .leading, spacing: 0) {
+            head
+            Rule()
+            if let p = n.problem { why(p) }
+            Text(n.services.isEmpty ? "No service yet" : "Services on \(n.name)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
+                .padding(EdgeInsets(top: 10, leading: Self.indent, bottom: 2, trailing: 14)).accessibilityAddTraits(.isHeader)
+            ForEach(n.services) { s in
+                row(s)
+                Rule().padding(.leading, Self.indent)
             }
-            .padding(.horizontal, 14).padding(.vertical, 11)
-            .whiteCard()
-            if let p = n.problem {
-                VStack(alignment: .leading, spacing: 10) {
-                    Text(p).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    if n.state == "failed" {
-                        HStack(spacing: 7) {
-                            Button(n.asksPassword ? "Sign in again…" : "Try again") { model.turn(n, on: true) }.buttonStyle(.pill(.primary, 26, padding: 11))
-                            Button { model.ask(.log(n.id)) } label: { Tag("Log", .log) }.buttonStyle(.pill(.soft, 26, padding: 11))
-                        }
-                        .disabled(model.busy)
-                    }
+            Button { model.ask(.service(n.id, nil)) } label: {
+                HStack(spacing: 6) {
+                    Icon(.plus, 14)
+                    Text("Add a service on \(n.name)…").font(.system(size: 13, weight: .semibold))
                 }
-                .padding(.horizontal, 13).padding(.vertical, 11)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .background(n.state == "failed" ? Tint.redBack : Tint.amberBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .foregroundStyle(Tint.link).contentShape(Rectangle())
             }
-            VStack(spacing: 0) {
-                if n.services.isEmpty {
-                    Text("No service yet. Add one, such as Elasticsearch at 192.168.1.20, port 9200.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                }
-                ForEach(n.services) { s in
-                    row(s)
-                    if s.id != n.services.last?.id { Rule() }
-                }
-            }
-            .whiteCard()
+            .buttonStyle(.plain)
+            .padding(EdgeInsets(top: 11, leading: Self.indent, bottom: 12, trailing: 14))
         }
-        .padding(.top, 10)
+        .whiteCard()
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(n.name)
+        .padding(.top, 6)
     }
 
-    private func row(_ s: VPNNetworks.Report.Service) -> some View {
-        let look = network.look(s), here = "127.0.0.1:\(s.localPort)", id = network.id
+    private var head: some View {
+        let n = network, look = n.look(app.now)
         return HStack(spacing: 12) {
-            HStack(spacing: 12) {
-                Badge(status: look)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(s.service.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Tint.text)
-                    Text("\(here) → \(s.service.host):\(s.service.port)").font(.system(size: 12.5)).foregroundStyle(Tint.dim).textSelection(.enabled)
+            Badge(status: look, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 8) {
+                    Text(n.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text)
+                    Text(look.words).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(look.color).monospacedDigit()
                 }
-                Spacer(minLength: 8)
-                Text(look.words).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(look.color).fixedSize()
+                Text([n.server, n.state == "up" ? Wording.vpnExchange(n.exchange) : nil].compactMap { $0 }.joined(separator: " · "))
+                    .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
             .lineLimit(1)
             .accessibilityElement(children: .combine)
-            Button { AppModel.shared.copy(here, toast: "Copied \(here)") } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.soft, 26, padding: 10))
+            Spacer(minLength: 8)
+            IconMenu(glyph: .more, label: "More for \(n.name)", size: 26) {
+                Button("Edit…") { model.ask(.edit(n.id)) }
+                if n.state == "up" { Button("Look again") { model.change { try $0.check(n.id) } } }
+                if n.keepsPassword { Button("Forget the password") { model.change { try $0.forgetPassword(n.id) } } }
+                Button("Log…") { model.ask(.log(n.id)) }
+                Divider()
+                Button("Remove…", role: .destructive) { model.ask(.remove(n.id)) }
+            }
+            Toggle("Connect to \(n.name)", isOn: Binding(get: { n.isOn }, set: { model.turn(n, on: $0) }))
+                .toggleStyle(Switch()).disabled(model.busy)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(Tint.side)
+    }
+
+    private func why(_ p: String) -> some View {
+        let n = network, failed = n.state == "failed"
+        return VStack(alignment: .leading, spacing: 10) {
+            Text(p).font(.system(size: 13)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            if failed {
+                HStack(spacing: 7) {
+                    Button(n.needsLogin ? "Sign in again…" : "Try again") { model.turn(n, on: true) }.buttonStyle(.pill(.primary, 26, padding: 11))
+                    Button { model.ask(.log(n.id)) } label: { Tag("Log", .log) }.buttonStyle(.pill(.soft, 26, padding: 11))
+                }
+                .disabled(model.busy)
+            }
+        }
+        .padding(EdgeInsets(top: 11, leading: Self.indent, bottom: 11, trailing: 14))
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(failed ? Tint.redBack : Tint.amberBack)
+    }
+
+    private func row(_ s: VPNNetworks.Report.Service) -> some View {
+        let look = network.look(s), id = network.id, up = network.state == "up"
+        return HStack(spacing: 10) {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(verbatim: s.service.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Tint.text)
+                    // Not as a number of the person's language: "3,000".
+                    Text(verbatim: "\(s.here) → \(s.there)").font(.system(size: 12.5)).foregroundStyle(Tint.dim).textSelection(.enabled)
+                }
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    Circle().fill(look.color).frame(width: 7, height: 7).accessibilityHidden(true)
+                    Text(look.words).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(look.color).fixedSize()
+                }
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine)
+            if s.isWeb {
+                Button { if let u = URL(string: s.here) { NSWorkspace.shared.open(u) } } label: { Tag("Open", .open) }.buttonStyle(.pill(.soft, 28, padding: 11)).disabled(!up)
+                    .accessibilityLabel("Open \(s.service.name) in the browser")
+            }
+            Button { AppModel.shared.copy(s.here, toast: "Copied \(s.here)") } label: { Tag("Copy", .copy) }.buttonStyle(.pill(.soft, 28, padding: 11))
                 .accessibilityLabel("Copy the address of \(s.service.name)")
             IconMenu(glyph: .more, label: "More for \(s.service.name)", size: 26) {
-                Button("Open in the browser (http)") { open("http", s) }.disabled(network.state != "up")
-                Button("Open in the browser (https)") { open("https", s) }.disabled(network.state != "up")
+                Button("Edit…") { model.ask(.service(id, s.id)) }
                 Divider()
                 Button("Remove", role: .destructive) { model.change { try $0.removeService(s.id, from: id) } }
             }
         }
-        .padding(.horizontal, 14).padding(.vertical, 10)
-    }
-
-    private func open(_ scheme: String, _ s: VPNNetworks.Report.Service) {
-        if let u = URL(string: "\(scheme)://127.0.0.1:\(s.localPort)") { NSWorkspace.shared.open(u) }
+        .padding(EdgeInsets(top: 9, leading: Self.indent, bottom: 9, trailing: 14))
     }
 }
 
@@ -320,11 +369,11 @@ private struct NetworkSheet: View {
     var body: some View {
         Group {
             switch sheet {
-            case .add(let text, let file): AddNetworkSheet(profile: text, file: file)
-            case .service(let id): if let n = model.network(id) { NetworkServiceSheet(network: n) }
+            case .add: AddNetworkSheet()
+            case .service(let id, let which): if let n = model.network(id) { NetworkServiceSheet(network: n, old: n.services.first { $0.id == which }) }
+            case .edit(let id): if let n = model.network(id) { EditNetworkSheet(network: n) }
             case .logIn(let id): if let n = model.network(id) { NetworkLogInSheet(network: n) }
             case .log(let id): if let n = model.network(id) { NetworkLogSheet(network: n) }
-            case .rename(let id): if let n = model.network(id) { NetworkNameSheet(network: n) }
             case .remove(let id): if let n = model.network(id) { remove(n) }
             }
         }
@@ -335,7 +384,7 @@ private struct NetworkSheet: View {
 
     private func remove(_ n: VPNNetworks.Report) -> some View {
         Asks(title: "Remove \(n.name)?", action: "Remove", kind: .danger, ready: true) {
-            Dim("The connection ends, and its services, its profile and the key in it are deleted from this Mac. Nothing on the firewall changes. To stop this Mac's key from working, revoke its certificate there.")
+            Dim("The connection ends, and its services, its profile with the key in it, and a kept password are deleted from this Mac. Nothing on the firewall changes. To stop this Mac's key from working, revoke its certificate there.")
         } run: { model.change { try $0.remove(n.id) } }
     }
 }
@@ -352,13 +401,14 @@ private struct Dim: View {
 private struct Asks<Content: View>: View {
     let title: String, action: String
     var kind = Pill.Kind.primary
+    var width: CGFloat = 480
     let ready: Bool
     @ViewBuilder let content: Content
     let run: () -> Void
     @ObservedObject private var model = NetworksModel.shared
 
     var body: some View {
-        SheetFrame(title: title, width: 480, saysProblem: false) {
+        SheetFrame(title: title, width: width, saysProblem: false) {
             content
             if let p = model.problem {
                 HStack(alignment: .top, spacing: 10) {
@@ -371,6 +421,7 @@ private struct Asks<Content: View>: View {
                 .accessibilityElement(children: .combine)
             }
         } foot: {
+            if model.busy { ProgressView().controlSize(.small) }
             Spacer(minLength: 0)
             Button("Cancel") { model.problem = nil; model.sheet = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
             // Return deletes nothing.
@@ -388,63 +439,308 @@ private struct Line<C: View>: View {
     @ViewBuilder let content: C
     var body: some View {
         HStack(spacing: 12) {
-            Text(name).font(.system(size: 13)).frame(width: 110, alignment: .leading)
+            Text(name).font(.system(size: 13)).frame(width: 118, alignment: .leading)
             content.textFieldStyle(.roundedBorder).font(.system(size: 13)).accessibilityLabel(name)
         }
     }
 }
 
-private struct AddNetworkSheet: View {
-    let profile: String, file: String
-    @ObservedObject private var model = NetworksModel.shared
-    @State private var name = ""
-
+/// One of a few, side by side.
+private struct Pick<T: Hashable>: View {
+    let label: String, all: [(T, String)]
+    @Binding var picked: T
+    init(_ label: String, _ all: [(T, String)], _ picked: Binding<T>) {
+        self.label = label
+        self.all = all
+        _picked = picked
+    }
     var body: some View {
-        let p = try? VPNProfile(profile)
-        Asks(title: "Add a network", action: "Add", ready: !name.isEmpty) {
-            Line(name: "Name") { TextField("", text: $name, prompt: Text("Home")) }
-            VStack(alignment: .leading, spacing: 0) {
-                Fact("Profile", file)
-                Fact("Firewall", p?.server ?? "", lines: 2)
-                Fact("Signs in with", p?.asksPassword == true ? (p?.codePrompt == nil ? "A password" : "A password and a one-time code") : "The key in the profile")
-            }
-            .padding(.horizontal, 14).padding(.vertical, 10)
-            .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            Dim("A profile can hold a private key, so Tunnels keeps it in the Keychain of this Mac. The file itself stays where it is: delete it if you don't need it.")
-        } run: {
-            let n = name.trimmingCharacters(in: .whitespaces), t = profile
-            model.change { _ = try $0.add(name: n, profile: t) }
-        }
-        .onAppear { if model.list.isEmpty { name = "Home" } }
+        Picker(label, selection: $picked) { ForEach(all, id: \.0) { Text($0.1).tag($0.0) } }
+            .pickerStyle(.segmented).labelsHidden().fixedSize()
     }
 }
 
-private struct NetworkServiceSheet: View {
+/// A file that was chosen, or a button to choose one.
+private struct FileLine: View {
+    let title: String, name: String?, hint: String
+    let choose: () -> Void, clear: () -> Void
+    var body: some View {
+        Below(title) {
+            HStack(spacing: 9) {
+                Button(name == nil ? "Choose…" : "Remove") { if name == nil { choose() } else { clear() } }.buttonStyle(.pill(.soft, 26, padding: 11))
+                    .accessibilityLabel(name == nil ? "Choose: \(title)" : "Remove \(name ?? "")")
+                Text(verbatim: name ?? "None").font(.system(size: 13)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle)
+            }
+            Dim(hint)
+        }
+    }
+}
+
+/// A name, and what belongs to it one under the other.
+private struct Below<C: View>: View {
+    let name: String
+    @ViewBuilder let content: C
+    init(_ name: String, @ViewBuilder content: () -> C) {
+        self.name = name
+        self.content = content()
+    }
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Text(name).font(.system(size: 13)).frame(width: 118, alignment: .leading).padding(.top, 5)
+            VStack(alignment: .leading, spacing: 5) { content }.textFieldStyle(.roundedBorder).font(.system(size: 13)).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
+private struct ServerLine: View {
+    @Binding var host: String
+    @Binding var port: String
+    @Binding var tcp: Bool
+    var body: some View {
+        Below("Server") {
+            HStack(spacing: 8) {
+                TextField("", text: $host, prompt: Text(verbatim: "vpn.example.com or its IP address")).accessibilityLabel("Server")
+                Text("Port").foregroundStyle(Tint.dim)
+                TextField("", text: $port, prompt: Text(verbatim: "1194")).frame(width: 66).accessibilityLabel("Port of the server")
+            }
+            Pick("Protocol", [(false, "UDP"), (true, "TCP")], $tcp)
+        }
+    }
+}
+
+/// The server's certificate, for the person to compare.
+private struct FingerprintCard: View {
+    let server: String, fingerprint: String
+    var body: some View {
+        let half = fingerprint.index(fingerprint.startIndex, offsetBy: 47, limitedBy: fingerprint.endIndex) ?? fingerprint.endIndex
+        Text("Compare this SHA-256 fingerprint of \(server) with the server certificate on your firewall.")
+            .font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+        Text(verbatim: fingerprint[..<half] + "\n" + fingerprint[half...].drop { $0 == ":" })
+            .font(.system(size: 12, design: .monospaced)).lineSpacing(3).textSelection(.enabled)
+            .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        Dim("Your password has not been sent. Tunnels remembers this certificate, and stops if the server ever shows another one.")
+    }
+}
+
+private struct AddNetworkSheet: View {
+    enum SignIn: Hashable { case password, certificate, both }
+    @ObservedObject private var model = NetworksModel.shared
+    @State private var byFile = false
+    @State private var name = ""
+    @State private var host = ""
+    @State private var port = "1194"
+    @State private var tcp = false
+    @State private var signIn = SignIn.password
+    @State private var own: [(name: String, data: Data)] = []
+    @State private var passphrase = ""
+    @State private var authority: (name: String, data: Data)?
+    @State private var tlsKey: (name: String, data: Data)?
+    @State private var tlsUse = VPNServer.TLSKey.crypt
+    @State private var digest = "SHA1"
+    @State private var oldCompression = false
+    @State private var profile: (name: String, text: String)?
+    /// What the server showed, and what is added once it is confirmed.
+    @State private var found: (server: VPNServer, fingerprint: String)?
+
+    private var needsP12: Bool { own.contains { VPNServer.isP12($0.data) } }
+    private var ready: Bool {
+        guard !name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
+        if byFile { return profile != nil }
+        return !host.trimmingCharacters(in: .whitespaces).isEmpty && (signIn == .password || !own.isEmpty)
+    }
+
+    var body: some View {
+        if let f = found {
+            Asks(title: "Is this your firewall?", action: "It matches, add it", width: 540, ready: true) {
+                FingerprintCard(server: f.server.remote.host, fingerprint: f.fingerprint)
+            } run: {
+                var s = f.server
+                s.fingerprint = f.fingerprint
+                add(s)
+            }
+        } else {
+            Asks(title: "Add a network", action: byFile || authority != nil ? "Add" : "Continue", width: 560, ready: ready, content: { form }, run: next)
+                .onAppear { if model.list.isEmpty, name.isEmpty { name = "Home" } }
+        }
+    }
+
+    @ViewBuilder private var form: some View {
+        Pick("How", [(false, "Type the server"), (true, "Use a profile file")], $byFile)
+        Line(name: "Name") { TextField("", text: $name, prompt: Text(verbatim: "Office")) }
+        if byFile {
+            FileLine(title: "Profile", name: profile?.name, hint: "The .ovpn file from the firewall. It says everything else. On OPNsense: VPN, OpenVPN, Client Export, with the type File Only.",
+                     choose: { if let p = model.pickProfile() { profile = p } }, clear: { profile = nil })
+            if let p = profile.flatMap({ try? VPNProfile($0.text) }) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Fact("Firewall", p.server, lines: 2)
+                    Fact("Signs in with", p.asksPassword ? (p.codePrompt == nil ? "A password" : "A password and a one-time code") : "The key in the profile")
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                Dim("A profile can hold a private key, so Tunnels keeps it in the Keychain of this Mac. The file itself stays where it is: delete it if you don't need it.")
+            }
+        } else { typed }
+    }
+
+    @ViewBuilder private var typed: some View {
+        ServerLine(host: $host, port: $port, tcp: $tcp)
+        Below("Sign in with") { Pick("Sign in with", [(.password, "Password"), (.certificate, "Certificate"), (.both, "Both")], $signIn) }
+        if signIn != .password {
+            FileLine(title: "Certificate", name: own.isEmpty ? nil : own.map(\.name).joined(separator: ", "), hint: "A .p12 file, or the certificate and its key: choose both files at once.",
+                     choose: { if let f = model.pick("Choose a .p12 file, or the certificate and its key together", several: true) { own = f } }, clear: { own = []; passphrase = "" })
+            if needsP12 { Line(name: "Its passphrase") { SecureField("", text: $passphrase) } }
+        }
+        FileLine(title: "Server's CA", name: authority?.name, hint: "Optional. Without it, you compare the server's fingerprint yourself, once.",
+                 choose: { authority = model.pick("Choose the certificate of the authority (CA) that signed the server's certificate")?.first ?? authority }, clear: { authority = nil })
+        FileLine(title: "TLS key", name: tlsKey?.name, hint: "Only if the server uses one (tls-crypt or tls-auth).",
+                 choose: { tlsKey = model.pick("Choose the server's TLS key, also called the static key")?.first ?? tlsKey }, clear: { tlsKey = nil })
+        if tlsKey != nil {
+            Below("Its use") {
+                HStack(spacing: 10) {
+                    Pick("Use of the TLS key", [(.crypt, "tls-crypt"), (.auth, "tls-auth")], $tlsUse)
+                    if tlsUse == .auth { Pick("Digest", VPNServer.digests.map { ($0, $0) }, $digest) }
+                }
+            }
+        }
+        Below("Older server") {
+            Toggle("It has the old comp-lzo setting", isOn: $oldCompression).toggleStyle(.checkbox)
+            Dim("Try this if the network connects and no service answers.")
+        }
+    }
+
+    private func next() {
+        if byFile {
+            guard let t = profile?.text else { return }
+            let n = name.trimmingCharacters(in: .whitespaces)
+            return model.change { _ = try $0.add(name: n, profile: t) }
+        }
+        // As they are now: the fields are the main thread's.
+        let (host, port, tcp, signIn, own) = (self.host, self.port.trimmingCharacters(in: .whitespaces), self.tcp, self.signIn, self.own.map(\.data))
+        let (ca, key, use, digest, old) = (authority?.data, tlsKey?.data, tlsUse, self.digest, oldCompression)
+        let phrase = Secret(Data(passphrase.utf8)), n = name.trimmingCharacters(in: .whitespaces)
+        model.ask({ networks -> (VPNServer, String)? in
+            guard let p = port.isEmpty ? 1194 : Int(port) else { throw VPNServer.Problem.badServer }
+            var s = try VPNServer(host, port: p, tcp: tcp)
+            s.asksPassword = signIn != .certificate
+            if signIn != .password {
+                if let p12 = own.first(where: VPNServer.isP12) { s.identity = try VPNServer.openP12(p12, passphrase: phrase) } else { s.identity = try VPNServer.identity(own) }
+            }
+            s.authority = try ca.map(VPNServer.certificates)
+            s.tlsKey = try key.map(VPNServer.tlsKey)
+            s.tlsUse = use
+            s.digest = digest
+            s.oldCompression = old
+            if s.needsLook { return (s, try networks.look(s.profile())) }
+            _ = try networks.add(name: n, profile: s.profile().text)
+            return nil
+        }, then: { r in
+            if let r { found = (r.0, r.1) } else { model.sheet = nil }
+        })
+    }
+
+    private func add(_ s: VPNServer) {
+        let n = name.trimmingCharacters(in: .whitespaces)
+        model.change { _ = try $0.add(name: n, profile: s.profile().text) }
+    }
+}
+
+private struct EditNetworkSheet: View {
     let network: VPNNetworks.Report
     @ObservedObject private var model = NetworksModel.shared
     @State private var name = ""
     @State private var host = ""
     @State private var port = ""
+    @State private var tcp = false
+    @State private var profile: (name: String, text: String)?
+    @State private var found: String?
+
+    var body: some View {
+        if let f = found {
+            Asks(title: f == network.fingerprint ? "The certificate is the same" : "Is this your firewall?", action: f == network.fingerprint ? "Done" : "It matches, use it", width: 540, ready: true) {
+                FingerprintCard(server: network.server, fingerprint: f)
+            } run: {
+                let id = network.id
+                if f == network.fingerprint { model.sheet = nil } else { model.change { try $0.trust(id, f) } }
+            }
+        } else {
+            Asks(title: "Edit \(network.name)", action: "Save", width: 560, ready: !name.isEmpty && (profile != nil || !host.isEmpty)) {
+                Line(name: "Name") { TextField("", text: $name) }
+                if profile == nil { ServerLine(host: $host, port: $port, tcp: $tcp) }
+                FileLine(title: "New profile", name: profile?.name, hint: "Only if the firewall gave you another one, such as after a renewed certificate. Your services stay.",
+                         choose: { if let p = model.pickProfile() { profile = p } }, clear: { profile = nil })
+                if network.fingerprint != nil {
+                    Below("Certificate") {
+                        Button("Look at it again…") {
+                            let id = network.id
+                            model.ask({ try $0.look(id) }, then: { found = $0 })
+                        }
+                        .buttonStyle(.pill(.soft, 26, padding: 11)).disabled(model.busy)
+                        Dim("If the firewall has a new certificate, you compare its fingerprint here.")
+                    }
+                }
+                Dim("If the network is on, it connects again with what you changed.")
+            } run: {
+                let id = network.id, n = name.trimmingCharacters(in: .whitespaces), t = profile?.text, (h, p, overTCP) = (host, port, tcp)
+                model.change {
+                    let r: VPNProfile.Remote? = try t != nil ? nil : {
+                        guard let p = Int(p.trimmingCharacters(in: .whitespaces)) else { throw VPNServer.Problem.badServer }
+                        return try VPNServer(h, port: p, tcp: overTCP).remote
+                    }()
+                    try $0.edit(id, name: n, server: r, profile: t)
+                }
+            }
+            .onAppear {
+                guard name.isEmpty else { return }
+                name = network.name
+                // "fw.example.com:1194, UDP"
+                let parts = network.server.components(separatedBy: ", ")
+                if let r = try? VPNServer(parts[0], tcp: parts.last == "TCP").remote { (host, port, tcp) = (r.host, String(r.port), r.tcp) }
+            }
+        }
+    }
+}
+
+private struct NetworkServiceSheet: View {
+    let network: VPNNetworks.Report
+    let old: VPNNetworks.Report.Service?
+    @ObservedObject private var model = NetworksModel.shared
+    @State private var name = ""
+    @State private var there = ""
     @State private var local = ""
 
-    private var service: ConnectService? {
-        guard let p = Int(port.trimmingCharacters(in: .whitespaces)) else { return nil }
-        let s = ConnectService(name: name.trimmingCharacters(in: .whitespaces), host: host.trimmingCharacters(in: .whitespaces), port: p)
-        return s.isValid ? s : nil
-    }
+    private var address: VPNAddress? { VPNAddress(there) }
     private var localPort: Int? { Int(local.trimmingCharacters(in: .whitespaces)) }
 
     var body: some View {
-        Asks(title: "Add a service on \(network.name)", action: "Add", ready: service != nil && (local.isEmpty || localPort != nil)) {
-            Line(name: "Name") { TextField("", text: $name, prompt: Text(verbatim: "Elasticsearch")) }
-            Line(name: "Address there") { TextField("", text: $host, prompt: Text(verbatim: "192.168.1.20")) }
-            Line(name: "Port there") { TextField("", text: $port, prompt: Text(verbatim: "9200")).frame(width: 90); Spacer(minLength: 0) }
-            Line(name: "Port here") { TextField("", text: $local, prompt: Text("Any free")).frame(width: 90); Spacer(minLength: 0) }
-            Dim("The address as computers on that network use it. A name works too, if the firewall gives a DNS server.")
+        let a = address, here = localPort ?? old?.localPort
+        Asks(title: old.map { "Edit \($0.service.name)" } ?? "Add a service on \(network.name)", action: old == nil ? "Add" : "Save", width: 540,
+             ready: !name.isEmpty && a != nil && (local.isEmpty || localPort != nil)) {
+            Line(name: "Name") { TextField("", text: $name, prompt: Text(verbatim: "Grafana")) }
+            Below("Address there") {
+                TextField("", text: $there, prompt: Text(verbatim: "http://192.168.1.20:3000")).accessibilityLabel("Address there")
+                Dim("For a web page, start with http:// or https://. For anything else, only the address and port, such as 192.168.1.20:22.")
+            }
+            Line(name: "Port here") { TextField("", text: $local, prompt: old == nil ? Text("Any free") : Text(verbatim: String(old?.localPort ?? 0))).frame(width: 90); Spacer(minLength: 0) }
+            if let a {
+                VStack(alignment: .leading, spacing: 0) {
+                    Fact("On this Mac", here.map { VPNAddress.text("127.0.0.1", $0, a.web) } ?? "The same port, if it is free here", lines: 2)
+                }
+                .padding(.horizontal, 14).padding(.vertical, 10)
+                .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                if a.web == .https { Dim("The browser may warn you, because the certificate names the server and not 127.0.0.1.") }
+            }
         } run: {
-            guard let s = service else { return }
-            let id = network.id, p = localPort
-            model.change { try $0.addService(s, to: id, localPort: p) }
+            guard let a = address else { return }
+            let id = network.id, which = old?.id, p = localPort
+            let s = ConnectService(name: name.trimmingCharacters(in: .whitespaces), host: a.host, port: a.port)
+            model.change {
+                if let which { try $0.editService(which, on: id, to: s, localPort: p, web: a.web) } else { try $0.addService(s, to: id, localPort: p, web: a.web) }
+            }
+        }
+        .onAppear {
+            guard let o = old, name.isEmpty else { return }
+            (name, there, local) = (o.service.name, o.there, String(o.localPort))
         }
     }
 }
@@ -455,35 +751,28 @@ private struct NetworkLogInSheet: View {
     @State private var user = ""
     @State private var password = ""
     @State private var code = ""
+    @State private var keep = true
+
+    /// The saved one does for the user name that it belongs to.
+    private var hasPassword: Bool { !password.isEmpty || network.keepsPassword && user == network.user }
 
     var body: some View {
-        Asks(title: "Connect to \(network.name)", action: "Connect", ready: !user.isEmpty && !password.isEmpty && (network.codePrompt == nil || !code.isEmpty)) {
+        Asks(title: "Connect to \(network.name)", action: "Connect", ready: !user.isEmpty && hasPassword && (network.codePrompt == nil || !code.isEmpty)) {
             Line(name: "User name") { TextField("", text: $user) }
-            Line(name: "Password") { SecureField("", text: $password) }
+            Line(name: "Password") { SecureField("", text: $password, prompt: network.keepsPassword ? Text("Kept in the Keychain") : nil) }
             if let p = network.codePrompt { Line(name: "One-time code") { TextField("", text: $code, prompt: Text(verbatim: p)) } }
-            Dim("The password is not saved. "
-                + (network.codePrompt == nil ? "If your firewall uses one-time codes, type the code and the password together, in the order it wants. OPNsense wants the code first, unless you changed that." : ""))
+            Below("") {
+                Toggle("Keep the password in this Mac's Keychain", isOn: $keep).toggleStyle(.checkbox)
+                Dim(network.codePrompt == nil ? "Next time, Tunnels connects without asking. If your firewall wants a one-time code, turn this off and type the code and the password together. OPNsense wants the code first, unless you changed that."
+                    : "Next time, Tunnels asks only for the code.")
+            }
         } run: {
-            let id = network.id, u = user.trimmingCharacters(in: .whitespaces), p = Secret(Data(password.utf8)), c = code.isEmpty ? nil : Secret(Data(code.utf8))
-            model.change { try $0.connect(id, user: u, password: p, code: c) }
+            let id = network.id, u = user.trimmingCharacters(in: .whitespaces), k = keep
+            let p = password.isEmpty ? nil : Secret(Data(password.utf8)), c = code.isEmpty ? nil : Secret(Data(code.utf8))
+            model.change { try $0.connect(id, user: u, password: p, code: c, keep: k) }
         }
         .onAppear { user = network.user ?? "" }
         .onDisappear { password = ""; code = "" }
-    }
-}
-
-private struct NetworkNameSheet: View {
-    let network: VPNNetworks.Report
-    @ObservedObject private var model = NetworksModel.shared
-    @State private var name = ""
-    var body: some View {
-        Asks(title: "Rename \(network.name)", action: "Rename", ready: !name.isEmpty) {
-            Line(name: "Name") { TextField("", text: $name) }
-        } run: {
-            let id = network.id, n = name.trimmingCharacters(in: .whitespaces)
-            model.change { try $0.rename(id, to: n) }
-        }
-        .onAppear { name = network.name }
     }
 }
 

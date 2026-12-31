@@ -61,6 +61,10 @@ func standIn() {
 		say("TLS Error: TLS handshake failed")
 		os.Exit(1)
 	}
+	if bytes.Contains(profile, []byte("another")) {
+		say("TLS Error: --tls-verify/--peer-fingerprint certificate hash verification failed. (got certificate fingerprint: 00:11)")
+		os.Exit(1)
+	}
 	if bytes.Contains(profile, []byte("silent")) {
 		os.Exit(1)
 	}
@@ -279,7 +283,7 @@ func TestTakingAServiceAwayEndsWhatIsOpen(t *testing.T) {
 }
 
 func TestSaysWhyItEnded(t *testing.T) {
-	for profile, reason := range map[string]string{"refuse": "sign-in", "impostor": "certificate", "silent": "unreachable"} {
+	for profile, reason := range map[string]string{"refuse": "sign-in", "impostor": "certificate", "another": "certificate", "silent": "unreachable"} {
 		begin(t, profile).wait(event{Event: "failed", Reason: reason})
 	}
 }

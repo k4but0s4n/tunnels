@@ -14,8 +14,14 @@ Tunnels and how a release is made.
 - **Networks**, under Connect: reach services behind your firewall, such as
   Elasticsearch, without a VPN app and without Tunnels on those servers. Tunnels
   connects straight to the firewall's OpenVPN server (OPNsense, for example) and opens
-  only the services you add, on `127.0.0.1` here. On Linux: `tunnels vpn`.
+  only the services you add, on `127.0.0.1` here. Type your server or use its profile
+  file, and keep the password in the Keychain if you like. On Linux: `tunnels vpn`.
   [How it works](docs/user-guide.md#networks-behind-your-firewall).
+
+### Changed
+
+- Under Connect, **Connections** is now called **Computers**: it lists the computers you
+  paired.
 
 ## [5.2.0] - 2026-12-31
 

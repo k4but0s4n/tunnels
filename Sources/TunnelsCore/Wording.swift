@@ -1491,11 +1491,14 @@ extension Wording {
 extension Wording {
     public static func vpn(_ e: Error) -> String {
         if let p = e as? VPNProfile.Problem { return vpnProfile(p) }
+        if let p = e as? VPNServer.Problem { return vpnServer(p) }
         switch e as? VPNNetworks.Problem {
         case .badName?: return "Give it a short name."
         case .nameTaken?: return "That name is used already. Choose another."
         case .notFound?: return "There is no such network or service."
-        case .badService?: return "A service needs a name, the address it has on that network, and a port: Elasticsearch, 192.168.1.20, 9200. IPv6 addresses don't work yet."
+        case .badServer?: return vpnServer(.badServer)
+        case .noLook(let why)?: return why
+        case .badService?: return "A service needs a name, and the address it has on that network with its port: Elasticsearch, https://192.168.1.20:9200. The port here is from 1024 to 65535. IPv6 addresses don't work yet."
         case .tooMany?: return "There is no room for more. Remove one first."
         case .portTaken(let p)?: return "Port \(p) is used already on \(vpnHere). Choose another."
         case .needsLogin?: return "This network asks for a user name and a password."
@@ -1505,6 +1508,29 @@ extension Wording {
         case .notSaved?: return "The change could not be saved, so nothing was changed. Is the disk full?"
         case .unreadable?: return "The list of networks (networks.json) is damaged or from a newer version of Tunnels, so it is left alone. Update Tunnels, or move that file away and add your networks again."
         case nil: return "The change could not be made. Try again."
+        }
+    }
+
+    static func vpnServer(_ p: VPNServer.Problem) -> String {
+        switch p {
+        case .badServer: return "The server needs a name or an IP address, and a port from 1 to 65535."
+        case .noCertificate: return "To sign in with a certificate, choose the certificate and its key."
+        case .notACertificate: return "There is no certificate in that file."
+        case .notAKey: return "There is no private key in what you chose. Choose a .p12 file, or the certificate and its key together."
+        case .notATLSKey: return "This is not an OpenVPN TLS key. It begins with: BEGIN OpenVPN Static key V1."
+        case .lockedKey: return "The private key has a passphrase. Choose a .p12 file, which may have one, or a key without."
+        case .lockedFile: return "The file can't be opened. Is the passphrase right?"
+        case .noOpenSSL: return "A .p12 file needs the openssl program, which is not on \(vpnHere). Choose the certificate and its key instead."
+        }
+    }
+
+    /// Why the server didn't show who it is.
+    static func vpnNoLook(_ reason: String, server: String) -> String {
+        let place = server.split(separator: ",").first.map { SafeText.line(String($0), limit: 120) } ?? "The server"
+        switch reason {
+        case "unreachable", "ended": return "\(place) does not answer. Check the address, the port, and UDP or TCP. If the server uses a TLS key, it stays silent until you give that key."
+        case "no-name": return "The name in \(place) could not be found."
+        default: return vpnEnded(reason, server: server)
         }
     }
 
@@ -1526,7 +1552,7 @@ extension Wording {
         let place = server.split(separator: ",").first.map { SafeText.line(String($0), limit: 120) } ?? "The server"
         switch reason {
         case "sign-in": return "The server did not accept the sign-in. Tunnels does not try again by itself, so that you are not locked out. With one-time codes, use a new code."
-        case "certificate": return "\(place) could not prove that it is your firewall, so Tunnels did not connect. If its certificate was renewed, export the profile again."
+        case "certificate": return "\(place) could not prove that it is your firewall, so Tunnels did not connect. If its certificate was renewed, choose Edit for this network."
         case "no-name": return "The name in \(place) could not be found. Tunnels tries again."
         case "unreachable": return "\(place) does not answer. The firewall may be off, or this network may block it. Tunnels tries again."
         case "settings": return "OpenVPN did not accept this profile's settings. The log says which."

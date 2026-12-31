@@ -46,6 +46,27 @@ public struct VPNProfile: Equatable, Sendable {
         return SSHCommandBuilder.bracket(r.host) + ":\(r.port), " + (r.tcp ? "TCP" : "UDP")
     }
 
+    /// The one certificate that the server has to show, if that is how the
+    /// profile knows it.
+    public var fingerprint: String? {
+        let all = lines.filter { $0[0] == "peer-fingerprint" }
+        return all.count == 1 && !blocks.contains { ["ca", "pkcs12", "peer-fingerprint"].contains($0.name) } ? all[0][1] : nil
+    }
+
+    /// The same, at another address.
+    func at(_ r: Remote) -> VPNProfile {
+        var p = self
+        p.remotes = [r]
+        return p
+    }
+
+    /// The same, for a server that shows another certificate now.
+    func trusting(_ f: String) -> VPNProfile {
+        var p = self
+        p.lines = lines.map { $0[0] == "peer-fingerprint" ? ["peer-fingerprint", f] : $0 }
+        return p
+    }
+
     // MARK: What is taken over, and what is not
 
     /// Options that go on as they are, with how many words may follow.

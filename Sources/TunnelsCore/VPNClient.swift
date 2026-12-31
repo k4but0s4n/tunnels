@@ -36,6 +36,9 @@ final class VPNClient {
     /// Called on the client's queue.
     var onChange: (() -> Void)?
 
+    /// Called on the client's queue when the server refuses the login.
+    var onRefused: (() -> Void)?
+
     private let programs: Programs
     private let timing: Timing
     private let queue = DispatchQueue(label: "tunnels.vpn")
@@ -82,9 +85,10 @@ final class VPNClient {
     func set(_ services: [Service]) {
         sync {
             guard services != self.services else { return }
+            // One that leads elsewhere now is asked again.
+            let same = Set(services.filter(self.services.contains).map(\.id))
+            found = found.filter { same.contains($0.key) }
             self.services = services
-            let ids = Set(services.map(\.id))
-            found = found.filter { ids.contains($0.key) }
             if let p = process, !p.send(Self.line(["services": services])) { p.kill() }
         }
     }
@@ -218,7 +222,42 @@ final class VPNClient {
         // A password that was refused is of no more use.
         profile = nil
         set(.failed(reason: reason))
+        if reason == "sign-in" { onRefused?() }
     }
+
+    // MARK: Who the server is
+
+    /// Asks the server for its certificate and says that one's fingerprint.
+    /// openvpn is given a profile that no server fits: it ends the connection
+    /// when it sees the certificate, before any login is sent. Waits for it.
+    static func look(_ profile: Secret, _ programs: Programs, within: TimeInterval = 25) -> Result<String, Ended> {
+        guard [programs.network, programs.openvpn].allSatisfy(Receiver.isOurs) else { return .failure(Ended(reason: "missing")) }
+        let lock = NSLock(), done = DispatchSemaphore(value: 0)
+        var out: Result<String, Ended>?
+        func end(_ r: Result<String, Ended>) {
+            lock.lock(); defer { lock.unlock() }
+            guard out == nil else { return }
+            out = r
+            done.signal()
+        }
+        let p: PipedChild
+        do {
+            p = try PipedChild.start(programs.network, maxLine: 64 * 1024, onLine: { line in
+                guard let line, let e = try? JSONDecoder().decode(Event.self, from: line) else { return end(.failure(Ended(reason: "bad-message"))) }
+                if e.event == "log", let l = e.line, let at = l.range(of: "got certificate fingerprint: ") {
+                    let f = l[at.upperBound...].prefix { $0 != ")" }.uppercased()
+                    if VPNServer.isFingerprint(f) { end(.success(f)) }
+                } else if e.event == "failed" { end(.failure(Ended(reason: e.reason ?? ""))) }
+            }, onExit: { end(.failure(Ended(reason: "ended"))) })
+        } catch { return .failure(Ended(reason: "ended")) }
+        if !p.send(Self.line(Start(start: .init(openvpn: programs.openvpn, profile: String(decoding: profile.bytes, as: UTF8.self)), services: []))) { p.kill() }
+        if done.wait(timeout: .now() + within) == .timedOut { end(.failure(Ended(reason: "unreachable"))) }
+        p.closeInput()
+        DispatchQueue.global().asyncAfter(deadline: .now() + 3) { p.kill() }
+        lock.lock(); defer { lock.unlock() }
+        return out!
+    }
+    struct Ended: Error { let reason: String }
 
     private func set(_ s: State) {
         guard s != current else { return }

@@ -9,11 +9,21 @@ private let vpnHelp = """
 Reach services on a network through its firewall's OpenVPN server:
   tunnels vpn [--json]          Your networks and their services
   tunnels vpn add NAME FILE     Add a network from an OpenVPN profile (.ovpn)
-  tunnels vpn service NAME SERVICE=HOST:PORT [--port LOCAL]
-                                Open one service of that network on 127.0.0.1 here
+  tunnels vpn add NAME --server HOST[:PORT] [--tcp] [--ca FILE]
+              [--p12 FILE | --cert FILE --key FILE] [--no-password]
+              [--tls-crypt FILE | --tls-auth FILE [--digest SHA256]] [--comp-lzo]
+                                Add one without a profile. Without --ca you compare
+                                the server's fingerprint yourself, once. --comp-lzo is
+                                for older servers: when it connects and nothing answers
+  tunnels vpn service NAME SERVICE=ADDRESS [--port LOCAL]
+                                Open one service of that network on 127.0.0.1 here:
+                                Grafana=http://10.0.20.42:3000 or DB=10.0.20.7:5432
+  tunnels vpn edit-service NAME SERVICE [--name NEW] [--to ADDRESS] [--port LOCAL]
   tunnels vpn remove-service NAME SERVICE
-  tunnels vpn connect NAME [--user USER]
-                                Connect. Asks for the password, which is not kept.
+  tunnels vpn connect NAME [--user USER] [--keep-password]
+                                Connect. Asks for the password, and keeps it only
+                                with --keep-password
+  tunnels vpn forget-password NAME
   tunnels vpn disconnect NAME
   tunnels vpn log NAME          What OpenVPN said
   tunnels vpn rename NAME NEW | remove NAME
@@ -28,6 +38,12 @@ func vpnCommand(_ args: [String]) -> Never {
          "list"? where rest.isEmpty: vpnList(json: false)
     case "--json"? where rest.isEmpty, "list"? where rest == ["--json"]: vpnList(json: true)
     case "add"? where rest.count == 2: vpnAdd(rest[0], rest[1])
+    case "add"? where rest.count >= 3 && rest[1...].contains("--server"): vpnAddServer(rest)
+    case "edit-service"? where rest.count >= 4: vpnEditService(rest)
+    case "forget-password"? where rest.count == 1:
+        _ = askVPN("forget-password", .init(id: network(rest[0]).id))
+        print("The password is no longer kept.")
+        exit(0)
     case "service"? where rest.count == 2 || (rest.count == 4 && rest[2] == "--port"): vpnService(rest)
     case "remove-service"? where rest.count == 2:
         let n = network(rest[0])
@@ -37,7 +53,9 @@ func vpnCommand(_ args: [String]) -> Never {
         _ = askVPN("remove-service", .init(id: n.id, serviceID: s.id))
         print("Removed.")
         exit(0)
-    case "connect"? where rest.count == 1 || (rest.count == 3 && rest[1] == "--user"): vpnConnect(rest[0], user: rest.count == 3 ? rest[2] : nil)
+    case "connect"? where !rest.isEmpty:
+        let o = options(Array(rest.dropFirst()), values: ["--user"], flags: ["--keep-password"])
+        vpnConnect(rest[0], user: o["--user"], keep: o["--keep-password"] != nil)
     case "disconnect"? where rest.count == 1:
         _ = askVPN("disconnect", .init(id: network(rest[0]).id))
         print("Disconnected.")
@@ -61,10 +79,10 @@ func vpnCommand(_ args: [String]) -> Never {
 }
 
 @discardableResult
-private func askVPN(_ command: String, _ change: VPNNetworks.Change? = nil) -> ControlResponse {
+private func askVPN(_ command: String, _ change: VPNNetworks.Change? = nil, timeout: Int = 5) -> ControlResponse {
     var r = ControlRequest(command: "vpn-" + command)
     r.vpn = change
-    guard let a = ask(r) else { requireRunning("this") }
+    guard let a = try? client.send(r, timeout: timeout) else { requireRunning("this") }
     guard a.ok, a.vpn != nil else { fail(a.message ?? "\(serviceName) is another version. Start it again.") }
     return a
 }
@@ -81,7 +99,7 @@ private func show(_ n: VPNNetworks.Report) {
     if let p = n.problem { print("  \(p)") }
     if n.state == "up", let x = Wording.vpnExchange(n.exchange) { print("  Key exchange: \(x)") }
     for s in n.services {
-        print("  \(SafeText.line(s.service.name))  127.0.0.1:\(s.localPort) → \(s.service.host):\(s.service.port)  \(Wording.vpnAnswer(s.answer, state: n.state))")
+        print("  \(SafeText.line(s.service.name))  \(s.here) → \(s.there)  \(Wording.vpnAnswer(s.answer, state: n.state))")
     }
 }
 
@@ -104,25 +122,86 @@ private func vpnAdd(_ name: String, _ path: String) -> Never {
     exit(0)
 }
 
-private func vpnService(_ a: [String]) -> Never {
-    guard let s = parseService(a[1]) else { fail("A service is written as NAME=HOST:PORT, such as Elasticsearch=192.168.1.20:9200.", code: 2) }
-    var local: Int?
-    if a.count == 4 {
-        guard let p = Int(a[3]), (1024...65535).contains(p) else { fail("The port here has to be from 1024 to 65535.", code: 2) }
-        local = p
+/// `--option value` and `--flag`, each once.
+private func options(_ a: [String], values: Set<String>, flags: Set<String> = []) -> [String: String] {
+    var out: [String: String] = [:], i = 0
+    while i < a.count {
+        let o = a[i]
+        if out[o] == nil, flags.contains(o) { out[o] = ""; i += 1 } else if out[o] == nil, values.contains(o), i + 1 < a.count { out[o] = a[i + 1]; i += 2 } else { fail(vpnHelp, code: 2) }
     }
+    return out
+}
+
+private func localPort(_ s: String?) -> Int? {
+    guard let s else { return nil }
+    guard let p = Int(s), (1024...65535).contains(p) else { fail("The port here has to be from 1024 to 65535.", code: 2) }
+    return p
+}
+
+private func address(_ s: String) -> VPNAddress {
+    guard let a = VPNAddress(s) else { fail("An address is written as http://10.0.20.42:3000 or 192.168.1.20:22.", code: 2) }
+    return a
+}
+
+private func vpnAddServer(_ a: [String]) -> Never {
+    let o = options(Array(a.dropFirst()), values: ["--server", "--ca", "--p12", "--cert", "--key", "--tls-crypt", "--tls-auth", "--digest"], flags: ["--tcp", "--no-password", "--comp-lzo"])
+    func file(_ option: String) -> Data? {
+        guard let path = o[option] else { return nil }
+        guard let f = FileHandle(forReadingAtPath: (path as NSString).expandingTildeInPath), let d = try? f.read(upToCount: 600_000) else { fail("\(SafeText.line(path)) can't be read.") }
+        return d
+    }
+    do {
+        var s = try VPNServer(o["--server"] ?? "", tcp: o["--tcp"] != nil)
+        s.asksPassword = o["--no-password"] == nil
+        s.oldCompression = o["--comp-lzo"] != nil
+        if let d = file("--p12") { s.identity = try VPNServer.openP12(d, passphrase: Secret(Data(readHidden("Passphrase of the .p12 file: ").utf8))) }
+        let own = [file("--cert"), file("--key")].compactMap { $0 }
+        if !own.isEmpty { s.identity = try VPNServer.identity(own) }
+        s.authority = try file("--ca").map(VPNServer.certificates)
+        if let k = try file("--tls-auth").map(VPNServer.tlsKey) { s.tlsKey = k; s.tlsUse = .auth }
+        if let k = try file("--tls-crypt").map(VPNServer.tlsKey) { s.tlsKey = k; s.tlsUse = .crypt }
+        if let d = o["--digest"] { s.digest = d.uppercased() }
+        if s.needsLook {
+            guard let f = askVPN("look", .init(profile: try s.profile().text), timeout: 40).output?.first, VPNServer.isFingerprint(f) else { fail("The server didn't show its certificate.") }
+            print("This server's certificate has the SHA-256 fingerprint\n  \(f)\nCompare it with the server certificate on your firewall. Is it the same? [y/N] ", terminator: "")
+            fflush(stdout)
+            guard ["y", "yes"].contains((readLine() ?? "").trimmingCharacters(in: .whitespaces).lowercased()) else { fail("Nothing was added.") }
+            s.fingerprint = f
+        }
+        let r = askVPN("add", .init(name: a[0], profile: try s.profile().text))
+        guard let n = r.vpn?.first(where: { $0.name == a[0] }) else { exit(1) }
+        print("Added \(SafeText.line(n.name)): \(SafeText.line(n.server)).")
+        print("Next: tunnels vpn service \"\(SafeText.line(n.name))\" Grafana=http://192.168.1.20:3000")
+        exit(0)
+    } catch { fail(Wording.vpn(error)) }
+}
+
+private func vpnEditService(_ a: [String]) -> Never {
+    let o = options(Array(a.dropFirst(2)), values: ["--name", "--to", "--port"]), n = network(a[0])
+    guard let s = n.services.first(where: { $0.service.name.lowercased() == a[1].lowercased() }) else { fail("\(SafeText.line(n.name)) has no service with that name.") }
+    let to = o["--to"].map(address)
+    let new = ConnectService(name: o["--name"] ?? s.service.name, host: to?.host ?? s.service.host, port: to?.port ?? s.service.port)
+    let r = askVPN("edit-service", .init(id: n.id, service: new, serviceID: s.id, localPort: localPort(o["--port"]), web: to?.web ?? s.web))
+    if let now = r.vpn?.first(where: { $0.id == n.id })?.services.first(where: { $0.id == s.id }) { print("\(SafeText.line(now.service.name))  \(now.here) → \(now.there)") }
+    exit(0)
+}
+
+private func vpnService(_ a: [String]) -> Never {
+    guard let eq = a[1].firstIndex(of: "="), eq != a[1].startIndex else { fail("A service is written as NAME=ADDRESS, such as Elasticsearch=https://192.168.1.20:9200.", code: 2) }
+    let to = address(String(a[1][a[1].index(after: eq)...])), s = ConnectService(name: String(a[1][..<eq]), host: to.host, port: to.port)
+    let local = localPort(a.count == 4 ? a[3] : nil)
     let n = network(a[0])
-    let r = askVPN("add-service", .init(id: n.id, service: s, localPort: local))
+    let r = askVPN("add-service", .init(id: n.id, service: s, localPort: local, web: to.web))
     if let new = r.vpn?.first(where: { $0.id == n.id })?.services.last {
-        print("\(SafeText.line(s.name)) is on 127.0.0.1:\(new.localPort)" + (n.state == "up" ? "." : " while \(SafeText.line(n.name)) is connected: tunnels vpn connect \"\(SafeText.line(n.name))\""))
+        print("\(SafeText.line(s.name)) is on \(new.here)" + (n.state == "up" ? "." : " while \(SafeText.line(n.name)) is connected: tunnels vpn connect \"\(SafeText.line(n.name))\""))
     }
     exit(0)
 }
 
-private func vpnConnect(_ name: String, user: String?) -> Never {
+private func vpnConnect(_ name: String, user: String?, keep: Bool) -> Never {
     let n = network(name)
     var c = VPNNetworks.Change(id: n.id)
-    if n.asksPassword {
+    if n.needsLogin || user != nil && n.asksPassword {
         var u = user ?? ""
         if u.isEmpty {
             print("User name\(n.user.map { " [\(SafeText.line($0))]" } ?? ""): ", terminator: "")
@@ -130,7 +209,10 @@ private func vpnConnect(_ name: String, user: String?) -> Never {
             u = readLine()?.trimmingCharacters(in: .whitespaces) ?? ""
         }
         c.user = u.isEmpty ? n.user : u
-        c.password = readHidden("Password: ")
+        if !n.keepsPassword || n.codePrompt == nil || c.user != n.user {
+            c.password = readHidden("Password: ")
+            if keep { c.keep = true }
+        }
         if let p = n.codePrompt { c.code = readHidden("\(SafeText.line(p)): ") }
     }
     askVPN("connect", c)

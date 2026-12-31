@@ -261,7 +261,7 @@ func (r *run) heard(line string) {
 		r.up()
 	case strings.HasPrefix(line, "AUTH: Received control message: AUTH_FAILED"):
 		r.note("sign-in")
-	case strings.HasPrefix(line, "VERIFY ") && strings.Contains(line, "ERROR"):
+	case strings.HasPrefix(line, "VERIFY ") && strings.Contains(line, "ERROR"), strings.Contains(line, "certificate hash verification failed"):
 		r.note("certificate")
 	case strings.HasPrefix(line, "RESOLVE: Cannot resolve"):
 		r.note("no-name")

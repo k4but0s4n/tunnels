@@ -75,8 +75,11 @@ passwords, also to a file only you can read.
   network under **Connect › Networks** is on. They connect to the firewall in that
   network's profile and to nothing else, and run as you, not as an administrator.
   The profile, with its private key, is in your login Keychain, and on Linux in a
-  file that only you can read (`~/.config/tunnels/networks`). The password is never
-  saved.
+  file that only you can read (`~/.config/tunnels/networks`). The password is
+  saved in the same place only if you ask for it, and deleted when the firewall
+  refuses it. When you add a server without its CA certificate, Tunnels asks it for
+  its certificate first and sends no login until you have confirmed it. A `.p12` file
+  is opened with your computer's own `openssl`.
 - One fixed script on a server, over a session's own connection, only when you
   click the arrows for jumping between commands. It first asks which shell you
   have there and changes nothing. After you click **Add it**, it copies your

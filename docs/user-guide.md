@@ -954,13 +954,20 @@ then `ssh -p 2223 you@127.0.0.1`.
 that has a firewall with OpenVPN, such as OPNsense. Nothing has to be installed on
 those servers, and you need no VPN app.
 
-1. On the firewall, export a profile for yourself. On OPNsense that is **VPN ›
-   OpenVPN › Client Export**, with the type **File Only**. It needs an OpenVPN
-   server there that you can reach from outside.
-2. In Tunnels, open **Connect › Networks** and choose that file.
-3. **Add a service…**: its name, its address on that network and its port, such as
-   Elasticsearch, `192.168.1.20`, `9200`.
-4. Turn the network on, and sign in if the profile asks for it.
+1. Open **Connect › Networks** and choose **Add a network…**. The firewall needs an
+   OpenVPN server that you can reach from outside. There are two ways:
+   - **Type the server**: its address and port, UDP or TCP, and whether you sign in
+     with a password, a certificate (a `.p12` file, or the certificate and its key) or
+     both. Add the server's CA certificate if you have it. Without it, Tunnels shows
+     the fingerprint of the server's certificate, and you compare it with the one on
+     your firewall before anything is sent. If the server uses a TLS key, choose that
+     file too: without it the server doesn't answer.
+   - **Use a profile file** (`.ovpn`), which says all of that. On OPNsense: **VPN ›
+     OpenVPN › Client Export**, with the type **File Only**.
+2. **Add a service…** in the network's card: a name and its address there. A web page
+   starts with `http://` or `https://`, such as `http://192.168.1.20:3000`, and gets
+   an **Open** button. Anything else is an address and a port: `192.168.1.20:22`.
+3. Turn the network on, and sign in if it asks for it.
 
 The service is then on `127.0.0.1`, on the port that its row shows.
 
@@ -968,11 +975,18 @@ The service is then on `127.0.0.1`, on the port that its row shows.
   only to programs on this Mac. Your other traffic and your DNS stay as they are.
 - **What the firewall allows still counts.** Its rules for OpenVPN users decide what
   you can reach.
-- **The password is not saved.** The profile, with its private key, is in your
-  Keychain. After a sign-in that the firewall refuses, Tunnels waits for you and
-  doesn't try again, so that you are not locked out.
+- **The password** is kept in your Keychain if you leave that ticked when you sign in.
+  Tunnels then connects without asking. **Forget the password**, under the network's
+  three dots, deletes it. The profile, with its private key, is in your Keychain too.
+  After a sign-in that the firewall refuses, Tunnels forgets the password, waits for
+  you and doesn't try again, so that you are not locked out.
+- **Edit…**, under the three dots of a service or a network, changes its name and
+  address. A network also takes a new profile there, and shows a renewed server
+  certificate for you to compare. Its services stay.
+- **Connected, but no service answers?** An older server may use the `comp-lzo`
+  setting. Add the network again with **It has the old comp-lzo setting**.
 - **One-time codes.** OPNsense wants the code and the password typed together, the
-  code first unless you changed that. When the connection is lost for longer, you
+  code first unless you changed that: don't keep the password then. When the connection is lost for longer, you
   sign in again with a new code.
 - **A service with a certificate** (https) has it for its own name, not for
   `127.0.0.1`. A browser warns about that, and a program has to be told the name:

@@ -41,7 +41,7 @@ struct ConnectPage: View {
                 PageBar("Connect", networks.list.isEmpty ? "" : networks.list.count == 1 ? "1 network" : "\(networks.list.count) networks") {
                     ConnectHalves()
                     if !networks.list.isEmpty {
-                        Button { networks.pickProfile() } label: { Tag("Add a network…", .plus) }.buttonStyle(.pill(.primary, 32))
+                        Button { networks.ask(.add) } label: { Tag("Add a network…", .plus) }.buttonStyle(.pill(.primary, 32))
                     }
                 }
                 NetworksPage()

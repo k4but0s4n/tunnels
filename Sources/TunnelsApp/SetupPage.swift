@@ -2,13 +2,13 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
-/// "Connections | Networks | Same setup", at the top of Connect.
+/// "Computers | Networks | Same setup", at the top of Connect.
 struct ConnectHalves: View {
     @ObservedObject private var model = SetupModel.shared
     @ObservedObject private var networks = NetworksModel.shared
     var body: some View {
         HStack(spacing: 2) {
-            half("Connections", false, false)
+            half("Computers", false, false)
             half("Networks", true, false)
             half("Same setup", false, true)
         }
