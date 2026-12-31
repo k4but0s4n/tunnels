@@ -528,8 +528,16 @@ extension Wording {
     }
 
     /// "Stopped: localhost:8053 no longer goes to port 53 on 10.0.1.170."
-    public static func forwardStopped(remote: Int, local: Int, tunnel t: Tunnel, stays: Bool) -> String {
-        "Stopped: localhost:\(local) no longer goes to port \(remote) on \(t.host)." + (t.paused || stays ? "" : " \(t.name) reconnects without it.")
+    public static func forwardStopped(_ f: Forward, tunnel t: Tunnel, stays: Bool) -> String {
+        let what: String
+        switch f.kind {
+        case .remote: what = "port \(f.listenPort) on \(t.host) no longer comes here."
+        case .dynamic: what = "localhost:\(f.listenPort) is no longer a proxy through \(t.host)."
+        case .local where f.container == nil && f.targetSocket == nil && ["localhost", "127.0.0.1", "::1"].contains(f.targetHost.lowercased()):
+            what = "localhost:\(f.listenPort) no longer goes to port \(f.targetPort) on \(t.host)."
+        case .local: what = "\(forwardRoute(f)) is closed."
+        }
+        return "Stopped: \(what)" + (t.paused || stays ? "" : " \(t.name) reconnects without it.")
     }
 
     public static func onlyForward(_ t: Tunnel) -> String { "This is the only port of \(t.name). To stop it, pause the tunnel." }
@@ -1020,10 +1028,10 @@ extension Wording {
         public static func whereItIs(_ a: AIAccount) -> String { a.isLocal ? "\(a.name), on \(on)" : a.name }
         /// What a yes covers, in both places.
         public static func seesWhat(names: Bool) -> String {
-            "It gets something only when you ask. Under Servers: what Tunnels read from that server or container. In a Terminal session: the last lines there, and what a command from Ask printed after you ran it, with \(hidden(names))."
+            "It gets something only when you ask. Under Servers: what Tunnels read from that server or container. In a Terminal session: its last lines, the commands you ran there since it opened, and what one of them printed when the AI looks it up, with \(hidden(names))."
         }
         public static func askedOnce(_ a: AIAccount) -> String { "You are asked once, for both. You can turn it off in Settings › AI." + (a.isLocal ? " It stays on \(on)." : "") }
-        public static let readsBoth = ("May read servers and Terminal sessions without asking", "What Ask sends: a server\u{2019}s numbers, and a session\u{2019}s last lines, with what looks like a password replaced. Never from a host that no AI may read. Off: Ask asks you again.")
+        public static let readsBoth = ("May read servers and Terminal sessions without asking", "What Ask sends: a server\u{2019}s numbers, a session\u{2019}s last lines and its commands, and what an earlier one printed when the AI looks it up, with what looks like a password replaced. Never from a host that no AI may read. Off: Ask asks you again.")
         /// A yes from before, which was for the numbers only.
         public static let readsServers = ("May read your servers\u{2019} numbers without asking", "Disk, memory, load and containers of any server. Not a Terminal session: Ask asks you there once more.")
         /// The question names another server than the one it is asked about.
@@ -1033,10 +1041,11 @@ extension Wording {
         public static let noHostForIt = "To run it, copy it into a session on this machine."
         public static let askNow = "Ask now"
         /// `reads`: whether it gets the session's lines; nil: not asked yet.
-        public static func askGets(_ server: String?, reads: Bool?, names: Bool) -> String {
+        /// `commands`: with the list of what was run there.
+        public static func askGets(_ server: String?, reads: Bool?, names: Bool, commands: Bool = false) -> String {
             let kind = server.map { " and the kind of server (\($0))" } ?? ""
             switch reads {
-            case true?: return "It gets your question\(kind), and the last lines here, with \(hidden(names))."
+            case true?: return "It gets your question\(kind), \(commands ? "the last lines here and the commands you ran" : "and the last lines here"), with \(hidden(names))."
             case false?: return "It gets your question\(kind). Nothing from the screen."
             case nil: return "It gets your question\(kind). You choose whether it also reads this session."
             }
@@ -1069,6 +1078,8 @@ extension Wording {
         /// In place of a question that went by itself.
         public static func after(_ command: String) -> String { "After \(command)" }
         public static func earlier(_ n: Int) -> String { n == 1 ? "1 earlier answer" : "\(n) earlier answers" }
+        /// Above an answer: earlier commands whose output it looked up for it.
+        public static func lookedUp(_ command: String) -> String { "Read what this printed: \(command)" }
         public static let onlyNewest = "Only the newest answer"
         public static let stopReading = "Stop", startReading = "Let it"
         public static let explainLines = "Explain these lines…"

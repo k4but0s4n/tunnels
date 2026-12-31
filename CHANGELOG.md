@@ -23,6 +23,14 @@ Tunnels and how a release is made.
 
 - **What's on this server** has a **Stop** button for each port that is forwarded, and
   says which tunnel a new port became part of.
+- **Stop a forward** from the tunnel's right-click menu, and **Stop this forward** from the
+  **…** beside each address in its details.
+- **Ask remembers the whole session**, on the Mac. It knows every command you ran since
+  the session opened and whether it worked, and looks up what an earlier one printed when it
+  needs that. The answer says what it read. It all stays in the app's memory until
+  the session closes, and passwords are taken out as before. Because an AI can now see more
+  than the last lines, Tunnels asks once more whether it may read your sessions.
+  [What it gets](docs/ai.md#in-a-terminal-session).
 
 ### Fixed
 

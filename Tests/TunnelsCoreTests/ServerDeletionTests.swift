@@ -149,7 +149,7 @@ final class ServerReaderTests: XCTestCase {
         without.dropOldReaders()
         XCTAssertTrue(without.serverReaders.isEmpty)
         XCTAssertTrue(try JSONDecoder().decode(AISettings.self, from: Data("{}".utf8)).serverReaders.isEmpty)
-        XCTAssertTrue(without.readers.isEmpty)
+        XCTAssertTrue(without.wholeReaders.isEmpty)
     }
 
     func testOneYesCountsForServersAndSessions() throws {
@@ -186,8 +186,12 @@ final class ServerReaderTests: XCTestCase {
         var s = AISettings()
         s.accounts = [a]
         s.setReads(a, true)
+        for key in ["serverReaders", "readers"] { try beforeWas(key, s, a) }
+    }
+
+    private func beforeWas(_ key: String, _ s: AISettings, _ a: AIAccount) throws {
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: JSONEncoder().encode(s)) as? [String: Any])
-        json["serverReaders"] = json.removeValue(forKey: "readers")
+        json[key] = json.removeValue(forKey: "wholeReaders")
         var old = try JSONDecoder().decode(AISettings.self, from: JSONSerialization.data(withJSONObject: json))
         XCTAssertTrue(old.readsServers(a))
         XCTAssertFalse(old.readsSessions(a))
@@ -199,7 +203,7 @@ final class ServerReaderTests: XCTestCase {
         XCTAssertFalse(off.readsServers(a))
         old.setReads(a, true)
         XCTAssertEqual(old.reads(a, [:]), true)
-        XCTAssertTrue(old.serverReaders.isEmpty)
+        XCTAssertTrue(old.serverReaders.isEmpty && old.readers.isEmpty)
     }
 
     func testTheWords() {

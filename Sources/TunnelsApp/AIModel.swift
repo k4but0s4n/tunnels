@@ -569,26 +569,26 @@ final class AIModel: ObservableObject {
         guard let s = shells[tab.id] else { return }
         guard s.known != nil else { return learn(tab) { [self] in begin(tab, followUp) } }
         let reads = reads(tab, s.account), text = tab.pane?.recentText ?? ""
-        attach(tab, reads == false ? "" : text, followUp)
+        attach(tab, reads == false ? "" : text, followUp, reads == false ? nil : tab.commands.now(tab))
         if reads != false, shells[tab.id]?.lines?.doubts.isEmpty == false {
             shells[tab.id]?.stage = .doubt
             shells[tab.id]?.waiting = followUp
             TerminalModel.shared.note(.needsYou, tab.id)
             return
         }
-        guard reads == nil, !text.isEmpty else { return runShell(tab.id, followUp) }
+        guard reads == nil, shells[tab.id]?.lines?.seesNothing == false else { return runShell(tab.id, followUp) }
         shells[tab.id]?.stage = .allow
         shells[tab.id]?.waiting = followUp
         TerminalModel.shared.note(.needsYou, tab.id)
     }
 
-    private func attach(_ tab: TerminalTab, _ text: String, _ followUp: String?) {
+    private func attach(_ tab: TerminalTab, _ text: String, _ followUp: String?, _ memory: SessionMemory?) {
         guard let s = shells[tab.id] else { return }
         let prompt = tab.pane?.lineToCursor ?? "", known = (s.known ?? []) + tab.aiHides
         if followUp != nil {
-            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal, known: known, fine: tab.aiFine, today: Date())
+            shells[tab.id]?.lines?.look(text, prompt: prompt, small: s.account.isLocal, known: known, fine: tab.aiFine, today: Date(), memory: memory)
         } else {
-            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal, known: known, fine: tab.aiFine, today: Date())
+            shells[tab.id]?.lines = AILines(session: text, asked: s.sentence, server: s.server, on: tab.host, tunnels: AppModel.shared.tunnels, prompt: prompt, replaceNames: settings.replaceNames, small: s.account.isLocal, known: known, fine: tab.aiFine, today: Date(), memory: memory)
         }
     }
 
@@ -614,7 +614,7 @@ final class AIModel: ObservableObject {
             guard reads(tab, s.account) == true else { return cancelReading(tab) }
         }
         shells[tab.id]?.exact = false
-        if !yes { attach(tab, "", s.waiting) }
+        if !yes { attach(tab, "", s.waiting, nil) }
         shells[tab.id]?.waiting = nil
         runShell(tab.id, s.waiting)
     }
@@ -841,7 +841,8 @@ enum AppleModel {
                     switch q.wants {
                     case .answer: out.set(.success(try await s.respond(to: text, generating: Explained.self, options: options).content.json))
                     case .draft: out.set(.success(try await s.respond(to: text, generating: Described.self, options: options).content.json))
-                    case .shell: out.set(.success(try await s.respond(to: text, generating: Commands.self, options: options).content.json))
+                    // Never offered to look something up: its window is small.
+                    case .shell, .session: out.set(.success(try await s.respond(to: text, generating: Commands.self, options: options).content.json))
                     case .share: out.set(.success(try await s.respond(to: text, generating: Shared.self, options: options).content.json))
                     }
                 } catch let e as LanguageModelSession.GenerationError {

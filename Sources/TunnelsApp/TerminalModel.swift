@@ -54,6 +54,9 @@ final class TerminalTab: ObservableObject, Identifiable {
     var aiReads: [String: Bool] = [:]
     /// Words that looked like a password: those to hide, and those that aren't.
     var aiHides: [String] = [], aiFine: Set<String> = []
+    /// What was run here and what it printed, for Ask. Only in memory, and gone
+    /// with the session.
+    let commands = SessionRecorder()
     /// For reopening by itself after a dropped connection (TabReconnect).
     var everConnected = false
     var tries = 0
@@ -720,6 +723,8 @@ final class TerminalModel: ObservableObject {
             if let self, let tab { self.finished(tab, code: code) }
         }
         v.onSignal = { [weak self, weak tab] s in if let self, let tab { self.signal(s, in: tab) } }
+        v.onEnded = { [weak tab] code in tab?.commands.ended(code) }
+        v.onReturn = { [weak tab, weak v] in if let tab, let v { tab.commands.pressedReturn(in: v, of: tab) } }
         v.onTitle = { [weak tab] t in tab?.says.title(t) }
         v.onFolder = { [weak tab] d in tab?.says.directory(d, home: tab?.host.server.user ?? "") }
         tab.pane = v
@@ -1269,6 +1274,10 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     var onSignal: (@MainActor (SessionSignal) -> Void)?
     private(set) lazy var marks = MainActor.assumeIsolated { CommandMarks(self) }
     private var scanner = SignalScanner()
+    /// A command ended, when the shell says so.
+    var onEnded: (@MainActor (Int?) -> Void)?
+    /// Return goes to the session; it hasn't yet.
+    var onReturn: (@MainActor () -> Void)?
     var onTitle: (@MainActor (String) -> Void)?
     var onFolder: (@MainActor (String?) -> Void)?
     private lazy var relay = Relay(self)
@@ -1323,7 +1332,10 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     override func send(source: TerminalView, data: ArraySlice<UInt8>) {
         MainActor.assumeIsolated {
             if isTyped { TerminalModel.shared.typed([UInt8](data), in: self) }
-            if !answering, data.contains(13) { AIModel.shared.pressedReturn(in: self) }
+            if !answering, data.contains(13) {
+                AIModel.shared.pressedReturn(in: self)
+                onReturn?()
+            }
             if !answering { if data.contains(13) || data.contains(10) { lastPut = nil } else { lastPut?.touched() } }
         }
         super.send(source: source, data: data)
@@ -1433,12 +1445,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     /// scrolled up.
     private var cursorRow: Int {
         let t = getTerminal()
-        var low = 0, high = Self.keptLines + 4_096
-        while low < high {
-            let mid = (low + high) / 2
-            if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
-        }
-        return low - t.rows + t.getCursorLocation().y
+        return rowCount - t.rows + t.getCursorLocation().y
     }
 
     /// The rest of the line behind the cursor, also in the rows below.
@@ -1475,16 +1482,73 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
     var lastRows: String { text(rows: 200) }
 
     private func text(rows: Int) -> String {
+        guard !getTerminal().isCurrentBufferAlternate else { return "" }
+        let end = rowCount
+        return text(in: max(0, end - rows)..<end)
+    }
+
+    /// How many rows there are, with those above the screen.
+    private var rowCount: Int {
         let t = getTerminal()
-        guard !t.isCurrentBufferAlternate else { return "" }
         var low = 0, high = Self.keptLines + 4_096
         while low < high {
             let mid = (low + high) / 2
             if t.bufferLine(atRow: mid) == nil { high = mid } else { low = mid + 1 }
         }
-        let first = max(0, low - rows)
+        return low
+    }
+
+    // MARK: One command
+
+    /// The row where the line with the cursor starts.
+    private var lineStart: Int {
+        let t = getTerminal()
+        var row = cursorRow
+        while row > 0, t.bufferLine(atRow: row)?.isWrapped == true { row -= 1 }
+        return row
+    }
+    /// The same as an object, which stays the same while the text scrolls.
+    var lineAtCursor: BufferLine? { getTerminal().bufferLine(atRow: lineStart) }
+
+    /// What there is of a command: its line, and what is below that, up to the
+    /// line with the cursor (`toEnd`: with it). `text`: that line when Return
+    /// was pressed, to find it again after the window got another width.
+    func seen(from anchor: BufferLine?, text line: String, toEnd: Bool) -> SessionFollower<BufferLine>.Seen {
+        let t = getTerminal(), at = lineStart, last = toEnd ? cursorRow + 1 : at
+        guard at >= 0, last >= 0 else { return .init(line: nil, output: "") }
+        func whole(_ r: Int) -> Range<Int> {
+            var e = r + 1
+            while e - r < Self.lineRows, t.bufferLine(atRow: e)?.isWrapped == true { e += 1 }
+            return r..<e
+        }
+        var row = stride(from: at, through: 0, by: -1).first { t.bufferLine(atRow: $0) === anchor }
+        let typed = line.trimmingCharacters(in: .whitespaces)
+        if row == nil, !typed.isEmpty {
+            row = stride(from: at - 1, through: max(0, at - 5_000), by: -1).first { r in
+                t.bufferLine(atRow: r)?.isWrapped == false && text(in: whole(r)).trimmingCharacters(in: .whitespaces).hasPrefix(typed)
+            }
+        }
+        // Only a session that is full has dropped its line; else it was cleared.
+        guard let row else {
+            guard rowCount >= Self.keptLines else { return .init(line: "", output: "") }
+            return .init(line: nil, output: output(0..<max(0, last)), lines: last)
+        }
+        let command = whole(row)
+        let rows = command.upperBound..<max(command.upperBound, last)
+        return .init(line: text(in: command), output: output(rows), lines: rows.count > Self.outputRows ? rows.count : nil)
+    }
+
+    /// More rows than this aren't read whole.
+    private static let outputRows = 900
+    private func output(_ rows: Range<Int>) -> String {
+        guard rows.count > Self.outputRows else { return text(in: rows) }
+        return text(in: rows.lowerBound..<rows.lowerBound + 300) + "\n" + SessionMemory.between + "\n" + text(in: rows.upperBound - 600..<rows.upperBound)
+    }
+
+    private func text(in rows: Range<Int>) -> String {
+        let t = getTerminal(), first = rows.lowerBound, low = rows.upperBound
         var text = ""
-        for r in first..<low {
+        for r in rows {
             guard let l = t.bufferLine(atRow: r) else { break }
             // A long line goes on in the next row: one line again.
             if r > first, !l.isWrapped { text += "\n" }
@@ -1563,6 +1627,7 @@ final class TunnelsTerminalView: LocalProcessTerminalView {
                 // Full-screen programs have no commands; SwiftTerm skips these too.
                 guard !getTerminal().isCurrentBufferAlternate, !marks.stopped else { continue }
                 marks.take(signal, at: Date())
+                if case .ended(let code) = signal { onEnded?(code) }
                 onSignal?(signal)
             }
             if from < slice.endIndex { super.dataReceived(slice: slice[from...]) }

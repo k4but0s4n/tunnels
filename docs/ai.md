@@ -223,8 +223,8 @@ read this host** opens without the panel.
 
 **The AI reads a session once you allow it.** On the Mac, Tunnels asks this once for each AI,
 with your first question here or [under **Servers**](#about-a-server), and your yes counts for
-both. **See the exact text** shows what goes: today's date and the end of
-this session, at most 200 lines, with addresses and anything that looks like a password
+both. **See the exact text** shows what goes: today's date, the end of
+this session, at most 200 lines, and on the Mac the list of commands you ran in it, with addresses and anything that looks like a password
 replaced. Names stay as they are, such as those of users, servers and
 containers, because the AI needs them to give you a command that works.
 
@@ -238,11 +238,32 @@ containers, because the AI needs them to give you a command that works.
 On the Mac, your yes is for all your sessions and servers, also after a restart. It is for
 that one AI at that address: change its address or disconnect it, and it is gone. Under
 **Settings › AI**, **May read servers and Terminal sessions without asking** turns it off, and
-both places ask again. A yes from a version that asked about servers only doesn't count here:
-Tunnels asks once more. On Linux you choose for each session.
+both places ask again. A yes from a version that sent less, only the last lines or only
+a server's numbers, doesn't count here: Tunnels asks once more. On Linux you choose for each session.
 
-Tunnels asks for each AI, also for a model on your own computer, and whatever **Show me what is sent first** says in Settings. Nothing
-is read while a program such as `vim` fills the window.
+Tunnels asks for each AI, also for a model on your own computer, and whatever **Show me what is sent first** says in Settings.
+The session's lines aren't read while a program such as `vim` fills the window.
+
+**It remembers the session**, on the Mac. While an AI is connected, Tunnels keeps the
+commands you run in a session and what each printed, also the ones you typed yourself and
+also after `clear`. With a question goes the list: each command, how much it printed,
+and whether it worked. When the AI needs what an earlier one printed, it looks that up, and
+the answer says so: **Read what this printed**. So it still knows at the end of a long
+session what you did at the start, and closing Ask or changing to another AI loses none
+of the commands.
+
+- It is only in the app's memory. Closing the session or quitting Tunnels deletes it,
+  and nothing is kept for a host with **Never let AI read this host**.
+- An answer that needs a look takes longer: the AI is asked again, up to four times
+  for one question.
+- A long output keeps its start and its end. Of all outputs together, about 2 MB are
+  kept, and the oldest go first.
+- Whether a command worked is known only where the shell
+  [marks its commands](user-guide.md#commands). Without the marks, Tunnels tells
+  commands from the prompt, and several lines pasted at once count as one command.
+- A model on your own computer gets a shorter list and can't look anything up: small
+  models get lost in it.
+- It begins when the session opens, or when you connect the first AI.
 
 **Passwords and other secrets stay here.** Tunnels takes them out on your
 computer, before anything is sent:
@@ -256,7 +277,8 @@ computer, before anything is sent:
 
 When something may be a password and Tunnels isn't sure, it asks **Is this a
 password?** and sends nothing until you press **Hide it** or **Not a password**.
-It remembers that while the session is open. Under each answer it says how many
+What an earlier command printed is treated more strictly: there Tunnels hides such a word
+without asking. It remembers your answer while the session is open. Under each answer it says how many
 secrets it hid, and **See the exact text** shows what the AI got.
 
 Your screen still shows everything. A password that is an ordinary word, in the

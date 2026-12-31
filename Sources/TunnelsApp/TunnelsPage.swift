@@ -483,6 +483,7 @@ private struct ForwardFact: View {
                         Button(TunnelDetails.openTitle(forward, model.openApp(forward))) { model.openInApp(forward) }.disabled(!model.state(tunnel.id).isUp)
                     }
                     Button("Edit this forward…") { model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: forward.id))) }
+                    Button("Stop this forward") { model.stopForward(tunnel, forward) }
                 }
             }
             Button { model.copyAddress(forward) } label: { Icon(.copy, 15) }
@@ -675,6 +676,11 @@ struct TunnelActions: View {
                 Menu("Edit a forward") {
                     ForEach(tunnel.forwards) { f in
                         Button(f.label ?? Wording.forwardRoute(f)) { model.show(.forwardEditor(ForwardTarget(tunnelID: tunnel.id, forwardID: f.id))) }
+                    }
+                }
+                Menu("Stop a forward") {
+                    ForEach(tunnel.forwards) { f in
+                        Button(f.label ?? Wording.forwardRoute(f)) { model.stopForward(tunnel, f) }
                     }
                 }
             }

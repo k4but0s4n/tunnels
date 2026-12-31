@@ -145,6 +145,13 @@ final class ServerPortsTests: XCTestCase {
         now = try XCTUnwrap(m.tunnel(t.id))
         XCTAssertEqual(now.forwards.last, f)
         XCTAssertFalse(m.stopForward(now, remote: 9999).ok, "nothing goes there")
+        // One that goes anywhere else, from the tunnel's menu.
+        let proxy = Forward(kind: .dynamic, listenPort: ServerPorts.suggestedLocalPort(for: 1080, taken: []))
+        now.forwards.append(proxy)
+        m.upsert(now)
+        XCTAssertEqual(m.stopForward(now, proxy).message, "Stopped: localhost:\(proxy.listenPort) is no longer a proxy through 127.0.0.1.")
+        XCTAssertFalse(m.stopForward(now, proxy).ok, "an old menu: it is gone")
+        now = try XCTUnwrap(m.tunnel(t.id))
         // The last one is the tunnel itself.
         XCTAssertTrue(m.stopForward(now, remote: 53).ok)
         let last = m.stopForward(try XCTUnwrap(m.tunnel(t.id)), remote: 3389)

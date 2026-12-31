@@ -16,7 +16,8 @@ public struct AIQuestion: Sendable {
     public var again = false
     /// Which answer it is: an explanation, the parts of a tunnel, or commands
     /// for a session.
-    public enum Wants: Sendable { case answer, draft, shell, share }
+    /// `session`: `shell`, or a look at what an earlier command printed.
+    public enum Wants: Sendable { case answer, draft, shell, share, session }
     public var wants = Wants.answer
     var schema: [String: Any] {
         switch wants {
@@ -24,6 +25,7 @@ public struct AIQuestion: Sendable {
         case .draft: return AIDescribe.schema
         case .shell: return AITerminal.schema
         case .share: return AIShare.schema
+        case .session: return AITerminal.lookSchema
         }
     }
     public init(instructions: String, messages: [AIMessage]) { self.instructions = instructions; self.messages = messages }

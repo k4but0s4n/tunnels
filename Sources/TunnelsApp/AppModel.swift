@@ -486,6 +486,13 @@ final class AppModel: ObservableObject {
         return r
     }
 
+    /// "Stop this forward", in the menus of a tunnel.
+    func stopForward(_ t: Tunnel, _ f: Forward) {
+        let r = manager.stopForward(t, f)
+        refresh()
+        if let m = r.message { showToast(m) }
+    }
+
     /// AI agents' questions waiting for an answer, oldest first.
     @Published var agentQuestions: [AgentGate.Request] = []
 

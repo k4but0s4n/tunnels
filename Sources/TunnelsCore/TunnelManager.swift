@@ -653,12 +653,22 @@ public final class TunnelManager {
         guard let f = ServerPorts.existingForward(in: t, to: remote) else {
             return ControlResponse(ok: false, message: "\(t.name) has no forward to port \(remote).")
         }
+        return stopForward(t, f)
+    }
+
+    /// The same for one that goes anywhere: to a container, a socket or
+    /// another machine, or from the server to here.
+    public func stopForward(_ t: Tunnel, _ f: Forward) -> ControlResponse {
+        // As it is now: a menu can be older than the last change.
+        guard let t = tunnel(t.id), t.forwards.contains(where: { $0.id == f.id }) else {
+            return ControlResponse(ok: false, message: "\(t.name) has no such forward any more.")
+        }
         guard t.forwards.count > 1 else { return ControlResponse(ok: false, message: Wording.onlyForward(t)) }
         var updated = t
         updated.forwards.removeAll { $0.id == f.id }
         let stays = supervisor.keepsConnection(t)
         upsert(updated)
-        return ControlResponse(ok: true, message: Wording.forwardStopped(remote: remote, local: f.listenPort, tunnel: t, stays: stays))
+        return ControlResponse(ok: true, message: Wording.forwardStopped(f, tunnel: t, stays: stays))
     }
 
     public func details(_ t: Tunnel) -> TunnelDetails {
