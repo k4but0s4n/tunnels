@@ -187,6 +187,8 @@ struct MenuBarLabel: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var look = MenuBarLook.shared
     @ObservedObject private var updates = Updates.shared
+    /// The icon says how they are too.
+    @ObservedObject private var networks = NetworksModel.shared
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
@@ -310,7 +312,7 @@ extension IconStatus {
         case .none: return "Tunnels: none yet"
         case .up: return "Tunnels: up"
         case .reconnecting: return "Tunnels: reconnecting"
-        case .needsYou: return "Tunnels: a tunnel needs you"
+        case .needsYou: return "Tunnels: a tunnel or network needs you"
         case .paused: return "Tunnels: paused"
         }
     }

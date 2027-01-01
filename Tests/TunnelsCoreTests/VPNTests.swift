@@ -482,25 +482,181 @@ final class VPNTests: XCTestCase {
         XCTAssertThrowsError(try VPNServer.openP12(d, passphrase: Secret(Data("x".utf8)))) { XCTAssertEqual($0 as? VPNServer.Problem, .lockedFile) }
     }
 
+    /// A stand-in that says what it reaches, once it is asked to.
+    static let whole = up.replacingOccurrences(of: #""exchange":"X25519MLKEM768""#, with: #""exchange":"X25519MLKEM768","networks":["10.0.1.0/24","10.0.20.0/24","10.99.0.0/24"],"servers":["10.0.20.1"]"#)
+        + #"; on() { case "$1" in *'"socket":"\/var'*) echo '{"event":"whole","state":"on","networks":["10.0.20.0/24","10.99.0.0/24"],"left":[{"network":"10.0.1.0/24","why":"here"}]}';; esac; }; on "$l"; while read -r l; do printf '%s\n' "$l" >> got; on "$l"; done"#
+
     func testTheWholeNetworkOnlyOnceAllowed() throws {
-        let n = try make(Self.up + #"; case "$l" in *'"whole":"'*) echo '{"event":"whole","state":"on","networks":["10.0.20.0/24","10.99.0.0/24"],"left":[{"network":"10.0.1.0/24","why":"here"}]}';; esac"#)
-        let id = try n.add(name: "Home", profile: Self.opnsense)
+        let n = try make(Self.whole)
+        let id = try n.add(name: "Home", profile: Self.opnsense, file: "home.ovpn")
         XCTAssertThrowsError(try n.setWhole(true, id)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .needsDevice) }
-        XCTAssertFalse(n.reports[0].whole)
         n.device = { "/var/run/x.sock" }
+        XCTAssertThrowsError(try n.setWhole(true, id)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .notConnected("Home")) }
+        XCTAssertFalse(n.reports[0].whole)
+        XCTAssertEqual(Wording.vpnWhole(n.reports[0]).text, "Connect Home to use it.")
+        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)), keep: true)
+        until("learned") { n.reports[0].sent != nil }
+        XCTAssertEqual(Wording.vpnWhole(n.reports[0]).text, "Off. Only the services you add can be reached.")
+        XCTAssertFalse(got().contains("socket"))
         try n.setWhole(true, id)
-        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)))
         until("joined") { n.reports[0].joined != nil }
         let r = n.reports[0], say = Wording.vpnWhole(r)
-        XCTAssertEqual(r.joined, ["10.0.20.0/24", "10.99.0.0/24"])
-        XCTAssertTrue(say.text.contains("reaches 10.0.20.0/24, 10.99.0.0/24."), say.text)
-        XCTAssertTrue(say.text.contains("10.0.1.0/24 is left out, because") && say.text.contains("on that network already"), say.text)
+        XCTAssertEqual([r.sent ?? [], r.sentDNS ?? [], r.through], [["10.0.1.0/24", "10.0.20.0/24"], ["10.0.20.1"], ["10.0.20.0/24"]])
+        XCTAssertEqual(r.inside, "10.99.0.0/24")
+        XCTAssertEqual(r.file, "home.ovpn")
+        XCTAssertEqual(say.text, "10.0.20.0/24 goes through the tunnel. All other traffic goes straight to the internet. 10.0.1.0/24 is reached directly, because \(Self.here) is on that network.")
         XCTAssertFalse(say.wrong)
+        XCTAssertEqual(Wording.vpnLine(r, now: Date()), "Connected · split tunnel")
+        XCTAssertEqual(Wording.vpnWholeShort(r), "Split tunnel, 1 network")
         XCTAssertTrue(try JSONDecoder().decode([String: [VPNNetwork]].self, from: Data(#"{"networks":\#(networksIn(got("networks.json")))}"#.utf8))["networks"]![0].whole == true)
         try n.setWhole(false, id)
-        until("told") { self.got().contains(#"{"whole":""}"#) }
+        until("told") { self.got().contains(#"{"whole":{"socket":""}}"#) }
         XCTAssertNil(n.reports[0].joined)
         XCTAssertFalse(n.reports[0].whole)
+
+        // It goes with the connection, and comes with it only when asked.
+        try n.setWhole(true, id)
+        try n.disconnect(id)
+        XCTAssertFalse(n.reports[0].whole)
+        try n.connect(id)
+        until("up") { n.reports[0].state == "up" }
+        XCTAssertFalse(n.reports[0].whole)
+        try n.disconnect(id)
+        var by = VPNRouting()
+        by.byItself = true
+        try n.route(id, by)
+        try n.connect(id)
+        XCTAssertTrue(n.reports[0].whole)
+        // Turned off by hand, it stays off while the network stays on.
+        try n.setWhole(false, id)
+        try n.edit(id, name: "Home", server: .init(host: "fw3.example.com", port: 1194, tcp: false))
+        until("up again") { n.reports[0].state == "up" }
+        XCTAssertFalse(n.reports[0].whole)
+        // A new version of the app finds the old part of the system.
+        try n.setWhole(true, id)
+        n.device = { nil }
+        XCTAssertTrue(n.reports[0].needsDevice)
+        XCTAssertTrue(Wording.vpnWhole(n.reports[0]).wrong)
+    }
+    #if os(macOS)
+    static let here = "this Mac"
+    #else
+    static let here = "this computer"
+    #endif
+
+    func testSplitAndFullTunnels() throws {
+        let n = try make(Self.whole)
+        n.device = { "/var/run/x.sock" }
+        let pw = Secret(Data("x".utf8))
+        let a = try n.add(name: "A", profile: Self.opnsense), b = try n.add(name: "B", profile: Self.opnsense, routing: { var r = VPNRouting(); r.full = true; return r }())
+        for i in [a, b] { try n.connect(i, user: "u", password: pw, keep: true) }
+        var r = VPNRouting()
+        r.networks = ["10.0.30.7/24", " 10.0.30.0/24 ", "9.9.9.9"]
+        r.dns = .custom
+        r.servers = ["10.0.20.1, 10.0.20.2"]
+        r.domains = ["*.Home.lan."]
+        try n.route(a, r)
+        XCTAssertEqual(n.reports[0].routing.networks, ["10.0.30.0/24", "9.9.9.9/32"])
+        XCTAssertEqual(n.reports[0].routing.servers, ["10.0.20.1", "10.0.20.2"])
+        XCTAssertEqual(n.reports[0].routing.domains, ["home.lan"])
+        try n.setWhole(true, a)
+        until("split") { self.got().contains(#""own":["10.0.30.0\/24","9.9.9.9\/32"]"#) && self.got().contains(#""domains":["home.lan"]"#) }
+        // All traffic can go to only one; the other split one stays.
+        try n.setWhole(true, b)
+        XCTAssertEqual(n.reports.map(\.whole), [true, true])
+        until("full") { self.got().contains(#""full":true"#) }
+        XCTAssertEqual(Wording.vpnWholeShort(n.reports[1]), "Full tunnel")
+        r.full = true
+        try n.route(a, r)
+        XCTAssertEqual(n.reports.map(\.whole), [true, false])
+        try n.setWhole(true, b)
+        XCTAssertEqual(n.reports.map(\.whole), [false, true])
+
+        func problem(_ change: (inout VPNRouting) -> Void) -> VPNRouting.Problem? {
+            var r = VPNRouting()
+            change(&r)
+            do { try n.route(a, r); return nil } catch { XCTAssertFalse(Wording.vpn(error).isEmpty); return error as? VPNRouting.Problem }
+        }
+        for bad in ["", "10.0.0.0/0", "0.0.0.0/1", "127.0.0.1", "169.254.1.0/24", "224.0.0.0/4", "10.0.0/8", "10.0.0.256", "10.0.0.0/33", "10.0.0.0/", "fd00::/8", "home", "010.0.0.0001"] { XCTAssertEqual(problem { $0.networks = [bad] }, .badNetwork(bad), bad) }
+        XCTAssertEqual(problem { $0.networks = (0..<60).map { "10.1.\($0).0/24" } }, .tooManyNetworks)
+        for bad in [[], ["10.0.0.1/24"], ["dns.example.com"], ["10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5"]] { XCTAssertEqual(problem { $0.dns = .custom; $0.servers = bad }, .badAddress) }
+        for bad in ["a b!", "-x.lan", "a..b"] { XCTAssertNotNil(problem { $0.dns = .server; $0.domains = [bad] }, bad) }
+        XCTAssertEqual(VPNRouting.network("10.0.20.7/24"), "10.0.20.0/24")
+        XCTAssertEqual(VPNRouting.network("70.0.0.0/3"), "64.0.0.0/3")
+        // 169.254.0.0/16 is in it.
+        XCTAssertNil(VPNRouting.network("128.0.0.0/2"))
+    }
+
+    func testWhatIsSaidOfIt() throws {
+        XCTAssertEqual(Wording.menuLine(tunnels: "3 of 4 up", networks: ["up", "off", "up"]), "3 of 4 up · 2 networks on")
+        XCTAssertEqual(Wording.menuLine(tunnels: "", networks: ["off"]), "No network on")
+        XCTAssertEqual(Wording.menuLine(tunnels: "", networks: []), "No tunnels yet")
+        let n = try make(Self.up)
+        _ = try n.add(name: "Home", profile: Self.opnsense)
+        var r = n.reports[0]
+        (r.state, r.whole, r.joined, r.inside) = ("up", true, ["10.255.3.64/26"], "10.255.3.64/26")
+        XCTAssertEqual(Wording.vpnWhole(r).text, "Only 10.255.3.64/26 goes through the tunnel, because the server sent no other network.")
+        XCTAssertTrue(Wording.vpnWhole(r).wrong)
+        XCTAssertEqual(Wording.vpnWholeShort(r), "Needs a look in the window")
+        r.routing.networks = ["10.0.1.0/24", "10.0.20.0/24", "9.9.9.9/32"]
+        (r.joined, r.dns, r.dnsServers, r.routing.dns) = (["10.255.3.64/26", "10.0.1.0/24", "10.0.20.0/24", "9.9.9.9/32", "10.9.9.1/32"], "on", ["10.9.9.1"], .custom)
+        XCTAssertEqual(Wording.vpnWhole(r).text, "10.0.1.0/24, 10.0.20.0/24 and 9.9.9.9 go through the tunnel. All other traffic goes straight to the internet. Names are asked at 10.9.9.1.")
+        (r.dns, r.routing.servers) = ("no-answer", ["10.9.9.1"])
+        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("10.9.9.1 did not answer as a DNS server, so \(Self.here) keeps its own."))
+        (r.dns, r.routing.full, r.joined) = (nil, true, ["0.0.0.0/0"])
+        XCTAssertEqual(Wording.vpnWhole(r).text, "All traffic of \(Self.here) goes through Home.")
+        XCTAssertTrue(Wording.vpnAllow(r).hasPrefix("All traffic"))
+        (r.joined, r.wholeFailed) = (nil, true)
+        XCTAssertTrue(Wording.vpnWhole(r).wrong)
+        // It may be any OpenVPN server.
+        for p: VPNProfile.Problem in [.notAProfile, .file("ca"), .noAuthority] { XCTAssertFalse(Wording.vpn(p).contains("OPNsense") || Wording.vpn(p).contains("firewall")) }
+    }
+
+    func testThePartsOfAProfileAreChanged() throws {
+        let p = try VPNProfile(Self.opnsense)
+        XCTAssertEqual(p.parts, .init(remote: p.remotes[0], asksPassword: true, certificate: true, authority: true, tlsKey: true, oldCompression: false))
+        var e = VPNProfile.Edit()
+        XCTAssertEqual(try p.with(e), p)
+        e.certificate = false
+        XCTAssertFalse(try p.with(e).text.contains("<key>"))
+        XCTAssertThrowsError(try { e.asksPassword = false; return try p.with(e) }()) { XCTAssertEqual($0 as? VPNServer.Problem, .noCertificate) }
+        e = .init()
+        e.asksPassword = false
+        e.identity = .init(certificate: Self.pem("CERTIFICATE").replacingOccurrences(of: "QUJD", with: "TkVX"), key: Self.pem("PRIVATE KEY").replacingOccurrences(of: "QUJD", with: "S0VZ"), authority: nil)
+        e.authority = Self.pem("CERTIFICATE").replacingOccurrences(of: "QUJD", with: "Q0E=")
+        e.tlsKey = Self.pem("OpenVPN Static key V1")
+        (e.tlsUse, e.digest, e.oldCompression) = (.auth, "SHA256", true)
+        let q = try p.with(e)
+        for part in ["TkVX", "S0VZ", "Q0E=", "<tls-auth>", "key-direction \"1\"", "auth \"SHA256\"", "comp-lzo \"no\"", "verify-x509-name"] { XCTAssertTrue(q.text.contains(part), part) }
+        for gone in ["QUJD\n-----END CERT", "<tls-crypt>", "auth-user-pass"] { XCTAssertFalse(q.text.contains(gone), gone) }
+        e = .init()
+        e.tlsKey = ""
+        XCTAssertFalse(try q.with(e).text.contains("key-direction"))
+        XCTAssertFalse(try q.with(e).parts.tlsKey)
+        // A server that was known by its certificate is now known by its CA.
+        var s = try VPNServer("vpn.example.com")
+        s.fingerprint = Self.print
+        e = .init()
+        e.authority = Self.pem("CERTIFICATE")
+        let r = try s.profile().with(e)
+        XCTAssertNil(r.fingerprint)
+        XCTAssertTrue(r.text.contains("remote-cert-tls"))
+
+        // And through the list, which connects again only when it has to.
+        let n = try make(Self.up)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)), keep: true)
+        until("up") { n.reports[0].state == "up" }
+        var routing = VPNRouting()
+        routing.near = false
+        try n.edit(id, name: "Home", parts: .init(), routing: routing)
+        XCTAssertEqual(got("runs"), "run\n")
+        XCTAssertEqual(n.reports[0].routing, routing)
+        e.oldCompression = true
+        try n.edit(id, name: "Home", parts: e)
+        until("again") { self.got("runs") == "run\nrun\n" && n.reports[0].state == "up" }
+        XCTAssertTrue(try n.parts(id).oldCompression)
+        XCTAssertEqual(n.reports[0].routing, routing)
     }
     private func networksIn(_ s: String) -> String {
         let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
@@ -582,6 +738,10 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(no.message, Wording.vpn(VPNNetworks.Problem.needsLogin))
         XCTAssertTrue(try ask("connect", .init(id: id, user: "gian", password: "x")).ok)
         until("up") { n.reports[0].state == "up" }
+        var r = VPNRouting()
+        r.full = true
+        XCTAssertTrue(try ask("route", .init(id: id, routing: r)).vpn![0].routing.full)
+        XCTAssertFalse(try ask("whole", .init(id: id, whole: true)).ok)
         XCTAssertTrue(try ask("remove", .init(id: id)).vpn!.isEmpty)
     }
 }

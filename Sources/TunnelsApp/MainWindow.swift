@@ -212,6 +212,7 @@ private struct Sidebar: View {
     @ObservedObject private var terminal = TerminalModel.shared
     @ObservedObject private var incoming = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
+    @ObservedObject private var networks = NetworksModel.shared
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var proxmox = ProxmoxModel.shared
@@ -263,7 +264,8 @@ private struct Sidebar: View {
     private var connectHint: String {
         let n = incoming.now
         if outgoing.macs.contains(where: { $0.state == "failed" }) { return "Stopped" }
-        if !n.on { return outgoing.macs.contains { $0.state == "up" } ? "On" : "" }
+        if networks.list.contains(where: { $0.state == "failed" }) { return "Needs you" }
+        if !n.on { return outgoing.macs.contains { $0.state == "up" } || networks.list.contains { $0.state == "up" } ? "On" : "" }
         if case .failed = n.receiver { return "Stopped" }
         return n.countLine.isEmpty ? "On" : n.countLine
     }

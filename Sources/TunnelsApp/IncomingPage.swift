@@ -32,7 +32,7 @@ struct ConnectPage: View {
         half
             // Its questions, such as whether to approve a computer, are asked
             // over the other half.
-            .onChange(of: model.sheet) { _, s in if s != nil { networks.shown = false } }
+            .onChange(of: model.sheet, initial: true) { _, s in if s != nil { networks.shown = false } }
     }
 
     @ViewBuilder private var half: some View {

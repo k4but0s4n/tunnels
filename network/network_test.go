@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"reflect"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -38,7 +39,7 @@ func TestMain(m *testing.M) {
 	}
 }
 
-const me, server = "10.8.0.2", "10.8.0.1"
+const me, server, outside = "10.8.0.2", "10.8.0.1", "192.0.2.77"
 
 func option(name string) string {
 	for i, a := range os.Args {
@@ -76,7 +77,7 @@ func standIn() {
 	syscall.CloseOnExec(fds[1])
 	shim := exec.Command(strings.TrimPrefix(option("--dev-node"), "unix:"))
 	shim.ExtraFiles = []*os.File{os.NewFile(uintptr(fds[0]), "tun")}
-	shim.Env = []string{"TUNTAP_SOCKET_FD=3", "TUNTAP_MTU=1500", "ifconfig_local=" + me, "ifconfig_netmask=255.255.255.0", "foreign_option_1=dhcp-option DNS " + server,
+	shim.Env = []string{"TUNTAP_SOCKET_FD=3", "TUNTAP_MTU=1500", "ifconfig_local=" + me, "ifconfig_netmask=255.255.255.0", "foreign_option_1=dhcp-option DNS " + server, "trusted_ip=" + outside,
 		socketName + "=" + os.Args[indexOf(socketName)+1]}
 	if err := shim.Start(); err != nil {
 		panic(err)
@@ -230,7 +231,7 @@ func through(port int, data []byte) ([]byte, error) {
 	return io.ReadAll(c)
 }
 
-var isUp = event{Event: "state", State: "up", Exchange: "X25519MLKEM768"}
+var isUp = event{Event: "state", State: "up", Exchange: "X25519MLKEM768", Networks: []string{"10.8.0.0/24"}, Servers: []string{server}}
 
 func TestReachesOnlyTheChosenServices(t *testing.T) {
 	es := service{ID: "es", Host: server, Port: 9200, Local: free(t)}
@@ -327,34 +328,132 @@ func TestWholeNetwork(t *testing.T) {
 	c := begin(t, "ok", es)
 	c.wait(isUp)
 	on := event{Event: "whole", State: "on", Networks: []string{"10.8.0.0/24"}}
+	off := event{Event: "whole", State: "off"}
+	split := whole{Socket: socket, Sent: true}
 	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<18)
-	for range 2 {
-		c.tell(order{Whole: &socket})
-		c.wait(on)
+	both := func() {
+		t.Helper()
 		if got, err := direct(data); err != nil || !bytes.Equal(got, data) {
 			t.Fatalf("directly: %d bytes, %v", len(got), err)
 		}
 		if got, err := through(es.Local, data); err != nil || !bytes.Equal(got, data) {
 			t.Fatalf("the service: %d bytes, %v", len(got), err)
 		}
-		none := ""
-		c.tell(order{Whole: &none})
-		c.wait(event{Event: "whole", State: "off"})
+	}
+	usual, before := dev(t, "9.9.9.9"), dev(t, outside)
+	for range 2 {
+		c.tell(order{Whole: &split})
+		c.wait(on)
+		both()
+		c.tell(order{Whole: &whole{}})
+		c.wait(off)
 		if _, err := direct(nil); err == nil {
 			t.Fatal("still reached")
 		}
 	}
-	// Killed, it leaves no device and no route.
-	c.tell(order{Whole: &socket})
-	c.wait(on)
+
+	// The person's own networks, one of them with the server's address in it,
+	// and the DNS there for some names.
+	names := func(domains ...string) *names { return &names{Domains: domains} }
+	dns := "on"
+	if runtime.GOOS != "darwin" {
+		dns = "failed"
+	}
+	c.tell(order{Whole: &whole{Socket: socket, Own: []string{"10.77.0.0/16", "192.0.2.0/24"}, DNS: names("home")}})
+	c.wait(event{Event: "whole", State: "on", Networks: []string{"10.8.0.0/24", "10.77.0.0/16", "192.0.2.0/24"}, DNS: dns, Servers: []string{server}})
+	both()
+	if d := dev(t, "10.77.1.1"); d == usual || d != dev(t, "192.0.2.1") || dev(t, outside) != before || dev(t, "9.9.9.9") != usual {
+		t.Fatalf("10.77.1.1 goes through %s, and %s is the usual one", d, usual)
+	}
+	knows(t, "elastic.home", true)
+
+	// Everything.
+	for _, near := range []bool{true, false} {
+		c.tell(order{Whole: &whole{Socket: socket, Full: true, Near: near, DNS: names()}})
+		c.wait(event{Event: "whole", State: "on", Networks: []string{"0.0.0.0/0"}, DNS: dns, Servers: []string{server}})
+		both()
+		if d := dev(t, "9.9.9.9"); d == usual || d != dev(t, "200.1.1.1") || dev(t, outside) != before {
+			t.Fatalf("9.9.9.9 goes through %s, and the server through %s", d, dev(t, outside))
+		}
+		knows(t, "elastic.home", true)
+		// Its name server says that there is no such name, and that counts.
+		knows(t, "github.com", false)
+		if runtime.GOOS == "darwin" {
+			start := time.Now()
+			if x, err := net.DialTimeout("tcp6", "[2001:db8::1]:80", 5*time.Second); err == nil {
+				x.Close()
+				t.Fatal("IPv6 goes on")
+			} else if time.Since(start) > time.Second {
+				t.Errorf("IPv6 is not refused at once: %v", err)
+			}
+		}
+		c.tell(order{Whole: &whole{}})
+		c.wait(off)
+		if dev(t, "9.9.9.9") != usual || dev(t, outside) != before {
+			t.Fatal("the usual way is not back")
+		}
+		knows(t, "elastic.home", false)
+	}
+	// Killed, it leaves no device, no route and no DNS.
+	c.tell(order{Whole: &whole{Socket: socket, Full: true, Near: true, DNS: names()}})
+	c.wait(event{Event: "whole", State: "on", Networks: []string{"0.0.0.0/0"}, DNS: dns, Servers: []string{server}})
 	c.cmd.Process.Kill()
-	time.Sleep(time.Second)
+	time.Sleep(2 * time.Second)
 	all, _ := net.InterfaceAddrs()
 	for _, a := range all {
 		if strings.HasPrefix(a.String(), me+"/") {
 			t.Fatal("the device is still there")
 		}
 	}
+	if dev(t, "9.9.9.9") != usual || dev(t, outside) != before {
+		t.Fatal("the usual way is not back")
+	}
+	if runtime.GOOS == "darwin" {
+		out, _ := exec.Command("/usr/sbin/netstat", "-rn", "-f", "inet").Output()
+		if bytes.Contains(out, []byte(outside)) {
+			t.Fatalf("the way to the server is still there:\n%s", out)
+		}
+		knows(t, "github.com", true)
+	}
+	knows(t, "elastic.home", false)
+}
+
+// dev is the device on the way to an address.
+func dev(t *testing.T, to string) string {
+	t.Helper()
+	path, args, word := "/sbin/ip", []string{"route", "get", to}, "dev"
+	if runtime.GOOS == "darwin" {
+		path, args, word = "/sbin/route", []string{"-n", "get", to}, "interface:"
+	}
+	out, err := exec.Command(path, args...).CombinedOutput()
+	if f := strings.Fields(string(out)); err == nil {
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == word {
+				return f[i+1]
+			}
+		}
+	}
+	t.Fatalf("no way to %s: %s", to, out)
+	return ""
+}
+
+// knows asks a Mac for a name, as its programs do.
+func knows(t *testing.T, name string, want bool) {
+	t.Helper()
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	exec.Command("/usr/bin/dscacheutil", "-flushcache").Run()
+	out := []byte{}
+	for range 10 {
+		out, _ = exec.Command("/usr/bin/dscacheutil", "-q", "host", "-a", "name", name).Output()
+		if bytes.Contains(out, []byte("ip_address")) == want {
+			return
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	all, _ := exec.Command("/usr/sbin/scutil", "--dns").Output()
+	t.Fatalf("%s: wanted %v, got %q\n%s", name, want, out, all)
 }
 
 // children of a process, by ps: the same on a Mac.

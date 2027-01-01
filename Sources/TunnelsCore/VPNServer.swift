@@ -12,6 +12,8 @@ public struct VPNServer: Sendable {
         case badServer, noCertificate, notACertificate, notAKey, notATLSKey, lockedKey
         /// The passphrase isn't right, or the file isn't a .p12.
         case lockedFile
+        /// Nothing would say who the server is.
+        case noAuthority
         /// No program here can open a .p12.
         case noOpenSSL
     }

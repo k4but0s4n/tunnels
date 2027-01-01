@@ -67,6 +67,78 @@ public struct VPNProfile: Equatable, Sendable {
         return p
     }
 
+    /// What of a profile a person can change, as it is now.
+    public struct Parts: Equatable, Sendable {
+        public var remote: Remote
+        public var asksPassword: Bool, certificate: Bool, authority: Bool, tlsKey: Bool, oldCompression: Bool
+    }
+    var parts: Parts {
+        let has = Set(blocks.map(\.name))
+        return Parts(remote: remotes[0], asksPassword: asksPassword, certificate: has.contains("cert") || has.contains("pkcs12"), authority: has.contains("ca"),
+                     tlsKey: !has.isDisjoint(with: Self.tlsKeys), oldCompression: lines.contains { $0[0] == "comp-lzo" })
+    }
+    private static let tlsKeys: Set<String> = ["tls-auth", "tls-crypt", "tls-crypt-v2"]
+
+    /// Changes to them. Nil leaves a part as it is.
+    public struct Edit: Sendable {
+        /// With a user name and a password.
+        public var asksPassword: Bool?
+        /// False signs in without one; a new one goes in `identity`.
+        public var certificate: Bool?
+        public var identity: VPNServer.Identity?
+        public var authority: String?
+        /// "" takes it away.
+        public var tlsKey: String?
+        public var tlsUse = VPNServer.TLSKey.crypt, digest = "SHA1"
+        public var oldCompression: Bool?
+        public init() {}
+    }
+
+    func with(_ e: Edit) throws -> VPNProfile {
+        var p = self
+        func drop(_ names: Set<String>) {
+            p.blocks.removeAll { names.contains($0.name) }
+            p.lines.removeAll { names.contains($0[0]) }
+        }
+        if e.certificate == false { drop(["cert", "key", "pkcs12", "extra-certs"]) }
+        if let i = e.identity {
+            // A .p12 in the profile may be all that names the authority.
+            if p.blocks.contains(where: { $0.name == "pkcs12" }), !p.parts.authority, e.authority == nil, p.fingerprint == nil {
+                guard let a = i.authority else { throw VPNServer.Problem.noAuthority }
+                p.blocks.append(("ca", a))
+            }
+            drop(["cert", "key", "pkcs12", "extra-certs"])
+            p.blocks += [("cert", i.certificate), ("key", i.key)]
+        }
+        if let a = e.authority {
+            drop(["ca", "peer-fingerprint", "verify-hash"])
+            p.blocks.append(("ca", a))
+        }
+        if let k = e.tlsKey {
+            drop(Self.tlsKeys.union(["key-direction"]))
+            if !k.isEmpty {
+                let v2 = k.contains("tls-crypt-v2 client key")
+                if !v2, e.tlsUse == .auth {
+                    guard VPNServer.digests.contains(e.digest) else { throw VPNServer.Problem.notATLSKey }
+                    drop(["auth"])
+                    p.lines += [["key-direction", "1"], ["auth", e.digest]]
+                }
+                p.blocks.append((v2 ? "tls-crypt-v2" : e.tlsUse.rawValue, k))
+            }
+        }
+        if let old = e.oldCompression, old != p.parts.oldCompression {
+            drop(["comp-lzo", "compress"])
+            if old { p.lines.append(["comp-lzo", "no"]) }
+        }
+        if let asks = e.asksPassword {
+            p.asksPassword = asks
+            if !asks { p.codePrompt = nil }
+        }
+        guard p.asksPassword || p.parts.certificate else { throw VPNServer.Problem.noCertificate }
+        // Read again, so that it is held to all the same rules.
+        return try VPNProfile(p.text)
+    }
+
     // MARK: What is taken over, and what is not
 
     /// Options that go on as they are, with how many words may follow.

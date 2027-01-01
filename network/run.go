@@ -22,8 +22,8 @@ type order struct {
 	Services *[]service `json:"services,omitempty"`
 	Check    *service   `json:"check,omitempty"`
 	Stop     bool       `json:"stop,omitempty"`
-	// The way to tunnels-device, for the whole network; "" for no longer.
-	Whole *string `json:"whole,omitempty"`
+	// For the whole network; without a socket, no longer.
+	Whole *whole `json:"whole,omitempty"`
 }
 
 type start struct {
@@ -55,8 +55,13 @@ type event struct {
 	Reason   string `json:"reason,omitempty"`
 	Line     string `json:"line,omitempty"`
 	// whole: the networks that are reached, and those that are not
+	// up: the networks that the server named, the VPN's own last
 	Networks []string `json:"networks,omitempty"`
 	Left     []left   `json:"left,omitempty"`
+	// whole: on, none, no-answer or failed; and the name servers in use
+	// up: only those that the server named
+	DNS     string   `json:"dns,omitempty"`
+	Servers []string `json:"servers,omitempty"`
 }
 
 const (
@@ -84,7 +89,7 @@ type run struct {
 	want     []service
 	open     map[string]*listener
 	slots    chan struct{}
-	whole    string
+	whole    whole
 	watching bool
 
 	joinM  sync.Mutex
@@ -137,7 +142,7 @@ func (r *run) serve(in io.Reader) {
 		case o.Services != nil:
 			r.offer(*o.Services)
 		case o.Whole != nil:
-			go r.setWhole(*o.Whole)
+			r.setWhole(*o.Whole)
 		case o.Check != nil:
 			go r.check(*o.Check)
 		}
@@ -297,10 +302,10 @@ func (r *run) up() {
 	}
 	r.isUp, r.wasUp, r.reason = true, true, ""
 	close(r.ready)
-	x := r.exchange
+	x, t := r.exchange, r.net.t
 	all := r.want
 	r.mu.Unlock()
-	r.say(event{Event: "state", State: "up", Exchange: x})
+	r.say(event{Event: "state", State: "up", Exchange: x, Networks: t.Networks, Servers: t.DNS})
 	for _, s := range all {
 		go r.check(s)
 	}
@@ -318,6 +323,7 @@ func (r *run) down() {
 	r.mu.Unlock()
 	if was {
 		r.say(event{Event: "state", State: "reconnecting"})
+		go r.pause()
 	}
 }
 
@@ -549,6 +555,9 @@ func (r *run) finish(reason string) {
 	}
 	c, n, dir := r.cmd, r.net, r.dir
 	r.mu.Unlock()
+	if n != nil {
+		n.leave()
+	}
 	if c != nil {
 		r.stopOpenVPN()
 		for i := 0; i < 250 && c.Process.Signal(syscall.Signal(0)) == nil; i++ {

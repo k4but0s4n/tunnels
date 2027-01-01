@@ -12,17 +12,43 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"gvisor.dev/gvisor/pkg/tcpip"
+	"gvisor.dev/gvisor/pkg/tcpip/adapters/gonet"
+	"gvisor.dev/gvisor/pkg/tcpip/network/ipv4"
 )
 
 // The whole network, when the person turned that on: besides the services on
-// 127.0.0.1, this computer gets a network device with the routes that the
-// server named, so that every program here reaches every address there. The
-// device comes from tunnels-device, which runs as root and does only that.
+// 127.0.0.1, this computer gets a network device that leads there, so that
+// every program here reaches every address there. Either only some networks
+// go through it (a split tunnel): those that the server named and those that
+// the person typed. Or all traffic does (a full tunnel). The device comes from
+// tunnels-device, which runs as root and does only that.
 //
 // The services go on as before, over their own network stack. Both have the
 // same address, so each has ports of its own.
 
 const firstPort, lastPort = 20000, 29999
+
+// whole is how the person wants it.
+type whole struct {
+	// The way to tunnels-device; "" for off.
+	Socket string `json:"socket"`
+	Full   bool   `json:"full,omitempty"`
+	// Full: the networks that this computer is on stay within reach.
+	Near bool `json:"near,omitempty"`
+	// Split: the networks that the server named, and the person's own.
+	Sent bool     `json:"sent,omitempty"`
+	Own  []string `json:"own,omitempty"`
+	DNS  *names   `json:"dns,omitempty"`
+}
+
+// names says who is asked for names while it is on: these servers, or those
+// that the VPN server named; for every name, or for those in some domains.
+type names struct {
+	Servers []string `json:"servers,omitempty"`
+	Domains []string `json:"domains,omitempty"`
+}
 
 type left struct {
 	Network string `json:"network"`
@@ -31,6 +57,7 @@ type left struct {
 
 type device struct {
 	f    *os.File
+	c    *net.UnixConn // open for as long as the device is wanted
 	me   netip.Addr
 	to   []netip.Prefix
 	head int // a Mac puts 4 bytes before each packet
@@ -44,40 +71,57 @@ type flow struct {
 	far  netip.AddrPort
 }
 
-const flowFor, mostFlows = 3 * time.Minute, 4096
+const flowFor, mostFlows = 3 * time.Minute, 16384
 
-func askDevice(path string, t tunnel) (*device, []string, []left, error) {
-	c, err := net.DialTimeout("unix", path, 2*time.Second)
+// given is what came of asking for a device.
+type given struct {
+	Name, Error string
+	Networks    []string
+	Left        []left
+	DNS         bool
+}
+
+func askDevice(w whole, t tunnel, servers []string) (*device, given, error) {
+	var a given
+	c, err := net.DialTimeout("unix", w.Socket, 2*time.Second)
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, a, err
 	}
-	defer c.Close()
-	c.SetDeadline(time.Now().Add(15 * time.Second))
 	u := c.(*net.UnixConn)
-	line, _ := json.Marshal(map[string]any{"ip": t.IP, "mtu": t.MTU, "networks": t.Networks, "server": t.Server})
+	fail := func(err error) (*device, given, error) {
+		u.Close()
+		return nil, a, err
+	}
+	u.SetDeadline(time.Now().Add(20 * time.Second))
+	// The last one is the VPN's own: without it, nothing there answers.
+	nets := t.Networks
+	if !w.Sent && len(nets) > 0 {
+		nets = nets[len(nets)-1:]
+	}
+	q := map[string]any{"ip": t.IP, "mtu": t.MTU, "networks": nets, "own": w.Own, "server": t.Server, "full": w.Full, "near": w.Near}
+	if len(servers) > 0 {
+		q["dns"] = names{servers, w.DNS.Domains}
+	}
+	line, _ := json.Marshal(q)
 	if _, err := u.Write(append(line, '\n')); err != nil {
-		return nil, nil, nil, err
+		return fail(err)
 	}
 	b, oob := make([]byte, 16<<10), make([]byte, syscall.CmsgSpace(4))
 	n, on, _, _, err := u.ReadMsgUnix(b, oob)
 	if err != nil {
-		return nil, nil, nil, err
-	}
-	var a struct {
-		Name, Error string
-		Networks    []string
-		Left        []left
+		return fail(err)
 	}
 	fd, err := passed(oob[:on])
 	if err != nil {
 		json.Unmarshal(b[:n], &a)
-		return nil, nil, nil, errors.New("tunnels-device: " + a.Error)
+		return fail(errors.New("tunnels-device: " + a.Error))
 	}
 	if err := json.Unmarshal(b[:n], &a); err != nil {
 		syscall.Close(fd)
-		return nil, nil, nil, err
+		return fail(err)
 	}
-	d := &device{f: os.NewFile(uintptr(fd), a.Name), flows: map[flow]time.Time{}}
+	u.SetDeadline(time.Time{})
+	d := &device{f: os.NewFile(uintptr(fd), a.Name), c: u, flows: map[flow]time.Time{}}
 	d.me, _ = netip.ParseAddr(t.IP)
 	if runtime.GOOS == "darwin" {
 		d.head = 4
@@ -87,7 +131,18 @@ func askDevice(path string, t tunnel) (*device, []string, []left, error) {
 			d.to = append(d.to, p)
 		}
 	}
-	return d, a.Networks, a.Left, nil
+	return d, a, nil
+}
+
+// close gives the device back, with its routes, and waits until
+// tunnels-device has taken back the rest: the next one must find the
+// computer as it was.
+func (d *device) close() {
+	d.f.Close()
+	d.c.CloseWrite()
+	d.c.SetReadDeadline(time.Now().Add(4 * time.Second))
+	d.c.Read(make([]byte, 1))
+	d.c.Close()
 }
 
 func (d *device) leads(a netip.Addr) bool {
@@ -253,9 +308,8 @@ func (n *network) enter(d *device) {
 }
 
 func (n *network) leave() {
-	// With the device go its routes.
 	if d := n.dev.Swap(nil); d != nil {
-		d.f.Close()
+		d.close()
 	}
 }
 
@@ -277,21 +331,65 @@ func around() string {
 	return s
 }
 
-// setWhole turns it on with the way to tunnels-device, or off with "".
-func (r *run) setWhole(path string) {
+// answering are those of these name servers that say anything at all, asked
+// through the tunnel. A server that stays silent would leave this computer
+// without names.
+func (n *network) answering(servers []string) []string {
+	out := make([]bool, len(servers))
+	var all sync.WaitGroup
+	for i, s := range servers {
+		a, err := netip.ParseAddr(s)
+		if err != nil || !a.Is4() {
+			continue
+		}
+		all.Add(1)
+		go func() {
+			defer all.Done()
+			c, err := gonet.DialUDP(n.s, nil, &tcpip.FullAddress{NIC: 1, Addr: a, Port: 53}, ipv4.ProtocolNumber)
+			if err != nil {
+				return
+			}
+			defer c.Close()
+			for try := range 3 {
+				// Who has the root? Every name server knows, or says no.
+				id := byte(try + 1)
+				c.Write([]byte{'t', id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
+				c.SetReadDeadline(time.Now().Add(1200 * time.Millisecond))
+				b := make([]byte, 1500)
+				if k, err := c.Read(b); err == nil && k >= 12 && b[0] == 't' && b[2]&0x80 != 0 {
+					out[i] = true
+					return
+				}
+			}
+		}()
+	}
+	all.Wait()
+	var yes []string
+	for i, ok := range out {
+		if ok {
+			yes = append(yes, servers[i])
+		}
+	}
+	return yes
+}
+
+// setWhole turns it on as the person wants it, or off. What was said last
+// counts, and nothing else waits for it.
+func (r *run) setWhole(w whole) {
 	r.mu.Lock()
-	r.whole = path
-	first := path != "" && !r.watching
+	r.whole = w
+	first := w.Socket != "" && !r.watching
 	r.watching = r.watching || first
 	r.mu.Unlock()
-	r.join()
+	go r.join()
 	if first {
 		go r.watch()
 	}
 }
 
 // watch notices when this computer comes to another network, such as home:
-// what is there is then reached directly.
+// what is there is then reached directly. And when tunnels-device ended by
+// itself, it is asked again.
 func (r *run) watch() {
 	for {
 		select {
@@ -308,39 +406,85 @@ func (r *run) watch() {
 	}
 }
 
+// loses waits for tunnels-device to go. If that wasn't asked for, such as
+// when an administrator replaced it, the device is asked for again.
+func (r *run) loses(n *network, d *device) {
+	d.c.Read(make([]byte, 1))
+	if n.dev.Load() == d {
+		time.Sleep(time.Second)
+		if n.dev.Load() == d {
+			r.join()
+		}
+	}
+}
+
+// pause gives the computer its usual way back while the server is away: with
+// all traffic or all names going there, it could not even find the server.
+func (r *run) pause() {
+	r.joinM.Lock()
+	defer r.joinM.Unlock()
+	r.mu.Lock()
+	n, w, up := r.net, r.whole, r.isUp
+	r.mu.Unlock()
+	if n != nil && !up && (w.Full || w.DNS != nil) {
+		n.leave()
+	}
+}
+
 func (r *run) join() {
 	r.joinM.Lock()
 	defer r.joinM.Unlock()
 	r.mu.Lock()
-	path, n, up := r.whole, r.net, r.isUp && !r.ending
+	w, n, up := r.whole, r.net, r.isUp && !r.ending
 	r.mu.Unlock()
-	if n == nil || !up && path != "" {
+	if n == nil || !up && w.Socket != "" {
 		return
 	}
 	had := n.dev.Load() != nil
 	n.leave()
-	if path == "" {
+	if w.Socket == "" {
 		r.around = ""
 		if had {
 			r.say(event{Event: "whole", State: "off"})
 		}
 		return
 	}
+	e := event{Event: "whole", State: "on"}
+	var servers []string
+	if w.DNS != nil {
+		if servers = w.DNS.Servers; len(servers) == 0 {
+			servers = n.t.DNS
+		}
+		if len(servers) == 0 {
+			e.DNS = "none"
+		} else if servers = n.answering(servers); len(servers) == 0 {
+			e.DNS = "no-answer"
+		}
+	}
 	r.around = around() + "."
-	d, nets, out, err := askDevice(path, n.t)
+	d, a, err := askDevice(w, n.t, servers)
 	if err != nil {
 		r.say(event{Event: "log", Line: "Whole network: " + err.Error()})
 		r.say(event{Event: "whole", State: "failed"})
 		return
 	}
 	n.enter(d)
+	go r.loses(n, d)
 	// It may have ended meanwhile.
 	r.mu.Lock()
-	gone := r.ending || r.net != n
+	gone := r.ending || r.net != n || !r.isUp && (w.Full || w.DNS != nil)
 	r.mu.Unlock()
 	if gone {
 		n.leave()
 		return
 	}
-	r.say(event{Event: "whole", State: "on", Networks: nets, Left: out})
+	e.Networks, e.Left = a.Networks, a.Left
+	if len(servers) > 0 {
+		e.DNS = "on"
+		e.Servers = servers
+		if !a.DNS {
+			e.DNS = "failed"
+		}
+	}
+	r.say(e)
 }

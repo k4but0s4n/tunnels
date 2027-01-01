@@ -399,7 +399,7 @@ final class AppModel: ObservableObject {
     func statusLine(_ id: UUID) -> String { Wording.statusLine(state(id), now: now) }
 
     var overall: OverallState { OverallState.from(tunnels.map { state($0.id) }) }
-    var iconStatus: IconStatus { IconStatus.from(tunnels.map { state($0.id) }) }
+    var iconStatus: IconStatus { IconStatus.from(tunnels.map { state($0.id) }, networks: NetworksModel.shared.list.map(\.state)) }
 
     /// "5 of 6 up"; "" without tunnels. Shares are counted on their own page.
     var upLine: String {
@@ -1268,6 +1268,7 @@ final class Notifier: NSObject, ObservableObject, UNUserNotificationCenterDelega
                 return
             }
             if isOffer {
+                NetworksModel.shared.shown = false
                 model.show(.main(.connect))
                 completionHandler()
                 return

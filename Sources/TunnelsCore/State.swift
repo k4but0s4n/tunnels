@@ -101,14 +101,16 @@ public enum OverallState: String, Sendable {
 }
 
 /// The menu bar icon's badge: green with a check while at least one tunnel
-/// is up (or ready on demand), yellow with a pause sign when everything is
-/// paused or held, red with "!" when any tunnel needs you. Red always wins.
+/// or network is up (or ready on demand), yellow with a pause sign when all
+/// are paused, held or off, red with "!" when one needs you. Red always wins.
 public enum IconStatus: String, Sendable {
     case none, up, reconnecting, paused, needsYou
 
-    public static func from(_ states: [TunnelState]) -> IconStatus {
-        if states.isEmpty { return .none }
-        if states.contains(where: { $0.isFailed }) { return .needsYou }
+    /// `networks` are their states, as a VPNNetworks.Report has them.
+    public static func from(_ states: [TunnelState], networks: [String] = []) -> IconStatus {
+        if states.isEmpty, networks.isEmpty { return .none }
+        if networks.contains("failed") || states.contains(where: { $0.isFailed }) { return .needsYou }
+        if networks.contains("up") { return .up }
         if states.contains(where: {
             switch $0 {
             case .up, .standby(.onDemand): return true
@@ -120,7 +122,7 @@ public enum IconStatus: String, Sendable {
             case .connecting, .waiting, .offline: return true
             default: return false
             }
-        }) { return .reconnecting }
+        }) || networks.contains(where: { $0 == "connecting" || $0 == "waiting" }) { return .reconnecting }
         return .paused
     }
 }

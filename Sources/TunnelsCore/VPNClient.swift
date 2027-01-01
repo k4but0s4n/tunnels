@@ -33,12 +33,33 @@ final class VPNClient {
         var id: String, host: String, port: Int, local: Int
     }
 
+    /// The whole network, as the person wants it.
+    struct Device: Encodable, Equatable {
+        struct Names: Encodable, Equatable {
+            /// Empty: those that the VPN server names.
+            var servers: [String], domains: [String]
+        }
+        /// Where tunnels-device answers.
+        var socket: String
+        var full: Bool?, near: Bool?, sent: Bool?
+        var own: [String]?
+        var dns: Names?
+        static let off = Device(socket: "")
+    }
+
     /// What came of reaching the whole network.
     struct Whole: Equatable {
         /// on or failed
         var state: String
         var networks: [String], left: [VPNNetworks.Left]
+        /// Of the DNS that was wanted: on, none, no-answer or failed.
+        var dns: String?
+        var servers: [String] = []
     }
+
+    /// What the server said is there: its networks with the VPN's own last,
+    /// and its name servers.
+    struct Given: Equatable { var networks: [String], servers: [String] }
 
     /// Called on the client's queue.
     var onChange: (() -> Void)?
@@ -52,8 +73,9 @@ final class VPNClient {
     private let queueKey = DispatchSpecificKey<Bool>()
     private var profile: Secret?
     private var services: [Service] = []
-    /// The socket of tunnels-device, when the whole network is wanted.
-    private var device: String?
+    /// When the whole network is wanted.
+    private var device: Device?
+    private var gave: Given?
     private var joined: Whole?
     private var process: PipedChild?
     private var ending: [PipedChild] = []
@@ -81,10 +103,12 @@ final class VPNClient {
     var answers: [String: String] { sync { found } }
     /// Nil when it isn't wanted or not known yet.
     var whole: Whole? { sync { joined } }
+    /// Nil before the first connection.
+    var given: Given? { sync { gave } }
     var log: [String] { sync { said } }
     var pid: Int32? { sync { process?.pid } }
 
-    func start(_ profile: Secret, services: [Service], device: String? = nil) {
+    func start(_ profile: Secret, services: [Service], device: Device? = nil) {
         sync {
             self.profile = profile
             self.device = device
@@ -106,12 +130,12 @@ final class VPNClient {
         }
     }
 
-    func setWhole(_ device: String?) {
+    func setWhole(_ device: Device?) {
         sync {
             guard device != self.device else { return }
             self.device = device
             joined = nil
-            if let p = process, !p.send(Self.line(["whole": device ?? ""])) { p.kill() }
+            if let p = process, !p.send(Self.line(["whole": device ?? .off])) { p.kill() }
         }
     }
 
@@ -146,16 +170,20 @@ final class VPNClient {
         struct Begin: Encodable { var openvpn: String, profile: String }
         var start: Begin
         var services: [Service]
-        var whole: String?
+        var whole: Device?
     }
 
     private struct Event: Decodable {
         var event: String
         var state: String?, exchange: String?, id: String?, reason: String?, line: String?
         var networks: [String]?, left: [VPNNetworks.Left]?
+        var dns: String?, servers: [String]?
     }
 
     private static func line<T: Encodable>(_ v: T) -> Data { ((try? JSONEncoder().encode(v)) ?? Data()) + Data([0x0A]) }
+
+    /// Addresses and networks, as they come from elsewhere.
+    private static func short(_ a: [String]?) -> [String] { (a ?? []).prefix(64).map { SafeText.line($0, limit: 20) } }
 
     private func launch() {
         end()
@@ -211,6 +239,7 @@ final class VPNClient {
             switch e.state {
             case "up"?:
                 upSince = Date()
+                gave = Given(networks: Self.short(e.networks), servers: Self.short(e.servers))
                 set(.up(since: Date(), exchange: SafeText.line(e.exchange ?? "", limit: 60)))
             case "reconnecting"?:
                 found = [:]
@@ -224,8 +253,9 @@ final class VPNClient {
             onChange?()
         case "whole":
             guard device != nil, let state = e.state, state != "off" else { return }
-            let new = Whole(state: state, networks: (e.networks ?? []).map { SafeText.line($0, limit: 20) },
-                            left: (e.left ?? []).map { .init(network: SafeText.line($0.network, limit: 20), why: SafeText.line($0.why, limit: 20)) })
+            let new = Whole(state: state, networks: Self.short(e.networks),
+                            left: (e.left ?? []).map { .init(network: SafeText.line($0.network, limit: 20), why: SafeText.line($0.why, limit: 20)) },
+                            dns: e.dns.map { SafeText.line($0, limit: 20) }, servers: Self.short(e.servers))
             guard new != joined else { return }
             joined = new
             onChange?()

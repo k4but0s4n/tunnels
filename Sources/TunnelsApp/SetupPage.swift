@@ -8,8 +8,8 @@ struct ConnectHalves: View {
     @ObservedObject private var networks = NetworksModel.shared
     var body: some View {
         HStack(spacing: 2) {
-            half("Computers", false, false)
             half("Networks", true, false)
+            half("Computers", false, false)
             half("Same setup", false, true)
         }
         .padding(3)

@@ -7,10 +7,12 @@ import TunnelsCore
 struct PanelView: View {
     @EnvironmentObject private var model: AppModel
     @ObservedObject private var terminal = TerminalModel.shared
+    @ObservedObject private var networks = NetworksModel.shared
     /// The row that shows its buttons.
     @State private var opened: UUID?
 
     private var needsYou: [Tunnel] { model.tunnels.filter { model.state($0.id).isFailed } }
+    private var failedNetworks: [VPNNetworks.Report] { networks.list.filter { $0.state == "failed" } }
     private var noAnswer: [Tunnel] { model.tunnels.filter { model.serviceDown($0.id) } }
 
     var body: some View {
@@ -27,13 +29,15 @@ struct PanelView: View {
                     if let n = model.notice { NoteBar(text: n) { Button("OK") { model.notice = nil }.buttonStyle(.pill(.soft, 28)) } }
                     HealthBox()
                     ForEach(needsYou) { StoppedBox(tunnel: $0) }
+                    ForEach(failedNetworks) { FailedNetworkBox(network: $0) }
                     ForEach(noAnswer) { NoAnswerBox(tunnel: $0) }
                     if let t = model.justRemoved {
                         NoteBar(text: "Removed \(t.name)") {
                             Button("Undo") { model.restore(t.id, asItWas: true) }.buttonStyle(.pill(.primary, 28)).keyboardShortcut("z")
                         }
                     }
-                    if model.tunnels.isEmpty { EmptyMenu() } else { groups }
+                    MenuNetworks(opened: $opened)
+                    if !model.tunnels.isEmpty { groups } else if networks.list.isEmpty { EmptyMenu() }
                     OpenSessions(rows: terminal.shellRows(limit: 6))
                 }
             }
@@ -58,10 +62,11 @@ struct PanelView: View {
             Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 34, height: 34).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text("Tunnels").font(.system(size: 15, weight: .bold))
-                if needsYou.isEmpty {
-                    Text(model.upLine.isEmpty ? "No tunnels yet" : model.upLine).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                let stuck = needsYou.count + failedNetworks.count
+                if stuck == 0 {
+                    Text(Wording.menuLine(tunnels: model.upLine, networks: networks.list.map(\.state))).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
                 } else {
-                    Text(needsYou.count == 1 ? "1 needs you" : "\(needsYou.count) need you").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.red)
+                    Text(stuck == 1 ? "1 needs you" : "\(stuck) need you").font(.system(size: 12.5, weight: .medium)).foregroundStyle(Tint.red)
                 }
             }
             Spacer()

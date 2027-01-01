@@ -6,7 +6,7 @@ import TunnelsCore
 // that network.
 
 private let vpnHelp = """
-Reach services on a network through its firewall's OpenVPN server:
+Reach services on a network through its OpenVPN server:
   tunnels vpn [--json]          Your networks and their services
   tunnels vpn add NAME FILE     Add a network from an OpenVPN profile (.ovpn)
   tunnels vpn add NAME --server HOST[:PORT] [--tcp] [--ca FILE]
@@ -24,6 +24,15 @@ Reach services on a network through its firewall's OpenVPN server:
                                 Connect. Asks for the password, and keeps it only
                                 with --keep-password
   tunnels vpn whole NAME on|off On a Mac: let every program here reach every address there
+                                while it is connected
+  tunnels vpn route NAME [--split | --full] [--networks NET,NET] [--server-networks on|off]
+              [--near on|off] [--dns usual|server|ADDRESS,ADDRESS] [--dns-for DOMAIN,DOMAIN]
+              [--by-itself on|off]
+                                What goes there then. --split: only the networks that
+                                the server names and those in --networks; the rest goes
+                                straight to the internet. --full: everything, and with
+                                --near on not what is on your own network. --by-itself:
+                                turn the whole network on with the connection
   tunnels vpn forget-password NAME
   tunnels vpn disconnect NAME
   tunnels vpn log NAME          What OpenVPN said
@@ -50,6 +59,7 @@ func vpnCommand(_ args: [String]) -> Never {
         let a = askVPN("whole", .init(id: id, whole: rest[1] == "on"))
         if let n = a.vpn?.first(where: { $0.id == id }) { print(Wording.vpnWhole(n).text) }
         exit(0)
+    case "route"? where !rest.isEmpty: vpnRoute(rest)
     case "service"? where rest.count == 2 || (rest.count == 4 && rest[2] == "--port"): vpnService(rest)
     case "remove-service"? where rest.count == 2:
         let n = network(rest[0])
@@ -129,6 +139,39 @@ private func vpnAdd(_ name: String, _ path: String) -> Never {
     exit(0)
 }
 
+private func vpnRoute(_ a: [String]) -> Never {
+    let o = options(Array(a.dropFirst()), values: ["--networks", "--server-networks", "--near", "--dns", "--dns-for", "--by-itself"], flags: ["--split", "--full"])
+    func flag(_ name: String, _ now: inout Bool) {
+        guard let v = o[name] else { return }
+        guard ["on", "off"].contains(v) else { fail(vpnHelp, code: 2) }
+        now = v == "on"
+    }
+    guard o["--split"] == nil || o["--full"] == nil else { fail(vpnHelp, code: 2) }
+    var n = network(a[0]), r = n.routing
+    if o["--split"] != nil { r.full = false }
+    if o["--full"] != nil { r.full = true }
+    flag("--server-networks", &r.sent)
+    flag("--near", &r.near)
+    flag("--by-itself", &r.byItself)
+    if let v = o["--networks"] { r.networks = v.split(separator: ",").map(String.init) }
+    switch o["--dns"] {
+    case nil: break
+    case "usual"?: r.dns = .usual
+    case "server"?: r.dns = .server
+    case let v?: r.dns = .custom; r.servers = [v]
+    }
+    if let v = o["--dns-for"] { r.domains = [v] }
+    if !o.isEmpty { n = askVPN("route", .init(id: n.id, routing: r)).vpn?.first { $0.id == n.id } ?? n }
+    r = n.routing
+    print("\(Wording.vpnKind(r)) for \(SafeText.line(n.name)), while its whole network is on\(r.byItself ? ", which it is when you connect" : "")")
+    if r.full { print("  Your own network: \(r.near ? "within reach" : "not reached")") } else {
+        print("  From the server: \(!r.sent ? "not used" : n.sent.map { $0.isEmpty ? "none" : $0.joined(separator: ", ") } ?? "known after the first connection")")
+        print("  Yours: \(r.networks.isEmpty ? "none" : r.networks.joined(separator: ", "))")
+    }
+    print("  DNS: \(r.dns == .usual ? "as it is" : r.dns == .server ? "from the server" : r.servers.joined(separator: ", "))\(r.domains.isEmpty ? "" : ", for " + r.domains.joined(separator: ", "))")
+    exit(0)
+}
+
 /// `--option value` and `--flag`, each once.
 private func options(_ a: [String], values: Set<String>, flags: Set<String> = []) -> [String: String] {
     var out: [String: String] = [:], i = 0
@@ -170,7 +213,7 @@ private func vpnAddServer(_ a: [String]) -> Never {
         if let d = o["--digest"] { s.digest = d.uppercased() }
         if s.needsLook {
             guard let f = askVPN("look", .init(profile: try s.profile().text), timeout: 40).output?.first, VPNServer.isFingerprint(f) else { fail("The server didn't show its certificate.") }
-            print("This server's certificate has the SHA-256 fingerprint\n  \(f)\nCompare it with the server certificate on your firewall. Is it the same? [y/N] ", terminator: "")
+            print("This server's certificate has the SHA-256 fingerprint\n  \(f)\nCompare it with the one on your server. Is it the same? [y/N] ", terminator: "")
             fflush(stdout)
             guard ["y", "yes"].contains((readLine() ?? "").trimmingCharacters(in: .whitespaces).lowercased()) else { fail("Nothing was added.") }
             s.fingerprint = f

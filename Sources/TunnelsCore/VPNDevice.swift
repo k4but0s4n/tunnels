@@ -6,10 +6,12 @@ import Foundation
 /// tunnels-device on a Mac: the small program that makes a network device for
 /// a whole network. Only an administrator may do that, so it is installed
 /// once, with their approval: a copy that only root can change, which launchd
-/// starts for each request on a socket that only this user can open.
+/// starts for each request on a socket that only this user can open. It also
+/// leads all traffic there and sets the DNS, when the person wants that, and
+/// takes both back at the end.
 public struct VPNDevice {
     /// Goes up when Tunnels needs a newer one: it is then asked for again.
-    static let version = 1
+    static let version = 2
 
     public let bundleID: String
     /// The one in the app.

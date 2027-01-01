@@ -41,6 +41,16 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
     /// Everything there is reached, by all programs here, and not only the
     /// services.
     public var whole: Bool?
+    /// What goes there then. Nil: the networks that the server names.
+    public var routing: VPNRouting?
+    /// What the server named when it was last connected: its networks, the
+    /// VPN's own one, and its name servers.
+    public var sent: [String]?
+    public var inside: String?
+    public var sentDNS: [String]?
+    /// The name of the file it came from.
+    public var file: String?
+    var routes: VPNRouting { routing ?? VPNRouting() }
 }
 
 /// Where the profiles are: the Keychain on a Mac, a private file on Linux.
@@ -112,6 +122,8 @@ public final class VPNNetworks {
         case unreadable
         /// For the whole network an administrator has to allow it first.
         case needsDevice
+        /// The whole network is for one that is connected.
+        case notConnected(String)
     }
 
     /// A network that isn't reached with the rest, and why: public, here,
@@ -159,6 +171,26 @@ public final class VPNNetworks {
         public var joined: [String]?
         public var left: [Left]?
         public var wholeFailed = false
+        /// It is wanted, and an administrator has to allow it (again).
+        public var needsDevice = false
+        public var routing = VPNRouting()
+        /// What the server named, once it was connected: see VPNNetwork.
+        public var sent: [String]?
+        public var inside: String?
+        public var sentDNS: [String]?
+        /// Of the DNS there, while the whole network is on: on, none,
+        /// no-answer or failed; and the servers that are asked.
+        public var dns: String?
+        public var dnsServers: [String] = []
+        public var file: String?
+        /// Turned on, whether or not it is connected right now.
+        public var isOn: Bool { ["up", "connecting", "waiting"].contains(state) }
+        /// The networks that go through the tunnel. The VPN's own one counts
+        /// only when it is the only one, and a name server is not a network.
+        public var through: [String] {
+            let all = (joined ?? []).filter { n in n != inside && !(dnsServers.contains { $0 + "/32" == n } && !routing.networks.contains(n)) }
+            return all.map { $0.hasSuffix("/32") ? String($0.dropLast(3)) : $0 }
+        }
         /// Nothing has to be typed before it can connect.
         public var connectsAlone: Bool { !needsLogin }
     }
@@ -175,8 +207,9 @@ public final class VPNNetworks {
         public var keep: Bool?
         public var web: WebScheme?
         public var whole: Bool?
+        public var routing: VPNRouting?
         public init(id: UUID? = nil, name: String? = nil, profile: String? = nil, service: ConnectService? = nil, serviceID: UUID? = nil,
-                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, whole: Bool? = nil) {
+                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, whole: Bool? = nil, routing: VPNRouting? = nil) {
             self.id = id
             self.name = name
             self.profile = profile
@@ -189,6 +222,7 @@ public final class VPNNetworks {
             self.keep = keep
             self.web = web
             self.whole = whole
+            self.routing = routing
         }
     }
 
@@ -249,13 +283,14 @@ public final class VPNNetworks {
 
     // MARK: What the person does
 
-    public func add(name: String, profile text: String) throws -> UUID {
-        let p = try VPNProfile(text)
+    public func add(name: String, profile text: String, file from: String? = nil, routing: VPNRouting? = nil) throws -> UUID {
+        let p = try VPNProfile(text), routing = try routing?.checked()
         return try locked {
             try ready()
             guard file.networks.count < Self.most else { throw Problem.tooMany }
             try free(name, except: nil)
-            let n = VPNNetwork(id: UUID(), name: name, server: p.server, asksPassword: p.asksPassword, codePrompt: p.codePrompt, user: nil, on: false, services: [], fingerprint: p.fingerprint)
+            let n = VPNNetwork(id: UUID(), name: name, server: p.server, asksPassword: p.asksPassword, codePrompt: p.codePrompt, user: nil, on: false, services: [], fingerprint: p.fingerprint,
+                               routing: routing, file: from.map { SafeText.line($0, limit: 80) })
             do { try profiles.save(p.text, n.id) } catch { throw Problem.notSaved }
             do { try change { $0.append(n) } } catch {
                 try? profiles.remove(n.id)
@@ -273,9 +308,15 @@ public final class VPNNetworks {
         }
     }
 
-    /// Another address for the server, or another profile, such as one with a
-    /// renewed certificate. The services stay. Connects again if it was on.
-    public func edit(_ id: UUID, name: String, server: VPNProfile.Remote? = nil, profile text: String? = nil) throws {
+    /// What can be changed of a network, as it is now.
+    public func parts(_ id: UUID) throws -> VPNProfile.Parts { try locked { _ = try index(id); return try saved(id).parts } }
+
+    /// Another address for the server, other parts of its profile, or another
+    /// profile, such as one with a renewed certificate. The services stay.
+    /// Connects again if it was on and something of that changed.
+    public func edit(_ id: UUID, name: String, server: VPNProfile.Remote? = nil, profile text: String? = nil, file from: String? = nil,
+                     parts: VPNProfile.Edit? = nil, routing: VPNRouting? = nil) throws {
+        let routing = try routing?.checked()
         try locked {
             let i = try index(id), n = file.networks[i]
             try free(name, except: id)
@@ -285,21 +326,57 @@ public final class VPNNetworks {
                 guard ConnectService.isHost(s.host), (1...65535).contains(s.port) else { throw Problem.badServer }
                 p = p.at(s)
             }
-            try replace(i, p) { $0.name = name }
-            if n.on, clients[id] != nil, file.networks[i].server != n.server || text != nil { again(id) }
+            if let parts { p = try p.with(parts) }
+            let old = try saved(id).text
+            try replace(i, p) {
+                $0.name = name
+                if let routing { $0.routing = routing == VPNRouting() ? nil : routing }
+                if text != nil { $0.file = from.map { SafeText.line($0, limit: 80) } }
+            }
+            if n.on, clients[id] != nil, p.text != old { again(id) } else { try lead(i) }
+        }
+    }
+
+    /// What goes there while its whole network is on.
+    public func route(_ id: UUID, _ r: VPNRouting) throws {
+        let r = try r.checked()
+        try locked {
+            let i = try index(id)
+            try change { $0[i].routing = r == VPNRouting() ? nil : r }
+            try lead(i)
         }
     }
 
     /// Whether all programs here reach everything there, or only the services.
     public func setWhole(_ on: Bool, _ id: UUID) throws {
-        let socket = device()
-        if on, socket == nil { throw Problem.needsDevice }
+        if on, device() == nil { throw Problem.needsDevice }
         try locked {
-            let i = try index(id)
+            let i = try index(id), n = file.networks[i]
+            if on, !n.on { throw Problem.notConnected(n.name) }
             try change { $0[i].whole = on ? true : nil }
-            clients[id]?.setWhole(on ? socket : nil)
+            try lead(i)
             changed()
         }
+    }
+
+    /// Tells the connection how the whole network is wanted now. Only one
+    /// can have all traffic, so another that has it is turned off.
+    private func lead(_ i: Int) throws {
+        let n = file.networks[i]
+        if n.whole == true, n.routes.full { try alone(n.id) }
+        clients[n.id]?.setWhole(wanted(n))
+    }
+    private func alone(_ id: UUID) throws {
+        for o in file.networks where o.id != id && o.whole == true && o.routes.full {
+            try change { all in if let k = all.firstIndex(where: { $0.id == o.id }) { all[k].whole = nil } }
+            clients[o.id]?.setWhole(nil)
+        }
+    }
+    private func wanted(_ n: VPNNetwork) -> VPNClient.Device? {
+        guard n.whole == true, let socket = device() else { return nil }
+        let r = n.routes
+        return .init(socket: socket, full: r.full, near: r.near, sent: r.sent, own: r.networks,
+                     dns: r.dns == .usual ? nil : .init(servers: r.dns == .custom ? r.servers : [], domains: r.domains))
     }
 
     /// The person compared this certificate with the firewall's.
@@ -411,12 +488,16 @@ public final class VPNNetworks {
             if let login, let keep {
                 do { try profiles.keep(keep ? login.password : nil, id) } catch { throw Problem.notSaved }
             }
+            // Turned on by the person, and not coming back by itself.
+            let whole = n.whole == true || !n.on && n.routes.byItself && device() != nil
+            if whole, n.routes.full { try alone(id) }
             try change {
                 $0[i].on = true
+                $0[i].whole = whole ? true : nil
                 if login != nil, let keep { $0[i].keepsPassword = keep ? true : nil }
                 if let login { $0[i].user = login.user }
             }
-            client(id).start(secret, services: list(file.networks[i]), device: n.whole == true ? device() : nil)
+            client(id).start(secret, services: list(file.networks[i]), device: wanted(file.networks[i]))
         }
     }
 
@@ -424,7 +505,8 @@ public final class VPNNetworks {
         try locked {
             let i = try index(id)
             clients[id]?.stop()
-            try change { $0[i].on = false }
+            // With the connection goes the whole network.
+            try change { $0[i].on = false; $0[i].whole = nil }
         }
     }
 
@@ -458,13 +540,15 @@ public final class VPNNetworks {
                 let c = clients[n.id], answers = c?.answers ?? [:]
                 var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: !Self.connectsAlone(n),
                                services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.opensAs, answer: answers[$0.id.uuidString]) },
-                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint, whole: n.whole == true)
+                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint, whole: n.whole == true, routing: n.routes, sent: n.sent, inside: n.inside, sentDNS: n.sentDNS, file: n.file)
+                r.needsDevice = r.whole && device() == nil
                 if r.whole, case .up? = c?.state {
-                    // Without tunnels-device nothing is heard of it.
                     let w = c?.whole
                     r.joined = w?.networks
                     r.left = w?.left
-                    r.wholeFailed = w?.state == "failed" || w == nil && device() == nil
+                    r.wholeFailed = w?.state == "failed"
+                    r.dns = w?.dns
+                    r.dnsServers = w?.servers ?? []
                 }
                 switch c?.state ?? .off {
                 case .off: break
@@ -483,7 +567,7 @@ public final class VPNNetworks {
 
     // MARK: The control socket
 
-    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log", "whole"].map { "vpn-" + $0 }
+    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log", "whole", "route"].map { "vpn-" + $0 }
 
     public func handle(_ r: ControlRequest) -> ControlResponse {
         let c = r.vpn ?? Change()
@@ -494,7 +578,7 @@ public final class VPNNetworks {
             case "vpn-list": if let p = problem { return ControlResponse(ok: false, message: p) }
             case "vpn-add":
                 guard let n = c.name, let p = c.profile else { throw Problem.badName }
-                _ = try add(name: n, profile: p)
+                _ = try add(name: n, profile: p, routing: c.routing)
             case "vpn-remove": try remove(id())
             case "vpn-rename": try rename(id(), to: c.name ?? "")
             case "vpn-add-service":
@@ -516,6 +600,7 @@ public final class VPNNetworks {
                 try connect(id(), user: c.user, password: secret(c.password), code: secret(c.code), keep: c.keep)
             case "vpn-disconnect": try disconnect(id())
             case "vpn-whole": try setWhole(c.whole == true, id())
+            case "vpn-route": try route(id(), c.routing ?? VPNRouting())
             case "vpn-check": try check(id())
             case "vpn-log": out.output = try log(id())
             default: return ControlResponse(ok: false, message: "Unknown command.")
@@ -582,6 +667,15 @@ public final class VPNNetworks {
             try? forgetPassword(id)
         }
     }
+    /// What the server named is kept, to be shown before the next connection.
+    private func learn(_ id: UUID) {
+        locked {
+            guard let g = clients[id]?.given, let i = try? index(id) else { return }
+            let sent = Array(g.networks.dropLast()).filter { $0 != g.networks.last }, n = file.networks[i]
+            guard n.sent != sent || n.inside != g.networks.last || n.sentDNS != g.servers else { return }
+            try? change { $0[i].sent = sent; $0[i].inside = g.networks.last; $0[i].sentDNS = g.servers }
+        }
+    }
     /// Saved first: what isn't on disk doesn't count.
     private func change(_ body: (inout [VPNNetwork]) -> Void) throws {
         var f = file
@@ -600,7 +694,7 @@ public final class VPNNetworks {
     private func client(_ id: UUID) -> VPNClient {
         if let c = clients[id] { return c }
         let c = VPNClient(programs: programs, timing: timing)
-        c.onChange = { [weak self] in self?.changed() }
+        c.onChange = { [weak self] in self?.told.async { self?.learn(id); self?.onChange?() } }
         c.onRefused = { [weak self] in self?.told.async { self?.refused(id) } }
         clients[id] = c
         return c

@@ -1492,6 +1492,7 @@ extension Wording {
     public static func vpn(_ e: Error) -> String {
         if let p = e as? VPNProfile.Problem { return vpnProfile(p) }
         if let p = e as? VPNServer.Problem { return vpnServer(p) }
+        if let p = e as? VPNRouting.Problem { return vpnRouting(p) }
         switch e as? VPNNetworks.Problem {
         case .badName?: return "Give it a short name."
         case .nameTaken?: return "That name is used already. Choose another."
@@ -1507,6 +1508,7 @@ extension Wording {
         case .profileGone?: return "The saved profile can't be read. Remove this network and add it again."
         case .notSaved?: return "The change could not be saved, so nothing was changed. Is the disk full?"
         case .unreadable?: return "The list of networks (networks.json) is damaged or from a newer version of Tunnels, so it is left alone. Update Tunnels, or move that file away and add your networks again."
+        case .notConnected(let n)?: return "Connect \(SafeText.line(n, limit: 64)) first."
         case .needsDevice?:
             #if os(macOS)
             return "An administrator has to allow this once. Open Tunnels, go to Connect › Networks, and turn on Whole network there."
@@ -1517,29 +1519,98 @@ extension Wording {
         }
     }
 
+    /// "a, b and c"
+    static func and(_ all: [String]) -> String {
+        all.count < 2 ? all.joined() : all.dropLast().joined(separator: ", ") + " and " + all[all.count - 1]
+    }
+
     /// Under "Whole network", and whether that needs a look.
     public static func vpnWhole(_ r: VPNNetworks.Report) -> (text: String, wrong: Bool) {
-        guard r.whole else { return ("Only the services you add can be reached.", false) }
-        guard r.state == "up" else { return ("When it is connected, every app here reaches every address there.", false) }
-        if r.wholeFailed { return ("The network device could not be made, so only your services work. Turn this off and on again.", true) }
-        guard let joined = r.joined else { return ("Joining…", false) }
-        // The last one is the VPN's own.
-        let left = r.left ?? []
-        var parts: [String] = []
-        if !joined.isEmpty { parts.append("Every app here reaches " + joined.joined(separator: ", ") + ".") }
-        if left.isEmpty, joined.count < 2 { return ((parts + ["The firewall named no network behind it. On OPNsense, set Local Network in the OpenVPN server."]).joined(separator: " "), true) }
-        for (why, words) in [("here", "left out, because \(vpnHere) is on that network already"), ("server", "left out, because the firewall's own address is in it"),
-                             ("taken", "left out, because another connection leads there"), ("public", "left out, because it isn't a private network")] {
-            let those = left.filter { $0.why == why }.map(\.network)
-            if !those.isEmpty { parts.append(those.joined(separator: ", ") + " is " + words + ".") }
+        let name = SafeText.line(r.name, limit: 64)
+        guard r.isOn else { return ("Connect \(name) to use it.", false) }
+        guard r.whole else { return ("Off. Only the services \(r.services.isEmpty ? "you add" : "below") can be reached.", false) }
+        if r.needsDevice { return ("An administrator has to allow this once more, for this version of Tunnels.", true) }
+        guard r.state == "up" else { return ("It is back when \(name) is connected.", false) }
+        if r.wholeFailed {
+            return (r.routing.full ? "It could not be turned on. Another VPN may have all traffic of \(vpnHere), or there is no internet." : "It could not be turned on. Turn it off and on again.", true)
         }
-        return (parts.joined(separator: " "), joined.isEmpty)
+        guard r.joined != nil else { return ("Turning on…", false) }
+        var parts: [String] = [], wrong = false
+        let goes = r.through, left = (r.left ?? []).filter { $0.network != r.inside }
+        if r.routing.full {
+            parts.append("All traffic of \(vpnHere) goes through \(name).")
+        } else if !goes.isEmpty {
+            parts.append("\(and(goes)) \(goes.count == 1 ? "goes" : "go") through the tunnel. All other traffic goes straight to the internet.")
+        } else if left.isEmpty {
+            parts.append("Only \(r.inside ?? "the server") goes through the tunnel, because \(r.routing.sent ? "the server sent no other network" : "no other network is chosen").")
+            wrong = true
+        }
+        for (why, one, many) in [("here", "is reached directly, because \(vpnHere) is on that network", "are reached directly, because \(vpnHere) is on those networks"),
+                                 ("server", "is left out, because the server itself is in it", "are left out, because the server itself is in them"),
+                                 ("taken", "is left out, because another connection leads there", "are left out, because another connection leads there"),
+                                 ("public", "is left out, because it is not a private network", "are left out, because they are not private networks")] {
+            let those = left.filter { $0.why == why }.map(\.network)
+            if !those.isEmpty { parts.append("\(and(those)) \(those.count == 1 ? one : many).") }
+        }
+        switch r.dns {
+        case "on"?: parts.append("Names\(r.routing.domains.isEmpty ? "" : " in " + and(r.routing.domains)) are asked at \(and(r.dnsServers)).")
+        case "none"?: parts.append("The server sent no DNS server, so \(vpnHere) keeps its own."); wrong = true
+        case "no-answer"?:
+            let asked = r.routing.dns == .custom ? r.routing.servers : r.sentDNS ?? []
+            parts.append("\(asked.isEmpty ? "The DNS server there" : and(asked)) did not answer as a DNS server, so \(vpnHere) keeps its own.")
+            wrong = true
+        case "failed"?: parts.append("The DNS could not be changed, so \(vpnHere) keeps its own."); wrong = true
+        default: break
+        }
+        return (parts.joined(separator: " "), wrong)
+    }
+
+    /// The question before it is allowed.
+    public static func vpnAllow(_ r: VPNNetworks.Report) -> String {
+        r.routing.full ? "All traffic of \(vpnHere) will go through \(SafeText.line(r.name, limit: 64))." : "Every app on \(vpnHere) will be able to reach it, not only the services you added."
+    }
+
+    /// Under the name in the menu: "3 of 4 up · 2 networks on".
+    public static func menuLine(tunnels: String, networks: [String]) -> String {
+        let on = networks.filter { $0 == "up" }.count
+        let n = networks.isEmpty ? "" : on == 1 ? "1 network on" : "\(on == 0 ? "no" : "\(on)") network\(on == 0 && networks.count == 1 ? "" : "s") on"
+        let all = [tunnels, n].filter { !$0.isEmpty }.joined(separator: " · ")
+        return all.isEmpty ? "No tunnels yet" : all.prefix(1).uppercased() + all.dropFirst()
+    }
+
+    public static func vpnKind(_ r: VPNRouting) -> String { r.full ? "Full tunnel" : "Split tunnel" }
+
+    /// In the menu: "Connected · split tunnel".
+    public static func vpnLine(_ r: VPNNetworks.Report, now: Date) -> String {
+        guard r.state == "up" else { return vpnState(r, now: now) }
+        return "Connected · " + (r.whole ? vpnKind(r.routing).lowercased() : "services only")
+    }
+
+    /// In the menu, under the whole network's own switch.
+    public static func vpnWholeShort(_ r: VPNNetworks.Report) -> String {
+        guard r.isOn else { return "Connect it first" }
+        guard r.whole else { return "Off" }
+        let w = vpnWhole(r)
+        if r.needsDevice || r.wholeFailed || w.wrong { return "Needs a look in the window" }
+        guard r.joined != nil, !r.routing.full else { return vpnKind(r.routing) }
+        let n = r.through.count
+        return vpnKind(r.routing) + (n == 0 ? "" : ", \(n) network\(n == 1 ? "" : "s")")
+    }
+
+    static func vpnRouting(_ p: VPNRouting.Problem) -> String {
+        switch p {
+        case .badNetwork(let n): return (n.isEmpty ? "" : "\(n) can't be used. ") + "Type a network, such as 10.0.20.0/24, or one address."
+        case .tooManyNetworks: return "There is room for \(VPNRouting.most) networks."
+        case .badAddress: return "A DNS server is an IPv4 address, such as 10.0.1.254. Up to four, with commas."
+        case .badDomain(let d): return "\(d.isEmpty ? "That" : d) is not a domain, such as home.lan."
+        }
     }
 
     static func vpnServer(_ p: VPNServer.Problem) -> String {
         switch p {
         case .badServer: return "The server needs a name or an IP address, and a port from 1 to 65535."
         case .noCertificate: return "To sign in with a certificate, choose the certificate and its key."
+        case .noAuthority: return "Choose the server's CA too: it was in the .p12 file that you replace."
         case .notACertificate: return "There is no certificate in that file."
         case .notAKey: return "There is no private key in what you chose. Choose a .p12 file, or the certificate and its key together."
         case .notATLSKey: return "This is not an OpenVPN TLS key. It begins with: BEGIN OpenVPN Static key V1."
@@ -1561,13 +1632,13 @@ extension Wording {
 
     static func vpnProfile(_ p: VPNProfile.Problem) -> String {
         switch p {
-        case .notAProfile: return "This is not an OpenVPN profile. On OPNsense, download one under VPN, OpenVPN, Client Export, with the type File Only."
+        case .notAProfile: return "This is not an OpenVPN profile. Its name usually ends in .ovpn."
         case .tooLong: return "This file is too long for an OpenVPN profile."
         case .runsPrograms(let o): return "This profile asks to run a program on \(vpnHere) (\(o)), so Tunnels does not use it. Ask for a profile without that line."
-        case .file(let o): return "This profile needs another file (\(o)) that is not in it. Export it again as one file. On OPNsense that is the type File Only."
+        case .file(let o): return "This profile needs another file (\(o)) that is not in it. Ask for a profile with everything in one file."
         case .unsupported(let o): return "This profile uses something Tunnels can't do: \(o)."
         case .lockedKey: return "The private key in this profile has a passphrase, which Tunnels can't use yet. Export the profile again without one."
-        case .noAuthority: return "This profile does not say how to recognize the firewall (it has no ca part), so Tunnels does not use it."
+        case .noAuthority: return "This profile does not say how to recognize the server (it has no ca part), so Tunnels does not use it."
         case .badLine(let n): return "Line \(n) of this profile can't be read."
         }
     }
@@ -1577,9 +1648,9 @@ extension Wording {
         let place = server.split(separator: ",").first.map { SafeText.line(String($0), limit: 120) } ?? "The server"
         switch reason {
         case "sign-in": return "The server did not accept the sign-in. Tunnels does not try again by itself, so that you are not locked out. With one-time codes, use a new code."
-        case "certificate": return "\(place) could not prove that it is your firewall, so Tunnels did not connect. If its certificate was renewed, choose Edit for this network."
+        case "certificate": return "\(place) could not prove that it is your server, so Tunnels did not connect. If its certificate was renewed, choose Edit for this network."
         case "no-name": return "The name in \(place) could not be found. Tunnels tries again."
-        case "unreachable": return "\(place) does not answer. The firewall may be off, or this network may block it. Tunnels tries again."
+        case "unreachable": return "\(place) does not answer. It may be off, or this network may block it. Tunnels tries again."
         case "settings": return "OpenVPN did not accept this profile's settings. The log says which."
         case "no-address": return "The server gave no address that Tunnels can use. It needs an IPv4 address in the tun mode."
         case "missing", "program": return "The part of Tunnels that connects to networks is missing. Install Tunnels again."
@@ -1616,7 +1687,7 @@ extension Wording {
     }
 
     /// What protects the connection's key exchange. Said plainly when it is
-    /// not post-quantum; that depends on the firewall.
+    /// not post-quantum; that depends on the server.
     public static func vpnExchange(_ x: String?) -> String? {
         guard let x, !x.isEmpty else { return nil }
         let known = ["X25519MLKEM768", "SECP256R1MLKEM768", "SECP384R1MLKEM1024"]
