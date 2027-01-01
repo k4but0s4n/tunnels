@@ -7,7 +7,7 @@
 # command and the service that it needs. scripts/update-aur.sh sets pkgver
 # and the sha256sums after each release.
 pkgname=tunnels-app-bin
-pkgver=5.1.0
+pkgver=5.3.0
 pkgrel=1
 pkgdesc="The Tunnels window: SSH tunnels that stay up, and terminal sessions"
 arch=('x86_64' 'aarch64')
@@ -20,8 +20,8 @@ provides=('tunnels-app')
 conflicts=('tunnels-app')
 source_x86_64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-desktop-x86_64.tar.gz")
 source_aarch64=("$url/releases/download/v$pkgver/Tunnels-$pkgver-linux-desktop-arm64.tar.gz")
-sha256sums_x86_64=('0a916b1e186735c60bc3a2b32976e6ba4e4fd9d6d166e4fba8a6af953d761483')
-sha256sums_aarch64=('83022a279554017cdd58bc62503ae50fef85a7b4db6021d83231d6283612baee')
+sha256sums_x86_64=('71a6aa20b902c1a271f8f323166bb84e952af7127cefc010b4daae6e91373f5e')
+sha256sums_aarch64=('32e7b3889005ac314e20aafd127be84e3780b5049150249014ae28d11936b9c3')
 
 package() {
   cd "Tunnels-$pkgver-linux-desktop-${CARCH/aarch64/arm64}/window"
