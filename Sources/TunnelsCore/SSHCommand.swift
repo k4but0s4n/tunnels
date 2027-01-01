@@ -50,10 +50,12 @@ public struct SSHCommandBuilder: Sendable {
     /// The shared-connection socket of a tunnel, or nil when it has none.
     /// A relay share has none: the relay runs no commands. Nor does a
     /// Connect receiver.
+    /// It has another name when post-quantum encryption is required, so a
+    /// connection that was opened without it is never found and used.
     public func controlPath(for t: Tunnel) -> String? {
         guard let dir = controlDirectory, t.shareRelay == nil, t.receiver == nil else { return nil }
         let name = String(t.id.uuidString.lowercased().filter { $0 != "-" }.prefix(12))
-        return dir + "/" + name
+        return dir + "/" + (postQuantum(t) ? String(name.dropLast()) + "q" : name)
     }
 
     /// ssh expands `%` tokens in ControlPath and splits at spaces.
@@ -164,7 +166,7 @@ public struct SSHCommandBuilder: Sendable {
         guard let dir = controlDirectory else { return nil }
         var h: UInt64 = 0xcbf29ce484222325
         for b in t.connectionIdentity(saved: saved).utf8 { h = (h ^ UInt64(b)) &* 0x100000001b3 }
-        return dir + "/t" + String(String(h, radix: 16).suffix(11))
+        return dir + (postQuantum(t) ? "/q" : "/t") + String(String(h, radix: 16).suffix(11))
     }
 
     /// An interactive session for the built-in terminal: the same single

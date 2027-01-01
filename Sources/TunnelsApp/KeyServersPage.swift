@@ -574,6 +574,7 @@ private struct KeyServerDetails: View {
                 if !model.rules.all, EncryptionRules.canHere || model.rules.requires(host: s.host, port: s.port) {
                     SwitchLine(title: "Require post-quantum encryption", on: Binding(get: { model.rules.requires(host: s.host, port: s.port) }, set: { model.require($0, s) }))
                     if let c, c.encryption != .standard, s.behind.isEmpty { Note(model.rules.requires(host: s.host, port: s.port) ? "It can\u{2019}t do the NIST standard, so Tunnels doesn\u{2019}t connect to it." : "It can\u{2019}t do the NIST standard now. With this on, Tunnels wouldn\u{2019}t connect to it.") }
+                    else if model.rules.requires(host: s.host, port: s.port) { Note("A tunnel that is connected now keeps its connection. Terminals and files open a new one that follows this.") }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Who can get in").font(.system(size: 13, weight: .semibold))

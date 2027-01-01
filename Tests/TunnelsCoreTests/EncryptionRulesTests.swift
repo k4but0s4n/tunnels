@@ -26,6 +26,24 @@ final class EncryptionRulesTests: XCTestCase {
         XCTAssertEqual(count(b.arguments(for: t)), 0)
     }
 
+    /// A connection that was opened before it was required is never used:
+    /// it is under another name.
+    func testAnOlderConnectionIsNotFound() {
+        let before = SSHCommandBuilder(controlDirectory: "/tmp/cm")
+        var after = before
+        let t = Tunnel(name: "a", host: "a.example.com", user: "me", keyPath: "k", forwards: [])
+        let other = Tunnel(name: "b", host: "b.example.com", user: "me", keyPath: "k", forwards: [])
+        let rules = EncryptionRules(servers: ["a.example.com:22"])
+        after.postQuantum = { rules.requires($0) }
+        XCTAssertNotEqual(before.controlPath(for: t), after.controlPath(for: t))
+        XCTAssertNotEqual(before.terminalControlPath(for: t), after.terminalControlPath(for: t))
+        // No longer than before: a socket's path has a limit.
+        XCTAssertEqual(before.controlPath(for: t)?.count, after.controlPath(for: t)?.count)
+        XCTAssertEqual(before.controlPath(for: other), after.controlPath(for: other))
+        XCTAssertEqual(before.terminalControlPath(for: other), after.terminalControlPath(for: other))
+        XCTAssertTrue(after.arguments(for: t).contains(SSHCommandBuilder.controlPathOption(after.controlPath(for: t)!)))
+    }
+
     func testTheFile() throws {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: u) }

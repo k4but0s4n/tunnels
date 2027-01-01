@@ -464,7 +464,9 @@ yours. Tunnels tries that way once before it uses it, and never upgrades a serve
 
 **Require post-quantum encryption**, for one server or everywhere, makes Tunnels refuse a server that
 can't do it with NIST's standard. It is off at first. Behind a jump host it is the first one that has
-to do it, because everything else travels inside that connection.
+to do it, because everything else travels inside that connection. What is connected when you turn it
+on stays connected until it reconnects. New terminals and file windows don't go over such a
+connection: they log in again, the post-quantum way.
 
 ### Who can get in
 

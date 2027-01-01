@@ -550,6 +550,10 @@ final class RealSSHDTests: XCTestCase {
         let r2 = try XCTUnwrap(Spawn.run("/usr/bin/ssh", second))
         XCTAssertTrue(r2.stdout.contains("second-tab"), r2.stdout)
         XCTAssertEqual(s.loginAttempts(for: server), 2, "the second tab costs no login")
+        // Required from now on: that connection was made without it.
+        var strict = SSHCommandBuilder(controlDirectory: cm)
+        strict.postQuantum = { _ in true }
+        XCTAssertNil(Supervisor(builder: strict).openWay(for: paused))
         XCTAssertEqual(sshdLog.components(separatedBy: "Accepted publickey").count - 1, 2)
 
         // Files go over the same connection.
