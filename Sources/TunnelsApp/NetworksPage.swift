@@ -844,6 +844,8 @@ private struct NetworkSettingsSheet: View {
     @State private var routing = VPNRouting()
     @State private var newNetwork = ""
     @State private var badNetwork = false
+    /// The newest one, which a long list scrolls to.
+    @State private var added = ""
     @State private var newServer = ""
     @State private var badServer = false
     @State private var domains = ""
@@ -1048,7 +1050,12 @@ private struct NetworkSettingsSheet: View {
             let list = routing.list(from: network?.sent)
             Rows {
                 // A long list scrolls, and half a row shows that there is more.
-                if list.count > 4 { ScrollView { networkRows(list) }.frame(height: 157); Rule() } else { networkRows(list) }
+                if list.count > 4 {
+                    ScrollViewReader { to in
+                        ScrollView { networkRows(list) }.frame(height: 157).onChange(of: added) { _, new in to.scrollTo(new, anchor: .bottom) }
+                    }
+                    Rule()
+                } else { networkRows(list) }
                 if routing.sent, network?.sent == nil {
                     ListRow(text: "The server's networks", from: "Known once connected") { routing.sent = false }
                     Rule()
@@ -1085,6 +1092,7 @@ private struct NetworkSettingsSheet: View {
         guard !clean(newNetwork).isEmpty else { return true }
         guard let n = VPNRouting.network(newNetwork) else { badNetwork = true; return false }
         if !routing.list(from: network?.sent).contains(where: { $0.network == n }) { routing.networks.append(n) }
+        added = n
         newNetwork = ""
         return true
     }
