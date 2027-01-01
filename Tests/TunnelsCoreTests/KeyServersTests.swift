@@ -85,4 +85,9 @@ final class KeyServersTests: XCTestCase {
         XCTAssertEqual(run("exit 0", "exit 0", saves: false).0, .stays("The change couldn\u{2019}t be saved on this computer"))
         XCTAssertFalse(run("exit 0", "exit 0", key: "nonsense").1)
     }
+
+    func testAVPNThatIsThereAlready() {
+        XCTAssertTrue(Wording.remedy(.vpn).text.contains("Add it under Connect"))
+        XCTAssertEqual(Wording.remedy(.vpn, networks: ["Home", "Office"]).text, "Turn on Whole network for the one that has this server. You have Home and Office.")
+    }
 }

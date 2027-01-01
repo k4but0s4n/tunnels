@@ -272,14 +272,17 @@ extension Wording {
         }
     }
 
-    /// One way to better encryption: what, more, and a word for it.
-    public static func remedy(_ r: ServerRemedy) -> (title: String, text: String, tag: String?) {
+    /// One way to better encryption: what, more, and a word for it. `networks`:
+    /// the names of those under Connect.
+    public static func remedy(_ r: ServerRemedy, networks: [String] = []) -> (title: String, text: String, tag: String?) {
         switch r {
         case .updateHere: return ("Update this computer", "The server can do it already. The ssh of this computer\u{2019}s system is too old.", "Lasting fix")
         case .upgradeSystem(_, let to, let through, let ssh): return ("Upgrade the system to \(to)", (through.map { "Through \($0). " } ?? "") + "Brings \(ssh).", "Lasting fix")
         case .updateSSH: return ("Update its OpenSSH", "It needs version 9.9 or later, usually with a newer version of its system.", "Lasting fix")
         case .setting: return ("Allow it in the server\u{2019}s settings", "Its OpenSSH can do it, and a KexAlgorithms line in sshd_config leaves it out.", "Lasting fix")
         case .through(let n): return ("Go through \(SafeText.line(n, limit: 60))", "Nothing to install. What leaves this computer is then post-quantum.", "Works today")
+        case .vpn where !networks.isEmpty:
+            return ("Use a network under Connect", "Turn on Whole network for the one that has this server. You have \(and(networks.prefix(3).map { SafeText.line($0, limit: 40) })).", nil)
         case .vpn: return ("Use your firewall\u{2019}s VPN", "Protects the way to your network. Add it under Connect.", nil)
         }
     }

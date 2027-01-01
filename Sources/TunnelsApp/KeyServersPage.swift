@@ -1024,7 +1024,7 @@ private struct FixSheet: View {
                 Small("Ways to fix it, best first")
                 Lines {
                     ForEach(Array(ways.enumerated()), id: \.offset) { i, r in
-                        let w = Wording.remedy(r)
+                        let w = Wording.remedy(r, networks: NetworksModel.shared.list.map(\.name))
                         PickLine(title: w.title, text: w.text, on: pick == i, first: i == 0, pick: { pick = i }) { if let t = w.tag { WordTag(t, t == "Works today" ? .blue : .ok) } }
                     }
                     PickLine(title: "Leave it for now", text: "Tunnels reminds you in 30 days", on: pick == ways.count, pick: { pick = ways.count }) {}
