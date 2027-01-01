@@ -1212,12 +1212,12 @@ private struct NetworkServiceSheet: View {
             Line(name: "Name") { TextField("", text: $name, prompt: Text(verbatim: "Grafana")) }
             Below("Address there") {
                 TextField("", text: $there, prompt: Text(verbatim: "http://192.168.1.20:3000")).accessibilityLabel("Address there")
-                Dim(old == nil ? "Start with http:// or https:// for a web page. Otherwise Tunnels goes by the port: 192.168.1.20:3000 opens in the browser, 192.168.1.20:22 doesn't." : "It gets an Open button if it starts with http:// or https://.")
+                Dim(old == nil ? "Start with http:// or https:// for a web page. Otherwise Tunnels goes by the port: 192.168.1.20:3000 opens in the browser, 192.168.1.20:22 doesn't. Add the page if it needs one, such as http://192.168.1.20:3000/admin/." : "It gets an Open button if it starts with http:// or https://. Add the page if it needs one, such as /admin/.")
             }
             Line(name: "Port here") { TextField("", text: $local, prompt: old == nil ? Text("Any free") : Text(verbatim: String(old?.localPort ?? 0))).frame(width: 90); Spacer(minLength: 0) }
             if let a {
                 VStack(alignment: .leading, spacing: 0) {
-                    Fact("On this Mac", here.map { VPNAddress.text("127.0.0.1", $0, old == nil && a.web == .none ? Forward.guessWeb(port: 0, targetPort: a.port) : a.web) } ?? "The same port, if it is free here", lines: 2)
+                    Fact("On this Mac", here.map { VPNAddress.text("127.0.0.1", $0, old == nil && a.web == .none ? Forward.guessWeb(port: 0, targetPort: a.port) : a.web, page: a.page) } ?? "The same port, if it is free here", lines: 2)
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
@@ -1228,7 +1228,7 @@ private struct NetworkServiceSheet: View {
             let id = network.id, which = old?.id, p = localPort
             let s = ConnectService(name: name.trimmingCharacters(in: .whitespaces), host: a.host, port: a.port)
             model.change {
-                if let which { try $0.editService(which, on: id, to: s, localPort: p, web: a.web) } else { try $0.addService(s, to: id, localPort: p, web: a.web) }
+                if let which { try $0.editService(which, on: id, to: s, localPort: p, web: a.web, page: a.page) } else { try $0.addService(s, to: id, localPort: p, web: a.web, page: a.page) }
             }
         }
         .onAppear {

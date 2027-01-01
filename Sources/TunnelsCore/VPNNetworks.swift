@@ -19,6 +19,8 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
         /// How it opens in the browser. Nil when the person didn't say: then
         /// the port says it, as for a tunnel.
         public var web: WebScheme?
+        /// The page that opens, if it isn't the first one: "/admin/".
+        public var page: String?
         var opensAs: WebScheme { web ?? Forward.guessWeb(port: 0, targetPort: service.port) }
     }
     public var id: UUID
@@ -139,9 +141,10 @@ public final class VPNNetworks {
             public var service: ConnectService
             public var localPort: Int
             public var web: WebScheme?
+            public var page: String?
             /// "http://127.0.0.1:3000", and the same for there.
-            public var here: String { VPNAddress.text("127.0.0.1", localPort, web) }
-            public var there: String { VPNAddress.text(service.host, service.port, web) }
+            public var here: String { VPNAddress.text("127.0.0.1", localPort, web, page: page) }
+            public var there: String { VPNAddress.text(service.host, service.port, web, page: page) }
             public var isWeb: Bool { web == .http || web == .https }
             /// answers, refused, no-answer, no-address, port-in-use or
             /// bad-address; nil while that isn't known.
@@ -206,10 +209,11 @@ public final class VPNNetworks {
         public var user: String?, password: String?, code: String?
         public var keep: Bool?
         public var web: WebScheme?
+        public var page: String?
         public var whole: Bool?
         public var routing: VPNRouting?
         public init(id: UUID? = nil, name: String? = nil, profile: String? = nil, service: ConnectService? = nil, serviceID: UUID? = nil,
-                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, whole: Bool? = nil, routing: VPNRouting? = nil) {
+                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, page: String? = nil, whole: Bool? = nil, routing: VPNRouting? = nil) {
             self.id = id
             self.name = name
             self.profile = profile
@@ -221,6 +225,7 @@ public final class VPNNetworks {
             self.code = code
             self.keep = keep
             self.web = web
+            self.page = page
             self.whole = whole
             self.routing = routing
         }
@@ -424,7 +429,8 @@ public final class VPNNetworks {
     }
 
     @discardableResult
-    public func addService(_ s: ConnectService, to id: UUID, localPort: Int? = nil, web: WebScheme? = nil) throws -> VPNNetwork.Service {
+    public func addService(_ s: ConnectService, to id: UUID, localPort: Int? = nil, web: WebScheme? = nil, page: String? = nil) throws -> VPNNetwork.Service {
+        let page = try checked(page)
         // Asked before the lock: Connect asks for the ports here the same way.
         let others = otherPorts()
         return try locked {
@@ -435,16 +441,22 @@ public final class VPNNetworks {
             let port = localPort ?? IncomingPorts.suggest(for: s, taken: taken)
             guard (1024...65535).contains(port) else { throw Problem.badService }
             guard !taken.contains(port), localPort == nil || IncomingPorts.isFree(port) else { throw Problem.portTaken(port) }
-            let new = VPNNetwork.Service(id: UUID(), service: s, localPort: port, web: web == .some(.none) ? nil : web)
+            let new = VPNNetwork.Service(id: UUID(), service: s, localPort: port, web: web == .some(.none) ? nil : web, page: page)
             try change { $0[i].services.append(new) }
             clients[id]?.set(list(file.networks[i]))
             return new
         }
     }
 
+    private func checked(_ page: String?) throws -> String? {
+        guard let p = VPNAddress.page(Substring(page ?? "")) else { throw Problem.badService }
+        return p.isEmpty ? nil : p
+    }
+
     /// Nil keeps its port here. Unlike in a new one, an address without http
     /// is meant so: the person saw it with http before.
-    public func editService(_ service: UUID, on id: UUID, to s: ConnectService, localPort: Int? = nil, web: WebScheme? = nil) throws {
+    public func editService(_ service: UUID, on id: UUID, to s: ConnectService, localPort: Int? = nil, web: WebScheme? = nil, page: String? = nil) throws {
+        let page = try checked(page)
         let others = otherPorts()
         try locked {
             let i = try index(id)
@@ -456,7 +468,7 @@ public final class VPNNetworks {
                 guard (1024...65535).contains(port) else { throw Problem.badService }
                 guard !taken.contains(port), IncomingPorts.isFree(port) else { throw Problem.portTaken(port) }
             }
-            try change { $0[i].services[k] = .init(id: service, service: s, localPort: port, web: web) }
+            try change { $0[i].services[k] = .init(id: service, service: s, localPort: port, web: web, page: page) }
             clients[id]?.set(list(file.networks[i]))
         }
     }
@@ -539,7 +551,7 @@ public final class VPNNetworks {
             file.networks.map { n in
                 let c = clients[n.id], answers = c?.answers ?? [:]
                 var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: !Self.connectsAlone(n),
-                               services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.opensAs, answer: answers[$0.id.uuidString]) },
+                               services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.opensAs, page: $0.page, answer: answers[$0.id.uuidString]) },
                                keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint, whole: n.on && n.whole == true, routing: n.routes, sent: n.sent, inside: n.inside, sentDNS: n.sentDNS, file: n.file)
                 r.needsDevice = r.whole && device() == nil
                 if r.whole, case .up? = c?.state {
@@ -583,11 +595,11 @@ public final class VPNNetworks {
             case "vpn-rename": try rename(id(), to: c.name ?? "")
             case "vpn-add-service":
                 guard let s = c.service else { throw Problem.badService }
-                try addService(s, to: id(), localPort: c.localPort, web: c.web)
+                try addService(s, to: id(), localPort: c.localPort, web: c.web, page: c.page)
             case "vpn-edit-service":
                 guard let s = c.service else { throw Problem.badService }
                 guard let which = c.serviceID else { throw Problem.notFound }
-                try editService(which, on: id(), to: s, localPort: c.localPort, web: c.web)
+                try editService(which, on: id(), to: s, localPort: c.localPort, web: c.web, page: c.page)
             case "vpn-look":
                 guard let p = c.profile else { throw Problem.badServer }
                 out.output = [try look(VPNProfile(p))]

@@ -185,21 +185,26 @@ public struct VPNServer: Sendable {
 }
 
 /// Where a service is, as a person writes it: "http://10.0.20.42:3000" for a
-/// web page, "192.168.1.20:22" for anything else.
+/// web page, "http://10.0.1.245:8080/admin/" when it isn't the first page
+/// there, "192.168.1.20:22" for anything else.
 public struct VPNAddress: Equatable, Sendable {
     public var host: String
     public var port: Int
     public var web: WebScheme
+    /// "/admin/", and nil for the first page.
+    public var page: String?
 
-    /// Nil when it isn't an address with a port. What follows the port, such
-    /// as the page in a link from the browser, doesn't count.
+    /// Nil when it isn't an address with a port.
     public init?(_ text: String) {
         var s = Substring(text.trimmingCharacters(in: .whitespaces))
         web = .none
         for w in [WebScheme.http, .https] where s.lowercased().hasPrefix(w.rawValue + "://") {
             web = w
             s = s.dropFirst(w.rawValue.count + 3)
-            s = s.prefix { !"/?#".contains($0) }
+            let host = s.prefix { !"/?#".contains($0) }
+            guard let page = Self.page(s[host.endIndex...]) else { return nil }
+            self.page = page.isEmpty ? nil : page
+            s = host
         }
         var p: Int? = web == .http ? 80 : web == .https ? 443 : nil
         if let colon = s.lastIndex(of: ":") {
@@ -213,8 +218,18 @@ public struct VPNAddress: Equatable, Sendable {
         port = p
     }
 
+    /// What follows the port, as a browser takes it. Empty for the first page,
+    /// nil when it is too long.
+    static func page(_ s: Substring) -> String? {
+        guard !s.isEmpty, s != "/" else { return "" }
+        let plain = CharacterSet(charactersIn: Unicode.Scalar(0x21)..."~").subtracting(CharacterSet(charactersIn: "\"<>\\^`{|}"))
+        guard let p = ((s.hasPrefix("/") ? "" : "/") + s).addingPercentEncoding(withAllowedCharacters: plain), p.utf8.count <= 2048 else { return nil }
+        return p
+    }
+
     /// The way it is written, for there and for here.
-    public static func text(_ host: String, _ port: Int, _ web: WebScheme?) -> String {
-        (web.flatMap { $0 == .none ? nil : $0.rawValue + "://" } ?? "") + "\(host):\(port)"
+    public static func text(_ host: String, _ port: Int, _ web: WebScheme?, page: String? = nil) -> String {
+        guard let web, web != .none else { return "\(host):\(port)" }
+        return "\(web.rawValue)://\(host):\(port)\(page ?? "")"
     }
 }

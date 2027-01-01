@@ -296,6 +296,12 @@ final class VPNTests: XCTestCase {
         func a(_ s: String) -> String? { VPNAddress(s).map { "\($0.web.rawValue) \($0.host) \($0.port)" } }
         XCTAssertEqual(a("http://10.0.20.42:3000"), "http 10.0.20.42 3000")
         XCTAssertEqual(a(" HTTPS://kibana.lan/app/home?x=1:2 "), "https kibana.lan 443")
+        func page(_ s: String) -> String? { VPNAddress(s)?.page }
+        XCTAssertEqual(page("http://10.0.1.245:8080/admin/"), "/admin/")
+        XCTAssertEqual(page("https://kibana.lan/app/home?x=1:2#a%20b"), "/app/home?x=1:2#a%20b")
+        XCTAssertEqual(page("http://nas.lan?q=é a"), "/?q=%C3%A9%20a")
+        XCTAssertNil(page("http://nas.lan/"))
+        XCTAssertNil(VPNAddress("http://nas.lan/" + String(repeating: "a", count: 2048)))
         XCTAssertEqual(a("http://nas.lan"), "http nas.lan 80")
         XCTAssertEqual(a("192.168.1.20:22"), "none 192.168.1.20 22")
         for bad in ["", "192.168.1.20", "10.0.0.1:", "10.0.0.1:0", "10.0.0.1:70000", "10.0.0.1:3,000", "http://", "http://user@10.0.0.1:1", "ftp://10.0.0.1:21", "a b:1", "[::1]:80", "10.0.0.1:+80"] { XCTAssertNil(a(bad), bad) }
@@ -316,6 +322,8 @@ final class VPNTests: XCTestCase {
         let r = n.reports[0].services[0]
         XCTAssertEqual([r.service.name, r.here, r.there], ["Grafana", "http://127.0.0.1:19200", "http://10.0.20.42:3000"])
         XCTAssertEqual(r.id, s.id)
+        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.0.20.42", port: 3000), web: .http, page: "/admin/")
+        XCTAssertEqual([n.reports[0].services[0].here, n.reports[0].services[0].there], ["http://127.0.0.1:19200/admin/", "http://10.0.20.42:3000/admin/"])
         // What the old address answered says nothing of the new one.
         XCTAssertNil(r.answer)
         until("told") { self.got().contains("10.0.20.42") }

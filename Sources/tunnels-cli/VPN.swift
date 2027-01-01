@@ -231,7 +231,7 @@ private func vpnEditService(_ a: [String]) -> Never {
     guard let s = n.services.first(where: { $0.service.name.lowercased() == a[1].lowercased() }) else { fail("\(SafeText.line(n.name)) has no service with that name.") }
     let to = o["--to"].map(address)
     let new = ConnectService(name: o["--name"] ?? s.service.name, host: to?.host ?? s.service.host, port: to?.port ?? s.service.port)
-    let r = askVPN("edit-service", .init(id: n.id, service: new, serviceID: s.id, localPort: localPort(o["--port"]), web: to?.web ?? s.web))
+    let r = askVPN("edit-service", .init(id: n.id, service: new, serviceID: s.id, localPort: localPort(o["--port"]), web: to?.web ?? s.web, page: to == nil ? s.page : to?.page))
     if let now = r.vpn?.first(where: { $0.id == n.id })?.services.first(where: { $0.id == s.id }) { print("\(SafeText.line(now.service.name))  \(now.here) → \(now.there)") }
     exit(0)
 }
@@ -241,7 +241,7 @@ private func vpnService(_ a: [String]) -> Never {
     let to = address(String(a[1][a[1].index(after: eq)...])), s = ConnectService(name: String(a[1][..<eq]), host: to.host, port: to.port)
     let local = localPort(a.count == 4 ? a[3] : nil)
     let n = network(a[0])
-    let r = askVPN("add-service", .init(id: n.id, service: s, localPort: local, web: to.web))
+    let r = askVPN("add-service", .init(id: n.id, service: s, localPort: local, web: to.web, page: to.page))
     if let new = r.vpn?.first(where: { $0.id == n.id })?.services.last {
         print("\(SafeText.line(s.name)) is on \(new.here)" + (n.state == "up" ? "." : " while \(SafeText.line(n.name)) is connected: tunnels vpn connect \"\(SafeText.line(n.name))\""))
     }
