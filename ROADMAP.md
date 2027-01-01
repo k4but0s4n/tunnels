@@ -29,7 +29,7 @@ Three goals, for every version:
 | 2.0 | The terminal, sharing a port, project tunnels, AI agents, new ports and Open with, Shortcuts actions, widgets, Unix sockets, chains of jump hosts, a menu for GNOME, KDE and Xfce |
 | 2.1 | Saved terminal hosts, identities, snippets, new widgets |
 | 2.2 | A higher login limit on your own network |
-| 3.0 | A full Mac app with one window: split view, 31 terminal themes, a theme for each host |
+| 3.0 | A full Mac app with one window: split view, 30 terminal themes, a theme for each host |
 | 3.1 | One list of hosts, each of them editable, with a filter for groups and tags, text size with ⌘+ and ⌘−, and long terminal output copied whole |
 | 3.3 | Done and Needs you for sessions, jumping between commands, VS Code and Cursor, a wider sidebar, a clear notice of new versions, and stricter limits on what a server's output can do |
 | 3.4 | Typing in several sessions at once, project tunnels that start in their folder, and fixes for a crash in the settings and for widgets that went blank after an update |

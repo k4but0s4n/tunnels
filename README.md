@@ -26,9 +26,9 @@ or a change of network. There is no account, no telemetry and no service of ours
 
 ## What you can do
 
-**Reach your servers**
+### Reach your servers
 
-| | |
+| Part | What you get |
 | --- | --- |
 | [SSH tunnels](docs/user-guide.md#creating-a-tunnel) | A port there is a port here, and stays up: always, only when used, or only on some Wi-Fi networks. A button opens each service in the app that fits it. |
 | [Networks behind a firewall](docs/user-guide.md#networks-behind-a-firewall) | Through the firewall's own OpenVPN server, without another VPN app: the services you choose, or [the whole network](docs/user-guide.md#the-whole-network) as a split or a full tunnel. Nothing to install on the servers there. |
@@ -39,18 +39,18 @@ or a change of network. There is no account, no telemetry and no service of ours
   <img src="docs/images/networks.png" width="820" alt="Networks under Connect: Office is connected, with three services that are ready and its whole network as a split tunnel. Home lab is off.">
 </p>
 
-**Work on them**
+### Work on them
 
-| | |
+| Part | What you get |
 | --- | --- |
-| [Terminal](docs/user-guide.md#terminal) | All your hosts in one list, and up to four sessions side by side, with files, snippets and 31 themes. |
+| [Terminal](docs/user-guide.md#terminal) | All your hosts in one list, and up to four sessions side by side, with files, snippets and 30 themes. |
 | [Workspaces](docs/user-guide.md#workspaces) | A job's tunnels, sessions and folders in one click. After a restart, you [pick up where you left off](docs/user-guide.md#pick-up-where-you-left-off). |
 | [Run on several servers](docs/user-guide.md#run-on-several-servers) | One command, one server after another. One that could change something waits after the first. |
 | [Replace a key everywhere](docs/user-guide.md#replace-a-key-everywhere) | The old key goes only after the new one has logged in, so you are never locked out. |
 
-**See how they are**
+### See how they are
 
-| | |
+| Part | What you get |
 | --- | --- |
 | [Servers](docs/user-guide.md#servers) | Disk, memory, load and containers at a glance, and a notice when one needs a look. Tunnels only reads, and installs nothing. |
 | [Proxmox and ESXi](docs/user-guide.md#proxmox-and-esxi) | Hosts, virtual machines and storage, with addresses and network traffic, and a login that can't change anything. |
@@ -59,17 +59,17 @@ or a change of network. There is no account, no telemetry and no service of ours
   <img src="docs/images/servers.png" width="820" alt="The Servers page: disk, memory, load and containers of each server, with one that needs a look.">
 </p>
 
-**Share, and keep it the same everywhere**
+### Share, and keep it the same everywhere
 
-| | |
+| Part | What you get |
 | --- | --- |
 | [Shared links](docs/sharing.md) | A public address for a port on your computer, through your own server or a free relay, with a password and a list of the requests. |
 | [The same setup](docs/user-guide.md#the-same-setup-on-all-your-computers) | Your tunnels, hosts and snippets on each of your Macs, straight from one to the other, never with keys or passwords. |
-| [Everything else you use](docs/command-line.md) | The `tunnels` command, [`.tunnels.toml`](docs/projects.md) for a project, [Shortcuts and widgets](docs/user-guide.md#shortcuts-and-widgets), and [AI agents](docs/agents.md) that have to ask you first. |
+| [Works with the rest](docs/command-line.md) | The `tunnels` command, [`.tunnels.toml`](docs/projects.md) for a project, [Shortcuts and widgets](docs/user-guide.md#shortcuts-and-widgets), and [AI agents](docs/agents.md) that have to ask you first. |
 
-### On the Mac and on Linux
+## On the Mac and on Linux
 
-| | Mac | Linux |
+| Part | Mac | Linux |
 | --- | :---: | :---: |
 | SSH tunnels, terminal, files, keys, shared links, another computer | ✓ | ✓ |
 | Help from your own AI | ✓ | ✓ |
