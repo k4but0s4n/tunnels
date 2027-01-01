@@ -17,6 +17,8 @@ The folder can be read only by you (mode 700), and so can each file in it
 | `identities.json` | Identities: a user and a way to log in shared by several hosts. Mac only. |
 | `snippets.json`, `terminal-recents.json` | Your snippets, and the hosts you connected to last (up to 500). Mac only. |
 | `workspaces.json`, `last-sessions.json` | Your workspaces, and the sessions that were open last: names, folders, layout and a command that waits, never what a session printed. Mac only. |
+| `server-checks.json` | What **Keys** found: each server's software, encryption and ways to log in, the public keys that can log in where you read them and the names you gave them, and the web apps you added. No key that opens anything. Mac only. |
+| `encryption.json` | Which servers Tunnels may only reach with post-quantum encryption. |
 | `ways.json` | The other ways to reach a server, for a tunnel that has more than one. Mac only. |
 | `monitored.json` | The servers you chose to monitor all the time: which entry of your Terminal list, its user and address. No key and no password. Mac only. |
 | `server-health.json` | The last readings of your servers and a week of how full their disks were. Mac only. |

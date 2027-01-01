@@ -40,6 +40,7 @@ where the tests can reach it.
 | `TerminalThemes.swift` | The ready-made terminal themes. |
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
+| `ServerCheck.swift`, `KeyServers.swift`, `KeyAccess.swift`, `WebApps.swift`, `EncryptionRules.swift` | The **Keys** page: how a server encrypts and lets people in, from passwords to a key, who can get in, web consoles, and requiring post-quantum encryption. |
 | `SSHKeys.swift`, `Agent.swift` | Keys in `~/.ssh`, new keys, installing one on a server, and keys that live in an ssh agent. |
 | `RemoteFiles.swift` | A server's folders over a session's own connection: listing, uploading under a temporary name, renaming, deleting. Also the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
 | `FilePlan.swift`, `FileSession.swift` | What an upload or a download would do before it starts (what is new, what is taken, what to ask), and one session's Files: the folder, the questions, and the transfers. Both windows draw it. |
@@ -118,7 +119,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `TerminalModel.swift`, `TerminalPages.swift`, `HostLabels.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
 | `IncomingPage.swift`, `IncomingSheets.swift`, `IncomingModel.swift`, `ConnectIdentity.swift`, `Outgoing.swift` | Connect in both directions, its questions, and the receiver's key in the Keychain. |
 | `FilesView.swift` | Files beside a session's terminal, and its questions. |
-| `LibraryPages.swift`, `KeychainView.swift` | Shared links, Snippets, Keys and Known servers. |
+| `LibraryPages.swift`, `KeychainView.swift`, `KeyServersPage.swift`, `WebAppsPage.swift` | Shared links, Snippets, Keys with its servers and web apps, and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `NetworksPage.swift` | Networks under Connect with their settings and the graph, and the profiles in the Keychain. |

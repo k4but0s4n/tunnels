@@ -436,6 +436,60 @@ pick single ones.
 **Other computers and programs** that still use the old key can't log in there
 afterwards. Give them the new key first. Another copy of Tunnels counts too.
 
+### Your servers and their encryption
+
+On the Mac, **Keys** opens on **Servers**: every account that Tunnels logs in to, with a password or
+a key, how the connection is encrypted, and whether the server still takes passwords. Press
+**Check servers…** to fill it in. A check connects to each server once and doesn't log in. That
+connection counts toward the [login limit](staying-unbanned.md). A server behind a jump host isn't
+checked.
+
+**Move from passwords to a key.** Press **Move … to keys…**, pick the servers and the key. Tunnels
+logs in with the password once, adds the key, and logs in again with only the key. It forgets the
+password only after that worked. A server where it didn't work stays as it was, and the list says why.
+Afterwards, **Show me how…** has the lines that make a server refuse passwords. You run them yourself.
+
+**Post-quantum** means that someone who records your traffic today can't read it later with a quantum
+computer. Tunnels shows three kinds:
+
+| It says | Means |
+| --- | --- |
+| **Post-quantum** | ML-KEM, NIST's standard, together with an elliptic curve. OpenSSH 9.9 and later |
+| **Post-quantum, not NIST** | sntrup761, which OpenSSH used before |
+| **Classical** | Only an elliptic curve or Diffie-Hellman |
+
+Nothing has to be turned on: when both sides can do it, ssh uses it. For a server that can't,
+**See what helps…** lists the ways, the best first: a newer system, or going through a newer server of
+yours. Tunnels tries that way once before it uses it, and never upgrades a server itself.
+
+**Require post-quantum encryption**, for one server or everywhere, makes Tunnels refuse a server that
+can't do it with NIST's standard. It is off at first. Behind a jump host it is the first one that has
+to do it, because everything else travels inside that connection.
+
+### Who can get in
+
+**Read its keys**, in a server's details, lists the keys in that account's `authorized_keys`. It goes
+over a connection that is open, or takes one login. Keys that aren't on this Mac show under
+**Keys**, **Found on your servers**, with every server they open. Give one a name when it is yours.
+
+For a computer you lost, use **Remove from … servers…**. Tunnels logs in to each server with your own
+key first, and only then takes the other one out. It keeps a copy of the file next to it
+(`authorized_keys.tunnels-old`). Someone who is logged in at that moment stays logged in.
+
+### Web apps
+
+**Keys**, **Web apps** does the same for consoles that you open in the browser, such as Kibana or
+Proxmox. Add one with its address. Tunnels connects once, without signing in, and says whether a recent browser
+gets post-quantum encryption there. If not, **Make the tunnel…** fills in a tunnel through a
+server that can. The browser's traffic then travels inside it. How the app talks to other machines
+behind it, such as Elasticsearch, isn't visible from here.
+
+### Post-quantum keys
+
+Logging in with a post-quantum key (ML-DSA) needs OpenSSH 10.6 on both sides. When your Mac's ssh has
+it, **Generate key** offers it. Your recorded traffic doesn't depend on this: that is the encryption
+above.
+
 ## Test connection
 
 **Test connection** in the editor, or **Test connection…** in a tunnel's

@@ -21,6 +21,9 @@ can open (mode 700), and each file in it can be read only by you (mode 600):
   and AI agents you allowed;
 - which AI you connected, if any, and what it may be told, also whether it may see your servers'
   readings and Terminal sessions without asking, but not its key;
+- what **Keys** found about your servers (`server-checks.json`): their software and encryption, the
+  public keys that can log in where you read them, the names you gave those, and the web apps you
+  added. And which servers need post-quantum encryption (`encryption.json`). Nothing secret is in them;
 - your SASE tenants and what each said last: names and addresses of regions, gateways,
   tunnels and applications, and the names of user groups. The MCP package you chose is
   unpacked there too;
@@ -75,6 +78,10 @@ passwords, also to a file only you can read.
   -l` and `--apple-load-keychain` to see which keys are unlocked.
 - `/usr/bin/ssh-keyscan`, only when you open **Check its identity…** for a
   new server, to show its fingerprint. It counts against the login limit.
+- `/usr/bin/ssh -vv` without any login, only when you press **Check** under **Keys**, to see how a
+  server encrypts. It tries no key and no password, and counts against the login limit.
+- One connection to a web app that you added under **Keys**, when you check it. It ends before
+  anything is asked.
 - `/usr/sbin/lsof`, to name the program that holds a port that you typed in
   the editor. This is local only.
 - `/usr/bin/ssh-keygen` to make a key (**Keys › Generate key**), and with

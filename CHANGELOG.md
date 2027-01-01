@@ -17,10 +17,23 @@ Tunnels and how a release is made.
   and asks when one has the same addresses as your network. It is on for every network; a tick under
   **Routing** turns it off. macOS asks for an administrator once more.
   [How it works](docs/networks.md#nothing-leaves-outside-the-tunnel).
+- **Keys** shows your **Servers** on the Mac: how you log in to each, whether its encryption is
+  post-quantum, and whether it still takes passwords. **Check servers…** finds out without logging
+  in. [How it works](docs/user-guide.md#your-servers-and-their-encryption).
+- Move several servers from passwords to one key at once. Each password is forgotten only after the
+  key has logged in by itself.
+- Help for a server with old encryption: what to update, or going through a newer server of yours.
+- **Require post-quantum encryption**, for one server or all of them.
+- **Found on your servers** lists the keys of other computers that can log in, and removes one from
+  every server.
+- **Web apps** checks consoles such as Kibana and Proxmox, and makes a tunnel for one that needs it.
+- Keys with ML-DSA, where this computer's ssh has them (OpenSSH 10.6).
 - `tunnels vpn pause`, `protect` and `here`, and `tunnels vpn route NAME --block on|off`.
 
 ### Changed
 
+- A server that has no encryption method in common with your computer stops the tunnel with a
+  reason, instead of trying again and again.
 - The small program for **Whole network** is only installed when it has the same signature as
   Tunnels, and its changes are also taken back when it is stopped by force.
 
