@@ -955,6 +955,8 @@ then `ssh -p 2223 you@127.0.0.1`.
 that has an OpenVPN server, on its firewall for example. Nothing has to be installed on
 the servers that you want to reach, and you need no VPN app.
 
+![Networks: one that is connected, with three services and its whole network as a split tunnel, and one that is off](images/networks.png)
+
 1. Open **Connect › Networks** and choose **Add a network…**. The OpenVPN
    server has to be reachable from outside. There are two ways:
    - **Type the server**: its address and port, UDP or TCP, and whether you sign in
@@ -1017,6 +1019,8 @@ connects** under **Routing**. When only the connection drops, it comes back with
 the card, opens its settings. They are the same for a network from a file and for one you
 typed, and you can set them when you add it or later.
 
+![Routing: a split tunnel with the two networks that the server sends](images/networks-routing.png)
+
 - **Split tunnel**, under **Routing**: only some networks go through the tunnel. All other
   traffic goes straight to the internet. The list shows the networks that the server sends
   and those that you add, such as `10.0.20.0/24`. Take out what you don't want. After you take
@@ -1032,6 +1036,9 @@ typed, and you can set them when you add it or later.
   in, say, `home.lan`. Your usual DNS comes back when Whole network is off. With a full
   tunnel and your usual DNS, names are still looked up outside the tunnel. A DNS server that
   doesn't answer is not used, and the card says so.
+
+  ![DNS: a server of your own, only for names ending in office.example](images/networks-dns.png)
+
 - **An administrator allows it once.** Only an administrator may change a Mac's network, so
   macOS asks for one the first time, and again when a new version of Tunnels needs it.
   Tunnels then installs a small program that does only that. **Stop allowing whole
