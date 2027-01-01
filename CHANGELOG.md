@@ -11,15 +11,18 @@ Tunnels and how a release is made.
 
 ### Added
 
-- **Networks**, under Connect: reach services behind your firewall, such as
+- **Networks**, first under Connect: reach services behind a firewall, such as
   Elasticsearch, without a VPN app and without Tunnels on those servers. Tunnels
-  connects straight to the firewall's OpenVPN server (OPNsense, for example) and opens
-  only the services you add, on `127.0.0.1` here. Type your server or use its profile
-  file, and keep the password in the Keychain if you like. On Linux: `tunnels vpn`.
-  [How it works](docs/user-guide.md#networks-behind-your-firewall).
+  connects straight to your OpenVPN server and opens only the services you add, on
+  `127.0.0.1` here. Type your server or use its profile file, change all of it later, and
+  keep the password in the Keychain if you like. On Linux: `tunnels vpn`.
+  [How it works](docs/user-guide.md#networks-behind-a-firewall).
 - **Whole network**, on the Mac: let every app reach every address on such a network, not
-  only the services you added. Off unless you turn it on, and an administrator allows it
-  once. [What it does](docs/user-guide.md#the-whole-network).
+  only the services you added. Choose a **split tunnel**, with the networks to route, or a
+  **full tunnel**, and a DNS server there if you like. It turns off when you disconnect, and
+  an administrator allows it once. [What it does](docs/user-guide.md#the-whole-network).
+- The menu under the **menu bar icon** shows your networks with their state and a switch, and
+  the icon counts them too.
 
 ### Changed
 

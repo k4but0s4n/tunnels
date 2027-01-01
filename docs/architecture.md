@@ -224,9 +224,12 @@ and no other program can use that network.
 With **Whole network** on, a Mac also gets a network device (`utun`). Making one takes
 root, so `tunnels-device` (`network/device/`) does that and nothing else: launchd starts it
 for each connection to a socket that only the user who installed it may open. It makes the
-device with its routes, passes it to `tunnels-network` and ends. It takes only private
-addresses, and leaves out a network that the Mac is on. The device and its routes are gone
-when `tunnels-network` closes it or ends. `network/whole.go` carries the packets and lets in
+device with its routes and passes it to `tunnels-network`. It leaves out a network that the
+Mac is on. For a full tunnel it leads both halves of the internet to the device, keeps the
+server's own address on the way that it had, and refuses IPv6. For DNS it gives macOS a
+temporary entry through `scutil`, which is gone when that ends. Then it waits for the socket
+to close, however `tunnels-network` ended, and takes back what doesn't go with the device.
+`VPNRouting` is what the person chose. `network/whole.go` carries the packets and lets in
 only answers. The services keep their own network stack, on ports 20000 to 29999 of the same
 address. `VPNDevice.swift` writes what an administrator runs to install it.
 
