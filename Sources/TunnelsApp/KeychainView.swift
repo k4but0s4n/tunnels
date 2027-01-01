@@ -20,6 +20,7 @@ struct KeychainPage: View {
         Group {
             switch pages.tab {
             case .servers: KeyServersPage()
+            case .web: WebAppsPage()
             case .keys: keys
             }
         }
