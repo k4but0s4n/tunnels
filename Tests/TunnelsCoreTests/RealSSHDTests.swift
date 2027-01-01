@@ -391,6 +391,47 @@ final class RealSSHDTests: XCTestCase {
         guard case .failed = back else { return XCTFail("\(back)") }
     }
 
+    /// From one way in to another, then who can get in, and one of them out.
+    func testMovingToAKeyAndTakingAnotherOff() throws {
+        try stopSSHD()
+        let conf = dir.appendingPathComponent("sshd_config"), keys = NSHomeDirectory() + "/.ssh/authorized_keys"
+        try String(contentsOf: conf, encoding: .utf8).replacingOccurrences(of: "\(dir.path)/authorized_keys", with: keys).write(to: conf, atomically: true, encoding: .utf8)
+        func pub(_ n: String) throws -> String { try String(contentsOf: dir.appendingPathComponent(n + ".pub"), encoding: .utf8).trimmingCharacters(in: .newlines) }
+        try sh("[ ! -e \(keys) ]")
+        defer { _ = try? sh("rm -f \(keys) \(keys).tunnels-old") }
+        try (pub("good") + "\n" + pub("extra1") + "\n").write(toFile: keys, atomically: true, encoding: .utf8)
+        try startSSHD()
+        var b = SSHCommandBuilder(sshPath: "/usr/bin/ssh", appleKeychain: false)
+        let s = Supervisor(builder: b), now = tunnel(key: "good", forwards: []), next = tunnel(key: "bad", forwards: [])
+        sup = s
+        func way(_ p: TerminalPlan) -> KeyWork.Way {
+            switch p {
+            case .reuse(let a, _, _), .login(let a, _): return .go(a, [:])
+            case .refused(let why): return .no(why)
+            }
+        }
+        var saved = false
+        XCTAssertEqual(KeyMove.run(publicKey: try pub("bad"), password: true, first: { way(s.singleLogin(for: now, command: $0)) }, second: { way(s.singleLogin(for: next, command: $0)) }, save: { saved = true; return true }), .moved)
+        XCTAssertTrue(saved)
+        let who = try KeyAccess.read(way(s.scriptPlan(for: next, mayLogIn: true, command: KeyAccess.command))).get().keys
+        XCTAssertEqual(who.map(\.blob), try ["good", "extra1", "bad"].map { AgentKey(socket: "", publicKey: try pub($0)).blob })
+        XCTAssertEqual(KeyTakeOff.run(gone: who[1].publicKey, mine: try pub("bad")) { way(s.singleLogin(for: next, command: $0)) }, .removed)
+        XCTAssertEqual(try String(contentsOfFile: keys, encoding: .utf8).split(separator: "\n").count, 2)
+        // A way in that isn't there changes nothing.
+        guard case .stays = KeyTakeOff.run(gone: who[0].publicKey, mine: who[1].publicKey, login: { way(s.singleLogin(for: tunnel(key: "extra1", forwards: []), command: $0)) }) else { return XCTFail("took one off") }
+
+        // A server that can't encrypt as asked stops its tunnel, and nothing is sent.
+        try sh("echo 'KexAlgorithms curve25519-sha256' >> \(conf.path)")
+        try stopSSHD()
+        try startSSHD()
+        b.postQuantum = { _ in true }
+        let strict = Supervisor(builder: b), t = tunnel(key: "bad", forwards: [.local(18094, port)])
+        defer { strict.shutdown() }
+        strict.apply([t])
+        waitUntil(10, "stopped") { if case .failed? = strict.info(t.id)?.state { return true }; return false }
+        XCTAssertEqual(strict.info(t.id)?.lastProblem, Wording.problem(.noEncryption(here: !EncryptionRules.canHere), tunnel: t))
+    }
+
     /// The health of a server is read over a tunnel's connection: no login.
     func testHealthOverTheOpenConnection() throws {
         let cm = "/tmp/tcm-\(UUID().uuidString.prefix(6))"
