@@ -376,6 +376,9 @@ public enum Wording {
         case .remotePortBusy(let p):
             return "The server's port \(p.map(String.init) ?? "") is already in use, often by an old connection that has not closed yet. The app keeps retrying.".replacingOccurrences(of: "port  is", with: "port is")
         case .unreachable(let m): return m
+        case .noEncryption(let here):
+            return here ? "You require post-quantum encryption, and this computer\u{2019}s ssh is too old for it. Nothing was sent."
+                : "The server has no encryption method that you allow. Nothing was sent. Keys, Servers says what helps."
         case .closedBeforeLogin:
             return "The server closed the connection before login. It may be busy, or limiting connections from this address. The app retries slowly."
         case .dropped: return "The connection dropped."

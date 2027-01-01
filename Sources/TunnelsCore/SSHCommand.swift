@@ -24,6 +24,21 @@ public struct SSHCommandBuilder: Sendable {
     /// ControlMaster), so a port list or check on the same server goes over
     /// it instead of logging in again. Nil turns sharing off.
     public var controlDirectory: String?
+    /// Whether a server may only be reached with post-quantum encryption.
+    public var postQuantum: @Sendable (Tunnel) -> Bool = { _ in false }
+
+    /// As the person set it, looked up at each connection.
+    public static func standard() -> SSHCommandBuilder {
+        var b = SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory)
+        b.postQuantum = { EncryptionRules.load().requires($0) }
+        return b
+    }
+
+    /// For the connection that leaves this computer: the server's own, or the
+    /// first jump host's, which everything else then travels in.
+    private func encryption(_ t: Tunnel, first: Bool) -> [String] {
+        first && postQuantum(t) ? ["-o", EncryptionRules.option] : []
+    }
 
     public init(sshPath: String = SSHCommandBuilder.systemSSH, appleKeychain: Bool = SSHCommandBuilder.isApple,
                 controlDirectory: String? = nil) {
@@ -94,6 +109,7 @@ public struct SSHCommandBuilder: Sendable {
         for o in Self.requiredOptions { a += ["-o", password ? PasswordLogin.options[String(o.prefix { $0 != "=" })] ?? o : o] }
         if password { for o in PasswordLogin.more { a += ["-o", o] } }
         for o in t.receiver?.options ?? [] { a += ["-o", o] }
+        a += encryption(t, first: t.jumpChain.isEmpty && !(overConnection && mode != .tunnel))
         a += Self.identityOptions(t)
         let control = controlPath(for: t)
         if mode == .tunnel, let cp = control {
@@ -123,7 +139,7 @@ public struct SSHCommandBuilder: Sendable {
         if mode == .tunnel {
             for f in t.forwards { a += Self.forwardArgument(f) }
         }
-        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain)] }
+        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain, postQuantum: postQuantum(t))] }
         a.append("--")
         a.append(t.host)
         if mode == .tunnel, let c = t.receiverCommand { a.append(c) }
@@ -209,6 +225,9 @@ public struct SSHCommandBuilder: Sendable {
         }
         a += ["-o", "LogLevel=ERROR"]
         for o in t.receiver?.options ?? [] { a += ["-o", o] }
+        // A saved host's own proxy carries it to somewhere unknown: the whole
+        // way has to do.
+        a += encryption(t, first: t.jumpChain.isEmpty && reuse == nil)
         a += Self.identityOptions(t)
         if let cp = reuse {
             a += ["-o", "ControlMaster=no", "-o", Self.controlPathOption(cp), "-o", "ProxyCommand=false"]
@@ -220,7 +239,7 @@ public struct SSHCommandBuilder: Sendable {
             a += ["-i", t.keyPath]
         }
         if let c = changes { a += c.extra }
-        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain)] }
+        if !t.jumpChain.isEmpty, reuse == nil { a += ["-o", "ProxyCommand=" + proxyCommand(chain: t.jumpChain, postQuantum: postQuantum(t))] }
         return a
     }
 
@@ -252,16 +271,17 @@ public struct SSHCommandBuilder: Sendable {
     /// A chain of jump hosts: the last hop's ssh reaches its host through a
     /// ProxyCommand for the hops before it. ssh expands `%` once per level,
     /// so the inner command's `%` are doubled once more for each level out.
-    public func proxyCommand(chain: [JumpHost]) -> String {
+    public func proxyCommand(chain: [JumpHost], postQuantum: Bool = false) -> String {
         guard let j = chain.last else { return "" }
         var parts = [sshPath, "-F", "none"]
         let opts = Self.requiredOptions.filter { !$0.hasPrefix("LogLevel=") && !$0.hasPrefix("ExitOnForwardFailure=") }
         for o in opts { parts += ["-o", o] }
+        if postQuantum, chain.count == 1 { parts += ["-o", EncryptionRules.option] }
         if appleKeychain { parts += ["-o", "UseKeychain=yes"] }
         parts += ["-i", j.keyPath, "-p", String(j.port)]
         if !j.user.isEmpty { parts += ["-l", j.user] }
         if chain.count > 1 {
-            let inner = proxyCommand(chain: Array(chain.dropLast()))
+            let inner = proxyCommand(chain: Array(chain.dropLast()), postQuantum: postQuantum)
             parts += ["-o", "ProxyCommand=" + inner]
         }
         // `%` is a token character in ProxyCommand; escape literal ones.

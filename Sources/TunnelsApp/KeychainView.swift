@@ -125,6 +125,10 @@ struct KeychainPage: View {
                             Button("Delete", role: .destructive) { model.deleteIdentity(i) }
                         }
                     }
+                    if !EncryptionRules.hasKeys {
+                        Text("Post-quantum keys need OpenSSH 10.6 on this Mac and on the server. Encryption doesn\u{2019}t wait for that: see Servers.")
+                            .font(.system(size: 12.5)).foregroundStyle(Look.dim).fixedSize(horizontal: false, vertical: true).padding(.vertical, 4)
+                    }
                     Button("New identity…") { editingIdentity = SavedIdentity(name: "", user: NSUserName()) }
                         .buttonStyle(.pill(.soft, 30))
                 }
@@ -315,6 +319,7 @@ struct GenerateKeySheet: View {
     @State private var name = "tunnels_ed25519"
     @State private var comment = NSUserName() + "@" + (Host.current().localizedName ?? "mac")
     @State private var securityKey = false
+    @State private var postQuantum = false
     @State private var working = false
     @State private var problem: String?
 
@@ -328,6 +333,10 @@ struct GenerateKeySheet: View {
                     Text("ed25519 (recommended)").tag(false)
                     Text("ed25519-sk on a security key").tag(true)
                 }
+            }
+            if EncryptionRules.hasKeys, !securityKey {
+                Toggle("Also stands up to a quantum computer", isOn: $postQuantum)
+                Text("Made with ML-DSA. Servers need OpenSSH 10.6 or later to take it.").font(.caption).foregroundStyle(.secondary)
             }
             Text(securityKey ? "Plug in your FIDO2 key. ssh-keygen will ask you to touch it."
                              : "Saved in ~/.ssh, readable only by you. Add a passphrase afterwards if you like, in Terminal.")
@@ -348,7 +357,7 @@ struct GenerateKeySheet: View {
     private func generate() {
         working = true
         let n = name.trimmingCharacters(in: .whitespaces)
-        let args = SSHKeys.generateArguments(name: n, comment: comment, securityKey: securityKey)
+        let args = SSHKeys.generateArguments(name: n, comment: comment, securityKey: securityKey, postQuantum: postQuantum && !securityKey)
         Task {
             try? FileManager.default.createDirectory(atPath: SSHKeys.directory, withIntermediateDirectories: true,
                                                      attributes: [.posixPermissions: 0o700])

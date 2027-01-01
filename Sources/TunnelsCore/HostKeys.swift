@@ -11,6 +11,7 @@ public struct ScannedHostKey: Equatable, Sendable {
 
     /// "ED25519", "ECDSA", "RSA"
     public var shortType: String {
+        if type.contains("mldsa") { return "ML-DSA with ED25519" }
         if type.contains("ed25519") { return "ED25519" }
         if type.contains("ecdsa") { return "ECDSA" }
         if type.contains("rsa") { return "RSA" }
@@ -89,7 +90,7 @@ public enum HostKeys {
     /// the server without logging in. The caller must count it against the
     /// login limit first (`Supervisor.reserveConnection`). Ed25519 first.
     public static func scan(host: String, port: Int, timeout: Int = 10) -> [ScannedHostKey] {
-        guard let out = run("/usr/bin/ssh-keyscan", ["-T", String(timeout), "-p", String(port), "-t", "ed25519,ecdsa,rsa", "--", host]) else { return [] }
+        guard let out = run("/usr/bin/ssh-keyscan", ["-T", String(timeout), "-p", String(port), "-t", "ed25519,ecdsa,rsa" + (EncryptionRules.hasKeys ? ",ssh-mldsa44-ed25519" : ""), "--", host]) else { return [] }
         let lines = out.split(whereSeparator: \.isNewline).map(String.init).filter { !$0.hasPrefix("#") && !$0.isEmpty }
         let keys: [ScannedHostKey] = lines.compactMap { line in
             let parts = line.split(separator: " ")

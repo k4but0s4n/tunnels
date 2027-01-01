@@ -52,6 +52,7 @@ public struct KeyFacts: Equatable, Sendable {
         case "ssh-ed25519": return "Ed25519"
         case "ssh-rsa": return "RSA" + (bits.map { " \($0)" } ?? "")
         case "ssh-dss": return "DSA"
+        case _ where type.contains("mldsa"): return "ML-DSA with Ed25519"
         case _ where type.hasPrefix("sk-"): return "Security key"
         case _ where type.hasPrefix("ecdsa-"): return "ECDSA"
         default: return type
@@ -364,6 +365,7 @@ public enum KeyScript {
         guard let major = p.first else { return false }
         let v = (major, p.count > 1 ? p[1] : 0)
         if key.type.hasPrefix("sk-") { return v < (8, 2) }
+        if key.type.contains("mldsa") { return v < (10, 6) }
         return key.type == "ssh-ed25519" && v < (6, 5)
     }
 }
@@ -562,6 +564,7 @@ extension Wording {
         case .hostKeyChanged: return "Its identity changed. Nothing was sent"
         case .hostKeyUnknown: return "Its identity isn\u{2019}t trusted yet"
         case .closedBeforeLogin: return "The server closed the connection before the login"
+        case .noEncryption: return "It has no encryption method that you allow"
         default: return new ? "The new key couldn\u{2019}t be checked. The old one still works" : "It didn\u{2019}t say what is in its authorized_keys"
         }
     }

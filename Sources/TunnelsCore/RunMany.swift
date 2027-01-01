@@ -307,6 +307,7 @@ extension Wording {
             return "No answer: " + (l.contains("did not answer") ? "the server timed out" : l.contains("name could not") ? "its name wasn\u{2019}t found" : l.contains("not accepting") ? "nothing listens there" : "the server can\u{2019}t be reached")
         case .loginRefused: return "The server refused the login"
         case .closedBeforeLogin: return "The server closed the connection before the login"
+        case .noEncryption: return "It has no encryption method that you allow"
         case .hostKeyUnknown: return "Its identity isn\u{2019}t trusted yet"
         case .hostKeyChanged: return "Its identity changed. Nothing was sent"
         case .dropped: return "The connection closed while it ran"

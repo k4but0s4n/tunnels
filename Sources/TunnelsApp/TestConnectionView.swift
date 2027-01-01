@@ -314,6 +314,9 @@ final class TestRun: ObservableObject {
                 fail(I.connect, outcome.message, help: ["Is the server on, and is port \(t.port) open in its firewall?"])
             case .ssh:
                 switch outcome.reason {
+                case .noEncryption:
+                    set(I.connect, .ok, steps[I.connect].detail)
+                    fail(I.identity, outcome.message, help: nil)
                 case .unreachable, .closedBeforeLogin, .none, .other:
                     fail(I.connect, outcome.message, help: ["Is the server on, and is port \(t.port) open in its firewall?",
                                                              "Could your address be blocked by the server?"])

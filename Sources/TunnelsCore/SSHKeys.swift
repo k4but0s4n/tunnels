@@ -85,6 +85,7 @@ public struct SSHKeyFile: Equatable, Sendable, Identifiable {
     public var shortType: String {
         switch type {
         case "ssh-ed25519": return "ed25519"
+        case "ssh-mldsa44-ed25519": return "ed25519 with ML-DSA"
         case "ssh-rsa": return "RSA"
         case "sk-ssh-ed25519@openssh.com": return "ed25519-sk"
         case "sk-ecdsa-sha2-nistp256@openssh.com": return "ecdsa-sk"
@@ -234,9 +235,11 @@ public enum SSHKeys {
     /// `ssh-keygen` arguments for a new ed25519 key without a passphrase
     /// (one can be added afterwards, typed in a terminal, never here).
     /// `securityKey` makes an ed25519-sk key on a plugged-in FIDO2 key.
-    public static func generateArguments(name: String, comment: String, securityKey: Bool = false,
+    /// `postQuantum`: also stands up to a quantum computer. OpenSSH 10.6 and
+    /// later, here and on the server.
+    public static func generateArguments(name: String, comment: String, securityKey: Bool = false, postQuantum: Bool = false,
                                          in dir: String = directory) -> [String] {
-        ["-q", "-t", securityKey ? "ed25519-sk" : "ed25519", "-f", dir + "/" + name, "-N", "", "-C", comment]
+        ["-q", "-t", securityKey ? "ed25519-sk" : postQuantum ? "ssh-mldsa44-ed25519" : "ed25519", "-f", dir + "/" + name, "-N", "", "-C", comment]
     }
 
     /// The same as a command for a terminal, where ssh-keygen itself asks for
@@ -364,7 +367,7 @@ public struct KnownServer: Equatable, Sendable, Identifiable {
             let s = KnownServer(keys: [e])
             if let i = at[s.id] { out[i].keys.append(e) } else { at[s.id] = out.count; out.append(s) }
         }
-        let order = ["ed25519": 0, "ecdsa": 1, "rsa": 2]
+        let order = ["mldsa44-ed25519": -1, "ed25519": 0, "ecdsa": 1, "rsa": 2]
         return out.map { s in KnownServer(keys: s.keys.sorted { (order[$0.type] ?? 9, $0.line) < (order[$1.type] ?? 9, $1.line) }) }
     }
 }

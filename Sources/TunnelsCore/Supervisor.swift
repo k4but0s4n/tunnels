@@ -177,7 +177,7 @@ public final class Supervisor {
     private var watchOn = true
 
     public init(policy: Policy = .standard,
-                builder: SSHCommandBuilder = SSHCommandBuilder(controlDirectory: AppPaths.controlDirectory),
+                builder: SSHCommandBuilder = .standard(),
                 launcher: ProcessLauncher = SystemLauncher(),
                 preflight: Preflight = StandardPreflight(),
                 pidFile: URL? = nil,
@@ -1129,6 +1129,8 @@ public final class Supervisor {
         }
 
         switch reason {
+        case .noEncryption:
+            fail(r, Wording.problem(reason, tunnel: r.tunnel))
         case .hostKeyChanged, .hostKeyUnknown:
             // Another server answered there: that is no reason to try the
             // next way, it is one to stop.

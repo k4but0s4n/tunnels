@@ -642,6 +642,7 @@ struct TunnelDetails: View {
             Fact("Login", tunnel.user)
             Fact("Key", tunnel.keyDescription, lines: 2)
             if !tunnel.jumpChain.isEmpty { Fact("Through", tunnel.jumpChain.map(\.host).joined(separator: " → ")) }
+            if let c = KeyServersModel.shared.encryption(tunnel) { Fact("Encryption", c.encryption == .standard ? "Post-quantum" : Wording.serverEncryption(c).title) }
             if Wording.showsLogins(tunnel) { Fact("Logins left", Wording.loginsLeft(used: budget.used, limit: budget.limit, freesAt: budget.freesAt, now: model.now)) }
         }
     }

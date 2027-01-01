@@ -20,6 +20,9 @@ public enum ExitReason: Equatable, Sendable {
     case closedBeforeLogin
     /// The connection was up and dropped.
     case dropped
+    /// The two have no way to encrypt in common, or none that the person
+    /// allows. `here`: this computer's ssh is the one that lacks it.
+    case noEncryption(here: Bool)
     /// ssh could not even start (bad option, missing key file).
     case other(String)
 
@@ -36,14 +39,14 @@ public enum ExitReason: Equatable, Sendable {
         case .hostKeyChanged: return "changed"
         case .hostKeyUnknown: return "unknown"
         case .localPortInUse, .remotePortBusy, .dropped: return "connected"
-        case .unreachable, .closedBeforeLogin, .other: return "unreachable"
+        case .unreachable, .closedBeforeLogin, .noEncryption, .other: return "unreachable"
         }
     }
 
     /// True when retrying cannot help without the person doing something.
     public var isFatal: Bool {
         switch self {
-        case .hostKeyChanged, .hostKeyUnknown: return true
+        case .hostKeyChanged, .hostKeyUnknown, .noEncryption: return true
         default: return false
         }
     }
@@ -72,6 +75,8 @@ public enum FailureClassifier {
             return .localPortInUse(firstNumber(after: "listen to port", in: text) ?? firstNumber(after: "]:", in: text))
         }
         if !authenticated {
+            if has("no matching key exchange method found") { return .noEncryption(here: false) }
+            if has("Bad SSH2 KexAlgorithms") || has("Unsupported KEX algorithm") { return .noEncryption(here: true) }
             if has("Could not resolve hostname") || has("nodename nor servname") || has("Name or service not known") {
                 return .unreachable("The server's name could not be found. Check the host name and your network.")
             }

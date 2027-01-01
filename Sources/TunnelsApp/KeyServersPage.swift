@@ -46,6 +46,8 @@ final class KeyServersModel: ObservableObject {
     @Published private(set) var readProblems: [String: String] = [:]
     /// A key being taken off its servers, and how far each is.
     @Published private(set) var removals: [String: Removal] = [:]
+    /// Which servers may only be reached with post-quantum encryption.
+    @Published private(set) var rules = EncryptionRules.load()
     @Published var webSelected: String?
     @Published private(set) var webChecking: Set<String> = []
     @Published private(set) var webProblems: [String: String] = [:]
@@ -120,6 +122,23 @@ final class KeyServersModel: ObservableObject {
         book.later[s.id] = Calendar.current.date(byAdding: .day, value: 30, to: Date())
         look()
         write()
+    }
+
+    // MARK: Requiring it
+
+    func require(_ on: Bool, _ s: KeyServer? = nil) {
+        var r = rules
+        if let s { r.set(on, host: s.host, port: s.port) } else { r.all = on }
+        do { try r.save(); rules = r } catch { AppModel.shared.showToast("The change couldn\u{2019}t be saved") }
+    }
+
+    /// Servers that were looked at and couldn't be reached with it on.
+    var wouldStop: [KeyServer] { servers.filter { $0.cantCheck == nil && book.checks[$0.id].map { $0.encryption != .standard } == true } }
+
+    /// How what leaves this Mac for a tunnel's server is encrypted.
+    func encryption(_ t: Tunnel) -> ServerCheck? {
+        let first = t.jumpChain.first
+        return book.checks[first.map { ServerCheckBook.id(user: $0.user, host: $0.host, port: $0.port) } ?? ServerCheckBook.id(user: t.user, host: t.host, port: t.port)]
     }
 
     // MARK: Web apps
@@ -432,6 +451,7 @@ struct KeyServersPage: View {
                     Note("No servers yet. Add one under Servers, and it shows here how you log in to it.").padding(.horizontal, 4)
                 } else {
                     TableCard(columns: Self.columns) { ForEach(model.servers) { s in row(s) } }
+                    requireAll
                 }
             } details: {
                 if let s = model.servers.first(where: { $0.id == model.selected }) { KeyServerDetails(server: s) }
@@ -440,6 +460,22 @@ struct KeyServersPage: View {
         .onAppear { hosts.reloadKeys(); model.look() }
         .onReceive(app.$tunnels) { _ in DispatchQueue.main.async { model.look() } }
         .onReceive(hosts.$hosts) { _ in DispatchQueue.main.async { model.look() } }
+    }
+
+    private var requireAll: some View {
+        let stop = model.wouldStop.map(\.name)
+        return HStack(spacing: 12) {
+            InfoDot(glyph: .shield, kind: model.rules.all ? .ok : .blue, size: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Require post-quantum encryption everywhere").font(.system(size: 13.5, weight: .semibold))
+                Note(!EncryptionRules.canHere ? "This Mac\u{2019}s ssh can\u{2019}t do it. Update macOS first."
+                    : stop.isEmpty ? "Tunnels then refuses any server that can\u{2019}t do it. Connections that are open stay as they are."
+                    : "\(Wording.and(Array(stop.prefix(3)) + (stop.count > 3 ? ["\(stop.count - 3) more"] : []))) \(model.rules.all ? "can\u{2019}t be reached now" : "couldn\u{2019}t be reached anymore").")
+            }
+            Toggle("Require post-quantum encryption everywhere", isOn: Binding(get: { model.rules.all }, set: { model.require($0) })).toggleStyle(Switch())
+                .disabled(!EncryptionRules.canHere && !model.rules.all)
+        }
+        .padding(.horizontal, 14).padding(.vertical, 11).whiteCard()
     }
 
     private func row(_ s: KeyServer) -> some View {
@@ -531,6 +567,10 @@ private struct KeyServerDetails: View {
                     }
                 } else {
                     Note(model.problems[s.id] ?? s.cantCheck ?? "Not checked yet. A check shows how it lets you in and how it encrypts.")
+                }
+                if !model.rules.all, EncryptionRules.canHere || model.rules.requires(host: s.host, port: s.port) {
+                    SwitchLine(title: "Require post-quantum encryption", on: Binding(get: { model.rules.requires(host: s.host, port: s.port) }, set: { model.require($0, s) }))
+                    if let c, c.encryption != .standard, s.behind.isEmpty { Note(model.rules.requires(host: s.host, port: s.port) ? "It can\u{2019}t do it, so Tunnels doesn\u{2019}t connect to it." : "It can\u{2019}t do it now. With this on, Tunnels wouldn\u{2019}t connect to it.") }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Who can get in").font(.system(size: 13, weight: .semibold))
