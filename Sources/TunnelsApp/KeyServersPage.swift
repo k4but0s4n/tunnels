@@ -551,8 +551,9 @@ private struct KeyServerDetails: View {
                     }
                     if c.encryption != .standard {
                         InfoBox {
-                            Text(c.heldBackHere ? "This Mac\u{2019}s ssh is too old" : "Its encryption is old").font(.system(size: 13.5, weight: .semibold))
-                            Note("Someone who records this traffic now could read it once quantum computers are strong enough.", color: Tint.text)
+                            Text(c.heldBackHere ? "This Mac\u{2019}s ssh is too old" : c.encryption == .other ? "Its encryption isn\u{2019}t the NIST standard" : "Its encryption is old").font(.system(size: 13.5, weight: .semibold))
+                            Note(c.encryption == .other ? "It does protect against quantum computers, with an older method that NIST didn\u{2019}t choose. Update it if you have to follow NIST."
+                                : "Someone who records this traffic now could read it once quantum computers are strong enough.", color: Tint.text)
                             Button("See what helps\u{2026}") { model.problem = nil; model.sheet = .fix(s) }.buttonStyle(.pill(s.login == .password ? .soft : .primary, 30))
                         }
                     }
@@ -569,7 +570,7 @@ private struct KeyServerDetails: View {
                 }
                 if !model.rules.all, EncryptionRules.canHere || model.rules.requires(host: s.host, port: s.port) {
                     SwitchLine(title: "Require post-quantum encryption", on: Binding(get: { model.rules.requires(host: s.host, port: s.port) }, set: { model.require($0, s) }))
-                    if let c, c.encryption != .standard, s.behind.isEmpty { Note(model.rules.requires(host: s.host, port: s.port) ? "It can\u{2019}t do it, so Tunnels doesn\u{2019}t connect to it." : "It can\u{2019}t do it now. With this on, Tunnels wouldn\u{2019}t connect to it.") }
+                    if let c, c.encryption != .standard, s.behind.isEmpty { Note(model.rules.requires(host: s.host, port: s.port) ? "It can\u{2019}t do the NIST standard, so Tunnels doesn\u{2019}t connect to it." : "It can\u{2019}t do the NIST standard now. With this on, Tunnels wouldn\u{2019}t connect to it.") }
                 }
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Who can get in").font(.system(size: 13, weight: .semibold))
@@ -1012,7 +1013,7 @@ private struct FixSheet: View {
         let others = Array(server.through(model.servers, model.book).prefix(3))
         if let c = model.book.checks[server.id] {
             let ways = ServerRemedy.ways(c, newer: others.map(\.name))
-            SheetFrame(title: c.heldBackHere ? "This Mac is what holds \(server.name) back" : "\(server.name) uses old encryption", saysProblem: false) {
+            SheetFrame(title: c.heldBackHere ? "This Mac is what holds \(server.name) back" : c.encryption == .other ? "\(server.name) doesn\u{2019}t use the NIST standard" : "\(server.name) uses old encryption", saysProblem: false) {
                 Note(Self.about(c), size: 13)
                 Small("Ways to fix it, best first")
                 Lines {
