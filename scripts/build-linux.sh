@@ -8,7 +8,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 if [[ ${1:-} == --docker ]]; then
-  # The container has no Go, and the receiver needs nothing from it.
+  # The container has no Go, and the receiver needs nothing from it. On a Mac
+  # too these are for Linux, and for the processor that Docker runs.
+  export GOOS=linux
+  case "${DOCKER_DEFAULT_PLATFORM:-}" in
+    */amd64) export GOARCH=amd64 ;;
+    */arm64) export GOARCH=arm64 ;;
+  esac
   scripts/build-receiver.sh
   scripts/build-network.sh
   scripts/build-openvpn.sh --docker

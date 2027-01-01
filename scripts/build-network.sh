@@ -9,7 +9,7 @@ mkdir -p build
 # Exactly the vendored sources, as in build-receiver.sh.
 export CGO_ENABLED=0 GOWORK=off GOFLAGS="-mod=vendor -buildvcs=false"
 build() { (cd network && go build -trimpath -ldflags "-s -w -buildid=" -o "../$1" "${2:-.}"); }
-if [[ $(uname -s) == Darwin ]]; then
+if [[ $(uname -s) == Darwin && ${GOOS:-darwin} == darwin ]]; then
   for p in network device; do
     from=.; [[ $p == device ]] && from=./device
     bins=()
