@@ -424,7 +424,7 @@ struct KeyServersPage: View {
     @ObservedObject private var model = KeyServersModel.shared
     @ObservedObject private var hosts = HostsModel.shared
 
-    private static let columns: [(name: String, share: CGFloat)] = [("Server", 24), ("You log in with", 29), ("Encryption", 29), ("Passwords there", 18)]
+    private static let columns: [(name: String, share: CGFloat)] = [("Server", 23), ("You log in with", 28), ("Encryption", 28), ("Passwords", 21)]
 
     private var subtitle: String {
         let n = model.withPassword.count
@@ -508,10 +508,9 @@ struct KeyServersPage: View {
 
     private func coloured(_ a: String, _ b: String, _ c: Color) -> some View {
         VStack(alignment: .leading, spacing: 1) {
-            Text(a).font(.system(size: 13, weight: .semibold)).foregroundStyle(c)
-            if !b.isEmpty { Text(b).font(.system(size: 12.5)).foregroundStyle(Tint.dim).help(b) }
+            Text(a).font(.system(size: 13, weight: .semibold)).foregroundStyle(c).lineLimit(2)
+            if !b.isEmpty { Text(b).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle).help(b) }
         }
-        .lineLimit(1)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
@@ -980,6 +979,7 @@ private struct RemoveKeySheet: View {
             } else {
                 Button("Cancel") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
                 Button("Remove the key") { model.remove(key) }.buttonStyle(.pill(.danger, 32))
+                    .disabled(!key.servers.contains { $0.login != .password && model.mine($0) != nil })
             }
         }
     }

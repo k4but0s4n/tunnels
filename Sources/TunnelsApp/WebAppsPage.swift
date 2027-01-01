@@ -83,8 +83,8 @@ struct WebAppsPage: View {
                     if !w.text.isEmpty { Text(w.text).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
                 }
             }
-            .font(.system(size: 13)).lineLimit(1)
-            Text(next(r, w.wrong)).font(.system(size: 13, weight: w.wrong ? .semibold : .regular)).foregroundStyle(w.wrong ? Tint.text : Tint.dim).lineLimit(1)
+            .font(.system(size: 13)).lineLimit(2)
+            Text(next(r, w.wrong)).font(.system(size: 13, weight: w.wrong ? .semibold : .regular)).foregroundStyle(w.wrong ? Tint.text : Tint.dim).lineLimit(2)
         }
         .accessibilityElement(children: .combine)
     }
