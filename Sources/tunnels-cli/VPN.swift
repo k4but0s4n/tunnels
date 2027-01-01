@@ -23,12 +23,13 @@ Reach services on a network through its firewall's OpenVPN server:
   tunnels vpn connect NAME [--user USER] [--keep-password]
                                 Connect. Asks for the password, and keeps it only
                                 with --keep-password
+  tunnels vpn whole NAME on|off On a Mac: let every program here reach every address there
   tunnels vpn forget-password NAME
   tunnels vpn disconnect NAME
   tunnels vpn log NAME          What OpenVPN said
   tunnels vpn rename NAME NEW | remove NAME
 Only the services you add can be reached, and only from this computer. Nothing
-else here uses that network.
+else here uses that network, unless you turn on the whole network.
 """
 
 func vpnCommand(_ args: [String]) -> Never {
@@ -43,6 +44,11 @@ func vpnCommand(_ args: [String]) -> Never {
     case "forget-password"? where rest.count == 1:
         _ = askVPN("forget-password", .init(id: network(rest[0]).id))
         print("The password is no longer kept.")
+        exit(0)
+    case "whole"? where rest.count == 2 && ["on", "off"].contains(rest[1]):
+        let id = network(rest[0]).id
+        let a = askVPN("whole", .init(id: id, whole: rest[1] == "on"))
+        if let n = a.vpn?.first(where: { $0.id == id }) { print(Wording.vpnWhole(n).text) }
         exit(0)
     case "service"? where rest.count == 2 || (rest.count == 4 && rest[2] == "--port"): vpnService(rest)
     case "remove-service"? where rest.count == 2:
@@ -98,6 +104,7 @@ private func show(_ n: VPNNetworks.Report) {
     print("\(n.state == "up" ? "●" : "○") \(SafeText.line(n.name))  \(Wording.vpnState(n, now: Date()))  (\(SafeText.line(n.server)))")
     if let p = n.problem { print("  \(p)") }
     if n.state == "up", let x = Wording.vpnExchange(n.exchange) { print("  Key exchange: \(x)") }
+    if n.whole { print("  Whole network: \(Wording.vpnWhole(n).text)") }
     for s in n.services {
         print("  \(SafeText.line(s.service.name))  \(s.here) → \(s.there)  \(Wording.vpnAnswer(s.answer, state: n.state))")
     }

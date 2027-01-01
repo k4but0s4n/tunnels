@@ -27,7 +27,8 @@ func handOver() int {
 	}
 	u := c.(*net.UnixConn)
 	mtu, _ := strconv.Atoi(os.Getenv("TUNTAP_MTU"))
-	line, _ := json.Marshal(tunnel{IP: os.Getenv("ifconfig_local"), MTU: mtu, DNS: nameServers(os.Environ())})
+	line, _ := json.Marshal(tunnel{IP: os.Getenv("ifconfig_local"), MTU: mtu, DNS: nameServers(os.Environ()),
+		Networks: networksThere(os.Environ()), Server: os.Getenv("trusted_ip")})
 	if _, _, err := u.WriteMsgUnix(line, syscall.UnixRights(fd), nil); err != nil {
 		return 1
 	}
@@ -71,26 +72,66 @@ func nameServers(env []string) []string {
 // receive takes what handOver passes on.
 func receive(u *net.UnixConn) (tunnel, error) {
 	var t tunnel
-	b, oob := make([]byte, 4096), make([]byte, syscall.CmsgSpace(4))
+	b, oob := make([]byte, 8192), make([]byte, syscall.CmsgSpace(4))
 	n, on, _, _, err := u.ReadMsgUnix(b, oob)
 	if err != nil {
 		return t, err
 	}
-	msgs, err := syscall.ParseSocketControlMessage(oob[:on])
+	fd, err := passed(oob[:on])
+	if err != nil {
+		return t, err
+	}
+	if err := json.Unmarshal(b[:n], &t); err != nil {
+		syscall.Close(fd)
+		return t, err
+	}
+	t.Fd = fd
+	return t, nil
+}
+
+// passed is the one open file that came with a message.
+func passed(oob []byte) (int, error) {
+	msgs, err := syscall.ParseSocketControlMessage(oob)
 	if err != nil || len(msgs) != 1 {
-		return t, os.ErrInvalid
+		return 0, os.ErrInvalid
 	}
 	fds, err := syscall.ParseUnixRights(&msgs[0])
 	if err != nil || len(fds) != 1 {
-		return t, os.ErrInvalid
+		return 0, os.ErrInvalid
 	}
 	syscall.CloseOnExec(fds[0])
-	if err := json.Unmarshal(b[:n], &t); err != nil {
-		syscall.Close(fds[0])
-		return t, err
-	}
 	// So that closing it ends a read that waits.
 	syscall.SetNonblock(fds[0], true)
-	t.Fd = fds[0]
-	return t, nil
+	return fds[0], nil
+}
+
+// networksThere are the routes that the server gave, and the network of this
+// computer's own address there.
+func networksThere(env []string) []string {
+	at := map[string]string{}
+	for _, e := range env {
+		k, v, _ := strings.Cut(e, "=")
+		at[k] = v
+	}
+	var out []string
+	add := func(a, mask string) {
+		ip, m := net.ParseIP(a).To4(), net.ParseIP(mask).To4()
+		if ip == nil || m == nil {
+			return
+		}
+		ones, bits := net.IPMask(m).Size()
+		if bits == 0 {
+			return
+		}
+		out = append(out, (&net.IPNet{IP: ip.Mask(net.IPMask(m)), Mask: net.CIDRMask(ones, 32)}).String())
+	}
+	for i := 1; i <= 60; i++ {
+		n := strconv.Itoa(i)
+		if at["route_network_"+n] == "" {
+			break
+		}
+		add(at["route_network_"+n], at["route_netmask_"+n])
+	}
+	add(at["ifconfig_local"], at["ifconfig_netmask"])
+	return out
 }

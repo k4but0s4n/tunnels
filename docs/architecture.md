@@ -221,6 +221,15 @@ speaks TCP over them with gVisor's network stack, which is compiled in, and list
 on `127.0.0.1` for each service. So it needs no administrator, no route changes,
 and no other program can use that network.
 
+With **Whole network** on, a Mac also gets a network device (`utun`). Making one takes
+root, so `tunnels-device` (`network/device/`) does that and nothing else: launchd starts it
+for each connection to a socket that only the user who installed it may open. It makes the
+device with its routes, passes it to `tunnels-network` and ends. It takes only private
+addresses, and leaves out a network that the Mac is on. The device and its routes are gone
+when `tunnels-network` closes it or ends. `network/whole.go` carries the packets and lets in
+only answers. The services keep their own network stack, on ports 20000 to 29999 of the same
+address. `VPNDevice.swift` writes what an administrator runs to install it.
+
 The profile and the password go in over the input, never in an argument, the
 environment or a file. When Tunnels ends, in whatever way, the input closes and
 both programs end.

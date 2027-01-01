@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -22,13 +23,17 @@ import (
 
 // The far network, kept inside this program. The computer gets no network
 // device and no route, so nothing else on it can reach that network, and
-// that network can't reach the computer: nothing listens in here.
+// that network can't reach the computer: nothing listens in here. Only when
+// the person wants the whole network is it otherwise: see whole.go.
 
 type tunnel struct {
 	Fd  int      `json:"-"`
 	IP  string   `json:"ip"`
 	MTU int      `json:"mtu"`
 	DNS []string `json:"dns,omitempty"`
+	// For the whole network: what the server says is there, and its address.
+	Networks []string `json:"networks,omitempty"`
+	Server   string   `json:"server,omitempty"`
 }
 
 type network struct {
@@ -37,6 +42,8 @@ type network struct {
 	f   *os.File
 	dns []netip.AddrPort
 	end context.CancelFunc
+	t   tunnel
+	dev atomic.Pointer[device]
 }
 
 func open(t tunnel) (*network, error) {
@@ -56,6 +63,7 @@ func open(t tunnel) (*network, error) {
 		NetworkProtocols:   []stack.NetworkProtocolFactory{ipv4.NewProtocol},
 		TransportProtocols: []stack.TransportProtocolFactory{tcp.NewProtocol, udp.NewProtocol},
 	})
+	s.SetPortRange(firstPort, lastPort)
 	sack := tcpip.TCPSACKEnabled(true)
 	s.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
 	ep := channel.New(1024, uint32(t.MTU), "")
@@ -67,7 +75,7 @@ func open(t tunnel) (*network, error) {
 	s.SetRouteTable([]tcpip.Route{{Destination: header.IPv4EmptySubnet, NIC: 1}})
 
 	ctx, end := context.WithCancel(context.Background())
-	n := &network{s: s, ep: ep, f: f, end: end}
+	n := &network{s: s, ep: ep, f: f, end: end, t: t}
 	for _, d := range t.DNS {
 		if a, err := netip.ParseAddr(d); err == nil && a.Is4() {
 			n.dns = append(n.dns, netip.AddrPortFrom(a, 53))
@@ -83,6 +91,9 @@ func open(t tunnel) (*network, error) {
 			if k == 0 {
 				continue
 			}
+			if d := n.dev.Load(); d != nil && !d.arrives(b[:k]) {
+				continue
+			}
 			p := stack.NewPacketBuffer(stack.PacketBufferOptions{Payload: buffer.MakeWithData(append([]byte(nil), b[:k]...))})
 			ep.InjectInbound(ipv4.ProtocolNumber, p)
 			p.DecRef()
@@ -95,14 +106,7 @@ func open(t tunnel) (*network, error) {
 				return
 			}
 			v := p.ToView()
-			// On a Mac a full buffer at openvpn's end is an error, not a wait.
-			for {
-				_, err := f.Write(v.AsSlice())
-				if !errors.Is(err, syscall.ENOBUFS) || ctx.Err() != nil {
-					break
-				}
-				time.Sleep(100 * time.Microsecond)
-			}
+			n.send(v.AsSlice())
 			v.Release()
 			p.DecRef()
 		}
@@ -110,7 +114,20 @@ func open(t tunnel) (*network, error) {
 	return n, nil
 }
 
+// send gives openvpn a packet.
+func (n *network) send(b []byte) {
+	// On a Mac a full buffer at openvpn's end is an error, not a wait.
+	for {
+		_, err := n.f.Write(b)
+		if !errors.Is(err, syscall.ENOBUFS) {
+			return
+		}
+		time.Sleep(100 * time.Microsecond)
+	}
+}
+
 func (n *network) close() {
+	n.leave()
 	n.end()
 	n.f.Close()
 	n.s.Close()

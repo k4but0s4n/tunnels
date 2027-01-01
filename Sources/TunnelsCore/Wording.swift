@@ -1507,8 +1507,33 @@ extension Wording {
         case .profileGone?: return "The saved profile can't be read. Remove this network and add it again."
         case .notSaved?: return "The change could not be saved, so nothing was changed. Is the disk full?"
         case .unreadable?: return "The list of networks (networks.json) is damaged or from a newer version of Tunnels, so it is left alone. Update Tunnels, or move that file away and add your networks again."
+        case .needsDevice?:
+            #if os(macOS)
+            return "An administrator has to allow this once. Open Tunnels, go to Connect › Networks, and turn on Whole network there."
+            #else
+            return "Reaching a whole network works only on a Mac for now. Add the services you need instead."
+            #endif
         case nil: return "The change could not be made. Try again."
         }
+    }
+
+    /// Under "Whole network", and whether that needs a look.
+    public static func vpnWhole(_ r: VPNNetworks.Report) -> (text: String, wrong: Bool) {
+        guard r.whole else { return ("Only the services you add can be reached.", false) }
+        guard r.state == "up" else { return ("When it is connected, every app here reaches every address there.", false) }
+        if r.wholeFailed { return ("The network device could not be made, so only your services work. Turn this off and on again.", true) }
+        guard let joined = r.joined else { return ("Joining…", false) }
+        // The last one is the VPN's own.
+        let left = r.left ?? []
+        var parts: [String] = []
+        if !joined.isEmpty { parts.append("Every app here reaches " + joined.joined(separator: ", ") + ".") }
+        if left.isEmpty, joined.count < 2 { return ((parts + ["The firewall named no network behind it. On OPNsense, set Local Network in the OpenVPN server."]).joined(separator: " "), true) }
+        for (why, words) in [("here", "left out, because \(vpnHere) is on that network already"), ("server", "left out, because the firewall's own address is in it"),
+                             ("taken", "left out, because another connection leads there"), ("public", "left out, because it isn't a private network")] {
+            let those = left.filter { $0.why == why }.map(\.network)
+            if !those.isEmpty { parts.append(those.joined(separator: ", ") + " is " + words + ".") }
+        }
+        return (parts.joined(separator: " "), joined.isEmpty)
     }
 
     static func vpnServer(_ p: VPNServer.Problem) -> String {

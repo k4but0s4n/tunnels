@@ -972,8 +972,9 @@ those servers, and you need no VPN app.
 
 The service is then on `127.0.0.1`, on the port that its row shows.
 
-- **Your Mac doesn't join that network.** Only the services you added are open, and
-  only to programs on this Mac. Your other traffic and your DNS stay as they are.
+- **Only the services you added are open**, and only to programs on this Mac. Your other
+  traffic and your DNS stay as they are. To reach everything, turn on **Whole network**,
+  below.
 - **What the firewall allows still counts.** Its rules for OpenVPN users decide what
   you can reach.
 - **The password** is kept in your Keychain if you leave that ticked when you sign in.
@@ -998,6 +999,28 @@ The service is then on `127.0.0.1`, on the port that its row shows.
   Compression, IPv6 services and keys with a passphrase don't work yet.
 
 In a terminal it is `tunnels vpn`; `tunnels vpn help` lists the commands.
+
+#### The whole network
+
+On the Mac, **Whole network**, in the network's card, lets every app reach every address
+there that the firewall allows, as a VPN app does: `ssh you@10.0.1.20`, or a browser on
+`http://10.0.20.42:3000`. You can also choose it when you add the network. It is off
+unless you turn it on.
+
+- **An administrator allows it once.** Only an administrator may give a Mac a network
+  device, so macOS asks for one the first time. Tunnels then installs a small program
+  that does only that. **Stop allowing whole networks…**, at the bottom of the page,
+  removes it. Do that before you delete Tunnels.
+- **The firewall says which networks there are.** On OPNsense that is **Local Network**
+  in the OpenVPN server. The card shows them. Your other traffic stays as it is.
+- **Use addresses, not names.** Your DNS doesn't change.
+- **Nothing there can open a connection to your Mac.** Only answers come in.
+- **When you are on that network yourself**, such as at home, it is left out and your Mac
+  reaches it directly. Tunnels notices within a few seconds. The same goes for a
+  café whose network has the same addresses: then you can't reach yours from there
+  this way, and a service you added still works.
+- Only private networks are reached this way: `10.x`, `172.16` to `172.31`, `192.168`
+  and `100.64` to `100.127`. IPv6 doesn't work yet.
 
 ### The same setup on all your computers
 

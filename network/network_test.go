@@ -76,7 +76,7 @@ func standIn() {
 	syscall.CloseOnExec(fds[1])
 	shim := exec.Command(strings.TrimPrefix(option("--dev-node"), "unix:"))
 	shim.ExtraFiles = []*os.File{os.NewFile(uintptr(fds[0]), "tun")}
-	shim.Env = []string{"TUNTAP_SOCKET_FD=3", "TUNTAP_MTU=1500", "ifconfig_local=" + me, "foreign_option_1=dhcp-option DNS " + server,
+	shim.Env = []string{"TUNTAP_SOCKET_FD=3", "TUNTAP_MTU=1500", "ifconfig_local=" + me, "ifconfig_netmask=255.255.255.0", "foreign_option_1=dhcp-option DNS " + server,
 		socketName + "=" + os.Args[indexOf(socketName)+1]}
 	if err := shim.Start(); err != nil {
 		panic(err)
@@ -200,7 +200,7 @@ func (c *child) wait(want event) {
 			if !ok {
 				c.t.Fatalf("ended without %+v", want)
 			}
-			if e == want {
+			if reflect.DeepEqual(e, want) {
 				return
 			}
 			c.t.Logf("%+v", e)
@@ -304,6 +304,57 @@ func TestSaysWhenAPortIsTaken(t *testing.T) {
 	defer l.Close()
 	c := begin(t, "ok", service{ID: "es", Host: server, Port: 9200, Local: l.Addr().(*net.TCPAddr).Port})
 	c.wait(event{Event: "service", ID: "es", State: "port-in-use"})
+}
+
+// The whole network, with a real device: TUNNELS_DEVICE_SOCKET is where
+// tunnels-device answers.
+func TestWholeNetwork(t *testing.T) {
+	socket := os.Getenv("TUNNELS_DEVICE_SOCKET")
+	if socket == "" {
+		t.Skip("only with TUNNELS_DEVICE_SOCKET")
+	}
+	direct := func(data []byte) ([]byte, error) {
+		c, err := net.DialTimeout("tcp4", server+":9200", 3*time.Second)
+		if err != nil {
+			return nil, err
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(20 * time.Second))
+		go func() { c.Write(data); c.(*net.TCPConn).CloseWrite() }()
+		return io.ReadAll(c)
+	}
+	es := service{ID: "es", Host: server, Port: 9200, Local: free(t)}
+	c := begin(t, "ok", es)
+	c.wait(isUp)
+	on := event{Event: "whole", State: "on", Networks: []string{"10.8.0.0/24"}}
+	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<18)
+	for range 2 {
+		c.tell(order{Whole: &socket})
+		c.wait(on)
+		if got, err := direct(data); err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("directly: %d bytes, %v", len(got), err)
+		}
+		if got, err := through(es.Local, data); err != nil || !bytes.Equal(got, data) {
+			t.Fatalf("the service: %d bytes, %v", len(got), err)
+		}
+		none := ""
+		c.tell(order{Whole: &none})
+		c.wait(event{Event: "whole", State: "off"})
+		if _, err := direct(nil); err == nil {
+			t.Fatal("still reached")
+		}
+	}
+	// Killed, it leaves no device and no route.
+	c.tell(order{Whole: &socket})
+	c.wait(on)
+	c.cmd.Process.Kill()
+	time.Sleep(time.Second)
+	all, _ := net.InterfaceAddrs()
+	for _, a := range all {
+		if strings.HasPrefix(a.String(), me+"/") {
+			t.Fatal("the device is still there")
+		}
+	}
 }
 
 // children of a process, by ps: the same on a Mac.

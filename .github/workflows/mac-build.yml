@@ -38,9 +38,12 @@ jobs:
           cd build/Tunnels.app/Contents/Helpers
           lipo -archs tunnels-network
           lipo -archs tunnels-openvpn
+          lipo -archs tunnels-device
           ./tunnels-openvpn --version | head -2
           otool -L tunnels-openvpn
           (cd ../../../../network && CGO_ENABLED=0 go test ./...)
+      - name: A whole network, with a real launchd and a real device
+        run: TUNNELS_REAL_DEVICE="$PWD/build/Tunnels.app/Contents/Helpers/tunnels-device" swift test --skip-build --filter testARealDevice
       - name: Zip the app
         run: ditto -c -k --keepParent build/Tunnels.app build/Tunnels-unsigned.zip
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

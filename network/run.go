@@ -22,6 +22,8 @@ type order struct {
 	Services *[]service `json:"services,omitempty"`
 	Check    *service   `json:"check,omitempty"`
 	Stop     bool       `json:"stop,omitempty"`
+	// The way to tunnels-device, for the whole network; "" for no longer.
+	Whole *string `json:"whole,omitempty"`
 }
 
 type start struct {
@@ -52,6 +54,9 @@ type event struct {
 	ID       string `json:"id,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Line     string `json:"line,omitempty"`
+	// whole: the networks that are reached, and those that are not
+	Networks []string `json:"networks,omitempty"`
+	Left     []left   `json:"left,omitempty"`
 }
 
 const (
@@ -79,6 +84,11 @@ type run struct {
 	want     []service
 	open     map[string]*listener
 	slots    chan struct{}
+	whole    string
+	watching bool
+
+	joinM  sync.Mutex
+	around string // where this computer was at the last join
 }
 
 type listener struct {
@@ -116,6 +126,9 @@ func (r *run) serve(in io.Reader) {
 			if o.Services != nil {
 				r.want = *o.Services
 			}
+			if o.Whole != nil {
+				r.setWhole(*o.Whole)
+			}
 			if err := r.launch(*o.Start); err != nil {
 				r.finish("program")
 				return
@@ -123,6 +136,8 @@ func (r *run) serve(in io.Reader) {
 			r.offer(r.want)
 		case o.Services != nil:
 			r.offer(*o.Services)
+		case o.Whole != nil:
+			go r.setWhole(*o.Whole)
 		case o.Check != nil:
 			go r.check(*o.Check)
 		}
@@ -289,6 +304,7 @@ func (r *run) up() {
 	for _, s := range all {
 		go r.check(s)
 	}
+	go r.join()
 }
 
 func (r *run) down() {

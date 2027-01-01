@@ -33,6 +33,13 @@ final class VPNClient {
         var id: String, host: String, port: Int, local: Int
     }
 
+    /// What came of reaching the whole network.
+    struct Whole: Equatable {
+        /// on or failed
+        var state: String
+        var networks: [String], left: [VPNNetworks.Left]
+    }
+
     /// Called on the client's queue.
     var onChange: (() -> Void)?
 
@@ -45,6 +52,9 @@ final class VPNClient {
     private let queueKey = DispatchSpecificKey<Bool>()
     private var profile: Secret?
     private var services: [Service] = []
+    /// The socket of tunnels-device, when the whole network is wanted.
+    private var device: String?
+    private var joined: Whole?
     private var process: PipedChild?
     private var ending: [PipedChild] = []
     private var gen = 0, retries = 0
@@ -69,12 +79,15 @@ final class VPNClient {
     var state: State { sync { current } }
     /// What is known of each service: answers, refused, no-answer…
     var answers: [String: String] { sync { found } }
+    /// Nil when it isn't wanted or not known yet.
+    var whole: Whole? { sync { joined } }
     var log: [String] { sync { said } }
     var pid: Int32? { sync { process?.pid } }
 
-    func start(_ profile: Secret, services: [Service]) {
+    func start(_ profile: Secret, services: [Service], device: String? = nil) {
         sync {
             self.profile = profile
+            self.device = device
             self.services = services
             retries = 0
             said = []
@@ -90,6 +103,15 @@ final class VPNClient {
             found = found.filter { same.contains($0.key) }
             self.services = services
             if let p = process, !p.send(Self.line(["services": services])) { p.kill() }
+        }
+    }
+
+    func setWhole(_ device: String?) {
+        sync {
+            guard device != self.device else { return }
+            self.device = device
+            joined = nil
+            if let p = process, !p.send(Self.line(["whole": device ?? ""])) { p.kill() }
         }
     }
 
@@ -124,11 +146,13 @@ final class VPNClient {
         struct Begin: Encodable { var openvpn: String, profile: String }
         var start: Begin
         var services: [Service]
+        var whole: String?
     }
 
     private struct Event: Decodable {
         var event: String
         var state: String?, exchange: String?, id: String?, reason: String?, line: String?
+        var networks: [String]?, left: [VPNNetworks.Left]?
     }
 
     private static func line<T: Encodable>(_ v: T) -> Data { ((try? JSONEncoder().encode(v)) ?? Data()) + Data([0x0A]) }
@@ -154,7 +178,7 @@ final class VPNClient {
                 self?.queue.async { if let self, g == self.gen { self.retry("ended") } }
             })
             process = p
-            let begin = Start(start: .init(openvpn: programs.openvpn, profile: String(decoding: profile.bytes, as: UTF8.self)), services: services)
+            let begin = Start(start: .init(openvpn: programs.openvpn, profile: String(decoding: profile.bytes, as: UTF8.self)), services: services, whole: device)
             if !p.send(Self.line(begin)) { p.kill() }
         } catch { return retry("ended") }
         queue.asyncAfter(deadline: .now() + timing.connectWithin) { [weak self] in
@@ -167,6 +191,7 @@ final class VPNClient {
         gen += 1
         upSince = nil
         found = [:]
+        joined = nil
         ending.removeAll { !$0.isRunning }
         guard let p = process else { return }
         process = nil
@@ -189,12 +214,20 @@ final class VPNClient {
                 set(.up(since: Date(), exchange: SafeText.line(e.exchange ?? "", limit: 60)))
             case "reconnecting"?:
                 found = [:]
+                joined = nil
                 set(.connecting)
             default: break
             }
         case "service":
             guard let id = e.id, services.contains(where: { $0.id == id }), found[id] != e.state else { return }
             found[id] = e.state
+            onChange?()
+        case "whole":
+            guard device != nil, let state = e.state, state != "off" else { return }
+            let new = Whole(state: state, networks: (e.networks ?? []).map { SafeText.line($0, limit: 20) },
+                            left: (e.left ?? []).map { .init(network: SafeText.line($0.network, limit: 20), why: SafeText.line($0.why, limit: 20)) })
+            guard new != joined else { return }
+            joined = new
             onChange?()
         case "failed":
             let r = e.reason ?? ""

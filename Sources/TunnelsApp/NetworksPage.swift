@@ -65,6 +65,8 @@ final class NetworksModel: ObservableObject {
         /// Another service, or a change to one.
         case service(UUID, UUID?)
         case edit(UUID), logIn(UUID), log(UUID), remove(UUID)
+        /// An administrator has to allow the whole network, or no longer does.
+        case allow(UUID), disallow
         var id: String {
             switch self {
             case .add: return "add"
@@ -73,6 +75,8 @@ final class NetworksModel: ObservableObject {
             case .logIn(let i): return "login \(i)"
             case .log(let i): return "log \(i)"
             case .remove(let i): return "remove \(i)"
+            case .allow(let i): return "allow \(i)"
+            case .disallow: return "disallow"
             }
         }
     }
@@ -85,6 +89,7 @@ final class NetworksModel: ObservableObject {
     @Published var sheet: Sheet?
 
     let networks: VPNNetworks
+    let device = VPNDevice(bundleID: Bundle.main.bundleIdentifier ?? "io.github.k4but0s4n.tunnels", source: Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers/tunnels-device").path)
     /// The Keychain and the program are waited for here, not on the main thread.
     private let work = DispatchQueue(label: "tunnels.networks")
 
@@ -100,6 +105,8 @@ final class NetworksModel: ObservableObject {
             let all = n.reports
             DispatchQueue.main.async { MainActor.assumeIsolated { NetworksModel.shared.list = all } }
         }
+        let d = device
+        n.device = { d.isInstalled ? d.socket : nil }
         // For `tunnels vpn`.
         for c in VPNNetworks.commands { manager.extraCommands[c] = { n.handle($0) } }
         list = n.reports
@@ -144,6 +151,45 @@ final class NetworksModel: ObservableObject {
     func turn(_ n: VPNNetworks.Report, on: Bool) {
         if !on { return change { try $0.disconnect(n.id) } }
         if n.needsLogin { ask(.logIn(n.id)) } else { change { try $0.connect(n.id) } }
+    }
+
+    func whole(_ id: UUID, _ on: Bool) {
+        if on, !device.isInstalled { return ask(.allow(id)) }
+        change { try $0.setWhole(on, id) }
+    }
+
+    /// Runs it as an administrator: macOS asks for one, in its own window.
+    /// False when the person says no there.
+    private func asAdministrator(_ script: String, _ why: String) throws -> Bool {
+        func quoted(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+        var error: NSDictionary?
+        NSAppleScript(source: "do shell script \(quoted(script)) with prompt \(quoted(why)) with administrator privileges")?.executeAndReturnError(&error)
+        guard let error else { return true }
+        if error[NSAppleScript.errorNumber] as? Int == -128 { return false }
+        throw Failed(why: error[NSAppleScript.errorMessage] as? String ?? "")
+    }
+    private struct Failed: Error { let why: String }
+
+    /// Installs tunnels-device, and then reaches the whole network.
+    func allow(_ id: UUID) {
+        problem = nil
+        do {
+            guard try asAdministrator(device.installScript(), "Tunnels wants to let this Mac join your networks.") else { return }
+            guard device.isInstalled else { throw Failed(why: "") }
+            change { try $0.setWhole(true, id) }
+        } catch {
+            let why = (error as? Failed)?.why ?? ""
+            problem = "The part for whole networks could not be installed, so nothing was changed." + (why.isEmpty ? "" : " macOS says: \(why)")
+        }
+    }
+
+    func disallow() {
+        problem = nil
+        do {
+            guard try asAdministrator(device.removeScript, "Tunnels wants to remove its part for whole networks.") else { return }
+            let on = list.filter(\.whole).map(\.id)
+            change { n in for id in on { try n.setWhole(false, id) } }
+        } catch { problem = "It could not be removed. macOS says: \((error as? Failed)?.why ?? "")" }
     }
 
     /// The files a person picks, with their names; nil when they pick none.
@@ -214,8 +260,16 @@ struct NetworksPage: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 8) {
                         ForEach(model.list) { NetworkGroup(network: $0) }
-                        Text("Only these services can be reached, and only from this Mac. Nothing else here uses these networks.")
-                            .font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.horizontal, 4).padding(.top, 8)
+                        HStack(alignment: .firstTextBaseline, spacing: 10) {
+                            Text(model.list.contains(where: \.whole) ? "With Whole network on, every app on this Mac reaches that network. Nothing there can open a connection to this Mac."
+                                : "Only these services can be reached, and only from this Mac. Nothing else here uses these networks.")
+                                .font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                            if model.device.isInstalled {
+                                Button("Stop allowing whole networks…") { model.ask(.disallow) }.buttonStyle(.plain).font(.system(size: 12.5)).foregroundStyle(Tint.link)
+                            }
+                        }
+                        .padding(.horizontal, 4).padding(.top, 8)
                     }
                     .padding(EdgeInsets(top: 0, leading: 24, bottom: 20, trailing: 20))
                 }
@@ -258,6 +312,8 @@ private struct NetworkGroup: View {
             head
             Rule()
             if let p = n.problem { why(p) }
+            everything
+            Rule().padding(.leading, Self.indent)
             Text(n.services.isEmpty ? "No service yet" : "Services on \(n.name)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
                 .padding(EdgeInsets(top: 10, leading: Self.indent, bottom: 2, trailing: 14)).accessibilityAddTraits(.isHeader)
             ForEach(n.services) { s in
@@ -308,6 +364,22 @@ private struct NetworkGroup: View {
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
         .background(Tint.side)
+    }
+
+    private var everything: some View {
+        let n = network, say = Wording.vpnWhole(n)
+        return HStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Whole network").font(.system(size: 14, weight: .semibold)).foregroundStyle(Tint.text)
+                Text(verbatim: say.text).font(.system(size: 12.5)).foregroundStyle(say.wrong ? Tint.amber : Tint.dim).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 8)
+            Toggle("Reach the whole network of \(n.name)", isOn: Binding(get: { n.whole }, set: { model.whole(n.id, $0) }))
+                .toggleStyle(Switch()).disabled(model.busy)
+        }
+        .padding(EdgeInsets(top: 9, leading: Self.indent, bottom: 9, trailing: 14))
     }
 
     private func why(_ p: String) -> some View {
@@ -375,11 +447,27 @@ private struct NetworkSheet: View {
             case .logIn(let id): if let n = model.network(id) { NetworkLogInSheet(network: n) }
             case .log(let id): if let n = model.network(id) { NetworkLogSheet(network: n) }
             case .remove(let id): if let n = model.network(id) { remove(n) }
+            case .allow(let id): if let n = model.network(id) { allow(n) }
+            case .disallow: disallow
             }
         }
         .foregroundStyle(Tint.text)
         .background(Tint.card)
         .tint(Tint.blue)
+    }
+
+    private func allow(_ n: VPNNetworks.Report) -> some View {
+        Asks(title: "Reach the whole network of \(n.name)?", action: "Allow…", ready: true) {
+            Dim("Every app on this Mac then reaches every address there that the firewall allows, such as 10.0.1.20, without adding it as a service. That includes apps you didn't think of, so leave this off if you only need a few services.")
+            Dim("Your other traffic and your DNS stay as they are: use addresses, not names. Nothing on that network can open a connection to this Mac.")
+            Dim("macOS asks for an administrator once, to install a small program that makes the network device. You can remove it again at the bottom of the Networks page.")
+        } run: { model.allow(n.id) }
+    }
+
+    private var disallow: some View {
+        Asks(title: "Stop allowing whole networks?", action: "Remove", kind: .danger, ready: true) {
+            Dim("The program that an administrator allowed is removed from this Mac. Your networks stay, and reach only the services you added.")
+        } run: { model.disallow() }
     }
 
     private func remove(_ n: VPNNetworks.Report) -> some View {
@@ -525,8 +613,10 @@ private struct FingerprintCard: View {
 
 private struct AddNetworkSheet: View {
     enum SignIn: Hashable { case password, certificate, both }
+    private enum Next { case compare(VPNServer, String), added(UUID) }
     @ObservedObject private var model = NetworksModel.shared
     @State private var byFile = false
+    @State private var whole = false
     @State private var name = ""
     @State private var host = ""
     @State private var port = "1194"
@@ -581,6 +671,17 @@ private struct AddNetworkSheet: View {
                 Dim("A profile can hold a private key, so Tunnels keeps it in the Keychain of this Mac. The file itself stays where it is: delete it if you don't need it.")
             }
         } else { typed }
+        Below("Reach") {
+            Pick("Reach", [(false, "Only the services I add"), (true, "The whole network")], $whole)
+            Dim(whole ? "Every app on this Mac reaches every address there. macOS asks for an administrator the first time." : "No other app on this Mac can use that network. You can change this later.")
+        }
+    }
+
+    private func added(_ id: UUID) {
+        model.sheet = nil
+        guard whole else { return }
+        // After this sheet has gone.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { model.whole(id, true) }
     }
 
     @ViewBuilder private var typed: some View {
@@ -613,13 +714,13 @@ private struct AddNetworkSheet: View {
         if byFile {
             guard let t = profile?.text else { return }
             let n = name.trimmingCharacters(in: .whitespaces)
-            return model.change { _ = try $0.add(name: n, profile: t) }
+            return model.ask({ try $0.add(name: n, profile: t) }, then: added)
         }
         // As they are now: the fields are the main thread's.
         let (host, port, tcp, signIn, own) = (self.host, self.port.trimmingCharacters(in: .whitespaces), self.tcp, self.signIn, self.own.map(\.data))
         let (ca, key, use, digest, old) = (authority?.data, tlsKey?.data, tlsUse, self.digest, oldCompression)
         let phrase = Secret(Data(passphrase.utf8)), n = name.trimmingCharacters(in: .whitespaces)
-        model.ask({ networks -> (VPNServer, String)? in
+        model.ask({ networks -> Next in
             guard let p = port.isEmpty ? 1194 : Int(port) else { throw VPNServer.Problem.badServer }
             var s = try VPNServer(host, port: p, tcp: tcp)
             s.asksPassword = signIn != .certificate
@@ -631,17 +732,19 @@ private struct AddNetworkSheet: View {
             s.tlsUse = use
             s.digest = digest
             s.oldCompression = old
-            if s.needsLook { return (s, try networks.look(s.profile())) }
-            _ = try networks.add(name: n, profile: s.profile().text)
-            return nil
+            if s.needsLook { return .compare(s, try networks.look(s.profile())) }
+            return .added(try networks.add(name: n, profile: s.profile().text))
         }, then: { r in
-            if let r { found = (r.0, r.1) } else { model.sheet = nil }
+            switch r {
+            case .compare(let s, let f): found = (s, f)
+            case .added(let id): added(id)
+            }
         })
     }
 
     private func add(_ s: VPNServer) {
         let n = name.trimmingCharacters(in: .whitespaces)
-        model.change { _ = try $0.add(name: n, profile: s.profile().text) }
+        model.ask({ try $0.add(name: n, profile: s.profile().text) }, then: added)
     }
 }
 

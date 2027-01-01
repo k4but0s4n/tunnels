@@ -105,6 +105,8 @@ To see which version you have, open **Settings › About and updates**, or run
    rm ~/.local/bin/tunnels     # or: sudo rm /usr/local/bin/tunnels
    ```
 
+   If you turned on **Whole network** under Connect › Networks, first choose **Stop
+   allowing whole networks…** at the bottom of that page.
    With Homebrew, `brew uninstall --cask tunnels` removes the app and the
    command. A terminal host's password, if you saved one, is in the Keychain
    as "Tunnels terminal password"; delete it in Keychain Access.

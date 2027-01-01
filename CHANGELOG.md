@@ -17,6 +17,9 @@ Tunnels and how a release is made.
   only the services you add, on `127.0.0.1` here. Type your server or use its profile
   file, and keep the password in the Keychain if you like. On Linux: `tunnels vpn`.
   [How it works](docs/user-guide.md#networks-behind-your-firewall).
+- **Whole network**, on the Mac: let every app reach every address on such a network, not
+  only the services you added. Off unless you turn it on, and an administrator allows it
+  once. [What it does](docs/user-guide.md#the-whole-network).
 
 ### Changed
 

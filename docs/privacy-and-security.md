@@ -80,6 +80,13 @@ passwords, also to a file only you can read.
   refuses it. When you add a server without its CA certificate, Tunnels asks it for
   its certificate first and sends no login until you have confirmed it. A `.p12` file
   is opened with your computer's own `openssl`.
+- `tunnels-device`, on the Mac, only if you turn on **Whole network** and an administrator
+  allows it. It is the one part of Tunnels that runs as root, for a moment each time: it
+  makes a network device with routes to private networks, and ends. It is a copy in
+  `/Library/PrivilegedHelperTools` that only root can change, and answers only the user who
+  installed it. Any program that runs as you could ask it for such a device too, but not
+  for one that takes your internet traffic. While a whole network is on, every app on the
+  Mac can reach it, and nothing there can open a connection to the Mac.
 - One fixed script on a server, over a session's own connection, only when you
   click the arrows for jumping between commands. It first asks which shell you
   have there and changes nothing. After you click **Add it**, it copies your

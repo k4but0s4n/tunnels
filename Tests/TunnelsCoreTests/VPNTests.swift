@@ -482,6 +482,90 @@ final class VPNTests: XCTestCase {
         XCTAssertThrowsError(try VPNServer.openP12(d, passphrase: Secret(Data("x".utf8)))) { XCTAssertEqual($0 as? VPNServer.Problem, .lockedFile) }
     }
 
+    func testTheWholeNetworkOnlyOnceAllowed() throws {
+        let n = try make(Self.up + #"; case "$l" in *'"whole":"'*) echo '{"event":"whole","state":"on","networks":["10.0.20.0/24","10.99.0.0/24"],"left":[{"network":"10.0.1.0/24","why":"here"}]}';; esac"#)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        XCTAssertThrowsError(try n.setWhole(true, id)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .needsDevice) }
+        XCTAssertFalse(n.reports[0].whole)
+        n.device = { "/var/run/x.sock" }
+        try n.setWhole(true, id)
+        try n.connect(id, user: "gian", password: Secret(Data("x".utf8)))
+        until("joined") { n.reports[0].joined != nil }
+        let r = n.reports[0], say = Wording.vpnWhole(r)
+        XCTAssertEqual(r.joined, ["10.0.20.0/24", "10.99.0.0/24"])
+        XCTAssertTrue(say.text.contains("reaches 10.0.20.0/24, 10.99.0.0/24."), say.text)
+        XCTAssertTrue(say.text.contains("10.0.1.0/24 is left out, because") && say.text.contains("on that network already"), say.text)
+        XCTAssertFalse(say.wrong)
+        XCTAssertTrue(try JSONDecoder().decode([String: [VPNNetwork]].self, from: Data(#"{"networks":\#(networksIn(got("networks.json")))}"#.utf8))["networks"]![0].whole == true)
+        try n.setWhole(false, id)
+        until("told") { self.got().contains(#"{"whole":""}"#) }
+        XCTAssertNil(n.reports[0].joined)
+        XCTAssertFalse(n.reports[0].whole)
+    }
+    private func networksIn(_ s: String) -> String {
+        let o = (try? JSONSerialization.jsonObject(with: Data(s.utf8))) as? [String: Any]
+        return String(decoding: (try? JSONSerialization.data(withJSONObject: o?["networks"] ?? [])) ?? Data(), as: UTF8.self)
+    }
+
+    #if os(macOS)
+    func testTheInstallerKeepsOutWhatWasSwapped() throws {
+        let app = dir.appendingPathComponent("it's the app").path
+        try "#!/bin/sh\n".write(toFile: app, atomically: true, encoding: .utf8)
+        chmod(app, 0o755)
+        let root = dir.appendingPathComponent("root").path
+        try FileManager.default.createDirectory(atPath: root + "/Library/LaunchDaemons", withIntermediateDirectories: true)
+        let d = VPNDevice(bundleID: "io.example.test", source: app, uid: getuid(), root: root)
+        // Everything but launchd, which takes only root's.
+        func run(_ s: String) throws -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: "/bin/sh")
+            p.arguments = ["-c", s.split(separator: "\n").filter { !$0.hasPrefix("launchctl") }.joined(separator: "\n")]
+            try p.run()
+            p.waitUntilExit()
+            return p.terminationStatus
+        }
+        XCTAssertFalse(d.isInstalled)
+        let script = try d.installScript()
+        try "#!/bin/sh\necho other\n".write(toFile: app, atomically: true, encoding: .utf8)
+        XCTAssertNotEqual(try run(script), 0)
+        XCTAssertFalse(d.isInstalled)
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: root + "/Library/PrivilegedHelperTools"), [])
+        chmod(app, 0o755)
+        XCTAssertEqual(try run(d.installScript()), 0)
+        XCTAssertTrue(d.isInstalled)
+        // Another user's is not this one's.
+        XCTAssertFalse(VPNDevice(bundleID: "io.example.test", source: app, uid: getuid() + 1, root: root).isInstalled)
+        XCTAssertEqual(try run(d.removeScript), 0)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: d.program) || FileManager.default.fileExists(atPath: d.plist))
+    }
+
+    /// With a real launchd and a real device. Only where sudo asks nothing, as
+    /// on GitHub's Macs: TUNNELS_REAL_DEVICE is the path of tunnels-device.
+    func testARealDevice() throws {
+        let env = ProcessInfo.processInfo.environment
+        guard let source = env["TUNNELS_REAL_DEVICE"] else { throw XCTSkip("only with TUNNELS_REAL_DEVICE") }
+        let d = VPNDevice(bundleID: "io.github.k4but0s4n.tunnels.trial", source: source)
+        func run(_ path: String, _ args: [String], _ more: [String: String] = [:], in at: String? = nil) throws -> Int32 {
+            let p = Process()
+            p.executableURL = URL(fileURLWithPath: path)
+            p.arguments = args
+            p.environment = env.merging(more) { $1 }
+            if let at { p.currentDirectoryURL = URL(fileURLWithPath: at) }
+            try p.run()
+            p.waitUntilExit()
+            return p.terminationStatus
+        }
+        defer { _ = try? run("/usr/bin/sudo", ["-n", "/bin/sh", "-c", d.removeScript]) }
+        XCTAssertEqual(try run("/usr/bin/sudo", ["-n", "/bin/sh", "-c", d.installScript()]), 0)
+        XCTAssertTrue(d.isInstalled)
+        let network = URL(fileURLWithPath: #filePath).appendingPathComponent("../../../network").standardizedFileURL.path
+        XCTAssertEqual(try run("/usr/bin/env", ["go", "test", "-count=1", "-v", "-run", "WholeNetwork", "."], ["TUNNELS_DEVICE_SOCKET": d.socket, "CGO_ENABLED": "0"], in: network), 0)
+        XCTAssertEqual(try run("/usr/bin/sudo", ["-n", "/bin/sh", "-c", d.removeScript]), 0)
+        XCTAssertFalse(d.isInstalled)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: d.program))
+    }
+    #endif
+
     func testOverTheControlSocket() throws {
         let n = try make(Self.up)
         func ask(_ c: String, _ change: VPNNetworks.Change) throws -> ControlResponse {

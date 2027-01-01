@@ -38,6 +38,9 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
     public var keepsPassword: Bool?
     /// The server's own certificate, when that is how it is known.
     public var fingerprint: String?
+    /// Everything there is reached, by all programs here, and not only the
+    /// services.
+    public var whole: Bool?
 }
 
 /// Where the profiles are: the Keychain on a Mac, a private file on Linux.
@@ -107,6 +110,14 @@ public final class VPNNetworks {
         case noLook(String)
         /// The list was written by a newer version, or can't be read.
         case unreadable
+        /// For the whole network an administrator has to allow it first.
+        case needsDevice
+    }
+
+    /// A network that isn't reached with the rest, and why: public, here,
+    /// server or taken.
+    public struct Left: Codable, Equatable, Sendable {
+        public var network: String, why: String
     }
 
     /// One network as it is shown.
@@ -142,6 +153,12 @@ public final class VPNNetworks {
         public var services: [Service]
         public var keepsPassword = false
         public var fingerprint: String?
+        /// The whole network is wanted. Once it is up: the networks that are
+        /// reached, those that aren't, and whether it failed.
+        public var whole = false
+        public var joined: [String]?
+        public var left: [Left]?
+        public var wholeFailed = false
         /// Nothing has to be typed before it can connect.
         public var connectsAlone: Bool { !needsLogin }
     }
@@ -157,8 +174,9 @@ public final class VPNNetworks {
         public var user: String?, password: String?, code: String?
         public var keep: Bool?
         public var web: WebScheme?
+        public var whole: Bool?
         public init(id: UUID? = nil, name: String? = nil, profile: String? = nil, service: ConnectService? = nil, serviceID: UUID? = nil,
-                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil) {
+                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, whole: Bool? = nil) {
             self.id = id
             self.name = name
             self.profile = profile
@@ -170,6 +188,7 @@ public final class VPNNetworks {
             self.code = code
             self.keep = keep
             self.web = web
+            self.whole = whole
         }
     }
 
@@ -184,6 +203,9 @@ public final class VPNNetworks {
     public var onChange: (() -> Void)?
     /// The ports that tunnels and Connect have here.
     public var otherPorts: () -> Set<Int> = { [] }
+
+    /// Where tunnels-device answers, if it is installed.
+    public var device: () -> String? = { nil }
 
     private let url: URL
     private let profiles: VPNProfileStore
@@ -265,6 +287,18 @@ public final class VPNNetworks {
             }
             try replace(i, p) { $0.name = name }
             if n.on, clients[id] != nil, file.networks[i].server != n.server || text != nil { again(id) }
+        }
+    }
+
+    /// Whether all programs here reach everything there, or only the services.
+    public func setWhole(_ on: Bool, _ id: UUID) throws {
+        let socket = device()
+        if on, socket == nil { throw Problem.needsDevice }
+        try locked {
+            let i = try index(id)
+            try change { $0[i].whole = on ? true : nil }
+            clients[id]?.setWhole(on ? socket : nil)
+            changed()
         }
     }
 
@@ -382,7 +416,7 @@ public final class VPNNetworks {
                 if login != nil, let keep { $0[i].keepsPassword = keep ? true : nil }
                 if let login { $0[i].user = login.user }
             }
-            client(id).start(secret, services: list(file.networks[i]))
+            client(id).start(secret, services: list(file.networks[i]), device: n.whole == true ? device() : nil)
         }
     }
 
@@ -424,7 +458,14 @@ public final class VPNNetworks {
                 let c = clients[n.id], answers = c?.answers ?? [:]
                 var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: !Self.connectsAlone(n),
                                services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.opensAs, answer: answers[$0.id.uuidString]) },
-                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint)
+                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint, whole: n.whole == true)
+                if r.whole, case .up? = c?.state {
+                    // Without tunnels-device nothing is heard of it.
+                    let w = c?.whole
+                    r.joined = w?.networks
+                    r.left = w?.left
+                    r.wholeFailed = w?.state == "failed" || w == nil && device() == nil
+                }
                 switch c?.state ?? .off {
                 case .off: break
                 case .connecting: r.state = "connecting"; r.needsLogin = false
@@ -442,7 +483,7 @@ public final class VPNNetworks {
 
     // MARK: The control socket
 
-    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log"].map { "vpn-" + $0 }
+    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log", "whole"].map { "vpn-" + $0 }
 
     public func handle(_ r: ControlRequest) -> ControlResponse {
         let c = r.vpn ?? Change()
@@ -474,6 +515,7 @@ public final class VPNNetworks {
                 func secret(_ s: String?) -> Secret? { s.map { Secret(Data($0.utf8)) } }
                 try connect(id(), user: c.user, password: secret(c.password), code: secret(c.code), keep: c.keep)
             case "vpn-disconnect": try disconnect(id())
+            case "vpn-whole": try setWhole(c.whole == true, id())
             case "vpn-check": try check(id())
             case "vpn-log": out.output = try log(id())
             default: return ControlResponse(ok: false, message: "Unknown command.")

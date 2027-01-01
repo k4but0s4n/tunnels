@@ -86,7 +86,7 @@ fi
 if command -v go >/dev/null; then
   ARCHS="$ARCHS" scripts/build-network.sh
   ARCHS="$ARCHS" scripts/build-openvpn.sh
-  install -m 755 build/tunnels-network build/tunnels-openvpn "$APP/Contents/Helpers/"
+  install -m 755 build/tunnels-network build/tunnels-openvpn build/tunnels-device "$APP/Contents/Helpers/"
   mkdir -p "$APP/Contents/Resources/Licences"
   cp build/LICENSE-Network build/LICENSE-OpenVPN "$APP/Contents/Resources/Licences/"
 elif [ "$SIGN_IDENTITY" = "-" ]; then
@@ -272,6 +272,7 @@ fi
 if [ -f "$APP/Contents/Helpers/tunnels-openvpn" ]; then
   # With no entitlements at all.
   sign_plain --identifier "$BUNDLE_ID.network" "$APP/Contents/Helpers/tunnels-network"
+  sign_plain --identifier "$BUNDLE_ID.device" "$APP/Contents/Helpers/tunnels-device"
   sign_plain --identifier "$BUNDLE_ID.openvpn" "$APP/Contents/Helpers/tunnels-openvpn"
 fi
 sign "$APP"
