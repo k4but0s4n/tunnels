@@ -1023,7 +1023,7 @@ private struct FixSheet: View {
                     }
                     PickLine(title: "Leave it for now", text: "Tunnels reminds you in 30 days", on: pick == ways.count, pick: { pick = ways.count }) {}
                 }
-                if pick < ways.count, let n = Self.note(ways[pick]) {
+                if pick < ways.count, let n = Self.note(ways[pick], c) {
                     InfoBox(kind: .off) { Note(n, size: 13, color: Tint.text) }
                 }
             } foot: {
@@ -1042,8 +1042,10 @@ private struct FixSheet: View {
         return c.best == .classical && c.software.isAtLeast(9, 9) != true ? "\(on). It can\u{2019}t do post-quantum encryption with the NIST standard." : "\(on). It encrypts in the classical way."
     }
 
-    private static func note(_ r: ServerRemedy) -> String? {
+    private static func note(_ r: ServerRemedy, _ c: ServerCheck) -> String? {
         switch r {
+        case .upgradeSystem where c.encryption == .other, .updateSSH where c.encryption == .other:
+            return "Why this is the better fix: every program that logs in there then gets the NIST standard, not only Tunnels."
         case .upgradeSystem, .updateSSH: return "Why this is the better fix: an old server misses other security updates as well. Going through another one doesn\u{2019}t change that."
         case .setting: return "Find the line on the server with: sudo grep -ri kexalgorithms /etc/ssh. Remove it, or add mlkem768x25519-sha256 at its start, and reload ssh."
         case .through, .vpn, .updateHere: return nil
