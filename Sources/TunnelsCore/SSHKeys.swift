@@ -390,6 +390,10 @@ extension HostKeys {
         return all
     }
 
+    static func fingerprint(publicKey: String) -> String? {
+        run("/usr/bin/ssh-keygen", ["-l", "-E", "sha256", "-f", "-"], input: publicKey + "\n")?.split(separator: " ").first { $0.hasPrefix("SHA256:") }.map(String.init)
+    }
+
     /// Forgets a server's keys (`ssh-keygen -R`), so the next connection
     /// asks to check its identity again. ssh-keygen keeps a .old copy.
     @discardableResult

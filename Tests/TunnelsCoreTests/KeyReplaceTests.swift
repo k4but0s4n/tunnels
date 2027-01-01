@@ -52,6 +52,49 @@ final class KeyReplaceTests: XCTestCase {
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: home.appendingPathComponent(".ssh").path).sorted(), ["authorized_keys", "authorized_keys.tunnels-old"])
     }
 
+    // MARK: Who can get in
+
+    func testReadsWhoCanGetInAndTakesOneOff() throws {
+        let fake = try ssh()
+        let sk = "sk-ssh-ed25519@openssh.com " + Data((0..<70).map { UInt8($0) }).base64EncodedString()
+        try put("# old\n\(new)\n\(other)\nfrom=\"10.0.0.0/8, \\\"a b\",no-pty \(old)\ncert-authority \(sk)\nnonsense\n\(other)")
+        guard case .success(let a) = KeyAccess.read(.go([KeyAccess.command], [:]), ssh: fake) else { return XCTFail("not read") }
+        XCTAssertEqual(a.keys.map(\.comment), ["it's $(new) \"key\" \\n", "someone@else", "me@old", ""])
+        XCTAssertEqual(a.keys.map(\.limited), [false, false, true, false])
+        XCTAssertEqual(a.keys.map(\.vouches), [false, false, false, true])
+        let real = FoundKey(line: "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJ0pnq6vFPHlmoBTWpRH8zv7zJgYI3sWO2lMxwOuSU5W me")
+        XCTAssertEqual(real?.fingerprint().count, 50)
+
+        // The same one on two servers is one key.
+        let hosts = [SavedHost(label: "a", host: "a.example.com", user: "me", identity: "k"), SavedHost(label: "b", host: "b.example.com", user: "me", identity: "k")]
+        let servers = KeyServer.all(tunnels: [], hosts: hosts, identities: [])
+        var book = ServerCheckBook()
+        book.access = [servers[0].id: a, servers[1].id: KeyAccess(keys: [a.keys[1]])]
+        book.names[a.keys[2].blob] = "Old laptop"
+        let list = ForeignKey.all(servers, book, here: [a.keys[0].blob])
+        XCTAssertEqual(list.map(\.title), ["someone@else", "A key without a name", "Old laptop"])
+        XCTAssertEqual(list[0].servers.map(\.name), ["a", "b"])
+
+        func off(_ gone: String, _ mine: String, _ s: String? = nil) -> KeyTakeOff.End { KeyTakeOff.run(gone: gone, mine: mine, ssh: s ?? fake, limit: 10) { .go([$0], [:]) } }
+        let before = text
+        XCTAssertEqual(off(list[0].key.publicKey, new), .removed)
+        XCTAssertFalse(text.contains("someone@else"))
+        XCTAssertTrue(text.contains(new) && text.contains(old) && text.contains(sk))
+        XCTAssertEqual(try String(contentsOf: home.appendingPathComponent(".ssh/authorized_keys.tunnels-old"), encoding: .utf8), before)
+        XCTAssertEqual(off(list[0].key.publicKey, new), .wasGone)
+        XCTAssertEqual(off(new, new), .stays("That is the key you log in with"))
+        // Without the person's own key there, nothing is taken away.
+        let now = text
+        guard case .stays = off(old, other) else { return XCTFail("took one off") }
+        XCTAssertEqual(text, now)
+        XCTAssertEqual(off(old, new, try ssh("echo 'me@x: Permission denied (publickey).' >&2; exit 255")), .stays("It didn\u{2019}t accept your key"))
+
+        // No file is an empty list; an answer cut short is none.
+        try FileManager.default.removeItem(at: file)
+        XCTAssertEqual(try KeyAccess.read(.go([KeyAccess.command], [:]), ssh: fake).get().keys, [])
+        XCTAssertNil(KeyAccess.parse("TUNNELS-KEY line \(other)\n"))
+    }
+
     /// The order that keeps the door open: new line, login, saved, old gone.
     func testNothingIsTakenAwayBeforeItIsSaved() throws {
         try put(old + "\n")

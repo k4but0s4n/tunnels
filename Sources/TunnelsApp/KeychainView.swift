@@ -71,6 +71,32 @@ struct KeychainPage: View {
                     if model.keys.isEmpty {
                         Text("No keys in ~/.ssh yet. Generate one: it takes a second.").font(.callout).foregroundStyle(Look.dim)
                     }
+                    let foreign = pages.foreign
+                    Text("Found on your servers").font(.system(size: 13, weight: .semibold)).padding(.top, 14)
+                    if foreign.isEmpty {
+                        Text(pages.book.access.isEmpty ? "Nothing was read yet. Check your servers, and the keys of other computers show here." : "No key of another computer was found.")
+                            .font(.system(size: 12.5)).foregroundStyle(Look.dim)
+                    }
+                    ForEach(foreign) { k in
+                        let on = selected == k.id
+                        Button { selected = k.id } label: {
+                            HStack(spacing: 10) {
+                                InfoDot(glyph: k.name == nil ? .alert : .laptop, kind: k.name == nil ? .warn : .blue, size: 30)
+                                VStack(alignment: .leading, spacing: 1) {
+                                    Text(k.title).fontWeight(.semibold).foregroundStyle(Look.text).lineLimit(1)
+                                    Text(KeyFacts(publicKey: k.key.publicKey).name + ", opens " + Wording.count(k.servers.count, "server")).font(.system(size: 12)).foregroundStyle(Look.dim)
+                                }
+                                Spacer()
+                                WordTag(k.name == nil ? "Do you know it?" : "Yours", k.name == nil ? .warn : .blue)
+                            }
+                            .padding(.horizontal, 14).padding(.vertical, 11)
+                            .background(on ? Look.selected : Look.card, in: RoundedRectangle(cornerRadius: 13))
+                            .overlay(RoundedRectangle(cornerRadius: 13).strokeBorder(on ? Look.selectedEdge : Look.line))
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
                     HStack(spacing: 8) {
                         Text("Identities").font(.system(size: 13, weight: .semibold))
                         Text("A user name and how it logs in, shared by hosts").font(.system(size: 12.5)).foregroundStyle(Look.dim).lineLimit(1)
@@ -107,6 +133,8 @@ struct KeychainPage: View {
             Group {
                 if let k = model.keys.first(where: { $0.id == selected }) {
                     KeyDetail(key: k, install: { installKey = k })
+                } else if let k = pages.foreign.first(where: { $0.id == selected }) {
+                    ForeignKeyDetail(key: k)
                 } else {
                     ContentUnavailableView("Pick a key", systemImage: "key",
                                            description: Text("See its fingerprint, copy its public key, or install it on a server."))

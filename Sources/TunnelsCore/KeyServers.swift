@@ -69,6 +69,10 @@ public struct ServerCheckBook: Codable, Equatable, Sendable {
     public var checks: [String: ServerCheck] = [:]
     /// Old encryption that the person leaves alone until then.
     public var later: [String: Date] = [:]
+    /// Who can get in, as it was last read.
+    public var access: [String: KeyAccess] = [:]
+    /// What the person calls a key of another computer, by the key itself.
+    public var names: [String: String] = [:]
     public init() {}
 
     public static func id(user: String, host: String, port: Int) -> String { "\(user)@\(host.lowercased()):\(port)" }
@@ -77,6 +81,8 @@ public struct ServerCheckBook: Codable, Equatable, Sendable {
         let c = try d.container(keyedBy: CodingKeys.self)
         checks = try c.decodeIfPresent([String: ServerCheck].self, forKey: .checks) ?? [:]
         later = try c.decodeIfPresent([String: Date].self, forKey: .later) ?? [:]
+        access = try c.decodeIfPresent([String: KeyAccess].self, forKey: .access) ?? [:]
+        names = try c.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
     }
 
     public func needsLook(_ id: String, now: Date = Date()) -> Bool {
@@ -92,6 +98,7 @@ public struct ServerCheckBook: Codable, Equatable, Sendable {
     public mutating func keep(_ ids: Set<String>) {
         checks = checks.filter { ids.contains($0.key) }
         later = later.filter { ids.contains($0.key) }
+        access = access.filter { ids.contains($0.key) }
     }
 
     public static var url: URL { AppPaths.directory.appendingPathComponent("server-checks.json") }

@@ -306,13 +306,15 @@ public enum KeyScript {
     }
 
     /// Over the login that proves the new key: takes the old one's line out.
-    public static func remove(old: String, new: String) -> String? {
+    /// `copy`: the file as it was stays next to it.
+    public static func remove(old: String, new: String, copy: Bool = false) -> String? {
         guard let (o, n) = keys(old, new) else { return nil }
         return "sh -c " + shellQuote(start(old: o, new: n) + """
         say has "$o" "$w"
         read x || exit 0
         [ "$x" = go ] || exit 0
         [ "$w" -gt 0 ] || bad
+        \(copy ? #"cp -p "$f" "$f.tunnels-old" || bad"# : ":")
         cp -p "$f" "$t" || bad
         awk "$A"'{if(!at(ENVIRON["OLD"]))print}' "$f" > "$t" || bad
         [ "$(n OLD "$t")" = 0 ] && [ "$(n NEW "$t")" = "$w" ] && [ "$(awk 'END{print NR}' "$t")" = "$((all - o))" ] || bad
