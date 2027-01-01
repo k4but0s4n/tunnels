@@ -122,6 +122,17 @@ final class RealSSHDTests: XCTestCase {
         Tunnel(name: "real", host: "127.0.0.1", port: port, user: NSUserName(), keyPath: dir.appendingPathComponent(key).path, forwards: forwards)
     }
 
+    func testLooksWithoutLoggingIn() throws {
+        let c = try ServerCheck.run(host: "127.0.0.1", port: port, user: "root").get()
+        XCTAssertNotNil(c.software.openSSH)
+        XCTAssertEqual(c.hostKey, "ssh-ed25519")
+        XCTAssertEqual(c.identity, .known)
+        XCTAssertEqual(c.logins, ["publickey"])
+        XCTAssertFalse(c.offers.isEmpty)
+        XCTAssertEqual(ServerCheck.run(host: "127.0.0.1", port: port, user: "root", knownHosts: "/dev/null").map(\.identity), .success(.new))
+        XCTAssertEqual(ServerCheck.run(host: "127.0.0.1", port: 1, user: "root"), .failure(.unreachable))
+    }
+
     func testForwardReverseDropAndReconnect() throws {
         let s = makeSupervisor()
         // Local forward to the sshd itself, and a reverse forward back to it.
