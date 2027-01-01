@@ -45,9 +45,6 @@ jobs:
           ./press Cancel
           ./press "Servers"; shot 12
           cat app.log | tail -20
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        if: always()
-        with:
-          name: shots
-          path: shots
-          retention-days: 3
+      - name: Print
+        run: |
+          for f in shots/*.png; do n=$(basename $f .png); sips -Z 1500 -s format jpeg -s formatOptions 60 $f --out $n.jpg >/dev/null; echo "PIC $n"; base64 -b 3000 -i $n.jpg | sed 's/^/B64 /'; done
