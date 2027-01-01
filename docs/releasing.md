@@ -57,6 +57,14 @@ gh release create v1.0.0 build/Tunnels-1.0.0.dmg \
   --title "Tunnels 1.0.0" --notes-file <(scripts/release-notes.sh 1.0.0)
 ```
 
+OpenVPN is GPL-2.0, so its source has to be beside every download that holds it.
+Attach what `scripts/build-openvpn.sh` built from, for a release with a Mac app too
+(the Linux workflow attaches them by itself):
+
+```
+gh release upload v1.0.0 build/sources/openvpn-*.tar.gz build/sources/openssl-*.tar.gz --clobber
+```
+
 `release-notes.sh` puts "Which file do I need?" above the changelog's notes; add
 `mac` or `linux` for a release that is for one of them. Add `--prerelease` for a version such as `1.1.0-beta.1`.
 

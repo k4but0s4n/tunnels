@@ -15,5 +15,11 @@ final class IconStatusTests: XCTestCase {
         XCTAssertEqual(IconStatus.from([.paused, .standby(.network)]), .paused)
         XCTAssertEqual(IconStatus.from([.paused, .connecting]), .reconnecting)
         XCTAssertEqual(IconStatus.from([.paused]), .paused)
+        // Networks count too.
+        XCTAssertEqual(IconStatus.from([], networks: ["off"]), .paused)
+        XCTAssertEqual(IconStatus.from([.paused], networks: ["off", "up"]), .up)
+        XCTAssertEqual(IconStatus.from([.paused], networks: ["waiting"]), .reconnecting)
+        XCTAssertEqual(IconStatus.from([up], networks: ["connecting"]), .up)
+        XCTAssertEqual(IconStatus.from([up], networks: ["up", "failed"]), .needsYou)
     }
 }

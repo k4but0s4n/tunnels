@@ -4,9 +4,9 @@ import TunnelsCore
 /// The menu bar icon, "Through the hill": a line drawing of a hill with a
 /// tunnel arch at its foot, standing on a ground line, with a small round
 /// badge at the top right. The badge has a colour and a symbol, so it reads
-/// without colour too: green with a check while a tunnel is up, yellow with
+/// without colour too: green with a check while a tunnel or network is up, yellow with
 /// a pause sign when everything is paused, yellow with circling arrows while
-/// reconnecting, and red with "!" when a tunnel needs you. No tunnels: no
+/// reconnecting, and red with "!" when one needs you. None of them: no
 /// badge. A plain blue dot at the top left says a newer Tunnels is ready;
 /// its own corner keeps it apart from the badge.
 ///

@@ -161,7 +161,7 @@ private func connectPair(_ args: [String]) -> Never {
     }
 }
 
-private func parseService(_ s: String) -> ConnectService? {
+func parseService(_ s: String) -> ConnectService? {
     guard let eq = s.firstIndex(of: "=") else { return nil }
     let place = s[s.index(after: eq)...]
     var host = "127.0.0.1", port = String(place)
@@ -277,9 +277,9 @@ private var terminalBefore = termios()
 
 /// Reads a line without showing it. The terminal is put back even when the
 /// person presses Ctrl-C.
-private func readHidden(_ prompt: String) -> String {
+func readHidden(_ prompt: String) -> String {
     guard isatty(0) == 1 else { return readLine() ?? "" }
-    guard tcgetattr(0, &terminalBefore) == 0 else { fail("This terminal can't hide what you paste.") }
+    guard tcgetattr(0, &terminalBefore) == 0 else { fail("This terminal can't hide what you type.") }
     var quiet = terminalBefore
     quiet.c_lflag &= ~tcflag_t(ECHO)
     signal(SIGTSTP, SIG_IGN)
@@ -291,7 +291,7 @@ private func readHidden(_ prompt: String) -> String {
     }
     print(prompt, terminator: "")
     fflush(stdout)
-    guard tcsetattr(0, TCSAFLUSH, &quiet) == 0 else { fail("This terminal can't hide what you paste.") }
+    guard tcsetattr(0, TCSAFLUSH, &quiet) == 0 else { fail("This terminal can't hide what you type.") }
     let line = readLine() ?? ""
     tcsetattr(0, TCSAFLUSH, &terminalBefore)
     for s in [SIGINT, SIGTERM, SIGHUP, SIGTSTP] { signal(s, SIG_DFL) }

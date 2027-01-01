@@ -286,6 +286,24 @@ Linux:
   of your home folder contains it. If someone else may have it, choose **New key
   for this computer…** and pair again.
 
+### Networks behind a firewall
+
+`tunnels vpn` reaches services on a network that has an OpenVPN server,
+without root and without changing this computer's network:
+
+```bash
+tunnels vpn add Home home.ovpn
+tunnels vpn service Home Elasticsearch=https://192.168.1.20:9200
+tunnels vpn connect Home
+```
+
+The profile with its key is then in `~/.config/tunnels/networks`, for you alone; a
+backup of your home folder contains it. The password is saved there only with
+`tunnels vpn connect Home --keep-password`. Without a profile file, use
+`tunnels vpn add Home --server vpn.example.com`. More in the
+[user guide](user-guide.md#networks-behind-a-firewall). The window doesn't show
+these networks yet.
+
 ### In the Omarchy bar
 
 The icon shows all your tunnels at a glance, by shape as well as colour:

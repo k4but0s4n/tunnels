@@ -40,6 +40,8 @@ public struct ControlRequest: Codable, Equatable, Sendable {
     public var request: ShareInspector.Request?
     /// For "incoming-…": what to change.
     public var incoming: Incoming.Change?
+    /// For "vpn-…": what to change.
+    public var vpn: VPNNetworks.Change?
     public init(command: String, name: String? = nil, tunnel: Tunnel? = nil, fingerprint: String? = nil, group: String? = nil,
                 port: Int? = nil, localPort: Int? = nil, client: String? = nil, directory: String? = nil, answer: String? = nil,
                 reattach: String? = nil, saved: SavedHost? = nil, publicKey: String? = nil) {
@@ -137,6 +139,8 @@ public struct ControlResponse: Codable, Equatable, Sendable {
     /// "incoming-invite" the invitation, which is as good as a password.
     public var incoming: Incoming.Report?
     public var invitation: String?
+    /// For "vpn-…": the networks as they are now.
+    public var vpn: [VPNNetworks.Report]?
     /// For "session": the shared connection it goes over or opens, and
     /// whether it is the one that logs in.
     public var controlPath: String?

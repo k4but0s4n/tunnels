@@ -948,6 +948,107 @@ then `ssh -p 2223 you@127.0.0.1`.
   **Explain this** says why. The invitation is never sent to it. See
   [Explain a computer](ai.md#explain-a-computer-under-connect).
 
+### Networks behind a firewall
+
+**Networks**, the first part of the page, is for servers and services on a network
+that has an OpenVPN server, on its firewall for example. Nothing has to be installed on
+the servers that you want to reach, and you need no VPN app.
+
+1. Open **Connect › Networks** and choose **Add a network…**. The OpenVPN
+   server has to be reachable from outside. There are two ways:
+   - **Type the server**: its address and port, UDP or TCP, and whether you sign in
+     with a password, a certificate (a `.p12` file, or the certificate and its key) or
+     both. Add the server's CA certificate if you have it. Without it, Tunnels shows
+     the fingerprint of the server's certificate, and you compare it with the one on
+     your server before anything is sent. If the server uses a TLS key, choose that
+     file too: without it the server doesn't answer.
+   - **Use a profile file** (`.ovpn`), which says all of that. You can still change
+     it afterwards.
+2. **Add a service…** in the network's card: a name and its address there. A web page
+   starts with `http://` or `https://`, such as `http://192.168.1.20:3000`, and gets
+   an **Open** button. If its page isn't the first one, add that too:
+   `http://192.168.1.20:8080/admin/`. Without `http://`, Tunnels goes by the port: 3000 is a web page, 22
+   isn't. **Edit…** changes it.
+3. Turn the network on, and sign in if it asks for it.
+
+The service is then on `127.0.0.1`, on the port that its row shows.
+
+- **Only the services you added are open**, and only to programs on this Mac. Your other
+  traffic and your DNS stay as they are. To reach everything, turn on **Whole network**,
+  below.
+- **What the server allows still counts.** Its rules for OpenVPN users decide what
+  you can reach.
+- **The password** is kept in your Keychain if you leave that ticked when you sign in.
+  Tunnels then connects without asking. **Forget the password**, under the network's
+  three dots, deletes it. The profile, with its private key, is in your Keychain too.
+  After a sign-in that the server refuses, Tunnels forgets the password, waits for
+  you and doesn't try again, so that you are not locked out.
+- **Edit…**, under the three dots of a service or a network, changes its name and
+  address. For a network you can also change how you sign in, its certificate, the server's
+  CA and the TLS key there, or take a new profile file, and compare a renewed server
+  certificate. Its services stay.
+- **Connected, but no service answers?** An older server may use the `comp-lzo`
+  setting. Choose **Edit…** and tick **Older server that uses comp-lzo**.
+- **One-time codes.** Some servers want the code and the password typed together: don't keep
+  the password then. When the connection is lost for longer, you
+  sign in again with a new code.
+- **A service with a certificate** (https) has it for its own name, not for
+  `127.0.0.1`. A browser warns about that, and a program has to be told the name:
+  `curl --resolve elastic.home:9200:127.0.0.1 https://elastic.home:9200`.
+- **The key exchange** is shown beside the server's address. It is post-quantum
+  (`X25519MLKEM768`) when the server can do it too, and says so when it isn't.
+- A profile that asks to run a program, or that needs other files, is refused.
+  Compression, IPv6 services and keys with a passphrase don't work yet.
+
+In a terminal it is `tunnels vpn`; `tunnels vpn help` lists the commands.
+
+#### The whole network
+
+On the Mac, **Whole network**, in the network's card, lets every app reach every address
+there that the server allows, as a VPN app does: `ssh you@10.0.1.20`, or a browser on
+`http://10.0.20.42:3000`. Connect the network, then turn it on.
+
+It turns off when you disconnect. To have it on each time, tick **Turn on Whole network when …
+connects** under **Routing**. When only the connection drops, it comes back with it.
+
+**Edit…** under the network's three dots, or the **Split tunnel** or **Full tunnel** button in
+the card, opens its settings. They are the same for a network from a file and for one you
+typed, and you can set them when you add it or later.
+
+- **Split tunnel**, under **Routing**: only some networks go through the tunnel. All other
+  traffic goes straight to the internet. The list shows the networks that the server sends
+  and those that you add, such as `10.0.20.0/24`. Take out what you don't want. After you take
+  out one of the server's, what it sends later isn't followed, until you choose **Use the
+  server's networks again**.
+- **Full tunnel**: all traffic of this Mac goes through the network, including the
+  internet. The server has to pass it on, which many don't without a rule for that. IPv6
+  pauses meanwhile, so that nothing goes around the tunnel. Printers and other devices near
+  you stay within reach unless you untick that. Only one network at a time can have all
+  traffic. If the connection drops, this Mac uses its usual internet until it is back.
+- **DNS**: this Mac keeps its usual one, unless you choose the one that the server sends or add
+  your own there. It is then asked through the tunnel, for every name or only for names that end
+  in, say, `home.lan`. Your usual DNS comes back when Whole network is off. With a full
+  tunnel and your usual DNS, names are still looked up outside the tunnel. A DNS server that
+  doesn't answer is not used, and the card says so.
+- **An administrator allows it once.** Only an administrator may change a Mac's network, so
+  macOS asks for one the first time, and again when a new version of Tunnels needs it.
+  Tunnels then installs a small program that does only that. **Stop allowing whole
+  networks…**, at the bottom of the page, removes it. Do that before you delete Tunnels.
+- **What the server allows still counts.** Its firewall decides what you can reach, also
+  with a full tunnel, and for DNS it has to let UDP port 53 through.
+- **Nothing there can open a connection to your Mac.** Only answers come in.
+- **When you are on that network yourself**, such as at home, it is left out and your Mac
+  reaches it directly. Tunnels notices within a few seconds. The same goes for a
+  café whose network has the same addresses: then you can't reach yours from there
+  this way, and a service you added still works.
+- From the server, only private networks are taken: `10.x`, `172.16` to `172.31`, `192.168`
+  and `100.64` to `100.127`. Those you add yourself may be public too. IPv6 networks don't
+  work yet.
+
+The menu under the menu bar icon shows your networks too, with a switch for each. Click one
+for its **Whole network** switch. The icon counts them: green when a network or a tunnel is
+up, red when one needs you.
+
 ### The same setup on all your computers
 
 On the Mac, **Same setup**, at the top of the page, keeps your tunnels, terminal

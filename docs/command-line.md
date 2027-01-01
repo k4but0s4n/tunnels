@@ -45,6 +45,7 @@ tunnels agents           Questions from AI agents (allow, always or deny ID; for
 tunnels connect devices  The computers you use from here, which connect to this one
 tunnels connect pair     Let another computer use services on this one; tunnels connect help lists the rest
 tunnels connect invite   On Linux: use another computer from here (on a Mac, in the window under Connect)
+tunnels vpn              Services on a network behind an OpenVPN firewall; tunnels vpn help lists the rest
 tunnels log NAME [-f]    History and ssh output
 tunnels diagnostics      A report for a bug report, names hidden
 tunnels remove NAME      Remove a tunnel; it is kept for 30 days

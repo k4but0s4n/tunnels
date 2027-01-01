@@ -33,6 +33,18 @@ contents:
   - src: ${SRC}/bin/tunnels-receiver
     dst: /usr/lib/tunnels/tunnels-receiver
     file_info: { mode: 0755 }
+  - src: ${SRC}/bin/tunnels-network
+    dst: /usr/lib/tunnels/tunnels-network
+    file_info: { mode: 0755 }
+  - src: ${SRC}/bin/tunnels-openvpn
+    dst: /usr/lib/tunnels/tunnels-openvpn
+    file_info: { mode: 0755 }
+  - src: ${SRC}/LICENSE-Network
+    dst: /usr/share/doc/tunnels/LICENSE-Network
+    file_info: { mode: 0644 }
+  - src: ${SRC}/LICENSE-OpenVPN
+    dst: /usr/share/doc/tunnels/LICENSE-OpenVPN
+    file_info: { mode: 0644 }
   - src: ${SRC}/LICENSE-Go
     dst: /usr/share/doc/tunnels/LICENSE-Go
     file_info: { mode: 0644 }

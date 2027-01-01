@@ -33,6 +33,11 @@ package() {
     install -Dm755 bin/tunnels-receiver "$pkgdir/usr/lib/tunnels/tunnels-receiver"
     install -Dm644 LICENSE-Go "$pkgdir/usr/share/licenses/$pkgname/LICENSE-Go"
   fi
+  # Since 5.3.
+  if [[ -f bin/tunnels-network ]]; then
+    install -Dm755 -t "$pkgdir/usr/lib/tunnels" bin/tunnels-network bin/tunnels-openvpn
+    install -Dm644 -t "$pkgdir/usr/share/licenses/$pkgname" LICENSE-Network LICENSE-OpenVPN
+  fi
   sed 's|@BINDIR@|/usr/bin|g' systemd/tunnels.service |
     install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/tunnels.service"
   install -Dm755 install.sh "$pkgdir/usr/share/tunnels/install.sh"

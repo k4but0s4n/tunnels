@@ -265,6 +265,8 @@ change users would notice goes in [CHANGELOG.md](CHANGELOG.md). See
 
 [MIT](LICENSE). Anyone can use, change and redistribute Tunnels, also in
 closed apps, as long as the copyright notice and licence text stay with it.
+The download also holds [OpenVPN](https://github.com/OpenVPN/openvpn) as a
+program of its own, under GPL-2.0; its source is attached to each release.
 The terminal's themes are from
 [iTerm2 Color Schemes](https://github.com/mbadolato/iTerm2-Color-Schemes)
 (MIT); its notice is in
