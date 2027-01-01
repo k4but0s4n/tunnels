@@ -66,7 +66,9 @@ func open(t tunnel) (*network, error) {
 	s.SetPortRange(firstPort, lastPort)
 	sack := tcpip.TCPSACKEnabled(true)
 	s.SetTransportProtocolOption(tcp.ProtocolNumber, &sack)
-	ep := channel.New(1024, uint32(t.MTU), "")
+	// What doesn't fit is dropped, and a large transfer then stalls for
+	// seconds: room for the most that one connection has under way.
+	ep := channel.New(8192, uint32(t.MTU), "")
 	if e := s.CreateNIC(1, ep); e != nil {
 		f.Close()
 		return nil, errors.New(e.String())
