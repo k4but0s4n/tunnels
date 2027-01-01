@@ -82,7 +82,7 @@ private func openFolder(_ h: HostList.Host, _ folder: String, shown: String? = n
 
 private func ask(_ e: RemoteEditor, _ h: HostList.Host, _ folder: String, shown: String, alias: String, address: String?) {
     let d = Dialog(Wording.editorAsk(e, folder: shown, host: h.name), width: 480)
-    let trust = Wording.editorTrust(e, host: h.name), logins = Wording.editorLogins(e, alias: alias, address: address)
+    let trust = Wording.editorTrust(e, host: h.name), logins = Wording.editorLogins(e, alias: alias, address: address, postQuantum: EncryptionRules.load().requires(h.server))
     func point(_ g: Glyph, _ title: String, _ body: String) -> W {
         hbox(12, badge(g, "acc"), wide(vbox(2, para(title, "sb"), para(body, "dim s"))))
     }

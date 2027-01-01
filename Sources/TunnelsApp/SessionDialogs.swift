@@ -377,7 +377,7 @@ private struct EditorAsk: View {
     }
 
     var body: some View {
-        let trust = Wording.editorTrust(editor, host: host.name), logins = Wording.editorLogins(editor, alias: alias, address: address)
+        let trust = Wording.editorTrust(editor, host: host.name), logins = Wording.editorLogins(editor, alias: alias, address: address, postQuantum: EncryptionRules.load().requires(host.server))
         VStack(alignment: .leading, spacing: 14) {
             Text(Wording.editorAsk(editor, folder: shown, host: host.name)).font(.system(size: 17, weight: .bold))
                 .fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)

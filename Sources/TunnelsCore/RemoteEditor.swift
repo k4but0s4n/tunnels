@@ -252,8 +252,8 @@ extension Wording {
         ("\(SafeText.line(host, limit: 60)) could run commands on \(here)",
          "\(e.title) gives a server that much trust while a window on it is open. Do this only on servers you trust like your own computer.")
     }
-    public static func editorLogins(_ e: RemoteEditor, alias: String, address: String?) -> (title: String, body: String) {
-        ("\(e.title) logs in by itself", "It uses the entry \(alias) in your ~/.ssh/config\(address.map { ", which goes to \(SafeText.line($0, limit: 80)) and has the same host key" } ?? ""). Tunnels can’t count or limit those logins.")
+    public static func editorLogins(_ e: RemoteEditor, alias: String, address: String?, postQuantum: Bool = false) -> (title: String, body: String) {
+        ("\(e.title) logs in by itself", "It uses the entry \(alias) in your ~/.ssh/config\(address.map { ", which goes to \(SafeText.line($0, limit: 80)) and has the same host key" } ?? ""). Tunnels can’t count or limit those logins.\(postQuantum ? " You require post-quantum encryption for this server, and \(e.title) only follows that when the entry has the line KexAlgorithms \(EncryptionRules.usual)." : "")")
     }
     /// Why it can't be opened yet, and what to do. `lines`: there are some to copy.
     public static func editorMissing(_ e: RemoteEditor, host: String, elsewhere: String?, lines: Bool, password: Bool) -> (title: String, body: String) {
