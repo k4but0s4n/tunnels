@@ -1509,6 +1509,9 @@ extension Wording {
         case .notSaved?: return "The change could not be saved, so nothing was changed. Is the disk full?"
         case .unreadable?: return "The list of networks (networks.json) is damaged or from a newer version of Tunnels, so it is left alone. Update Tunnels, or move that file away and add your networks again."
         case .notConnected(let n)?: return "Connect \(SafeText.line(n, limit: 64)) first."
+        case .notWaiting?: return "There is nothing to pause: nothing waits for this network now."
+        case .notAsked?: return "That network is not here any more."
+        case .noRouter?: return "Tunnels can't recognize that network again, because it has no router, so it stays blocked."
         case .needsDevice?:
             #if os(macOS)
             return "An administrator has to allow this once. Open Tunnels, go to Connect › Networks, and turn on Whole network there."
@@ -1553,6 +1556,9 @@ extension Wording {
     /// Under "Whole network", and whether that needs a look.
     public static func vpnWhole(_ r: VPNNetworks.Report) -> (text: String, wrong: Bool) {
         let name = SafeText.line(r.name, limit: 64)
+        if r.blocks, r.guardState == "failed" { return ("What leaves outside the tunnel could not be blocked. Turn Whole network off and on again.", true) }
+        if r.pausedUntil != nil { return ("Paused. Your traffic goes straight to the internet.", true) }
+        if r.waits { return ("Nothing goes to the internet until the tunnel is back.", false) }
         guard r.isOn else { return ("Connect \(name) to use it.", false) }
         guard r.whole else { return ("Off. Only the services \(r.services.isEmpty ? "you add" : "below") can be reached.", false) }
         if r.needsDevice { return ("An administrator has to allow this once more, for this version of Tunnels.", true) }
@@ -1563,8 +1569,11 @@ extension Wording {
         guard r.joined != nil else { return ("Turning on…", false) }
         var parts: [String] = [], wrong = false
         func near(_ s: [String]) -> String { "\(and(s)) \(s.count > 1 ? "are" : "is") on the network that \(vpnHere) is on" }
-        let goes = r.through, left = (r.left ?? []).filter { $0.network != r.inside }
-        if r.routing.full {
+        let held = r.blocks ? (r.asks ?? []) + (r.away ?? []) : []
+        let goes = r.through, left = (r.left ?? []).filter { l in l.network != r.inside && !(l.why == "here" && held.contains { VPNRouting.overlap($0.network, l.network) }) }
+        if r.routing.full, r.blocks {
+            parts.append("All traffic goes through the tunnel. Anything else is blocked\(r.routing.near ? ", except devices near you" : "").")
+        } else if r.routing.full {
             parts.append("All traffic of \(vpnHere) goes through \(name).")
         } else if !goes.isEmpty {
             parts.append("\(and(goes)) \(goes.count == 1 ? "goes" : "go") through the tunnel. All other traffic goes straight to the internet.")
@@ -1578,6 +1587,9 @@ extension Wording {
                                  ("public", "is left out, because it is not a private network", "are left out, because they are not private networks")] {
             let those = left.filter { $0.why == why }.map(\.network)
             if !those.isEmpty { parts.append("\(and(those)) \(those.count == 1 ? one : many).") }
+        }
+        for (those, until) in [(r.asks ?? [], "until you answer"), (r.away ?? [], "because you are not at \(name) now")] where r.blocks && !those.isEmpty {
+            parts.append("\(and(those.map(\.network))) \(those.count == 1 ? "is" : "are") blocked \(until).")
         }
         switch r.dns {
         case "on"?: parts.append("Names\(r.routing.domains.isEmpty ? "" : " in " + and(r.routing.domains)) are asked at \(and(r.dnsServers)).")
@@ -1596,6 +1608,41 @@ extension Wording {
         default: break
         }
         return (parts.joined(separator: " "), wrong)
+    }
+
+    /// What the block has to say, above the rest of a network.
+    public enum VPNNote: Equatable, Sendable { case paused, waits, asks(VPNPlace), claims }
+    public static func vpnNote(_ r: VPNNetworks.Report) -> VPNNote? {
+        guard r.blocks else { return nil }
+        if r.pausedUntil != nil { return .paused }
+        if r.waits { return .waits }
+        if let p = r.asks?.first { return .asks(p) }
+        return r.claims == nil ? nil : .claims
+    }
+
+    public static func vpnNote(_ n: VPNNote, _ r: VPNNetworks.Report, now: Date) -> (title: String, text: String) {
+        let name = SafeText.line(r.name, limit: 64)
+        switch n {
+        case .paused:
+            let left = max(0, Int((r.pausedUntil ?? now).timeIntervalSince(now).rounded(.up)))
+            return ("Not protected for \(left / 60):\(String(format: "%02d", left % 60)) more", "Protection comes back by itself, or as soon as \(name) connects.")
+        case .waits: return ("Your internet waits for the tunnel", "Need to sign in to a hotel or café Wi-Fi first?")
+        case .asks(let p): return ("Are you at \(name) now?", "This Wi-Fi uses the same addresses as \(name), \(p.network). A hostile one can do that on purpose.")
+        case .claims: return ("This Wi-Fi tried to take traffic out of the tunnel", "Tunnels blocked it, so nothing went around the tunnel. You can keep working.")
+        }
+    }
+
+    /// What those addresses are, in a few words.
+    public static func vpnClaim(_ c: VPNClaim) -> String {
+        let bits = Int(c.network.split(separator: "/").last ?? "") ?? 32
+        let isPrivate = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"].contains { VPNRouting.overlap($0, c.network) } && bits >= 8
+        if c.why == "local" { return "\(isPrivate ? "Private" : "Public") addresses, claimed as local" }
+        switch bits {
+        case 0...1: return "Half of the internet"
+        case 2: return "A quarter of the internet"
+        case 3...7: return "A large part of the internet"
+        default: return isPrivate ? "Private addresses" : "Public addresses"
+        }
     }
 
     /// The question before it is allowed.
@@ -1617,6 +1664,8 @@ extension Wording {
 
     /// In the menu: "Connected · split tunnel".
     public static func vpnLine(_ r: VPNNetworks.Report, now: Date) -> String {
+        if r.pausedUntil != nil { return "Not protected for now" }
+        if r.waits { return "Your internet waits for it" }
         guard r.state == "up" else { return vpnState(r, now: now) }
         return "Connected · " + (r.whole ? vpnKind(r.routing).lowercased() : "services only")
     }
@@ -1626,6 +1675,8 @@ extension Wording {
         guard r.isOn else { return "Connect it first" }
         guard r.whole else { return "Off" }
         let w = vpnWhole(r)
+        if r.pausedUntil != nil || r.waits { return vpnKind(r.routing) }
+        if r.blocks, r.asks != nil || r.claims != nil { return "Needs a look in the window" }
         if r.needsDevice || r.wholeFailed || w.wrong { return "Needs a look in the window" }
         guard r.joined != nil, !r.routing.full else { return vpnKind(r.routing) }
         let n = r.through.count

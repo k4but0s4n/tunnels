@@ -70,6 +70,8 @@ final class NetworksModel: ObservableObject {
         case edit(UUID, Part), logIn(UUID), log(UUID), remove(UUID)
         /// An administrator has to allow the whole network, or no longer does.
         case allow(UUID), disallow
+        /// What a Wi-Fi tried, and letting everything out to sign in to one.
+        case tried(UUID), pause(UUID)
         var id: String {
             switch self {
             case .add: return "add"
@@ -80,6 +82,8 @@ final class NetworksModel: ObservableObject {
             case .remove(let i): return "remove \(i)"
             case .allow(let i): return "allow \(i)"
             case .disallow: return "disallow"
+            case .tried(let i): return "tried \(i)"
+            case .pause(let i): return "pause \(i)"
             }
         }
     }
@@ -424,6 +428,7 @@ private struct NetworkGroup: View {
         VStack(alignment: .leading, spacing: 0) {
             head
             Rule()
+            if let note = Wording.vpnNote(n) { band(note) }
             if let p = n.problem { why(p) }
             if n.state == "up", model.graphs.contains(n.id) {
                 FlowGraph(network: n, flow: model.flows[n.id] ?? VPNFlow(since: n.since ?? app.now)).padding(EdgeInsets(top: 12, leading: Self.indent, bottom: 13, trailing: 14))
@@ -522,6 +527,9 @@ private struct NetworkGroup: View {
                 }
                 Text(verbatim: say.text).font(.system(size: 12.5)).foregroundStyle(say.wrong ? Tint.amber : Tint.dim).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                if let p = n.away?.first, n.blocks {
+                    fix("I\u{2019}m at \(n.name)") { model.change { try $0.answer(p, here: true, n.id) } }.disabled(model.busy)
+                }
                 if n.needsDevice, n.isOn, n.whole {
                     fix("Allow…") { model.ask(.allow(n.id)) }
                 } else if say.wrong, n.dns == nil || n.dns == "on", !n.wholeFailed, !n.routing.full {
@@ -539,6 +547,36 @@ private struct NetworkGroup: View {
                 .toggleStyle(Switch()).disabled(model.busy || !n.isOn)
         }
         .padding(EdgeInsets(top: 9, leading: Self.indent, bottom: 9, trailing: 14))
+    }
+
+    /// What the block has to say, and what can be done about it.
+    private func band(_ note: Wording.VPNNote) -> some View {
+        let n = network, say = Wording.vpnNote(note, n, now: app.now)
+        return VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Icon(note == .paused ? .pause : .shield, 19, weight: 2).foregroundStyle(Tint.amber).frame(width: 34).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(say.title).font(.system(size: 13.5, weight: .semibold)).monospacedDigit()
+                    Text(say.text).font(.system(size: 12.5))
+                }
+                .foregroundStyle(Tint.text).fixedSize(horizontal: false, vertical: true).accessibilityElement(children: .combine)
+                Spacer(minLength: 8)
+                HStack(spacing: 7) {
+                    switch note {
+                    case .paused: Button("Protect again now") { model.change { try $0.pause(false, n.id) } }.buttonStyle(.pill(.primary, 28))
+                    case .waits: Button("Pause for 5 minutes…") { model.ask(.pause(n.id)) }.buttonStyle(.pill(.soft, 28))
+                    case .asks(let p):
+                        Button("No, keep it blocked") { model.change { try $0.answer(p, here: false, n.id) } }.buttonStyle(.pill(.soft, 28))
+                        Button("Yes, I\u{2019}m there") { model.change { try $0.answer(p, here: true, n.id) } }.buttonStyle(.pill(.soft, 28))
+                    case .claims: Button("What happened…") { model.ask(.tried(n.id)) }.buttonStyle(.pill(.soft, 28))
+                    }
+                }
+                .disabled(model.busy).fixedSize()
+            }
+            .padding(.horizontal, 14).padding(.vertical, 11)
+            .background(Tint.amberBack)
+            Rule()
+        }
     }
 
     private func fix(_ title: String, _ action: @escaping () -> Void) -> some View {
@@ -613,6 +651,8 @@ private struct NetworkSheet: View {
             case .remove(let id): if let n = model.network(id) { remove(n) }
             case .allow(let id): if let n = model.network(id) { allow(n) }
             case .disallow: disallow
+            case .tried(let id): if let n = model.network(id) { TriedSheet(network: n) }
+            case .pause(let id): if let n = model.network(id) { pause(n) }
             }
         }
         .foregroundStyle(Tint.text)
@@ -620,11 +660,44 @@ private struct NetworkSheet: View {
         .tint(Tint.blue)
     }
 
-    private func allow(_ n: VPNNetworks.Report) -> some View {
-        Asks(title: "Reach the whole network of \(n.name)?", action: "Allow…", width: 440, ready: true) {
-            Dim(Wording.vpnAllow(n))
-            Dim("macOS asks for an administrator the first time.")
-        } run: { model.allow(n.id) }
+    @ViewBuilder private func allow(_ n: VPNNetworks.Report) -> some View {
+        if model.device.isOld {
+            Asks(title: "Allow the new protection?", action: "Allow…", ready: true) {
+                Dim("The small program for Whole network changed, so macOS asks for an administrator once more.")
+                Rows {
+                    Point(.shield, "It can now block traffic", "With the firewall that is part of macOS")
+                    Rule()
+                    Point(.host, "Your own firewall rules stay", "It adds its own rules, and removes only those")
+                    Rule()
+                    Point(.retry, "It can\u{2019}t leave you without internet", "The block goes away if Tunnels quits or crashes")
+                }
+            } run: { model.allow(n.id) }
+        } else {
+            Asks(title: "Reach the whole network of \(n.name)?", action: "Allow…", width: 440, ready: true) {
+                Dim(Wording.vpnAllow(n))
+                Dim("macOS asks for an administrator the first time.")
+            } run: { model.allow(n.id) }
+        }
+    }
+
+    private func pause(_ n: VPNNetworks.Report) -> some View {
+        Asks(title: "Pause protection for 5 minutes?", action: "Pause for 5 minutes", ready: n.waits) {
+            Dim("For the page where you sign in to a hotel or café Wi-Fi.")
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Everything on this Mac can go around the tunnel meanwhile").font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.amber)
+                Text("That includes mail and sync in the background. Quit what shouldn\u{2019}t connect here.").font(.system(size: 13))
+            }
+            .fixedSize(horizontal: false, vertical: true).padding(13).frame(maxWidth: .infinity, alignment: .leading)
+            .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Rows {
+                Point(.share, "1. Sign in to the Wi-Fi", "The page opens by itself on most networks")
+                Rule()
+                Point(.retry, "2. Tunnels connects \(n.name)", "Protection is back at that moment")
+            }
+        } run: {
+            let id = n.id
+            model.ask({ try $0.pause(true, id) }, then: { _ in model.sheet = nil })
+        }
     }
 
     private var disallow: some View {
@@ -685,6 +758,81 @@ private struct Asks<Content: View>: View {
                 Button(action, action: run).buttonStyle(.pill(kind, 32)).disabled(!ready || model.busy).keyboardShortcut(.defaultAction)
             }
         }
+    }
+}
+
+/// One point of a list in a sheet.
+private struct Point: View {
+    let glyph: Glyph, title: String, say: String
+    init(_ glyph: Glyph, _ title: String, _ say: String) { (self.glyph, self.title, self.say) = (glyph, title, say) }
+    var body: some View {
+        HStack(spacing: 11) {
+            Icon(glyph, 15, weight: 2).foregroundStyle(Tint.blueText).frame(width: 28, height: 28).background(Tint.blueBack, in: Circle()).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title).font(.system(size: 13, weight: .semibold))
+                Dim(say)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 12).padding(.vertical, 9).accessibilityElement(children: .combine)
+    }
+}
+
+/// What a network here wanted for itself.
+private struct TriedSheet: View {
+    @ObservedObject private var model = NetworksModel.shared
+    let network: VPNNetworks.Report
+    /// As it was when the sheet opened: on another Wi-Fi it would be empty.
+    @State private var claims: [VPNClaim] = []
+    @State private var at = Date()
+
+    var body: some View {
+        SheetFrame(title: "This Wi-Fi tried to take traffic out", width: 520, saysProblem: false) {
+            Dim("It sent your Mac its own directions for some addresses, at \(at.formatted(date: .omitted, time: .shortened)).")
+            Topic("What it asked for")
+            Rows {
+                if claims.count > 5 { ScrollView { list }.frame(height: 246) } else { list }
+            }
+            say("Is it an attack?", "Not always. Some company networks send such directions for good reasons. In a café or hotel there is rarely one, so use your phone\u{2019}s hotspot if you can.")
+            say("What a hostile Wi-Fi can still see", "That you use a VPN, its address, and how much you send. Not what or where."
+                + (network.routing.full ? "" : " With a split tunnel, it also sees where your other traffic goes."))
+        } foot: {
+            Spacer(minLength: 0)
+            Button("Copy details") {
+                NSPasteboard.general.clearContents()
+                NSPasteboard.general.setString(claims.map { "\($0.network)\t\(Wording.vpnClaim($0))" }.joined(separator: "\n"), forType: .string)
+            }
+            .buttonStyle(.pill(.soft, 32))
+            Button("Done") { model.sheet = nil }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+        }
+        .onAppear { (claims, at) = (network.claims ?? [], network.claimedAt ?? Date()) }
+    }
+
+    private var list: some View {
+        VStack(spacing: 0) {
+            ForEach(claims, id: \.self) { c in
+                if c != claims.first { Rule() }
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(c.network).font(.system(size: 13, weight: .semibold)).textSelection(.enabled)
+                        Dim(Wording.vpnClaim(c))
+                    }
+                    Spacer(minLength: 8)
+                    Text("Blocked").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.green)
+                        .padding(.horizontal, 9).padding(.vertical, 3).background(Tint.greenBack, in: Capsule())
+                }
+                .padding(.horizontal, 12).padding(.vertical, 8).accessibilityElement(children: .combine)
+            }
+        }
+    }
+
+    private func say(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.system(size: 13, weight: .semibold))
+            Text(text).font(.system(size: 13))
+        }
+        .fixedSize(horizontal: false, vertical: true).padding(13).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Tint.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
     }
 }
 
@@ -1214,6 +1362,14 @@ private struct NetworkSettingsSheet: View {
         Way("Full tunnel", "Everything, including internet traffic.", on: routing.full, pick: { routing.full = true }) {
             Toggle("Keep printers and other local devices reachable", isOn: $routing.near).toggleStyle(.checkbox)
         }
+        Rule()
+        Toggle(isOn: $routing.block) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Block what tries to leave outside the tunnel").font(.system(size: 13))
+                Dim(routing.full ? "Also while \(who) connects again. Your internet waits until it is back." : "A Wi-Fi can try to lead your networks elsewhere. The internet is not affected.")
+            }
+        }
+        .toggleStyle(.checkbox)
     }
 
     private func networkRows(_ list: [(network: String, sent: Bool)]) -> some View {

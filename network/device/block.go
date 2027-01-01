@@ -31,6 +31,8 @@ type block struct {
 	Ask int `json:"ask,omitempty"`
 	// Here any program may ask for names, and nothing else.
 	Names []string `json:"names,omitempty"`
+	// No name may be asked around the tunnel, also not at what is near.
+	Quiet bool `json:"quiet,omitempty"`
 	// Nothing is blocked for now.
 	Off bool `json:"off,omitempty"`
 }
@@ -55,14 +57,14 @@ func (s server) proto() string {
 // wall is a block whose every part was checked: what is in it goes to the
 // firewall as it is.
 type wall struct {
-	full, wire            bool
+	full, wire, quiet     bool
 	networks, near, names []netip.Prefix
 	servers               []server
 	ask                   int
 }
 
 func (b block) checked() (wall, error) {
-	w := wall{full: b.Full, wire: b.Wire, ask: b.Ask}
+	w := wall{full: b.Full, wire: b.Wire, quiet: b.Quiet, ask: b.Ask}
 	if len(b.Networks)+len(b.Near)+len(b.Names) > 2*mostNetworks || len(b.Servers) > mostNetworks || b.Ask != 0 && (b.Ask < 1024 || b.Ask > 65535) {
 		return w, errAsk
 	}
@@ -169,6 +171,9 @@ func (w wall) pfRules(mark string) string {
 	}
 	if len(w.names) > 0 {
 		pass("inet proto { udp tcp } from any to <names> port = 53")
+	}
+	if w.quiet {
+		s.WriteString("block drop out quick proto { udp tcp } from any to any port = 53 ! tagged " + mark + "\n")
 	}
 	// An address from the Wi-Fi's router.
 	pass("inet proto udp from any port = 68 to any port = 67")

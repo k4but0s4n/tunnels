@@ -52,6 +52,13 @@ public struct VPNNetwork: Codable, Equatable, Identifiable, Sendable {
     public var sentDNS: [String]?
     /// The name of the file it came from.
     public var file: String?
+    /// What the person said of networks with the same addresses as this one.
+    public var places: [Answer]?
+    public struct Answer: Codable, Equatable, Sendable {
+        public var place: VPNPlace
+        /// It is this network, and the person is there.
+        public var here: Bool
+    }
     var routes: VPNRouting { routing ?? VPNRouting() }
 }
 
@@ -126,6 +133,10 @@ public final class VPNNetworks {
         case needsDevice
         /// The whole network is for one that is connected.
         case notConnected(String)
+        /// Nothing waits for the tunnel, so there is nothing to pause.
+        case notWaiting
+        /// Nothing was asked about this network, or it can't be told from others.
+        case notAsked, noRouter
     }
 
     /// A network that isn't reached with the rest, and why: public, here,
@@ -190,6 +201,20 @@ public final class VPNNetworks {
         /// Left out because they are on a network that this computer is on.
         public var hereDNS: [String]?
         public var file: String?
+        /// What belongs in the tunnel is kept from leaving outside it; on, off
+        /// or failed; and until when that is paused.
+        public var blocks = false
+        public var guardState: String?
+        public var pausedUntil: Date?
+        /// What a network here wanted for itself, and since when.
+        public var claims: [VPNClaim]?
+        public var claimedAt: Date?
+        /// Networks here with the same addresses: is the person there? And
+        /// those that were answered with no.
+        public var asks: [VPNPlace]?
+        public var away: [VPNPlace]?
+        /// The internet waits until the tunnel is back.
+        public var waits: Bool { blocks && routing.full && state != "up" && pausedUntil == nil && guardState != "failed" }
         /// What went through it since it connected. Nil until something did.
         public var traffic: Traffic?
         /// Turned on, whether or not it is connected right now.
@@ -218,8 +243,12 @@ public final class VPNNetworks {
         public var page: String?
         public var whole: Bool?
         public var routing: VPNRouting?
+        /// Lets everything out for some minutes, or no longer.
+        public var pause: Bool?
+        /// An answer: whether the person is at this network.
+        public var place: VPNPlace?, here: Bool?
         public init(id: UUID? = nil, name: String? = nil, profile: String? = nil, service: ConnectService? = nil, serviceID: UUID? = nil,
-                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, page: String? = nil, whole: Bool? = nil, routing: VPNRouting? = nil) {
+                    localPort: Int? = nil, user: String? = nil, password: String? = nil, code: String? = nil, keep: Bool? = nil, web: WebScheme? = nil, page: String? = nil, whole: Bool? = nil, routing: VPNRouting? = nil, pause: Bool? = nil, place: VPNPlace? = nil, here: Bool? = nil) {
             self.id = id
             self.name = name
             self.profile = profile
@@ -234,6 +263,9 @@ public final class VPNNetworks {
             self.page = page
             self.whole = whole
             self.routing = routing
+            self.pause = pause
+            self.place = place
+            self.here = here
         }
     }
 
@@ -375,7 +407,7 @@ public final class VPNNetworks {
     private func lead(_ i: Int) throws {
         let n = file.networks[i]
         if n.whole == true, n.routes.full { try alone(n.id) }
-        clients[n.id]?.setWhole(wanted(n))
+        clients[n.id]?.setWhole(wanted(n), shield: shield(n))
     }
     private func alone(_ id: UUID) throws {
         for o in file.networks where o.id != id && o.whole == true && o.routes.full {
@@ -388,6 +420,40 @@ public final class VPNNetworks {
         let r = n.routes
         return .init(socket: socket, full: r.full, near: r.near, sent: r.sent, own: r.networks,
                      dns: r.dns == .usual ? nil : .init(servers: r.dns == .custom ? r.servers : [], domains: r.domains))
+    }
+
+    private func shield(_ n: VPNNetwork) -> VPNClient.Shield? {
+        let r = n.routes
+        guard r.block, let d = wanted(n), let p = try? saved(n.id) else { return nil }
+        func all(_ here: Bool) -> [VPNPlace] { (n.places ?? []).filter { $0.here == here }.map(\.place) }
+        return .init(socket: d.socket, full: r.full, near: r.near, own: r.networks, remotes: p.remotes.map { .init(host: $0.host, port: $0.port, tcp: $0.tcp) },
+                     someNames: !r.domains.isEmpty, home: all(true), away: all(false))
+    }
+
+    /// Lets everything out for five minutes while the tunnel is away, or
+    /// keeps it again.
+    public func pause(_ on: Bool, _ id: UUID) throws {
+        try locked {
+            _ = try index(id)
+            if !on { clients[id]?.unpause() } else if clients[id]?.pause() != true { throw Problem.notWaiting }
+        }
+    }
+
+    /// Whether the person is at this network, or is on one that only has the
+    /// same addresses. Kept, and can be changed while it is there.
+    public func answer(_ place: VPNPlace, here: Bool, _ id: UUID) throws {
+        try locked {
+            let i = try index(id)
+            guard let s = clients[id]?.kept?.seen, (s.asks + s.away).contains(place) else { throw Problem.notAsked }
+            // Any network could say that it is this one.
+            if here, place.router?.isEmpty != false { throw Problem.noRouter }
+            try change {
+                var all = ($0[i].places ?? []).filter { $0.place != place }
+                all.append(.init(place: place, here: here))
+                $0[i].places = Array(all.suffix(32))
+            }
+            try lead(i)
+        }
     }
 
     /// The person compared this certificate with the firewall's.
@@ -515,7 +581,7 @@ public final class VPNNetworks {
                 if login != nil, let keep { $0[i].keepsPassword = keep ? true : nil }
                 if let login { $0[i].user = login.user }
             }
-            client(id).start(secret, services: list(file.networks[i]), device: wanted(file.networks[i]))
+            client(id).start(secret, services: list(file.networks[i]), device: wanted(file.networks[i]), shield: shield(file.networks[i]))
         }
     }
 
@@ -589,6 +655,17 @@ public final class VPNNetworks {
                     r.silentDNS = w?.silent.isEmpty == false ? w?.silent : nil
                     r.hereDNS = w?.here.isEmpty == false ? w?.here : nil
                 }
+                if r.whole, let k = c?.kept {
+                    r.blocks = true
+                    r.guardState = k.seen?.state
+                    r.pausedUntil = k.paused
+                    if let s = k.seen {
+                        r.claims = s.claims.isEmpty ? nil : s.claims
+                        r.claimedAt = k.claimed
+                        r.asks = s.asks.isEmpty ? nil : s.asks
+                        r.away = s.away.isEmpty ? nil : s.away
+                    }
+                }
                 switch c?.state ?? .off {
                 case .off: break
                 case .connecting: r.state = "connecting"; r.needsLogin = false
@@ -606,7 +683,7 @@ public final class VPNNetworks {
 
     // MARK: The control socket
 
-    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log", "whole", "route"].map { "vpn-" + $0 }
+    public static let commands = ["list", "add", "remove", "rename", "add-service", "edit-service", "remove-service", "look", "connect", "forget-password", "disconnect", "check", "log", "whole", "route", "pause", "answer"].map { "vpn-" + $0 }
 
     public func handle(_ r: ControlRequest) -> ControlResponse {
         let c = r.vpn ?? Change()
@@ -640,6 +717,10 @@ public final class VPNNetworks {
             case "vpn-disconnect": try disconnect(id())
             case "vpn-whole": try setWhole(c.whole == true, id())
             case "vpn-route": try route(id(), c.routing ?? VPNRouting())
+            case "vpn-pause": try pause(c.pause == true, id())
+            case "vpn-answer":
+                guard let p = c.place, let here = c.here else { throw Problem.notAsked }
+                try answer(p, here: here, id())
             case "vpn-check": try check(id())
             case "vpn-log": out.output = try log(id())
             default: return ControlResponse(ok: false, message: "Unknown command.")

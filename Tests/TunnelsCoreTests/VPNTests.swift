@@ -179,6 +179,10 @@ final class VPNTests: XCTestCase {
         try """
         #!/bin/sh
         cd "$(dirname "$0")"
+        if [ "$1" = guard ]; then
+            while read -r l; do printf '%s\\n' "$l" >> guarded; [ -f says ] && cat says; done
+            echo gone >> guarded; exit
+        fi
         read -r l; printf '%s\\n' "$l" >> got; echo run >> runs
         id=$(printf '%s' "$l" | sed -n 's/.*"id":"\\([^"]*\\)".*/\\1/p')
         \(answer)
@@ -687,6 +691,119 @@ final class VPNTests: XCTestCase {
         XCTAssertNil(VPNRouting.network("128.0.0.0/2"))
     }
 
+    /// What the guard was told last.
+    func guarded() -> [String: Any] {
+        let l = got("guarded").split(separator: "\n").last.map(String.init) ?? ""
+        return ((try? JSONSerialization.jsonObject(with: Data(l.utf8))) as? [String: Any]) ?? ["line": l]
+    }
+    func says(_ s: String) throws { try (s + "\n").write(to: dir.appendingPathComponent("says"), atomically: true, encoding: .utf8) }
+
+    func testNothingLeavesOutsideAFullTunnel() throws {
+        // It is lost once, when it is told to.
+        var timing = VPNClient.Timing()
+        timing.waits = Backoff(steps: [0.3])
+        timing.pause = 0.6
+        let up = Self.whole.replacingOccurrences(of: #""state":"up","#, with: #""state":"up","server":"192.0.2.7","#)
+        let n = try make("[ -f away ] && { echo '{\"event\":\"failed\",\"reason\":\"unreachable\"}'; exit; }; " + up.replacingOccurrences(of: "while read -r l; do", with: "while read -r l; do [ -f away ] && exit;"), timing: timing)
+        n.device = { "/var/run/x.sock" }
+        try says(#"{"event":"guard","state":"on"}"# + "\n" + #"{"event":"hosts","hosts":{"fw.example.com":["192.0.2.9"]}}"#)
+        var full = VPNRouting()
+        full.full = true
+        XCTAssertTrue(full.block)
+        let id = try n.add(name: "Home", profile: Self.opnsense, routing: full), pw = Secret(Data("x".utf8))
+        try n.connect(id, user: "u", password: pw, keep: true)
+        until("up") { n.reports[0].state == "up" }
+        XCTAssertFalse(n.reports[0].blocks)
+        XCTAssertThrowsError(try n.pause(true, id)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .notWaiting) }
+        try n.setWhole(true, id)
+        until("kept") { n.reports[0].guardState == "on" }
+        XCTAssertEqual(guarded()["up"] as? Bool, true)
+        XCTAssertEqual(guarded()["server"] as? String, "192.0.2.7")
+        XCTAssertEqual(guarded()["networks"] as? [String], ["10.40.1.0/24", "10.40.20.0/24", "10.88.0.0/24"])
+        XCTAssertEqual((guarded()["remotes"] as? [[String: Any]])?.first?["host"] as? String, n.reports[0].server.split(separator: ":").first.map(String.init))
+        XCTAssertTrue(Wording.vpnWhole(n.reports[0]).text.hasPrefix("All traffic goes through the tunnel. Anything else is blocked, except devices near you."))
+        XCTAssertNil(Wording.vpnNote(n.reports[0]))
+        XCTAssertThrowsError(try n.pause(true, id))
+
+        // Lost, it stays so, and openvpn is told where the server is.
+        FileManager.default.createFile(atPath: dir.appendingPathComponent("away").path, contents: nil)
+        try n.check(id)
+        _ = try n.addService(elastic, to: id)
+        until("waits") { n.reports[0].waits && self.guarded()["up"] as? Bool == false }
+        XCTAssertEqual(Wording.vpnNote(n.reports[0]), .waits)
+        XCTAssertEqual(Wording.vpnLine(n.reports[0], now: Date()), "Your internet waits for it")
+        until("told where") { self.got().split(separator: "\n").last?.contains(#""hosts":{"fw.example.com":["192.0.2.9"]}"#) == true }
+        try n.pause(true, id)
+        XCTAssertEqual(Wording.vpnNote(n.reports[0]), .paused)
+        until("paused") { self.guarded()["off"] as? Bool == true }
+        until("names are asked again") { self.got().split(separator: "\n").last?.contains("hosts") == false }
+        until("back by itself") { n.reports[0].waits && self.guarded()["off"] as? Bool == false }
+        try n.pause(true, id)
+        try n.pause(false, id)
+        XCTAssertTrue(n.reports[0].waits)
+        try n.pause(true, id)
+        try FileManager.default.removeItem(at: dir.appendingPathComponent("away"))
+        until("back") { n.reports[0].state == "up" && n.reports[0].joined != nil }
+        XCTAssertNil(n.reports[0].pausedUntil)
+        XCTAssertTrue(n.reports[0].blocks)
+        XCTAssertFalse(got("guarded").contains("gone"))
+
+        // Without the block there is no guard; and none after the end.
+        full.block = false
+        try n.route(id, full)
+        until("gone") { self.got("guarded").hasSuffix("gone\n") }
+        XCTAssertFalse(n.reports[0].blocks)
+        full.block = true
+        try n.route(id, full)
+        until("again") { n.reports[0].guardState == "on" }
+        try n.disconnect(id)
+        until("gone too") { self.got("guarded").hasSuffix("gone\n") }
+        XCTAssertFalse(n.reports[0].blocks)
+    }
+
+    func testAsksAboutTheSameAddresses() throws {
+        let n = try make(Self.whole)
+        n.device = { "/var/run/x.sock" }
+        let here = VPNPlace(network: "10.40.1.0/24", router: "a:b:c:1:2:3")
+        try says(#"{"event":"guard","state":"on","claims":[{"network":"10.40.20.0/25","why":"route"}],"asks":[{"network":"10.40.1.0/24","router":"a:b:c:1:2:3"},{"network":"10.40.1.0/25"}]}"#)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        try n.connect(id, user: "u", password: Secret(Data("x".utf8)), keep: true)
+        try n.setWhole(true, id)
+        until("asked") { n.reports[0].asks != nil }
+        // Also what was left out because this computer seems to be there.
+        XCTAssertEqual(guarded()["networks"] as? [String], ["10.40.20.0/24", "10.88.0.0/24", "10.40.1.0/24"])
+        XCTAssertEqual(Wording.vpnNote(n.reports[0]), .asks(here))
+        XCTAssertFalse(Wording.vpnWhole(n.reports[0]).text.contains("reached directly"))
+        XCTAssertThrowsError(try n.answer(.init(network: "10.9.0.0/24", router: "1"), here: true, id)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .notAsked) }
+        XCTAssertThrowsError(try n.answer(.init(network: "10.40.1.0/25"), here: true, id)) { XCTAssertEqual($0 as? VPNNetworks.Problem, .noRouter) }
+        try says(#"{"event":"guard","state":"on","claims":[{"network":"10.40.20.0/25","why":"route"}],"away":[{"network":"10.40.1.0/24","router":"a:b:c:1:2:3"}]}"#)
+        try n.answer(here, here: false, id)
+        until("away") { n.reports[0].away == [here] }
+        XCTAssertEqual((guarded()["away"] as? [[String: String]]), [["network": here.network, "router": here.router!]])
+        XCTAssertTrue(Wording.vpnWhole(n.reports[0]).text.contains("10.40.1.0/24 is blocked because you are not at Home now."))
+        XCTAssertEqual(Wording.vpnNote(n.reports[0]), .claims)
+        XCTAssertNotNil(n.reports[0].claimedAt)
+        // It can be changed, and is kept.
+        try n.answer(here, here: true, id)
+        until("home") { (self.guarded()["home"] as? [Any])?.count == 1 && (self.guarded()["away"] as? [Any])?.isEmpty == true }
+        XCTAssertTrue(got("networks.json").contains(here.router!))
+    }
+
+    func testClaimsInWords() {
+        func say(_ n: String, _ why: String = "route") -> String { Wording.vpnClaim(.init(network: n, why: why)) }
+        XCTAssertEqual(say("0.0.0.0/1"), "Half of the internet")
+        XCTAssertEqual(say("0.0.0.0/2"), "A quarter of the internet")
+        XCTAssertEqual(say("8.0.0.0/7"), "A large part of the internet")
+        XCTAssertEqual(say("203.0.113.0/24"), "Public addresses")
+        XCTAssertEqual(say("10.40.20.0/25"), "Private addresses")
+        XCTAssertEqual(say("203.0.113.0/24", "local"), "Public addresses, claimed as local")
+        XCTAssertTrue(VPNRouting.overlap("10.0.0.0/8", "10.40.1.0/24"))
+        XCTAssertFalse(VPNRouting.overlap("10.40.0.0/24", "10.40.1.0/24"))
+        // A list from before this has it on.
+        let old = #"{"full":true,"sent":true,"networks":[],"near":true,"byItself":false,"dns":"usual","servers":[],"domains":[]}"#
+        XCTAssertEqual(try? JSONDecoder().decode(VPNRouting.self, from: Data(old.utf8)).block, true)
+    }
+
     func testWhatIsSaidOfIt() throws {
         XCTAssertEqual(Wording.menuLine(tunnels: "3 of 4 up", networks: ["up", "off", "up"]), "2 networks on · 3 of 4 tunnels up")
         XCTAssertEqual(Wording.menuLine(tunnels: "2 of 2 up", networks: []), "2 of 2 tunnels up")
@@ -827,7 +944,7 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(try run("/usr/bin/sudo", ["-n", "/bin/sh", "-c", d.installScript()]), 0)
         XCTAssertTrue(d.isInstalled)
         let network = URL(fileURLWithPath: #filePath).appendingPathComponent("../../../network").standardizedFileURL.path
-        XCTAssertEqual(try run("/usr/bin/env", ["go", "test", "-count=1", "-v", "-run", "WholeNetwork", "."], ["TUNNELS_DEVICE_SOCKET": d.socket, "CGO_ENABLED": "0"], in: network), 0)
+        XCTAssertEqual(try run("/usr/bin/env", ["go", "test", "-count=1", "-v", "-run", "WholeNetwork", "."], ["TUNNELS_DEVICE_SOCKET": d.socket, "TUNNELS_DEVICE_NAME": d.program, "CGO_ENABLED": "0"], in: network), 0)
         XCTAssertEqual(try run("/usr/bin/sudo", ["-n", "/bin/sh", "-c", d.removeScript]), 0)
         XCTAssertFalse(d.isInstalled)
         XCTAssertFalse(FileManager.default.fileExists(atPath: d.program))

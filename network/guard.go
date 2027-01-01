@@ -41,6 +41,8 @@ type guarding struct {
 	Away []place `json:"away,omitempty"`
 	// Connected: no name has to be found.
 	Up bool `json:"up,omitempty"`
+	// Every name is asked through the tunnel.
+	DNS bool `json:"dns,omitempty"`
 	// Paused.
 	Off bool `json:"off,omitempty"`
 }
@@ -151,12 +153,13 @@ type blocking struct {
 	Servers  []string `json:"servers,omitempty"`
 	Ask      int      `json:"ask,omitempty"`
 	Names    []string `json:"names,omitempty"`
+	Quiet    bool     `json:"quiet,omitempty"`
 	Off      bool     `json:"off,omitempty"`
 }
 
 // decide says what to block here, and what to tell the person.
 func decide(g guarding, s scene, hosts map[string][]string, ask int) (blocking, guardEvent) {
-	b := blocking{Full: g.Full, Wire: g.Near, Ask: ask}
+	b := blocking{Full: g.Full, Wire: g.Near, Quiet: g.Full && (!g.Up || g.DNS), Ask: ask}
 	e := guardEvent{Event: "guard", State: "on"}
 	var there []netip.Prefix
 	for _, n := range g.Networks {

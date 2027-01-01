@@ -86,7 +86,7 @@ func TestBlocksOnlyWhatIsAsked(t *testing.T) {
 			t.Error("taken:", s)
 		}
 	}
-	w, err := block{Full: true, Near: []string{"192.168.1.0/24"}, Servers: []string{"192.0.2.7:1194/udp"}, Ask: 50000, Wire: true}.checked()
+	w, err := block{Full: true, Near: []string{"192.168.1.0/24"}, Servers: []string{"192.0.2.7:1194/udp"}, Ask: 50000, Wire: true, Quiet: true}.checked()
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -97,6 +97,11 @@ func TestBlocksOnlyWhatIsAsked(t *testing.T) {
 		if !strings.Contains(r, want) {
 			t.Errorf("without %q", want)
 		}
+	}
+	// What is near comes after the names, or they could be asked there.
+	quiet := strings.Index(r, "block drop out quick proto { udp tcp } from any to any port = 53 ! tagged m\n")
+	if quiet < strings.Index(r, "50000") || quiet > strings.Index(r, "to <near>") || quiet > strings.Index(r, "fe80::/10") {
+		t.Error("names:", r)
 	}
 	if !strings.HasSuffix(r, "\nblock drop out quick all ! tagged m\n") || strings.Contains(r, "<names>") {
 		t.Error(r)

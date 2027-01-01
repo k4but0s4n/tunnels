@@ -21,6 +21,9 @@ public struct VPNRouting: Codable, Equatable, Sendable {
     /// With all traffic in the tunnel: the networks that this computer is on
     /// stay within reach.
     public var near = true
+    /// What belongs in the tunnel doesn't leave outside it: not when a Wi-Fi
+    /// leads it elsewhere, and not while the connection is away.
+    public var block = true
     /// Whole network turns on with the connection.
     public var byItself = false
     public var dns = DNS.usual
@@ -29,6 +32,20 @@ public struct VPNRouting: Codable, Equatable, Sendable {
     public var domains: [String] = []
 
     public init() {}
+
+    /// Lists from before `block` have it too.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        full = try c.decode(Bool.self, forKey: .full)
+        sent = try c.decode(Bool.self, forKey: .sent)
+        networks = try c.decode([String].self, forKey: .networks)
+        near = try c.decode(Bool.self, forKey: .near)
+        block = try c.decodeIfPresent(Bool.self, forKey: .block) ?? true
+        byItself = try c.decode(Bool.self, forKey: .byItself)
+        dns = try c.decode(DNS.self, forKey: .dns)
+        servers = try c.decode([String].self, forKey: .servers)
+        domains = try c.decode([String].self, forKey: .domains)
+    }
 
     static let most = 48
 
@@ -57,6 +74,18 @@ public struct VPNRouting: Codable, Equatable, Sendable {
         let mask = UInt32.max << (32 - bits), first = a & mask, last = first | ~mask
         for (from, to) in [(0x0000_0000, 0x00FF_FFFF), (0x7F00_0000, 0x7FFF_FFFF), (0xA9FE_0000, 0xA9FE_FFFF), (0xE000_0000, 0xFFFF_FFFF)] as [(UInt32, UInt32)] where first <= to && last >= from { return nil }
         return text(first) + "/\(bits)"
+    }
+
+    /// Whether the two have addresses in common.
+    static func overlap(_ a: String, _ b: String) -> Bool {
+        func range(_ s: String) -> ClosedRange<UInt32>? {
+            let p = s.split(separator: "/")
+            guard p.count == 2, let n = ip(p[0]), let bits = number(p[1], 32) else { return nil }
+            let mask = bits == 0 ? 0 : UInt32.max << (32 - bits)
+            return (n & mask)...(n | ~mask)
+        }
+        guard let x = range(a), let y = range(b) else { return false }
+        return x.overlaps(y)
     }
 
     private static func words(_ s: String) -> [String] { s.components(separatedBy: CharacterSet(charactersIn: ", ;\n\t")).filter { !$0.isEmpty } }

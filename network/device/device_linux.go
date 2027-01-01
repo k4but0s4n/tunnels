@@ -140,6 +140,9 @@ func (w wall) nftRules(place string) string {
 	if len(w.names) > 0 {
 		rules = append(rules, set(w.names)+" meta l4proto { tcp, udp } th dport 53 accept")
 	}
+	if w.quiet {
+		rules = append(rules, "meta l4proto { tcp, udp } th dport 53 drop")
+	}
 	rules = append(rules, "udp sport 68 udp dport 67 accept")
 	if len(w.near) > 0 {
 		rules = append(rules, set(w.near)+" accept")

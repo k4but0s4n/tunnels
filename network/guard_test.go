@@ -29,7 +29,7 @@ func TestDecidesWhatToBlock(t *testing.T) {
 	fw := []remote{{"vpn.example.com", 1194, false}, {"vpn.example.com", 443, true}}
 	hosts := map[string][]string{"vpn.example.com": {"192.0.2.7"}}
 	servers := []string{"192.0.2.7:1194/udp", "192.0.2.7:443/tcp"}
-	full := guarding{Full: true, Near: true, Networks: []string{"10.40.20.0/24"}, Remotes: fw, Server: "192.0.2.7"}
+	full := guarding{Up: true, Full: true, Near: true, Networks: []string{"10.40.20.0/24"}, Remotes: fw, Server: "192.0.2.7"}
 	for _, x := range []struct {
 		name string
 		g    guarding
@@ -45,7 +45,7 @@ func TestDecidesWhatToBlock(t *testing.T) {
 			guardEvent{Claims: []claim{{"0.0.0.0/2", "route"}, {"10.40.20.0/25", "route"}}}},
 		{"public addresses said to be local", full, at([]wire{{pre("203.0.113.0/24"), "en0"}}), blocking{Full: true, Wire: true, Servers: servers},
 			guardEvent{Claims: []claim{{"203.0.113.0/24", "local"}}}},
-		{"nothing near", guarding{Full: true, Networks: []string{"192.168.1.0/24"}, Remotes: fw, Server: "192.0.2.7"}, at(home), blocking{Full: true, Servers: servers}, guardEvent{}},
+		{"nothing near", guarding{Up: true, Full: true, Networks: []string{"192.168.1.0/24"}, Remotes: fw, Server: "192.0.2.7"}, at(home), blocking{Full: true, Servers: servers}, guardEvent{}},
 		{"the same addresses", guarding{Networks: []string{"192.168.0.0/16"}}, at(home), blocking{Networks: []string{"192.168.0.0/16"}, Names: []string{"192.168.1.0/24"}}, guardEvent{Asks: []place{here}}},
 		{"yes, home", guarding{Networks: []string{"192.168.0.0/16"}, Home: []place{here}}, at(home), blocking{Networks: []string{"192.168.0.0/16"}, Near: []string{"192.168.1.0/24"}}, guardEvent{}},
 		{"home, with another router", guarding{Networks: []string{"192.168.0.0/16"}, Home: []place{{"192.168.1.0/24", "9:9:9:9:9:9"}}}, at(home),
@@ -54,6 +54,8 @@ func TestDecidesWhatToBlock(t *testing.T) {
 			blocking{Networks: []string{"192.168.0.0/16"}, Names: []string{"192.168.1.0/24"}}, guardEvent{Away: []place{here}}},
 		{"a split tunnel", guarding{Networks: []string{"10.40.20.0/24"}}, at(home, route{pre("8.8.8.0/24"), gw, "en0"}, route{pre("10.0.0.0/8"), gw, "en0"}),
 			blocking{Networks: []string{"10.40.20.0/24"}}, guardEvent{Claims: []claim{{"10.0.0.0/8", "route"}}}},
+		{"away", guarding{Full: true, Near: true}, at(home), blocking{Full: true, Wire: true, Quiet: true, Near: []string{"192.168.1.0/24"}}, guardEvent{}},
+		{"names through the tunnel", guarding{Full: true, Near: true, Up: true, DNS: true}, at(home), blocking{Full: true, Wire: true, Quiet: true, Near: []string{"192.168.1.0/24"}}, guardEvent{}},
 	} {
 		x.e.Event, x.e.State = "guard", "on"
 		b, e := decide(x.g, x.s, hosts, 0)

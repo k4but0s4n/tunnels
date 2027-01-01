@@ -27,12 +27,19 @@ Reach services on a network through its OpenVPN server:
                                 while it is connected
   tunnels vpn route NAME [--split | --full] [--networks NET,NET] [--server-networks on|off]
               [--near on|off] [--dns usual|server|ADDRESS,ADDRESS] [--dns-for DOMAIN,DOMAIN]
-              [--by-itself on|off]
+              [--by-itself on|off] [--block on|off]
                                 What goes there then. --split: only the networks that
                                 the server names and those in --networks; the rest goes
                                 straight to the internet. --full: everything, and with
                                 --near on not what is on your own network. --by-itself:
-                                turn the whole network on with the connection
+                                turn the whole network on with the connection.
+                                --block off: what belongs in the tunnel may leave
+                                outside it, also while it connects again
+  tunnels vpn pause NAME        A full tunnel is away and your internet waits for it:
+                                let everything out for 5 minutes, to sign in to a Wi-Fi
+  tunnels vpn protect NAME      End that pause now
+  tunnels vpn here NAME yes|no  Your Wi-Fi has the same addresses as this network: are
+                                you there?
   tunnels vpn forget-password NAME
   tunnels vpn disconnect NAME
   tunnels vpn log NAME          What OpenVPN said
@@ -58,6 +65,19 @@ func vpnCommand(_ args: [String]) -> Never {
         let id = network(rest[0]).id
         let a = askVPN("whole", .init(id: id, whole: rest[1] == "on"))
         if let n = a.vpn?.first(where: { $0.id == id }) { print(Wording.vpnWhole(n).text) }
+        exit(0)
+    case "pause"?, "protect"?:
+        guard rest.count == 1 else { fail(vpnHelp, code: 2) }
+        let id = network(rest[0]).id
+        let a = askVPN("pause", .init(id: id, pause: args[0] == "pause"))
+        if let n = a.vpn?.first(where: { $0.id == id }) { show(n) }
+        exit(0)
+    case "here"? where rest.count == 2 && ["yes", "no"].contains(rest[1]):
+        var n = network(rest[0])
+        let asked = (n.asks ?? []) + (n.away ?? [])
+        if asked.isEmpty { fail("Nothing was asked: your network has other addresses, or \(SafeText.line(n.name)) is not on.") }
+        for p in asked { n = askVPN("answer", .init(id: n.id, place: p, here: rest[1] == "yes")).vpn?.first { $0.id == n.id } ?? n }
+        show(n)
         exit(0)
     case "route"? where !rest.isEmpty: vpnRoute(rest)
     case "service"? where rest.count == 2 || (rest.count == 4 && rest[2] == "--port"): vpnService(rest)
@@ -115,6 +135,16 @@ private func show(_ n: VPNNetworks.Report) {
     if let p = n.problem { print("  \(p)") }
     if n.state == "up", let x = Wording.vpnExchange(n.exchange) { print("  Key exchange: \(x)") }
     if n.whole { print("  Whole network: \(Wording.vpnWhole(n).text)") }
+    if let w = Wording.vpnNote(n) {
+        let say = Wording.vpnNote(w, n, now: Date())
+        print("  ! \(say.title). \(say.text)")
+        switch w {
+        case .paused: print("    Now: tunnels vpn protect \"\(SafeText.line(n.name))\"")
+        case .waits: print("    tunnels vpn pause \"\(SafeText.line(n.name))\"")
+        case .asks: print("    tunnels vpn here \"\(SafeText.line(n.name))\" yes|no")
+        case .claims: for c in n.claims ?? [] { print("    \(c.network)  \(Wording.vpnClaim(c)). Blocked") }
+        }
+    }
     for s in n.services {
         print("  \(SafeText.line(s.service.name))  \(s.here) → \(s.there)  \(Wording.vpnAnswer(s.answer, state: n.state))")
     }
@@ -140,7 +170,7 @@ private func vpnAdd(_ name: String, _ path: String) -> Never {
 }
 
 private func vpnRoute(_ a: [String]) -> Never {
-    let o = options(Array(a.dropFirst()), values: ["--networks", "--server-networks", "--near", "--dns", "--dns-for", "--by-itself"], flags: ["--split", "--full"])
+    let o = options(Array(a.dropFirst()), values: ["--networks", "--server-networks", "--near", "--dns", "--dns-for", "--by-itself", "--block"], flags: ["--split", "--full"])
     func flag(_ name: String, _ now: inout Bool) {
         guard let v = o[name] else { return }
         guard ["on", "off"].contains(v) else { fail(vpnHelp, code: 2) }
@@ -153,6 +183,7 @@ private func vpnRoute(_ a: [String]) -> Never {
     flag("--server-networks", &r.sent)
     flag("--near", &r.near)
     flag("--by-itself", &r.byItself)
+    flag("--block", &r.block)
     if let v = o["--networks"] { r.networks = v.split(separator: ",").map(String.init) }
     switch o["--dns"] {
     case nil: break
@@ -164,6 +195,7 @@ private func vpnRoute(_ a: [String]) -> Never {
     if !o.isEmpty { n = askVPN("route", .init(id: n.id, routing: r)).vpn?.first { $0.id == n.id } ?? n }
     r = n.routing
     print("\(Wording.vpnKind(r)) for \(SafeText.line(n.name)), while its whole network is on\(r.byItself ? ", which it is when you connect" : "")")
+    print("  Outside the tunnel: \(r.block ? "blocked, also while it connects again" : "not blocked")")
     if r.full { print("  Your own network: \(r.near ? "within reach" : "not reached")") } else {
         print("  From the server: \(!r.sent ? "not used" : n.sent.map { $0.isEmpty ? "none" : $0.joined(separator: ", ") } ?? "known after the first connection")")
         print("  Yours: \(r.networks.isEmpty ? "none" : r.networks.joined(separator: ", "))")

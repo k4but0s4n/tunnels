@@ -26,6 +26,7 @@ final class VPNClient {
         /// openvpn itself gives up on a server that doesn't answer.
         var connectWithin: TimeInterval = 90
         var stopWithin: TimeInterval = 3
+        var pause: TimeInterval = 300
         init() {}
     }
 
@@ -45,6 +46,18 @@ final class VPNClient {
         var own: [String]?
         var dns: Names?
         static let off = Device(socket: "")
+    }
+
+    /// What must not leave outside the tunnel, as the person wants it.
+    struct Shield: Equatable {
+        var socket: String
+        var full: Bool, near: Bool
+        var own: [String]
+        var remotes: [VPNGuard.Wanted.Remote]
+        /// Names are asked there only in some domains.
+        var someNames: Bool
+        /// The person's answers on networks with the same addresses.
+        var home: [VPNPlace] = [], away: [VPNPlace] = []
     }
 
     /// What came of reaching the whole network.
@@ -79,6 +92,13 @@ final class VPNClient {
     private var services: [Service] = []
     /// When the whole network is wanted.
     private var device: Device?
+    private var shield: Shield?
+    private let guardian: VPNGuard
+    /// The whole network was on, so that there is something to keep.
+    private var begun = false
+    private var paused: Date?
+    /// What last went through a split tunnel, and where the server was.
+    private var led: [String] = [], server: String?
     private var gave: Given?
     private var joined: Whole?
     private var process: PipedChild?
@@ -94,7 +114,10 @@ final class VPNClient {
     init(programs: Programs, timing: Timing = Timing()) {
         self.programs = programs
         self.timing = timing
+        guardian = VPNGuard(program: programs.network, queue: queue)
         queue.setSpecific(key: queueKey, value: true)
+        guardian.onChange = { [weak self] in self?.onChange?() }
+        guardian.onHosts = { [weak self] in self?.retryNow() }
     }
 
     deinit { process?.closeInput() }
@@ -111,6 +134,9 @@ final class VPNClient {
     var whole: Whole? { sync { joined } }
     /// Nil before the first connection.
     var given: Given? { sync { gave } }
+    /// What is kept from leaving, and until when that is paused. Nil while
+    /// nothing is.
+    var kept: (seen: VPNGuard.Seen?, claimed: Date?, paused: Date?)? { sync { begun ? (guardian.seen, guardian.claimed, paused) : nil } }
     var log: [String] { sync { said } }
     /// Nil until something went through it.
     var traffic: VPNNetworks.Traffic? { sync { flow?.traffic } }
@@ -118,9 +144,10 @@ final class VPNClient {
     var history: VPNFlow? { sync { flowed } }
     var pid: Int32? { sync { process?.pid } }
 
-    func start(_ profile: Secret, services: [Service], device: Device? = nil) {
+    func start(_ profile: Secret, services: [Service], device: Device? = nil, shield: Shield? = nil) {
         sync {
             self.profile = profile
+            self.shield = shield
             self.device = device
             self.services = services
             retries = 0
@@ -140,12 +167,40 @@ final class VPNClient {
         }
     }
 
-    func setWhole(_ device: Device?) {
+    func setWhole(_ device: Device?, shield: Shield? = nil) {
         sync {
+            self.shield = shield
+            defer { protect() }
             guard device != self.device else { return }
             self.device = device
             joined = nil
             if let p = process, !p.send(Self.line(["whole": device ?? .off])) { p.kill() }
+        }
+    }
+
+    /// Lets everything out for some minutes, so that the person can sign in to
+    /// a Wi-Fi. False when nothing waits.
+    func pause() -> Bool {
+        sync {
+            guard begun, shield?.full == true, !isIn else { return false }
+            let end = Date().addingTimeInterval(timing.pause)
+            paused = end
+            protect()
+            onChange?()
+            retryNow()
+            queue.asyncAfter(deadline: .now() + timing.pause) { [weak self] in
+                guard let self, self.paused == end else { return }
+                self.unpause()
+            }
+            return true
+        }
+    }
+    func unpause() {
+        sync {
+            guard paused != nil else { return }
+            paused = nil
+            protect()
+            onChange?()
         }
     }
 
@@ -165,9 +220,11 @@ final class VPNClient {
     func stop(wait: Bool = false) {
         let gone: [PipedChild] = sync {
             profile = nil
+            shield = nil
             end()
             set(.off)
-            return ending
+            protect()
+            return ending + guardian.running
         }
         guard wait else { return }
         let limit = Date().addingTimeInterval(timing.stopWithin + 1)
@@ -181,6 +238,8 @@ final class VPNClient {
         var start: Begin
         var services: [Service]
         var whole: Device?
+        /// Where the server is: while all else is blocked, openvpn can't ask.
+        var hosts: [String: [String]]?
     }
 
     private struct Event: Decodable {
@@ -189,12 +248,37 @@ final class VPNClient {
         var networks: [String]?, left: [VPNNetworks.Left]?
         var dns: String?, servers: [String]?, silent: [String]?, here: [String]?
         var down: UInt64?, up: UInt64?
+        var server: String?
     }
 
     private static func line<T: Encodable>(_ v: T) -> Data { ((try? JSONEncoder().encode(v)) ?? Data()) + Data([0x0A]) }
 
     /// Addresses and networks, as they come from elsewhere.
     private static func short(_ a: [String]?) -> [String] { (a ?? []).prefix(64).map { SafeText.line($0, limit: 20) } }
+
+    /// The tunnel is there, and the whole network goes through it.
+    private var isIn: Bool {
+        if case .up = current { return joined?.state == "on" }
+        return false
+    }
+
+    /// Has the guard keep what has to be kept now. It begins once the whole
+    /// network was on, and then stays until the person turns that off.
+    private func protect() {
+        guard let s = shield else {
+            (begun, paused, led) = (false, nil, [])
+            return guardian.want(nil)
+        }
+        if isIn {
+            begun = true
+            paused = nil
+            if let j = joined { led = j.networks + j.left.filter { ["here", "taken"].contains($0.why) }.map(\.network) }
+        }
+        let networks = s.full ? (gave?.networks ?? []) + s.own : led
+        guard begun, s.full || !networks.isEmpty else { return guardian.want(nil) }
+        guardian.want(.init(socket: s.socket, full: s.full, near: s.near, networks: networks, remotes: s.remotes, server: server, home: s.home, away: s.away,
+                            up: isIn, dns: joined?.dns == "on" && !s.someNames, off: paused != nil))
+    }
 
     private func launch() {
         end()
@@ -217,7 +301,8 @@ final class VPNClient {
                 self?.queue.async { if let self, g == self.gen { self.retry("ended") } }
             })
             process = p
-            let begin = Start(start: .init(openvpn: programs.openvpn, profile: String(decoding: profile.bytes, as: UTF8.self)), services: services, whole: device)
+            let begin = Start(start: .init(openvpn: programs.openvpn, profile: String(decoding: profile.bytes, as: UTF8.self)), services: services, whole: device,
+                              hosts: begun && paused == nil && shield?.full == true ? guardian.hosts : nil)
             if !p.send(Self.line(begin)) { p.kill() }
         } catch { return retry("ended") }
         queue.asyncAfter(deadline: .now() + timing.connectWithin) { [weak self] in
@@ -252,6 +337,7 @@ final class VPNClient {
             switch e.state {
             case "up"?:
                 upSince = Date()
+                server = e.server.map { SafeText.line($0, limit: 20) }
                 gave = Given(networks: Self.short(e.networks), servers: Self.short(e.servers))
                 set(.up(since: Date(), exchange: SafeText.line(e.exchange ?? "", limit: 60)))
             case "reconnecting"?:
@@ -271,6 +357,7 @@ final class VPNClient {
                             dns: e.dns.map { SafeText.line($0, limit: 20) }, servers: Self.short(e.servers), silent: Self.short(e.silent), here: Self.short(e.here))
             guard new != joined else { return }
             joined = new
+            protect()
             onChange?()
         case "traffic":
             let now = Date()
@@ -346,6 +433,7 @@ final class VPNClient {
     private func set(_ s: State) {
         guard s != current else { return }
         current = s
+        protect()
         onChange?()
     }
 }
