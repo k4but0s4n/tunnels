@@ -1,7 +1,8 @@
 # Privacy and security
 
 Tunnels is a client only. It has no server, no account and no telemetry.
-Nothing leaves your Mac except the SSH connections you set up, the check for
+Nothing leaves your Mac except the SSH connections you set up, the OpenVPN networks you
+add and turn on, with what you send through them, the check for
 updates, which you can turn off, questions to an AI, if you connect one
 and ask, a search for machines on your own network, when you press
 **Search**, a Proxmox server or ESXi host you added, and your setup, if you keep the same one on another computer of
@@ -27,7 +28,8 @@ passwords, also to a file only you can read.
 
 ## What Tunnels never stores or asks for
 
-- Private keys. Only their paths.
+- Your SSH private keys. Only their paths. (The key inside an OpenVPN profile is part of
+  that profile, which is in your Keychain, or on Linux in a file that only you can read.)
 - Passphrases. Keys with a passphrase are unlocked by macOS
   (`ssh-add --apple-use-keychain`); you type the passphrase in Terminal, never
   in Tunnels.
