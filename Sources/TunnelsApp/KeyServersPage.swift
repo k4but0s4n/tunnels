@@ -276,8 +276,11 @@ final class KeyServersModel: ObservableObject {
     static let ownKey = "tunnels_ed25519"
     var own: SSHKeyFile? { HostsModel.shared.keys.first { $0.name == Self.ownKey && !$0.isSecurityKey && !KeyFacts(publicKey: $0.publicKey).isWeak } }
 
-    func openMove() {
+    /// The one server that the move was opened from: only that one is ticked.
+    private(set) var moveOnly: String?
+    func openMove(_ only: KeyServer? = nil) {
         guard !isMoving else { sheet = .move; return }
+        moveOnly = only?.id
         moving = []
         moves = [:]
         problem = nil
@@ -532,7 +535,7 @@ private struct KeyServerDetails: View {
                     InfoBox {
                         Text("Let your Mac log in for you").font(.system(size: 13.5, weight: .semibold))
                         Note("Tunnels makes a key, puts it on the server and checks it. After that nobody types a password.", color: Tint.text)
-                        Button("Move to a key\u{2026}") { model.openMove() }.buttonStyle(.pill(.primary, 30))
+                        Button("Move to a key\u{2026}") { model.openMove(s) }.buttonStyle(.pill(.primary, 30))
                     }
                 } else if case .key(let p) = s.login, let f = model.facts(p), f.isWeak, let k = HostsModel.shared.keys.first(where: { $0.path == SSHKeys.expand(p) }) {
                     InfoBox {
@@ -771,7 +774,10 @@ private struct MoveSheet: View {
     @ObservedObject private var model = KeyServersModel.shared
     @ObservedObject private var hosts = HostsModel.shared
     @Environment(\.dismiss) private var dismiss
-    @State private var off: Set<String> = []
+    @State private var off: Set<String> = {
+        let m = KeyServersModel.shared
+        return m.moveOnly.map { id in Set(m.withPassword.map(\.id).filter { $0 != id }) } ?? []
+    }()
     @State private var typed: [String: String] = [:]
     @State private var with = With.own
 
