@@ -1,10 +1,10 @@
 # Tunnels documentation
 
-Tunnels is an app for macOS (a window, a built-in terminal and a menu
-bar icon) and Linux (a window, a background service, `tunnels ui`, and a panel
-in the Omarchy bar). It keeps your SSH tunnels up without ever getting your address
-banned by a server, and with an AI that you already use it explains what went
-wrong.
+Tunnels is one app to reach, watch and work on your servers and private networks. It runs on
+macOS (a window, a built-in terminal and a menu bar icon) and Linux (a window, a background
+service, `tunnels ui`, and a panel in the Omarchy bar). It keeps SSH tunnels up without ever
+getting your address banned by a server, reaches networks behind a firewall through their
+OpenVPN server, and with an AI that you already use it explains what went wrong.
 
 ## For people who use Tunnels
 

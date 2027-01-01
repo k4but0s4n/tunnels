@@ -13,23 +13,33 @@
 [Changelog](CHANGELOG.md) ·
 [Roadmap](ROADMAP.md)
 
-Your servers, one click away. Tunnels keeps SSH tunnels up, opens terminals
-on the same servers, shows how those servers are, and gives a local port a public
-link, all in one app for macOS and Linux. Everything reconnects by itself after sleep or a network
-change, and it **cannot get your address banned** by the server's fail2ban.
-New in 5.0, on the Mac: [your servers' health, workspaces, one command on several
-servers, and a key replaced everywhere](#new-in-5-on-the-mac).
+**Your servers and private networks, in one app.** Tunnels started as an app that keeps SSH
+tunnels up. Now it is one place to reach, watch and work on your servers, at home, at work
+or behind a firewall, from a Mac or from Linux:
 
-- **On the Mac** (macOS 14 or later, Apple silicon and Intel): a full app with
-  tunnels, servers, workspaces, a terminal with split view, files, Connect, shared
-  links and keys in one window, and a menu bar icon for a quick look. It is notarized by Apple and
-  updates itself.
+- **Reach them:** SSH tunnels that stay up, [private networks](docs/user-guide.md#networks-behind-a-firewall)
+  through your firewall's OpenVPN server, as a split or a full tunnel on the Mac, and
+  [another computer](docs/user-guide.md#connect) of yours without opening it to the world.
+- **Work on them:** a terminal with split view, files, one command on several servers,
+  and workspaces that open a whole job in one click.
+- **Watch them:** disk, memory, load and containers of each server, with Proxmox and
+  VMware ESXi.
+- **Share from them:** a public link for a local port, with a password if you like.
+- **Understand them:** the AI you already use says what went wrong, and you press the button.
+
+Everything reconnects by itself after sleep or a network change, your keys and passwords
+stay on your computer, and Tunnels **cannot get your address banned** by a server's fail2ban.
+
+- **On the Mac** (macOS 14 or later, Apple silicon and Intel): all of this in one window,
+  and a menu bar icon for a quick look. It is notarized by Apple and updates itself.
 - **On Linux** (x86_64 and arm64; Omarchy, Arch, Ubuntu 22.04,
   Debian 12 and newer): a background service with the `tunnels` command
   and a full-screen terminal interface, a menu for GNOME, KDE and Xfce, and on
   [Omarchy](https://omarchy.org) a panel in the top bar. On Omarchy, Arch,
   Ubuntu 24.04, Debian 13 and newer there is also the full window, with
-  tunnels, terminal, files, Connect, shared links and keys.
+  tunnels, terminal, files, Connect, shared links and keys. Networks are there with
+  `tunnels vpn`. Servers, workspaces, one command on several servers and the whole
+  network are on the Mac only for now.
 
 No account and no telemetry, and the AI is off until you connect one. Both systems share one core, so the rules that
 keep you unbanned are the same code on each. The Mac app uses two open-source
