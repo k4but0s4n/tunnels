@@ -624,7 +624,7 @@ private struct Below<C: View>: View {
     }
 }
 
-private struct ServerLine: View {
+private struct RemoteLine: View {
     @Binding var host: String
     @Binding var port: String
     @Binding var tcp: Bool
@@ -843,7 +843,7 @@ private struct NetworkSettingsSheet: View {
     }
 
     @ViewBuilder private var fields: some View {
-        ServerLine(host: $host, port: $port, tcp: $tcp)
+        RemoteLine(host: $host, port: $port, tcp: $tcp)
         Below("Sign in with") { Pick("Sign in with", [(.password, "Password"), (.certificate, "Certificate"), (.both, "Both")], $signIn) }
         if signIn != .password {
             FileLine(title: "Certificate", name: own.isEmpty ? nil : own.map(\.name).joined(separator: ", "), kept: kept(parts?.certificate), none: "A .p12 file, or the certificate and its key",

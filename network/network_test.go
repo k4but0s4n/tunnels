@@ -70,6 +70,31 @@ func standIn() {
 		os.Exit(1)
 	}
 	say("Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, key agreement: X25519MLKEM768")
+	give()
+	say("Initialization Sequence Completed")
+	if bytes.Contains(profile, []byte("restart")) {
+		time.Sleep(300 * time.Millisecond)
+		say("Connection reset, restarting [0]")
+		say("SIGUSR1[soft,connection-reset] received, process restarting")
+		time.Sleep(300 * time.Millisecond)
+		say("Initialization Sequence Completed")
+	}
+	if bytes.Contains(profile, []byte("restart late")) {
+		// The new network comes after the word, and the old one is dead.
+		time.Sleep(300 * time.Millisecond)
+		give()
+	}
+	select {}
+}
+
+// far is the other end of the network that was given last.
+var far *network
+
+// give hands a network over, as openvpn does, and ends the one before.
+func give() {
+	if far != nil {
+		far.close()
+	}
 	fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_DGRAM, 0)
 	if err != nil {
 		panic(err)
@@ -84,7 +109,7 @@ func standIn() {
 	}
 	syscall.Close(fds[0])
 	syscall.SetNonblock(fds[1], true)
-	far, err := open(tunnel{Fd: fds[1], IP: server, MTU: 1500})
+	far, err = open(tunnel{Fd: fds[1], IP: server, MTU: 1500})
 	if err != nil {
 		panic(err)
 	}
@@ -102,15 +127,6 @@ func standIn() {
 		}
 	}()
 	answerNames(far.s)
-	say("Initialization Sequence Completed")
-	if bytes.Contains(profile, []byte("restart")) {
-		time.Sleep(300 * time.Millisecond)
-		say("Connection reset, restarting [0]")
-		say("SIGUSR1[soft,connection-reset] received, process restarting")
-		time.Sleep(300 * time.Millisecond)
-		say("Initialization Sequence Completed")
-	}
-	select {}
 }
 
 func indexOf(s string) int {
@@ -300,6 +316,19 @@ func TestReconnects(t *testing.T) {
 	}
 }
 
+func TestReconnectsWithANewNetwork(t *testing.T) {
+	es := service{ID: "es", Host: server, Port: 9200, Local: free(t)}
+	c := begin(t, "restart late", es)
+	c.wait(isUp)
+	c.wait(event{Event: "state", State: "reconnecting"})
+	c.wait(isUp)
+	c.wait(isUp)
+	c.wait(event{Event: "service", ID: "es", State: "answers"})
+	if got, err := through(es.Local, []byte("again")); err != nil || string(got) != "again" {
+		t.Fatalf("%q, %v", got, err)
+	}
+}
+
 func TestSaysWhenAPortIsTaken(t *testing.T) {
 	l, _ := net.Listen("tcp4", "127.0.0.1:0")
 	defer l.Close()
@@ -394,6 +423,16 @@ func TestWholeNetwork(t *testing.T) {
 		}
 		knows(t, "elastic.home", false)
 	}
+	// It comes back by itself, with the usual way in between.
+	late := begin(t, "restart late")
+	late.tell(order{Whole: &whole{Socket: socket, Full: true, Near: true}})
+	late.wait(event{Event: "state", State: "reconnecting"})
+	late.wait(isUp)
+	late.wait(isUp)
+	late.wait(event{Event: "whole", State: "on", Networks: []string{"0.0.0.0/0"}})
+	late.cmd.Process.Kill()
+	time.Sleep(time.Second)
+
 	// Killed, it leaves no device, no route and no DNS.
 	c.tell(order{Whole: &whole{Socket: socket, Full: true, Near: true, DNS: names()}})
 	c.wait(event{Event: "whole", State: "on", Networks: []string{"0.0.0.0/0"}, DNS: dns, Servers: []string{server}})

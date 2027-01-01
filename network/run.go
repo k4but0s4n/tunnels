@@ -251,13 +251,20 @@ func (r *run) networks(ln *net.UnixListener) {
 			continue
 		}
 		r.mu.Lock()
-		old := r.net
+		old, already := r.net, r.isUp
 		r.net = n
 		r.mu.Unlock()
 		if old != nil {
 			old.close()
 		}
-		r.up()
+		// After the server was away, openvpn may say that it is connected
+		// before the new network arrives. All that was asked of the old one
+		// since then is asked again.
+		if already {
+			r.tell()
+		} else {
+			r.up()
+		}
 		// Held open: the other end watches it.
 		go func() { u.Read(make([]byte, 1)); u.Close() }()
 	}
@@ -302,6 +309,17 @@ func (r *run) up() {
 	}
 	r.isUp, r.wasUp, r.reason = true, true, ""
 	close(r.ready)
+	r.mu.Unlock()
+	r.tell()
+}
+
+// tell says what there is on this network, and joins it if that is wanted.
+func (r *run) tell() {
+	r.mu.Lock()
+	if r.net == nil || !r.isUp || r.ending {
+		r.mu.Unlock()
+		return
+	}
 	x, t := r.exchange, r.net.t
 	all := r.want
 	r.mu.Unlock()
