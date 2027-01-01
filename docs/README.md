@@ -12,7 +12,7 @@ wrong.
 | --- | --- |
 | [Installing](installing.md) | On the Mac: system requirements, installing, the `tunnels` command, updating and removing |
 | [Tunnels on Linux](linux.md) | On Linux: the downloads, the window, the Omarchy bar panel, `tunnels ui`, the service and the ssh agent |
-| [User guide](user-guide.md) | The window and the menu, creating tunnels, your servers with their containers, Proxmox and ESXi, workspaces, the terminal and its split view, replacing a key, files, themes, sharing, asking an AI, keys, the log, notifications and settings |
+| [User guide](user-guide.md) | The window and the menu, creating tunnels, your servers with their containers, Proxmox and ESXi, networks behind a firewall, workspaces, the terminal and its split view, replacing a key, files, themes, sharing, asking an AI, keys, the log, notifications and settings |
 | [How Tunnels keeps you from being banned](staying-unbanned.md) | The exact ssh command, the login limits, reconnect timing and host keys |
 | [Command line](command-line.md) | The `tunnels` command, on both systems |
 | [Sharing](sharing.md) | A public address for a port on your computer, through your own server or a free relay |

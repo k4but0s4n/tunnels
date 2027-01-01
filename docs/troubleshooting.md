@@ -49,6 +49,51 @@ closed at once. The tunnel works; the service behind it doesn't reply.
 
 If you connected an [AI](ai.md), **Explain this** reads the log for you.
 
+## Networks
+
+For [networks behind a firewall](user-guide.md#networks-behind-a-firewall), under
+**Connect › Networks**. **Log** under the network's three dots shows what OpenVPN said.
+
+| Message | What to do |
+| --- | --- |
+| The server did not accept the sign-in. … | Check the user name and password, and type a new one-time code if you use them. Tunnels forgot the saved password and waits for you, so that you are not locked out. |
+| … does not answer. … | The server has to be reachable from outside: its firewall needs a rule that lets its OpenVPN port in, often UDP 1194. Check the address, the port, and UDP or TCP under **Edit… › Server**. If your home address changes, use a dynamic DNS name. A server with a TLS key stays silent until you give that key. |
+| The name in … could not be found. … | Check the spelling, and that the name has an address: `dig +short vpn.example.com`. |
+| … could not prove that it is your server, … | Its certificate is not the one that you trusted. If you renewed it, choose **Edit…** and compare it again, or choose the new CA or profile. If you didn't, don't connect. |
+| This profile needs another file … | Export the profile again with everything in one file, often called "inline" or "File only". |
+| This profile asks to run a program … | Tunnels never does that. Ask for a profile without that line. |
+| The private key in this profile has a passphrase, … | Export the profile again without one. |
+| An administrator has to allow this once more, … | Press **Allow…** in the network's card and confirm in macOS's window. |
+| It could not be turned on. Another VPN may have all traffic … | Turn the other VPN off: only one can have all traffic. |
+
+**It is connected, but a service doesn't answer.**
+
+| Its row says | What it means |
+| --- | --- |
+| Nothing listens there | The server was reached, but not a program on that port. Check the port, and that the service listens on more than its own `localhost`. |
+| No answer | Most often a firewall rule is missing: the server has to let OpenVPN's clients reach that address and port. The server there may also be off. |
+| Name not found | Use its IP address, or a name that the DNS there knows. |
+| Port in use here | Another program on your computer has that port. **Edit…** the service and choose another **Port here**. |
+
+**Open shows an error page, such as 403 or 404.** The service's own page isn't the first
+one. **Edit…** it and add the page to its address: `http://192.168.1.20:8080/admin/`.
+
+**Whole network is on, but only some addresses answer.** Two things decide that. Under
+**Edit… › Routing**, the list has to hold the network. And the firewall there needs a rule
+that lets OpenVPN's clients reach it, for every protocol you use and not only TCP.
+
+**With a full tunnel, the internet doesn't work.** The server gets that traffic and has to
+pass it on. On its firewall, that takes two things: a rule that lets OpenVPN's clients
+reach any address, and source NAT (also called outbound NAT or masquerading) for their
+network on the internet side. Until then, choose **Split tunnel**.
+
+**Where does my traffic go?** In Terminal, `route -n get 10.0.20.42` shows `utun…` beside
+"interface" for what goes through the tunnel, and for example `en0` for what doesn't.
+
+**Names don't work there.** Under **Edit… › DNS**, choose the server's DNS or your own one
+there. The firewall has to let UDP port 53 through to it. "… did not answer as a DNS server"
+means that it didn't, and your Mac keeps its usual DNS.
+
 ## AI
 
 | Message | What to do |

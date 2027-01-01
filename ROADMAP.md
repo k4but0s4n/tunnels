@@ -39,12 +39,15 @@ Three goals, for every version:
 | 4.1 | The AI you already use helps with tunnels, the terminal, Connect and shared links: it explains a failure and fills in a form, and you press the button |
 | 4.2 | Ask knows what a terminal session shows, reads what its command printed, and keeps passwords out of what an AI gets |
 | 5.0 | For the Mac: how your servers are, with containers and Proxmox; workspaces, and picking up where you left off; one command on several servers; a key replaced everywhere; more than one way in; the same setup on all your Macs |
+| 5.1 | For both: a port added or removed without cutting the tunnel; a new Tunnels page on the Mac; one Linux download, with the window |
+| 5.2 | For the Mac: VMware ESXi beside Proxmox, with IP addresses, network traffic and Restart |
+| 5.3 | Networks behind a firewall through their own OpenVPN server: chosen services, and on the Mac the whole network as a split or a full tunnel |
 
 The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
-**5.0 for Linux.** Linux stays at 4.2 while the new parts settle on the Mac. Which of
+**The Mac's new parts for Linux.** Servers, workspaces and the other new parts of 5.0 are on the Mac only. Which of
 them come to Linux, and in which order, isn't decided: say in an
 [issue](https://github.com/k4but0s4n/tunnels/issues) what you miss most.
 

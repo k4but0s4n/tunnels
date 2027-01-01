@@ -112,6 +112,9 @@ Cursor? [They can use your tunnels](docs/agents.md) too, and have to ask you fir
 - **A terminal** (in the Mac app and the Linux window): all your hosts in one list, to filter by group and tag.
   Sessions go over a tunnel's own connection, up to four side by side, with
   files, ports, snippets and 31 themes.
+- **Reaches networks behind a firewall** through their own OpenVPN server, without another
+  VPN app and with nothing in between: only the services you choose, or on the Mac the whole network.
+  See [Networks](docs/user-guide.md#networks-behind-a-firewall).
 - **Connects two computers:** use a Mac or a Linux computer from
   another one, both ways, with each side approving, without turning on Remote
   Login or opening it to anyone else. See [Connect](docs/user-guide.md#connect).

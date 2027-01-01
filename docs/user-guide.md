@@ -100,7 +100,8 @@ Tunnels is one window with a sidebar:
 - **Workspaces**: a job's tunnels and sessions, opened together. On the Mac.
 - **Terminal**: pick a host and work on it. Open sessions are listed under
   it, each with its folder and what is running.
-- **Connect**: use one computer from another when it can't be reached.
+- **Connect**: reach a network behind a firewall through its OpenVPN server, and use one
+  computer from another when it can't be reached.
 - **Shared links**: the ports on this Mac that have a public address.
 - **Library**: **Keys**, **Snippets** and **Known servers**.
 - **Settings**, at the bottom, opens in the same window (⌘,). **Back to
@@ -163,10 +164,10 @@ can read it without relying on colour:
 
 | Badge | Meaning |
 | --- | --- |
-| Green, with a check | At least one tunnel is up, or ready on demand. |
+| Green, with a check | At least one tunnel or network is up, or a tunnel is ready on demand. |
 | Yellow, with circling arrows | Nothing is up yet: a tunnel is connecting or reconnecting. |
 | Yellow, with a pause sign | Every tunnel is paused, or held by its Wi-Fi rule. |
-| Red, with "!" | A tunnel needs you. Red shows even when others are up. |
+| Red, with "!" | A tunnel or a network needs you. Red shows even when others are up. |
 | No badge | There are no tunnels yet. |
 
 The menu is for a glance and a quick switch: how many tunnels are up,
@@ -967,8 +968,8 @@ the servers that you want to reach, and you need no VPN app.
 2. **Add a service…** in the network's card: a name and its address there. A web page
    starts with `http://` or `https://`, such as `http://192.168.1.20:3000`, and gets
    an **Open** button. If its page isn't the first one, add that too:
-   `http://192.168.1.20:8080/admin/`. Without `http://`, Tunnels goes by the port: 3000 is a web page, 22
-   isn't. **Edit…** changes it.
+   `http://192.168.1.20:8080/admin/`. Without `http://`, Tunnels goes by the port: 3000 is a
+   web page, 22 isn't. **Edit…** changes it.
 3. Turn the network on, and sign in if it asks for it.
 
 The service is then on `127.0.0.1`, on the port that its row shows.
@@ -1000,7 +1001,8 @@ The service is then on `127.0.0.1`, on the port that its row shows.
 - A profile that asks to run a program, or that needs other files, is refused.
   Compression, IPv6 services and keys with a passphrase don't work yet.
 
-In a terminal it is `tunnels vpn`; `tunnels vpn help` lists the commands.
+In a terminal it is `tunnels vpn`; `tunnels vpn help` lists the commands. If something
+doesn't work, see [Troubleshooting](troubleshooting.md#networks).
 
 #### The whole network
 
