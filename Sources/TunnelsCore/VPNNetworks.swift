@@ -489,7 +489,7 @@ public final class VPNNetworks {
                 do { try profiles.keep(keep ? login.password : nil, id) } catch { throw Problem.notSaved }
             }
             // Turned on by the person, and not coming back by itself.
-            let whole = n.whole == true || !n.on && n.routes.byItself && device() != nil
+            let whole = n.on ? n.whole == true : n.routes.byItself && device() != nil
             if whole, n.routes.full { try alone(id) }
             try change {
                 $0[i].on = true
@@ -540,7 +540,7 @@ public final class VPNNetworks {
                 let c = clients[n.id], answers = c?.answers ?? [:]
                 var r = Report(id: n.id, name: n.name, server: n.server, asksPassword: n.asksPassword, codePrompt: n.codePrompt, user: n.user, state: "off", needsLogin: !Self.connectsAlone(n),
                                services: n.services.map { .init(id: $0.id, service: $0.service, localPort: $0.localPort, web: $0.opensAs, answer: answers[$0.id.uuidString]) },
-                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint, whole: n.whole == true, routing: n.routes, sent: n.sent, inside: n.inside, sentDNS: n.sentDNS, file: n.file)
+                               keepsPassword: n.keepsPassword == true, fingerprint: n.fingerprint, whole: n.on && n.whole == true, routing: n.routes, sent: n.sent, inside: n.inside, sentDNS: n.sentDNS, file: n.file)
                 r.needsDevice = r.whole && device() == nil
                 if r.whole, case .up? = c?.state {
                     let w = c?.whole
