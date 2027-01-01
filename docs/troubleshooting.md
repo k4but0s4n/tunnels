@@ -87,6 +87,15 @@ pass it on. On its firewall, that takes two things: a rule that lets OpenVPN's c
 reach any address, and source NAT (also called outbound NAT or masquerading) for their
 network on the internet side. Until then, choose **Split tunnel**.
 
+**My internet stopped when the VPN dropped.** That is the protection of a full tunnel: the card
+says **Your internet waits for the tunnel**. To sign in to a hotel or café Wi-Fi first, choose
+**Pause for 5 minutes…** there. To do without it, untick **Block what tries to leave outside the
+tunnel** under **Edit… › Routing**, or turn the network off.
+
+**Something near me can't be reached any more.** If the card asks **Are you at … now?**, say yes when
+you are. If a full tunnel is on, look at **Keep printers and other local devices reachable** under
+**Edit… › Routing**. It covers private addresses on the network you are on, not those behind its router.
+
 **Where does my traffic go?** In Terminal, `route -n get 10.40.20.42` shows `utun…` beside
 "interface" for what goes through the tunnel, and for example `en0` for what doesn't.
 

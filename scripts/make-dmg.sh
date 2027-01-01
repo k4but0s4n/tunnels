@@ -31,7 +31,12 @@ ditto "$APP" "$STAGE/$(basename "$APP")"
 ln -s /Applications "$STAGE/Applications"
 cp "$BG" "$STAGE/.background/background.tiff"
 
-hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$WORK/rw.dmg" >/dev/null
+# Something else, such as Spotlight, may hold it for a moment: "Resource busy".
+for try in 1 2 3 4; do
+  hdiutil create -volname "$VOLNAME" -srcfolder "$STAGE" -fs HFS+ -format UDRW -ov "$WORK/rw.dmg" >/dev/null && break
+  [ "$try" -lt 4 ] || exit 1
+  sleep $((try * 3))
+done
 # Finder only styles disks under /Volumes. If an older "Tunnels" disk is open,
 # this one mounts as "Tunnels 1": everything below uses its own path.
 MNT="$(hdiutil attach "$WORK/rw.dmg" -readwrite -noverify -noautoopen 2>/dev/null | awk -F'\t' '/\/Volumes\//{print $NF}' | tail -1)"

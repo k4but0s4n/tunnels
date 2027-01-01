@@ -235,6 +235,14 @@ Mac is on. For a full tunnel it leads both halves of the internet to the device,
 server's own address on the way that it had, and refuses IPv6. For DNS it gives macOS a
 temporary entry through `scutil`, which is gone when that ends. Then it waits for the socket
 to close, however `tunnels-network` ended, and takes back what doesn't go with the device.
+The block beside it is a program of its own, `tunnels-network guard` (`network/guard.go`, run by
+`VPNGuard.swift`), so that it stays while openvpn starts again. It watches the networks and routes
+here, and says all that is to be blocked to a second connection to `tunnels-device`, which loads it
+as rules of pf in an anchor of its own (`network/device/block.go`). What may leave gets a tag and
+what has none is dropped; nothing keeps state. While the tunnel is away, only the guard can ask for
+names, from one port that it holds, and it gives openvpn the server's addresses. Each
+`tunnels-device` starts `tunnels-device keep`, which takes its changes back if it is killed.
+
 `VPNRouting` is what the person chose. `network/whole.go` carries the packets and lets in
 only answers. The services keep their own network stack, on ports 20000 to 29999 of the same
 address. `VPNDevice.swift` writes what an administrator runs to install it.

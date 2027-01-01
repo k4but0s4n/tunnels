@@ -9,6 +9,21 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Whole network** now blocks what belongs in the tunnel and tries to leave outside it, on the
+  Mac. With a full tunnel, your internet waits when the connection drops, and you can pause that for
+  5 minutes to sign in to a Wi-Fi. The card says when a Wi-Fi tries to lead your traffic elsewhere,
+  and asks when one has the same addresses as your network. It is on for every network; a tick under
+  **Routing** turns it off. macOS asks for an administrator once more.
+  [How it works](docs/networks.md#nothing-leaves-outside-the-tunnel).
+- `tunnels vpn pause`, `protect` and `here`, and `tunnels vpn route NAME --block on|off`.
+
+### Changed
+
+- The small program for **Whole network** is only installed when it has the same signature as
+  Tunnels, and its changes are also taken back when it is stopped by force.
+
 ## [5.4.0] - 2027-01-01
 
 For the Mac. See your **Check Point SASE** tenants under **SASE** in the sidebar, and change them from there

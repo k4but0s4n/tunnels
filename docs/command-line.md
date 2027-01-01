@@ -135,7 +135,9 @@ See [AI in Tunnels](ai.md#explain-a-problem).
 | `tunnels vpn connect NAME [--user USER] [--keep-password]` | Connects. It asks for the password, and keeps it only when you say so |
 | `tunnels vpn disconnect NAME` | Disconnects |
 | `tunnels vpn whole NAME on\|off` | Mac: lets every program reach every address there |
-| `tunnels vpn route NAME …` | Mac: `--split` or `--full`, `--networks`, `--dns usual\|server\|ADDRESS`, `--dns-for DOMAIN`, `--by-itself on` |
+| `tunnels vpn route NAME …` | Mac: `--split` or `--full`, `--networks`, `--dns usual\|server\|ADDRESS`, `--dns-for DOMAIN`, `--by-itself on`, `--block on\|off` |
+| `tunnels vpn pause NAME`, `protect NAME` | Mac: while a full tunnel is away, lets everything out for 5 minutes, and ends that |
+| `tunnels vpn here NAME yes\|no` | Mac: whether you are at that network, when the one you are on has the same addresses |
 | `tunnels vpn log NAME` | What OpenVPN said |
 | `tunnels vpn rename`, `remove`, `forget-password` | The rest |
 

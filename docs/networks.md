@@ -144,8 +144,10 @@ installs a small program that does only that. **Stop allowing whole networks…*
 the page, removes it. Do that before you delete Tunnels.
 
 **When you are on that network yourself**, such as at home, it is left out and your Mac reaches it
-directly. Tunnels notices within a few seconds. The same goes for a café whose network has the same
-addresses: then you can't reach yours from there this way, and a service you added still works.
+directly. Tunnels notices within a few seconds, and asks once whether you are there, because a café
+can have the same addresses. Until you say yes, those addresses are blocked. It remembers the answer
+by the network's router. Away from your own network, such as in that café, a service you added still
+works.
 
 ### Split tunnel or full tunnel
 
@@ -161,11 +163,34 @@ card, opens the settings.
 - **Full tunnel**: all traffic of your Mac goes through the network, including the internet. The
   server has to pass it on, which many don't without a [rule for that](troubleshooting.md#networks).
   IPv6 pauses meanwhile, so that nothing goes around the tunnel. Printers and other devices near you
-  stay within reach unless you untick that. Only one network at a time can have all traffic. If the
-  connection drops, your Mac uses its usual internet until it is back.
+  stay within reach unless you untick that. Only one network at a time can have all traffic.
 
 From the server, only private networks are taken: `10.x`, `172.16` to `172.31`, `192.168` and
 `100.64` to `100.127`. Those you add yourself may be public too.
+
+### Nothing leaves outside the tunnel
+
+A Wi-Fi can tell your Mac to send some addresses another way, and the tunnel can drop. So Tunnels also
+blocks what belongs in the tunnel and tries to leave outside it. This is on unless you untick **Block
+what tries to leave outside the tunnel** under **Routing**.
+
+- **With a full tunnel, your internet waits** when the connection drops, until it is back. Devices
+  near you stay within reach. To sign in to a hotel or café Wi-Fi first, choose **Pause for 5
+  minutes…** in the card. Everything can go around the tunnel meanwhile, and protection comes back by
+  itself, or as soon as the network connects.
+- **With a split tunnel**, only the networks in its list are blocked outside it. Your other traffic
+  isn't touched.
+- **"This Wi-Fi tried to take traffic out of the tunnel"** means that it sent your Mac its own
+  directions, and that they were blocked. **What happened…** shows for which addresses. Some company
+  networks do this for good reasons. In a café there is rarely one.
+
+It begins once Whole network is on, not before the first connection. It ends when you turn off the
+network or Whole network, or quit Tunnels. If Tunnels crashes, the block goes away too, so that your
+Mac is never left without internet.
+
+A few things change with it. A website on the same public address as your VPN server can't be opened
+during a full tunnel. Neither can a private network that is only reached through the router of the
+Wi-Fi you are on, unless it is behind the tunnel too.
 
 ### DNS
 
@@ -175,7 +200,7 @@ Under **Edit… › DNS** you choose who is asked for names while **Whole networ
 
 | Choice | What it does |
 | --- | --- |
-| **This Mac's DNS** | Nothing changes. With a full tunnel, names are still looked up outside the tunnel |
+| **This Mac's DNS** | Nothing changes. With a full tunnel, a DNS server on the network you are on, such as the Wi-Fi's router, is still asked outside the tunnel |
 | **Remote server** | The DNS that the OpenVPN server sends, asked through the tunnel |
 | **Your own** | One to four DNS servers that you type, asked through the tunnel |
 
@@ -249,6 +274,8 @@ On a Mac, for the whole network:
 ```bash
 tunnels vpn route Office --split --dns server --dns-for office.example
 tunnels vpn whole Office on
+tunnels vpn pause Office            # your internet waits, and you have to sign in to a Wi-Fi
+tunnels vpn here Office no          # this Wi-Fi only has the same addresses
 ```
 
 `--dns usual` is **This Mac's DNS**, `--dns server` is **Remote server**, and an address is **Your
@@ -264,11 +291,13 @@ own**. `tunnels vpn help` lists everything, and [Command line](command-line.md#n
 - **A profile that asks to run a program, or that needs other files, is refused.**
 - **The server can send the DNS**, if you choose **Remote server**, and that can also be a public one.
   The card names the servers that are asked. Choose **Your own** to decide it yourself.
-- **A full tunnel doesn't hide everything from the network you are on.** What the Mac itself reaches
-  directly, such as that local network, stays outside the tunnel, and a hostile Wi-Fi can claim that
-  more addresses are local. On a network you don't trust, use services with HTTPS or SSH as well.
+- **What belongs in the tunnel doesn't leave outside it**, also when a Wi-Fi tries to lead it
+  elsewhere or the connection drops. [How that works](#nothing-leaves-outside-the-tunnel).
+- **The network you are on still sees a little**: that you use a VPN, its address and how much you
+  send. With **This Mac's DNS** it can also see the names you look up, so choose **Remote server** or
+  **Your own** with a full tunnel. Devices near you are reached outside the tunnel.
 - **Everything runs as you**, except the small program for **Whole network**, which makes the network
-  device and does nothing else.
+  device, its routes and the block, and does nothing else.
 
 [Privacy and security](privacy-and-security.md#what-tunnels-runs) has the details.
 

@@ -102,10 +102,12 @@ passwords, also to a file only you can read.
 - `tunnels-device`, on the Mac, only if you turn on **Whole network** and an administrator
   allows it. It is the one part of Tunnels that runs as root, and only while a whole network
   is on: it makes a network device with the routes you chose, sets the DNS if you chose one,
-  and takes all of it back at the end. It is a copy in `/Library/PrivilegedHelperTools` that
+  blocks what would leave outside the tunnel, and takes all of it back at the end. The block
+  is rules for the firewall that is part of macOS, in a place of their own: your other rules
+  stay and still count. It is a copy in `/Library/PrivilegedHelperTools` that
   only root can change, and answers only the user who installed it. Any program that runs as
-  you could ask it for the same, a full tunnel and another DNS included, for as long as that
-  program runs. If you don't want that, don't allow it: the services you add need none of it. While a whole network is on, every app on the
+  you could ask it for the same, a full tunnel, another DNS and a block included, for as long
+  as that program runs. If you don't want that, don't allow it: the services you add need none of it. While a whole network is on, every app on the
   Mac can reach it, and nothing there can open a connection to the Mac.
 - One fixed script on a server, over a session's own connection, only when you
   click the arrows for jumping between commands. It first asks which shell you
