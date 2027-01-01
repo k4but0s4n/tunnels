@@ -5,7 +5,8 @@ Nothing leaves your Mac except the SSH connections you set up, the OpenVPN netwo
 add and turn on, with what you send through them, the check for
 updates, which you can turn off, questions to an AI, if you connect one
 and ask, a search for machines on your own network, when you press
-**Search**, a Proxmox server or ESXi host you added, and your setup, if you keep the same one on another computer of
+**Search**, a Proxmox server or ESXi host you added, a Check Point SASE tenant you added,
+and your setup, if you keep the same one on another computer of
 yours.
 
 ## What Tunnels stores
@@ -20,6 +21,17 @@ can open (mode 700), and each file in it can be read only by you (mode 600):
   and AI agents you allowed;
 - which AI you connected, if any, and what it may be told, also whether it may see your servers'
   readings and Terminal sessions without asking, but not its key;
+- your SASE tenants and what each said last: names and addresses of regions, gateways,
+  tunnels and applications, and the names of user groups. The MCP package you chose is
+  unpacked there too;
+- what you changed in a SASE tenant from this Mac in the last 30 days (`sase-changes.json`),
+  so that it can be put back: the names you typed or chose, and for a list of rules, a
+  group's members or an object what was there before. Never a key or a tunnel's shared key;
+- what the desktop widgets show, on the Mac, in the folder that Tunnels shares with them: the
+  names and states of your tunnels, networks and servers, and their last hour of traffic. Also
+  what each tunnel connects, the public address of a share that is on, the names of your open
+  Terminal sessions, and the last things that happened. A server without a name of its own is
+  there by its address;
 - the password of a share, if you set one. It is made to be handed out, so
   it is in plain text.
 
@@ -35,6 +47,8 @@ passwords, also to a file only you can read.
   in Tunnels.
 - An AI's sign-in or API key in a file. It goes to your Mac's Keychain (item
   "Tunnels: AI"), on Linux to the desktop's keyring.
+- The API key of a SASE tenant in a file. It goes to your Mac's Keychain (item "Tunnels
+  SASE"). The tokens and user names in Check Point's answers are dropped as they are read.
 - What an AI was asked and answered. What goes to one, and what never does, is in
   [AI in Tunnels](ai.md#what-is-sent). Passwords and other secrets are
   [taken out](ai.md#in-a-terminal-session) before a question leaves.
@@ -81,7 +95,10 @@ passwords, also to a file only you can read.
   saved in the same place only if you ask for it, and deleted when the server
   refuses it. When you add a server without its CA certificate, Tunnels asks it for
   its certificate first and sends no login until you have confirmed it. A `.p12` file
-  is opened with your computer's own `openssl`.
+  is opened with your computer's own `openssl`. With a DNS there, `tunnels-network` asks
+  that server through the tunnel whether it answers, before your Mac uses it, and again
+  while it doesn't. How much goes through is counted in bytes, never what it is or where
+  it goes.
 - `tunnels-device`, on the Mac, only if you turn on **Whole network** and an administrator
   allows it. It is the one part of Tunnels that runs as root, and only while a whole network
   is on: it makes a network device with the routes you chose, sets the DNS if you chose one,
@@ -143,6 +160,21 @@ passwords, also to a file only you can read.
   taken away.
 - `claude mcp`, `codex mcp` or `grok mcp`, only when you press **Connect…** or
   **Remove** beside that agent, to change its own list of servers.
+- Check Point's MCP server for SASE, on the Mac, only for a tenant you added with a package or
+  a command. It is Check Point's program, runs with Node.js as you, and gets the API key in
+  its environment, not on its command line. Tunnels starts it for each reading, calls only the three
+  tools that list networks and applications, turns its usage reports off, and throws away
+  its log. For a tenant with a web address, Tunnels runs nothing and sends the key only
+  there, over HTTPS, without following it to another address. Tunnels also signs in to Check
+  Point's API with that key. It only reads from it, unless you chose **Read and change** for
+  that tenant: then it sends the changes you ask for, and only kinds of change that are on a
+  fixed list. All of it goes to Check Point's own addresses, or, for a tenant under **Other
+  addresses**, to the one you typed. If you edit a tenant so that its key would go to another
+  place, you type the key again; and if it is then another tenant, changes are off until you
+  allow them. A tunnel's shared key that you type or make goes to Check Point
+  once and is not kept. The keys and tokens in Check Point's answers are dropped as they are
+  read. The members, groups and policies it gets are kept in memory, never in a file, except
+  what the list of your changes needs.
 - VS Code or Cursor, when you choose **Open in…** and agree.
 
 Tunnels' own connections can't ask for a password: ssh runs in batch mode,

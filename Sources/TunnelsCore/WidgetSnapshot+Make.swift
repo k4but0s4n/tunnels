@@ -97,6 +97,62 @@ extension WidgetSnapshot {
     }
 }
 
+extension WidgetSnapshot {
+    /// A network as the widgets show it. Its link has its id, which no web
+    /// page knows, and not its name.
+    public static func network(_ r: VPNNetworks.Report, _ flow: VPNFlow?, now: Date) -> Network {
+        let id = r.id.uuidString
+        var n = Network(id: r.id, name: SafeText.line(r.name, limit: 64), mark: .paused, status: Wording.vpnState(r, now: now), action: "Disconnect", link: "tunnels://network-off/\(id)")
+        switch r.state {
+        case "up": n.mark = .up
+        // The seconds until it tries again would be old at once.
+        case "connecting", "waiting": (n.mark, n.status) = (.waiting, "Connecting…")
+        default:
+            if r.state == "failed" { n.mark = .failed }
+            (n.action, n.link) = (r.needsLogin ? "Sign in…" : "Connect", "tunnels://network-on/\(id)")
+            if r.needsLogin { n.status = r.state == "failed" ? "Sign in again" : "Off" }
+        }
+        guard r.state == "up" else { return n }
+        n.since = r.since
+        if let t = r.traffic { (n.amounts, n.downNow, n.upNow) = ("\(Wording.amount(Double(t.down))) in, \(Wording.amount(Double(t.up))) out", t.downRate, t.upRate) }
+        if let flow {
+            // Thirty points of two minutes each.
+            let p = flow.points(.hour, at: now)
+            func short(_ v: (VPNFlow.Point) -> Double) -> [Double] {
+                stride(from: 0, to: p.count, by: 4).map { i in p[i..<min(i + 4, p.count)].reduce(0) { $0 + v($1) } / 4 }.map { $0.rounded() }
+            }
+            (n.down, n.up) = (short(\.down), short(\.up))
+        }
+        return n
+    }
+
+    /// A server that was read. `told` is what a machine in it needs, and
+    /// `machines` how many of them run.
+    public static func server(_ id: String, _ name: String, _ h: ServerHealth, cpu: Int? = nil, _ warnings: [HealthBook.Kind], told: String? = nil,
+                              machines: (running: Int, all: Int)? = nil) -> Server {
+        var status = h.uptime.map { "Up " + Wording.duration($0) } ?? "Fine"
+        if let c = h.containers, !c.isEmpty { status = "\(c.count) container\(c.count == 1 ? "" : "s")" }
+        if let m = machines, m.all > 0 { status = "\(m.running) of \(m.all) running" }
+        if let t = told { status = t }
+        if let w = warnings.first { status = warning(w) }
+        var n: [Server.Number] = []
+        if let cpu { n.append(.init(name: "CPU", value: "\(cpu)%")) } else if let l = h.load { n.append(.init(name: "Load", value: String(format: "%.1f", l))) }
+        if let m = h.memoryPercent { n.append(.init(name: "Mem", value: "\(m)%")) }
+        if let d = h.disk?.percent { n.append(.init(name: "Disk", value: "\(d)%", warns: warnings.contains(.disk))) }
+        return Server(id: id, name: SafeText.line(name, limit: 64), warns: !warnings.isEmpty || told != nil, status: SafeText.line(status, limit: 80), numbers: n)
+    }
+
+    public static func warning(_ k: HealthBook.Kind) -> String {
+        switch k {
+        case .disk: return "Disk is nearly full"
+        case .container: return "A container needs a look"
+        case .offline: return "Offline"
+        case .stopped: return "Stopped"
+        case .restart: return "Needs a restart"
+        }
+    }
+}
+
 /// Traffic by the minute for the widgets' charts: each minute keeps the
 /// average of the samples taken in it, and only the last `minutes` stay.
 public struct MinuteHistory: Sendable {

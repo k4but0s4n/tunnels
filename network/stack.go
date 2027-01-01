@@ -6,6 +6,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -40,11 +41,17 @@ type network struct {
 	s   *stack.Stack
 	ep  *channel.Endpoint
 	f   *os.File
-	dns []netip.AddrPort
 	end context.CancelFunc
-	t   tunnel
 	dev atomic.Pointer[device]
+
+	mu  sync.Mutex // the name servers may change while it is in use
+	dns []netip.AddrPort
+	t   tunnel
 }
+
+// What went through the tunnel since this program started, in bytes of
+// packets: from the network to this computer, and the other way.
+var trafficDown, trafficUp atomic.Uint64
 
 func open(t tunnel) (*network, error) {
 	// A Mac's default holds only two packets, and drops the others.
@@ -78,11 +85,7 @@ func open(t tunnel) (*network, error) {
 
 	ctx, end := context.WithCancel(context.Background())
 	n := &network{s: s, ep: ep, f: f, end: end, t: t}
-	for _, d := range t.DNS {
-		if a, err := netip.ParseAddr(d); err == nil && a.Is4() {
-			n.dns = append(n.dns, netip.AddrPortFrom(a, 53))
-		}
-	}
+	n.names(t.DNS)
 	go func() {
 		b := make([]byte, 65536)
 		for {
@@ -93,6 +96,7 @@ func open(t tunnel) (*network, error) {
 			if k == 0 {
 				continue
 			}
+			trafficDown.Add(uint64(k))
 			if d := n.dev.Load(); d != nil && !d.arrives(b[:k]) {
 				continue
 			}
@@ -116,8 +120,31 @@ func open(t tunnel) (*network, error) {
 	return n, nil
 }
 
+// told is what openvpn and the server said of it.
+func (n *network) told() tunnel {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.t
+}
+
+// names takes the name servers there. None leaves those that are known.
+func (n *network) names(servers []string) {
+	if len(servers) == 0 {
+		return
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	n.t.DNS, n.dns = servers, nil
+	for _, d := range servers {
+		if a, err := netip.ParseAddr(d); err == nil && a.Is4() {
+			n.dns = append(n.dns, netip.AddrPortFrom(a, 53))
+		}
+	}
+}
+
 // send gives openvpn a packet.
 func (n *network) send(b []byte) {
+	trafficUp.Add(uint64(len(b)))
 	// On a Mac a full buffer at openvpn's end is an error, not a wait.
 	for {
 		_, err := n.f.Write(b)
@@ -144,7 +171,10 @@ func (n *network) find(ctx context.Context, host string) (netip.Addr, error) {
 		}
 		return a, nil
 	}
-	for _, d := range n.dns {
+	n.mu.Lock()
+	servers := n.dns
+	n.mu.Unlock()
+	for _, d := range servers {
 		r := net.Resolver{PreferGo: true, Dial: func(ctx context.Context, proto, _ string) (net.Conn, error) {
 			to := tcpip.FullAddress{NIC: 1, Addr: d.Addr(), Port: d.Port()}
 			if len(proto) >= 3 && proto[:3] == "tcp" {

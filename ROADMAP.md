@@ -42,6 +42,7 @@ Three goals, for every version:
 | 5.1 | For both: a port added or removed without cutting the tunnel; a new Tunnels page on the Mac; one Linux download, with the window |
 | 5.2 | For the Mac: VMware ESXi beside Proxmox, with IP addresses, network traffic and Restart |
 | 5.3 | Networks behind a firewall through their own OpenVPN server: chosen services, and on the Mac the whole network as a split or a full tunnel |
+| 5.4 | For the Mac: Check Point SASE, to see your tenants and change them; your traffic through a network as a graph; widgets for networks and servers |
 
 The [changelog](CHANGELOG.md) has the details.
 

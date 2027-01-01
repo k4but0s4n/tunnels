@@ -19,6 +19,8 @@ final class MainNav: ObservableObject {
         case session
         /// Computers used from here, and those that use this Mac.
         case connect
+        /// SASE tenants, read through their MCP.
+        case sase
         case shares, keys, snippets, servers
         /// How the servers are.
         case health
@@ -130,6 +132,7 @@ struct MainWindow: View {
         case .session:
             if let tab = terminal.current, let l = terminal.layout(with: tab) { LayoutPage(layout: l).id(l.id) } else { TerminalStartPage() }
         case .connect: ConnectPage()
+        case .sase: SASEPage()
         case .shares: SharesPage()
         case .keys: KeychainPage()
         case .snippets: SnippetsPage()
@@ -180,6 +183,7 @@ struct NavRow: View {
     let glyph: Glyph
     let title: String
     var hint = ""
+    var bad = false
     var on = false
     var color = Tint.blue
     let action: () -> Void
@@ -191,7 +195,7 @@ struct NavRow: View {
                 Icon(glyph, 17).foregroundStyle(color)
                 Text(title).font(.system(size: 13.5, weight: on ? .semibold : .medium)).foregroundStyle(Tint.text)
                 Spacer(minLength: 4)
-                Text(hint).font(.system(size: 12)).foregroundStyle(on ? Tint.blueText : Tint.dim).monospacedDigit()
+                Text(hint).font(.system(size: 12)).foregroundStyle(bad ? Tint.red : on ? Tint.blueText : Tint.dim).monospacedDigit()
             }
             .lineLimit(1)
             .padding(.horizontal, 10)
@@ -213,6 +217,7 @@ private struct Sidebar: View {
     @ObservedObject private var incoming = IncomingModel.shared
     @ObservedObject private var outgoing = OutgoingModel.shared
     @ObservedObject private var networks = NetworksModel.shared
+    @ObservedObject private var sase = SASEModel.shared
     @ObservedObject private var updates = Updates.shared
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var proxmox = ProxmoxModel.shared
@@ -239,6 +244,7 @@ private struct Sidebar: View {
                         SessionList().padding(.leading, 14)
                     }
                     row(.laptop, "Connect", connectHint, .connect)
+                    row(.sase, "SASE", sase.hint, .sase, bad: sase.hintIsBad)
                     row(.share, "Shared links", live == 0 ? "" : "\(live) live", .shares)
                     Text("Library").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
                         .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
@@ -270,8 +276,8 @@ private struct Sidebar: View {
         return n.countLine.isEmpty ? "On" : n.countLine
     }
 
-    private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue) -> some View {
-        NavRow(glyph: g, title: title, hint: hint, on: nav.place == p || p == .snippets && nav.place == .runMany || p == .keys && nav.place == .keyReplace, color: color) { nav.go(p) }
+    private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue, bad: Bool = false) -> some View {
+        NavRow(glyph: g, title: title, hint: hint, bad: bad, on: nav.place == p || p == .snippets && nav.place == .runMany || p == .keys && nav.place == .keyReplace, color: color) { nav.go(p) }
     }
 }
 

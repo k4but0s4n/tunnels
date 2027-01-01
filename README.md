@@ -21,7 +21,7 @@ doing, and give a port of your own a public link. Everything comes back by itsel
 or a change of network. There is no account, no telemetry and no service of ours in between.
 
 <p align="center">
-  <a href="docs/media/tunnels-5.3.mp4"><img src="docs/media/tunnels-5.3.gif" width="100%" alt="Tour of Tunnels. A short introduction opens the first time. Under Connect, a network behind a firewall is turned on and its services are ready, one of them on a page of its own; then the whole network, as a split or a full tunnel, with its DNS; and the same networks in the menu bar's menu. The Servers page shows the disk, memory, load and containers of each server, and one container that keeps restarting; an AI you connected says why. Then Proxmox and ESXi hosts side by side, with the IP addresses and the network traffic of a machine; that machine added over SSH with its address filled in, and restarted with a command that waits at the prompt; a server added in one step, or found on your own network; a workspace that opens its tunnels and sessions in one click; one command on several servers, waiting after the first; an old key replaced on every server; a tunnel that goes by home or by VPN; the same setup on several Macs; and sessions brought back after a restart. Click for the video."></a>
+  <a href="docs/media/tunnels-5.4.mp4"><img src="docs/media/tunnels-5.4.gif" width="100%" alt="Tour of Tunnels. The Tunnels page shows each tunnel with its address on this Mac and its state. The Servers page shows the disk, memory, load and containers of each server, with Proxmox machines below them. Under Connect, a network is reached through its OpenVPN server: it is turned on, a graph shows its traffic, and the whole network is opened as a split tunnel, with the choice of what goes through it and which DNS server answers. The SASE page shows a Check Point SASE tenant: its networks with their regions, gateways and tunnels, the details of one tunnel, the applications and who may open them, and the firewall rules, where a change is looked over before it is saved. Then the menu bar's menu, the widgets, and an AI you connected that says why a container keeps restarting."></a>
 </p>
 
 ## What you can do
@@ -31,7 +31,8 @@ or a change of network. There is no account, no telemetry and no service of ours
 | Part | What you get |
 | --- | --- |
 | [SSH tunnels](docs/user-guide.md#creating-a-tunnel) | A port there is a port here, and stays up: always, only when used, or only on some Wi-Fi networks. A button opens each service in the app that fits it. |
-| [Networks behind a firewall](docs/user-guide.md#networks-behind-a-firewall) | Through the firewall's own OpenVPN server, without another VPN app: the services you choose, or [the whole network](docs/user-guide.md#the-whole-network) as a split or a full tunnel. Nothing to install on the servers there. |
+| [Networks behind a firewall](docs/networks.md) | Through the firewall's own OpenVPN server, without another VPN app: the services you choose, or [the whole network](docs/networks.md#the-whole-network) as a split or a full tunnel, with its DNS and your traffic as a graph. Nothing to install on the servers there. |
+| [Check Point SASE](docs/sase.md) | On the Mac: your tenants' networks, gateways and tunnels, ZTNA applications, policies, members and groups, read through Check Point's own MCP and API, and changed from here once you allow it. |
 | [Another computer of yours](docs/user-guide.md#connect) | Use a Mac or a Linux computer from another one. Both sides approve, and Remote Login stays off. |
 | [More than one way in](docs/user-guide.md#more-than-one-way-in) | At home directly, elsewhere over a VPN or through another server. Tunnels takes the way that fits. |
 
@@ -75,6 +76,7 @@ or a change of network. There is no account, no telemetry and no service of ours
 | Help from your own AI | ✓ | ✓ |
 | Chosen services on a network behind a firewall | ✓ | with `tunnels vpn` |
 | The whole network, as a split or a full tunnel | ✓ | |
+| Check Point SASE | ✓ | |
 | Servers, Proxmox and ESXi | ✓ | |
 | Workspaces, run on several servers, replace a key everywhere | ✓ | |
 | More than one way in, the same setup | ✓ | |
@@ -122,10 +124,11 @@ in Omarchy's own style and theme, with **Super + Ctrl + U** to open it. See
 
 1. **Add a tunnel** with **New tunnel**: paste the `ssh` command you already use, or fill in
    the form.
-2. **Or add a network** under **Connect › Networks**: choose the `.ovpn` file from your
-   firewall, or type its address. On Linux, use `tunnels vpn`.
+2. **Or [add a network](docs/networks.md)** under **Connect › Networks**: choose the `.ovpn` file
+   from your firewall, or type its address. On Linux, use `tunnels vpn`.
 3. **Or add a server** under **Servers**, on the Mac, to see how it is.
-4. **Something wrong?** [Troubleshooting](docs/troubleshooting.md) explains the messages and
+4. **Or add a [Check Point SASE](docs/sase.md) tenant** under **SASE**, on the Mac, with an API key.
+5. **Something wrong?** [Troubleshooting](docs/troubleshooting.md) explains the messages and
    what to do.
 
 The [user guide](docs/user-guide.md) has the rest.

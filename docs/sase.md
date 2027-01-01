@@ -1,0 +1,180 @@
+# Check Point SASE
+
+On the Mac, **SASE** in the sidebar shows one or more Check Point SASE tenants (Harmony SASE, formerly
+Perimeter 81): which gateways and tunnels are up, which applications there are, and who may use what.
+It only reads, until you [allow changes](#change-a-tenant) for a tenant.
+
+![SASE, Networks: a network with its regions, gateways and tunnels, and the details of one tunnel](images/sase-networks.png)
+
+- [What you need](#what-you-need)
+- [Add a tenant](#add-a-tenant)
+- [What each part shows](#what-each-part-shows)
+- [Your own connection to a tenant](#your-own-connection-to-a-tenant)
+- [Change a tenant](#change-a-tenant)
+- [What is kept, and where](#what-is-kept-and-where)
+- [If something goes wrong](#if-something-goes-wrong)
+
+**How it differs from Connect › Networks.** SASE is for looking after a tenant. To *use* one of its
+networks from your Mac, add it under [Connect › Networks](networks.md) with the profile of an OpenVPN
+tunnel. The two work on their own, and Tunnels shows when they belong together.
+
+## What you need
+
+- A tenant, and an account there that may make API keys.
+- An **API key**. In the SASE portal, open **Settings › API Support** (**API Keys** in newer portals)
+  and make one. Give it read access to **Applications, Networks, Firewall, Members, Groups, Roles,
+  Internet Access and Objects**. Leave out what you don't want to see here. It needs no more, unless you
+  want to [change the tenant](#change-a-tenant) from Tunnels.
+- **Check Point's MCP server**, a small program that Check Point publishes. It runs on your Mac and
+  needs [Node.js](https://nodejs.org) 20 or later, or it runs somewhere else.
+
+Tunnels reads networks and applications through that MCP server, and the rest, such as the state of
+tunnels, policies, members and groups, from Check Point's API with the same key.
+
+## Add a tenant
+
+1. Open **SASE** and choose **Add a tenant…**.
+2. Say how the MCP server runs:
+
+   | Choice | When |
+   | --- | --- |
+   | **Package file** | You have Check Point's package for Claude Desktop, a file that ends in `.mcpb`. Get it from Check Point itself: Tunnels shows the maker that the package names, and can't verify it |
+   | **Command** | You have Node.js: `npx -y @chkp/harmony-sase-mcp` fetches and starts the newest one each time. Write `@` and a version after it to stay with one you know |
+   | **Web address** | It runs elsewhere. It gets your API key, so use only one you trust |
+
+3. Paste the API key. It is kept in your Keychain, and only Check Point and the MCP server you chose get it.
+   If you later change where the tenant is or which server reads it, you type the key again.
+4. Choose where Check Point keeps the tenant: **United States**, **Europe**, **Australia**, **India**, or
+   **Other addresses** to type them. Type the workspace's name: for
+   `example.perimeter81.com` it is `example`.
+5. **Check** signs in and says what the key may read. **Add** keeps the tenant.
+
+You can add several tenants. Each has its own key and its own settings.
+
+## What each part shows
+
+### Networks
+
+A card for each network: its regions, gateways and tunnels, its firewall, and the groups that may use
+it. Click one for its **Regions**, **Gateways** and **Tunnels** side by side.
+
+- Networks with a failed gateway come first, with the time when Tunnels first saw it fail. The sidebar
+  says so too. A gateway that Check Point says nothing about is **Not reported**.
+- **Details**, on a tunnel, shows how it is set up: the networks on both sides, the other end, how it
+  signs in, its encryption, and when it was last changed.
+
+### ZTNA
+
+The applications that Check Point publishes: the address inside, the network, the user groups, the
+policy, and whether it is on. **Open** opens one in your browser, where Check Point asks you to sign in,
+and **Copy** copies that address. Applications belong to a network, not to a region.
+
+![SASE, ZTNA: the applications, with the network and the groups of each](images/sase-ztna.png)
+
+### Policies
+
+The firewall rules of each network, and the **Internet Access**, **HTTPS inspection** and **File access**
+rules, with the names of the members, groups and addresses in them.
+
+![SASE, Policies: the firewall rules of a network](images/sase-policies.png)
+
+### Users
+
+The members with their role and groups, the groups with their networks and applications, and the roles.
+
+![SASE, Users: the members with their role and groups, and the groups](images/sase-users.png)
+
+### Objects
+
+The addresses, services and lists of web addresses that rules name, and how many rules use each.
+
+### Settings
+
+Whether your Mac may change the tenant, whether deleting asks for Touch ID, and what you changed from
+here.
+
+**How often it reads.** Once a minute while the page shows, and every five minutes otherwise. Policies,
+members and groups are read every 15 minutes. **Check now** is under the tenant's three dots, with
+**Open the portal**, **Edit…**, **New API key…** and **Remove…**. If a tenant can't be read, the page says
+why and keeps what it said last.
+
+## Your own connection to a tenant
+
+When a network you added under [Connect › Networks](networks.md) connects to a gateway of the tenant,
+SASE shows **Your network** at that tunnel, with its switch. Tunnels finds it by itself: the network's
+server has to be the gateway's address, and the gateway has to have only one OpenVPN tunnel.
+
+How much you send and receive is under **Connect › Networks**, because it is your own connection. Check
+Point's API says nothing about the traffic of a tenant.
+
+## Change a tenant
+
+Tunnels changes nothing in a tenant until you say so. Open **Settings** on the SASE page and choose
+**Read and change** for that tenant. It applies to this Mac only. The API key needs that access in the
+SASE portal too: a change that the key may not make is refused by Check Point, and Tunnels says which.
+
+![SASE, Settings: whether this Mac may change the tenant, and the recent changes](images/sase-settings.png)
+
+| In | You can |
+| --- | --- |
+| **Networks** | Add a network, change its name and tags, delete it. Add or remove a region, and a gateway of a standard network; change the scale units of an enhanced one. Add, change and delete tunnels: IPsec, IPsec to two gateways, WireGuard and OpenVPN. Set split tunneling, and for an enhanced network its private DNS and routes. |
+| **ZTNA** | Add an HTTPS, HTTP or remote desktop application. |
+| **Policies** | Add, change, move, turn off and delete firewall, Internet Access, HTTPS inspection and file access rules. Turn a network's firewall or internet protection on and off. Change the inspected ports, what happens to bad certificates, and the blocked page. |
+| **Users** | Invite and remove members. Add and delete groups and choose their members. Add, change and delete your own roles. |
+| **Objects** | Add, change and delete addresses, services and lists of web addresses. |
+| **Settings** | Change what Check Point's app shows your members for support. |
+
+The rest stays in the portal: which groups may use a network or an application, a member's details, SSH
+and VNC applications, and changing or deleting an application.
+
+### Rules are saved together
+
+A change to a rule is kept on the page first, and the card says how many are not saved. **Review and
+save…** lists them.
+
+![The review: what is added, changed and removed, before the rules are saved](images/sase-change.png)
+
+Tunnels then reads the rules again. If nobody changed them meanwhile, it sends the list. Otherwise it
+shows what the other person did and sends nothing until you choose. **Discard** drops your changes. They
+are also dropped when you quit Tunnels.
+
+### Everything else is sent at once
+
+For a network, a region, a gateway or a tunnel, Check Point takes a few minutes. The page says that it is
+working on it, and shows the result when it is done.
+
+**A tunnel's shared key** is typed, or made with **Make one**. Tunnels sends it to Check Point once and
+doesn't keep it, so copy it to your router while the form is open. The user name and key of a new OpenVPN
+tunnel are in the portal.
+
+### Deleting asks first
+
+It says what goes with it, and for a network or a region you type its name. Your Mac then asks for
+Touch ID or your password; you can turn that off under **Settings**. What is deleted can't be brought back
+from Tunnels.
+
+### Recent changes
+
+Under **Settings**, they list what was changed from this Mac in the last 30 days. **Put back…** returns a
+list of rules, a group's members, a name, split tunneling, private DNS, a route, an address, the inspection
+settings, the blocked page, internet protection or the support options to what they were before that
+change. It writes over whatever was changed since.
+
+## What is kept, and where
+
+| What | Where |
+| --- | --- |
+| The API key | Your Keychain, for this Mac only |
+| The tenants, and the networks, gateways, tunnels, applications and group names they said last | `sase.json`, which only you can read |
+| What you changed in the last 30 days | `sase-changes.json`, which only you can read |
+| Members, groups and policies | In memory only |
+| Tokens, tunnel keys and passwords in Check Point's answers | Nowhere: dropped as they are read |
+
+Nothing goes anywhere but to Check Point, and to the web address of an MCP server if you chose one.
+**Remove…** deletes the tenant's key, its data and its list of changes from your Mac, and changes nothing at
+Check Point. More in [Privacy and security](privacy-and-security.md).
+
+## If something goes wrong
+
+If the key may not read a part, that part says which access is missing, and the rest still shows. The
+messages are explained in [Troubleshooting](troubleshooting.md#check-point-sase).

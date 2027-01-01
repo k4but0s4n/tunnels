@@ -177,9 +177,9 @@ final class ProxmoxTests: XCTestCase {
         func found(_ n: String, _ l: [HostList.Host], _ k: ProxmoxReading.Item.Kind = .machine) -> String? {
             ProxmoxReading.Item(kind: k, id: "x", name: n, node: "", status: "running").host(in: l)?.server.host
         }
-        let l = [h("Web", "10.0.0.1"), h("lab", "pve.lab.internal"), h("db", "10.0.0.2"), h("db", "10.0.0.3")]
+        let l = [h("Web", "10.0.0.1"), h("lab", "pve.example.internal"), h("db", "10.0.0.2"), h("db", "10.0.0.3")]
         XCTAssertEqual(found("web", l), "10.0.0.1")
-        XCTAssertEqual(found("pve", l), "pve.lab.internal")
+        XCTAssertEqual(found("pve", l), "pve.example.internal")
         XCTAssertNil(found("db", l), "two of them")
         XCTAssertNil(found("web", l, .storage))
         XCTAssertNil(found("other", l))

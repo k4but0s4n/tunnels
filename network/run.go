@@ -54,14 +54,21 @@ type event struct {
 	ID       string `json:"id,omitempty"`
 	Reason   string `json:"reason,omitempty"`
 	Line     string `json:"line,omitempty"`
+	// For "traffic": the bytes that came and went since it started.
+	Down uint64 `json:"down,omitempty"`
+	Up   uint64 `json:"up,omitempty"`
 	// whole: the networks that are reached, and those that are not
 	// up: the networks that the server named, the VPN's own last
 	Networks []string `json:"networks,omitempty"`
 	Left     []left   `json:"left,omitempty"`
-	// whole: on, none, no-answer or failed; and the name servers in use
+	// whole: on, none, here, only-tcp, no-answer or failed; the name servers in use
+	// (only-tcp: those that answer that way), and those left out beside them
 	// up: only those that the server named
 	DNS     string   `json:"dns,omitempty"`
 	Servers []string `json:"servers,omitempty"`
+	Silent  []string `json:"silent,omitempty"`
+	// whole: name servers left out as their address is on a network here
+	Here []string `json:"here,omitempty"`
 }
 
 const (
@@ -85,6 +92,7 @@ type run struct {
 	isUp     bool
 	wasUp    bool
 	exchange string
+	pushed   []pushedDNS // the newer way, which openvpn only logs
 	reason   string
 	want     []service
 	open     map[string]*listener
@@ -94,6 +102,10 @@ type run struct {
 
 	joinM  sync.Mutex
 	around string // where this computer was at the last join
+	// The name servers that said nothing then, and where they were asked.
+	silent   []string
+	silentOn *network
+	another  bool // one beside them answered
 }
 
 type listener struct {
@@ -185,6 +197,7 @@ func (r *run) launch(s start) error {
 		return err
 	}
 	go r.networks(ln)
+	go r.traffic()
 
 	c := exec.Command(s.OpenVPN, arguments(self, socket)...)
 	c.Env = []string{"PATH=/usr/bin:/bin"}
@@ -230,6 +243,28 @@ func (r *run) launch(s start) error {
 	return nil
 }
 
+// traffic says how much went through the tunnel, while that changes.
+func (r *run) traffic() {
+	t := time.NewTicker(2 * time.Second)
+	defer t.Stop()
+	var down, up uint64
+	moving := false
+	for {
+		select {
+		case <-r.gone:
+			return
+		case <-t.C:
+		}
+		d, u := trafficDown.Load(), trafficUp.Load()
+		// Once more when it stops, so that the other side sees it stop.
+		if d != down || u != up || moving {
+			moving = d != down || u != up
+			down, up = d, u
+			r.say(event{Event: "traffic", Down: d, Up: u})
+		}
+	}
+}
+
 // networks takes each network that openvpn sets up: one, and another when
 // the server gives this computer another address.
 func (r *run) networks(ln *net.UnixListener) {
@@ -252,6 +287,7 @@ func (r *run) networks(ln *net.UnixListener) {
 		}
 		r.mu.Lock()
 		old, already := r.net, r.isUp
+		n.names(asked(r.pushed))
 		r.net = n
 		r.mu.Unlock()
 		if old != nil {
@@ -275,6 +311,14 @@ func (r *run) networks(ln *net.UnixListener) {
 func (r *run) heard(line string) {
 	r.say(event{Event: "log", Line: line})
 	switch {
+	case strings.HasPrefix(line, pushedReply):
+		// It may come in several parts, all before the connection is complete.
+		r.mu.Lock()
+		if r.complete {
+			r.pushed = nil
+		}
+		r.pushed = append(r.pushed, pushedNames(line)...)
+		r.mu.Unlock()
 	case strings.HasPrefix(line, "Control Channel: "):
 		if _, x, ok := strings.Cut(line, "key agreement: "); ok {
 			r.mu.Lock()
@@ -307,6 +351,8 @@ func (r *run) up() {
 		r.mu.Unlock()
 		return
 	}
+	// The log may be read a little later than the network arrives.
+	r.net.names(asked(r.pushed))
 	r.isUp, r.wasUp, r.reason = true, true, ""
 	close(r.ready)
 	r.mu.Unlock()
@@ -334,6 +380,7 @@ func (r *run) down() {
 	r.mu.Lock()
 	was := r.isUp
 	r.complete = false
+	r.pushed = nil
 	if was {
 		r.isUp = false
 		r.ready = make(chan struct{})

@@ -83,7 +83,7 @@ final class LimitsTests: XCTestCase {
 
     func testPrivateServersAreRecognisedByNameAlone() {
         for h in ["10.0.0.7", "192.168.1.4", "172.16.0.9", "172.31.255.1", "127.0.0.1", "169.254.3.3",
-                  "100.101.102.103", "localhost", "nas", "build.example.lab", "dev.lab.internal",
+                  "100.101.102.103", "localhost", "nas", "build.example.lab", "dev.example.internal",
                   "printer.local", "pi.lan", "box.home.arpa", "fd12:3456::1", "fe80::1", "[fd00::2]", "::1",
                   "Printer.LAB."] {
             XCTAssertTrue(ServerKey(host: h, port: 22).isPrivate, h)

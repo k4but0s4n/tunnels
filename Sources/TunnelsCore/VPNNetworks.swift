@@ -181,11 +181,17 @@ public final class VPNNetworks {
         public var sent: [String]?
         public var inside: String?
         public var sentDNS: [String]?
-        /// Of the DNS there, while the whole network is on: on, none,
-        /// no-answer or failed; and the servers that are asked.
+        /// Of the DNS there, while the whole network is on: on, none, here,
+        /// only-tcp, no-answer or failed; and the servers that are asked.
         public var dns: String?
         public var dnsServers: [String] = []
+        /// Left out beside them, because they don't answer.
+        public var silentDNS: [String]?
+        /// Left out because they are on a network that this computer is on.
+        public var hereDNS: [String]?
         public var file: String?
+        /// What went through it since it connected. Nil until something did.
+        public var traffic: Traffic?
         /// Turned on, whether or not it is connected right now.
         public var isOn: Bool { ["up", "connecting", "waiting"].contains(state) }
         /// The networks that go through the tunnel. The VPN's own one counts
@@ -544,7 +550,26 @@ public final class VPNNetworks {
     public var takenPorts: Set<Int> { locked { Set(file.networks.flatMap { $0.services.map(\.localPort) }) } }
     /// Why nothing can be changed, if so.
     public var problem: String? { locked { unreadable ? Wording.vpn(Problem.unreadable) : nil } }
+    /// How fast each connected network's traffic went since it connected.
+    public var flows: [UUID: VPNFlow] { locked { clients.compactMapValues(\.history) } }
     public func log(_ id: UUID) -> [String] { locked { clients[id]?.log ?? [] } }
+
+    /// This computer's own traffic through a network: the bytes of the
+    /// packets in its tunnel, and how fast they go now.
+    public struct Traffic: Codable, Equatable, Sendable {
+        public var down: UInt64, up: UInt64
+        /// Bytes a second.
+        public var downRate = 0.0, upRate = 0.0
+        public init(down: UInt64, up: UInt64) { (self.down, self.up) = (down, up) }
+
+        /// With how fast it went since `old`, which was `seconds` ago.
+        func after(_ old: Traffic?, seconds: TimeInterval) -> Traffic {
+            var t = self
+            guard let old, seconds >= 0.5, down >= old.down, up >= old.up else { return t }
+            (t.downRate, t.upRate) = (Double(down - old.down) / seconds, Double(up - old.up) / seconds)
+            return t
+        }
+    }
 
     public var reports: [Report] {
         locked {
@@ -561,11 +586,13 @@ public final class VPNNetworks {
                     r.wholeFailed = w?.state == "failed"
                     r.dns = w?.dns
                     r.dnsServers = w?.servers ?? []
+                    r.silentDNS = w?.silent.isEmpty == false ? w?.silent : nil
+                    r.hereDNS = w?.here.isEmpty == false ? w?.here : nil
                 }
                 switch c?.state ?? .off {
                 case .off: break
                 case .connecting: r.state = "connecting"; r.needsLogin = false
-                case .up(let since, let x): r.state = "up"; r.since = since; r.exchange = x.isEmpty ? nil : x; r.needsLogin = false
+                case .up(let since, let x): r.state = "up"; r.since = since; r.exchange = x.isEmpty ? nil : x; r.needsLogin = false; r.traffic = c?.traffic
                 case .waiting(let until, let why): r.state = "waiting"; r.until = until; r.problem = Wording.vpnEnded(why, server: n.server); r.needsLogin = false
                 case .failed(let why):
                     r.state = "failed"

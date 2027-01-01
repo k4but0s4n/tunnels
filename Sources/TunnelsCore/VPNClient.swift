@@ -52,9 +52,13 @@ final class VPNClient {
         /// on or failed
         var state: String
         var networks: [String], left: [VPNNetworks.Left]
-        /// Of the DNS that was wanted: on, none, no-answer or failed.
+        /// Of the DNS that was wanted: on, none, here, only-tcp, no-answer or failed.
         var dns: String?
         var servers: [String] = []
+        /// Left out beside them, because they don't answer.
+        var silent: [String] = []
+        /// Left out because they are on a network that this computer is on.
+        var here: [String] = []
     }
 
     /// What the server said is there: its networks with the VPN's own last,
@@ -84,6 +88,8 @@ final class VPNClient {
     private var current = State.off
     private var found: [String: String] = [:]
     private var said: [String] = []
+    private var flow: (traffic: VPNNetworks.Traffic, at: Date)?
+    private var flowed: VPNFlow?
 
     init(programs: Programs, timing: Timing = Timing()) {
         self.programs = programs
@@ -106,6 +112,10 @@ final class VPNClient {
     /// Nil before the first connection.
     var given: Given? { sync { gave } }
     var log: [String] { sync { said } }
+    /// Nil until something went through it.
+    var traffic: VPNNetworks.Traffic? { sync { flow?.traffic } }
+    /// How fast that was, over time.
+    var history: VPNFlow? { sync { flowed } }
     var pid: Int32? { sync { process?.pid } }
 
     func start(_ profile: Secret, services: [Service], device: Device? = nil) {
@@ -177,7 +187,8 @@ final class VPNClient {
         var event: String
         var state: String?, exchange: String?, id: String?, reason: String?, line: String?
         var networks: [String]?, left: [VPNNetworks.Left]?
-        var dns: String?, servers: [String]?
+        var dns: String?, servers: [String]?, silent: [String]?, here: [String]?
+        var down: UInt64?, up: UInt64?
     }
 
     private static func line<T: Encodable>(_ v: T) -> Data { ((try? JSONEncoder().encode(v)) ?? Data()) + Data([0x0A]) }
@@ -220,6 +231,8 @@ final class VPNClient {
         upSince = nil
         found = [:]
         joined = nil
+        flow = nil
+        flowed = nil
         ending.removeAll { !$0.isRunning }
         guard let p = process else { return }
         process = nil
@@ -255,9 +268,17 @@ final class VPNClient {
             guard device != nil, let state = e.state, state != "off" else { return }
             let new = Whole(state: state, networks: Self.short(e.networks),
                             left: (e.left ?? []).map { .init(network: SafeText.line($0.network, limit: 20), why: SafeText.line($0.why, limit: 20)) },
-                            dns: e.dns.map { SafeText.line($0, limit: 20) }, servers: Self.short(e.servers))
+                            dns: e.dns.map { SafeText.line($0, limit: 20) }, servers: Self.short(e.servers), silent: Self.short(e.silent), here: Self.short(e.here))
             guard new != joined else { return }
             joined = new
+            onChange?()
+        case "traffic":
+            let now = Date()
+            let t = VPNNetworks.Traffic(down: e.down ?? 0, up: e.up ?? 0)
+            // It is silent while nothing moves, so this is of the last two seconds.
+            flow = (t.after(flow?.traffic, seconds: min(now.timeIntervalSince(flow?.at ?? now), VPNFlow.pace)), now)
+            if flowed == nil { flowed = VPNFlow(since: upSince ?? now) }
+            flowed?.add(down: t.down, up: t.up, at: now)
             onChange?()
         case "failed":
             let r = e.reason ?? ""

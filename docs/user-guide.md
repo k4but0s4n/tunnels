@@ -2,6 +2,11 @@
 
 ![The Tunnels window](images/window.png)
 
+**New in 5.3 and 5.4:** [networks behind a firewall](networks.md), through their own OpenVPN server,
+and on the Mac [the whole network](networks.md#the-whole-network) as a split or a full tunnel, with your
+traffic as a graph · [Check Point SASE](sase.md), on the Mac · [widgets](#shortcuts-and-widgets) for networks and
+servers.
+
 **New in 5.0, on the Mac:** [how your servers are](#servers), with their
 [containers](#containers) and [Proxmox and ESXi](#proxmox-and-esxi) · [workspaces](#workspaces) ·
 [one command on several servers](#run-on-several-servers) ·
@@ -39,7 +44,9 @@
   - [The library](#the-library)
   - [Themes](#themes)
 - [Connect](#connect)
+  - [Networks behind a firewall](#networks-behind-a-firewall)
   - [The same setup on all your computers](#the-same-setup-on-all-your-computers)
+- [SASE](#sase)
 - [Servers](#servers)
   - [Add a server](#add-a-server)
   - [Monitor a server all the time](#monitor-a-server-all-the-time)
@@ -102,6 +109,7 @@ Tunnels is one window with a sidebar:
   it, each with its folder and what is running.
 - **Connect**: reach a network behind a firewall through its OpenVPN server, and use one
   computer from another when it can't be reached.
+- **SASE**: your Check Point SASE tenants, with their gateways and applications. On the Mac.
 - **Shared links**: the ports on this Mac that have a public address.
 - **Library**: **Keys**, **Snippets** and **Known servers**.
 - **Settings**, at the bottom, opens in the same window (⌘,). **Back to
@@ -170,10 +178,11 @@ can read it without relying on colour:
 | Red, with "!" | A tunnel or a network needs you. Red shows even when others are up. |
 | No badge | There are no tunnels yet. |
 
-The menu is for a glance and a quick switch: how many tunnels are up,
-**Pause all**, the way into the window and into Terminal, and a row with a
-switch for each tunnel. Click a row for **Open**, **Terminal** and **Copy
-address**. Click a group's name to fold it to one line. A tunnel that stopped
+The menu is for a glance and a quick switch, and the way into the window and into
+Terminal. **Networks** come first, each with a square icon and a switch. **Tunnels** are
+under them, with **Pause all**, and every tunnel has a round badge and a switch. Your groups
+are in one list, each under a band with its name and how many are up; click the band to
+fold it. Click a tunnel for **Open**, **Terminal** and **Copy address**. A tunnel that stopped
 is at the top, with what to do, and **Explain this** if you connected an AI. Servers with a session open are at the
 bottom; point at **Connected** there and it turns into **Disconnect**.
 
@@ -951,112 +960,33 @@ then `ssh -p 2223 you@127.0.0.1`.
 
 ### Networks behind a firewall
 
-**Networks**, the first part of the page, is for servers and services on a network
-that has an OpenVPN server, on its firewall for example. Nothing has to be installed on
-the servers that you want to reach, and you need no VPN app.
+**Networks**, the first part of the page, reaches servers and services on a private network through
+its firewall's own **OpenVPN** server. OpenVPN is built in, so you need no VPN app, and nothing has to be
+installed on the servers there.
 
 ![Networks: one that is connected, with three services and its whole network as a split tunnel, and one that is off](images/networks.png)
 
-1. Open **Connect › Networks** and choose **Add a network…**. The OpenVPN
-   server has to be reachable from outside. There are two ways:
-   - **Type the server**: its address and port, UDP or TCP, and whether you sign in
-     with a password, a certificate (a `.p12` file, or the certificate and its key) or
-     both. Add the server's CA certificate if you have it. Without it, Tunnels shows
-     the fingerprint of the server's certificate, and you compare it with the one on
-     your server before anything is sent. If the server uses a TLS key, choose that
-     file too: without it the server doesn't answer.
-   - **Use a profile file** (`.ovpn`), which says all of that. You can still change
-     it afterwards.
-2. **Add a service…** in the network's card: a name and its address there. A web page
-   starts with `http://` or `https://`, such as `http://192.168.1.20:3000`, and gets
-   an **Open** button. If its page isn't the first one, add that too:
-   `http://192.168.1.20:8080/admin/`. Without `http://`, Tunnels goes by the port: 3000 is a
-   web page, 22 isn't. **Edit…** changes it.
-3. Turn the network on, and sign in if it asks for it.
+1. Choose **Add a network…**, and use the profile file (`.ovpn`) you got for that server, or type its
+   address and how you sign in.
+2. **Add a service…** in its card: a name and its address there, such as `http://192.168.1.20:3000`.
+3. Turn the network on. The service is then on `127.0.0.1`, on the port that its row shows, with
+   **Open** and **Copy**.
 
-The service is then on `127.0.0.1`, on the port that its row shows.
-
-- **Only the services you added are open**, and only to programs on this Mac. Your other
-  traffic and your DNS stay as they are. To reach everything, turn on **Whole network**,
-  below.
-- **What the server allows still counts.** Its rules for OpenVPN users decide what
-  you can reach.
-- **The password** is kept in your Keychain if you leave that ticked when you sign in.
-  Tunnels then connects without asking. **Forget the password**, under the network's
-  three dots, deletes it. The profile, with its private key, is in your Keychain too.
-  After a sign-in that the server refuses, Tunnels forgets the password, waits for
-  you and doesn't try again, so that you are not locked out.
-- **Edit…**, under the three dots of a service or a network, changes its name and
-  address. For a network you can also change how you sign in, its certificate, the server's
-  CA and the TLS key there, or take a new profile file, and compare a renewed server
-  certificate. Its services stay.
-- **Connected, but no service answers?** An older server may use the `comp-lzo`
-  setting. Choose **Edit…** and tick **Older server that uses comp-lzo**.
-- **One-time codes.** Some servers want the code and the password typed together: don't keep
-  the password then. When the connection is lost for longer, you
-  sign in again with a new code.
-- **A service with a certificate** (https) has it for its own name, not for
-  `127.0.0.1`. A browser warns about that, and a program has to be told the name:
-  `curl --resolve elastic.home:9200:127.0.0.1 https://elastic.home:9200`.
-- **The key exchange** is shown beside the server's address. It is post-quantum
-  (`X25519MLKEM768`) when the server can do it too, and says so when it isn't.
-- A profile that asks to run a program, or that needs other files, is refused.
-  Compression, IPv6 services and keys with a passphrase don't work yet.
-
-In a terminal it is `tunnels vpn`; `tunnels vpn help` lists the commands. If something
-doesn't work, see [Troubleshooting](troubleshooting.md#networks).
+**Your traffic** and its **Graph** show what goes through it. **[Networks behind a
+firewall](networks.md)** has all of it: setting up the server, signing in, routing, DNS, and the
+`tunnels vpn` command.
 
 #### The whole network
 
-On the Mac, **Whole network**, in the network's card, lets every app reach every address
-there that the server allows, as a VPN app does: `ssh you@10.0.1.20`, or a browser on
-`http://10.0.20.42:3000`. Connect the network, then turn it on.
-
-It turns off when you disconnect. To have it on each time, tick **Turn on Whole network when …
-connects** under **Routing**. When only the connection drops, it comes back with it.
-
-**Edit…** under the network's three dots, or the **Split tunnel** or **Full tunnel** button in
-the card, opens its settings. They are the same for a network from a file and for one you
-typed, and you can set them when you add it or later.
+On the Mac, **Whole network**, in the card, lets every app reach every address there, as a VPN app does.
+An administrator allows that once.
 
 ![Routing: a split tunnel with the two networks that the server sends](images/networks-routing.png)
 
-- **Split tunnel**, under **Routing**: only some networks go through the tunnel. All other
-  traffic goes straight to the internet. The list shows the networks that the server sends
-  and those that you add, such as `10.0.20.0/24`. Take out what you don't want. After you take
-  out one of the server's, what it sends later isn't followed, until you choose **Use the
-  server's networks again**.
-- **Full tunnel**: all traffic of this Mac goes through the network, including the
-  internet. The server has to pass it on, which many don't without a rule for that. IPv6
-  pauses meanwhile, so that nothing goes around the tunnel. Printers and other devices near
-  you stay within reach unless you untick that. Only one network at a time can have all
-  traffic. If the connection drops, this Mac uses its usual internet until it is back.
-- **DNS**: this Mac keeps its usual one, unless you choose the one that the server sends or add
-  your own there. It is then asked through the tunnel, for every name or only for names that end
-  in, say, `home.lan`. Your usual DNS comes back when Whole network is off. With a full
-  tunnel and your usual DNS, names are still looked up outside the tunnel. A DNS server that
-  doesn't answer is not used, and the card says so.
-
-  ![DNS: a server of your own, only for names ending in office.example](images/networks-dns.png)
-
-- **An administrator allows it once.** Only an administrator may change a Mac's network, so
-  macOS asks for one the first time, and again when a new version of Tunnels needs it.
-  Tunnels then installs a small program that does only that. **Stop allowing whole
-  networks…**, at the bottom of the page, removes it. Do that before you delete Tunnels.
-- **What the server allows still counts.** Its firewall decides what you can reach, also
-  with a full tunnel, and for DNS it has to let UDP port 53 through.
-- **Nothing there can open a connection to your Mac.** Only answers come in.
-- **When you are on that network yourself**, such as at home, it is left out and your Mac
-  reaches it directly. Tunnels notices within a few seconds. The same goes for a
-  café whose network has the same addresses: then you can't reach yours from there
-  this way, and a service you added still works.
-- From the server, only private networks are taken: `10.x`, `172.16` to `172.31`, `192.168`
-  and `100.64` to `100.127`. Those you add yourself may be public too. IPv6 networks don't
-  work yet.
-
-The menu under the menu bar icon shows your networks too, with a switch for each. Click one
-for its **Whole network** switch. The icon counts them: green when a network or a tunnel is
-up, red when one needs you.
+- **[Split tunnel or full tunnel](networks.md#split-tunnel-or-full-tunnel)**: only the networks there go
+  through it, or all your traffic.
+- **[DNS](networks.md#dns)**: this Mac's, the one the server sends, or your own, for every name or only
+  for some.
 
 ### The same setup on all your computers
 
@@ -1088,6 +1018,26 @@ only with computers of your own: the other one gets your addresses and user
 names. Not shared: the other ways of a tunnel, workspaces, shares, project
 tunnels, and hosts with a proxy command. **Stop sharing with …** ends it; each
 Mac keeps what it has.
+
+## SASE
+
+On the Mac, **SASE** shows one or more Check Point SASE (Harmony SASE, formerly Perimeter 81) tenants:
+networks with their regions, gateways and tunnels, ZTNA applications, policies, members and groups, and
+the objects that rules name. It reads them through Check Point's own MCP server and API, with your API key.
+
+![SASE, Networks: a network with its regions, gateways and tunnels, and the details of one tunnel](images/sase-networks.png)
+
+1. Make an API key in the SASE portal, with read access.
+2. Choose **Add a tenant…**, say how Check Point's MCP server runs, and paste the key.
+3. **Check** says what it found, and **Add** keeps it.
+
+**[Check Point SASE](sase.md)** has all of it, from the access that the key needs to each part of the page.
+
+### Change a tenant
+
+Tunnels changes nothing in a tenant until you choose **Read and change** for it under **Settings** on the
+SASE page. Rules are saved only after you looked at the changes, deleting asks first, and **Recent changes**
+puts many of them back. See [what can be changed](sase.md#change-a-tenant).
 
 ## Servers
 
@@ -1292,7 +1242,7 @@ Tunnels opens a connection to port 22 (SSH), 8006 (Proxmox) and 902 (ESXi) of ea
 sends nothing and logs in nowhere. It never looks over a VPN, and of a big network
 only at the 254 addresses around your Mac.
 
-**With several networks**, type the others, such as `10.0.20.0/24`, or tick those that
+**With several networks**, type the others, such as `10.40.20.0/24`, or tick those that
 Tunnels suggests: up to eight at once, each of at most 254 addresses, through your
 router. There, only machines that answer show, and a firewall between the networks can
 hide them all.
@@ -1386,6 +1336,8 @@ Tunnels**. Pick the tunnel from the list in each action. They go through the
 same rules as the window, so the login limit still applies. The older
 `tunnels://` links keep working too.
 
+![The widgets: Connect, Servers and the large one with tunnels, networks and servers together](images/widgets.png)
+
 **Widgets**: right-click the desktop › **Edit Widgets…** › Tunnels. Each
 has its own name and description:
 
@@ -1393,11 +1345,16 @@ has its own name and description:
   last hour of traffic, and the speed down and up.
 - **Tunnels list** (medium): three tunnels with their traffic and a button
   each (**Open**, **Pause**, **Resume**, **Reconnect**, **Copy**).
-- **Tunnels dashboard** (large): counts, an hour of traffic for all tunnels,
-  four tunnels with what they connect and their connections, and **Quick
-  share**, **Terminal** and **Pause all**.
-- **Tunnels overview** (extra large): all that, plus your shares, open
-  shells and what happened lately.
+- **Connect** (small or medium): the networks you connect to, with what you
+  received and sent over the last hour. The medium one has **Connect** and
+  **Disconnect**.
+- **Servers** (small or medium): how your servers are, those that need a look
+  first, with their processor or load, memory and disk. Only servers that are
+  open or monitored are read, as on the **Servers** page.
+- **Tunnels dashboard** (large): your tunnels, networks and servers together,
+  with **Quick share**, **Terminal** and **Pause all tunnels**.
+- **Tunnels overview** (extra large): the same with an hour of traffic, plus
+  your shares, open shells and what happened lately.
 - **Shared**: your share's address as a QR code, its requests so far, the
   time left, and **Copy**.
 - **One tunnel**: pick it in **Edit Widget**. Its traffic, connections, and
@@ -1405,7 +1362,8 @@ has its own name and description:
 
 Every row has a symbol (✓ up, ↗ shared, ❙❙ paused, ! failed) as well as its
 colour. The widgets only read what the app writes for them; they never connect
-to anything. Builds signed by a developer account have them; a build you make
+to anything. macOS decides when they are drawn again, so their numbers can be
+about five minutes old. Builds signed by a developer account have them; a build you make
 yourself without one shows only a placeholder.
 
 ## What each status means

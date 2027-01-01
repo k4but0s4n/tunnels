@@ -4,6 +4,7 @@ import (
 	"encoding/binary"
 	"net/netip"
 	"reflect"
+	"slices"
 	"testing"
 	"time"
 )
@@ -14,6 +15,7 @@ func ip4(from, to string, proto byte, in []byte) []byte {
 	a, c := netip.MustParseAddr(from).As4(), netip.MustParseAddr(to).As4()
 	copy(b[12:], a[:])
 	copy(b[16:], c[:])
+	binary.BigEndian.PutUint16(b[2:], uint16(20+len(in)))
 	return append(b, in...)
 }
 
@@ -27,8 +29,8 @@ func ports(from, to uint16, flags byte) []byte {
 
 // That network may answer this computer, and no more.
 func TestOnlyAnswersComeIn(t *testing.T) {
-	d := &device{me: netip.MustParseAddr(me), to: []netip.Prefix{netip.MustParsePrefix("10.0.20.0/24")}, flows: map[flow]time.Time{}}
-	const far = "10.0.20.42"
+	d := &device{me: netip.MustParseAddr(me), to: []netip.Prefix{netip.MustParsePrefix("10.40.20.0/24")}, flows: map[flow]time.Time{}}
+	const far = "10.40.20.42"
 	in := func(from string, proto byte, b []byte) bool {
 		p, ok := read(ip4(from, me, proto, b))
 		return ok && d.comesIn(p)
@@ -74,10 +76,62 @@ func TestOnlyAnswersComeIn(t *testing.T) {
 	}
 }
 
+// A connection to this computer doesn't come in either when it is cut in
+// parts, or when what follows the packet looks like an answer.
+func TestNoConnectionInParts(t *testing.T) {
+	d := &device{me: netip.MustParseAddr(me), to: []netip.Prefix{netip.MustParsePrefix("10.40.20.0/24")}, flows: map[flow]time.Time{}}
+	const far = "10.40.20.42"
+	in := func(part uint16, b, more []byte) bool {
+		w := ip4(far, me, tcpProto, b)
+		binary.BigEndian.PutUint16(w[6:], part)
+		p, ok := read(append(w, more...))
+		return ok && d.comesIn(p)
+	}
+	const first = 0x2000
+	syn, ack := ports(5000, 22, 2), ports(5000, 50000, 16)
+	if in(first, syn[:8], ack[8:]) || in(first, syn[:13], ack[13:]) || in(0, syn[:8], ack[8:]) {
+		t.Error("taken for an answer because of what follows it")
+	}
+	if in(1, syn[8:], nil) || in(first|1, syn[8:], nil) {
+		t.Error("a part with TCP's flags")
+	}
+	if in(0, syn, ack) || in(first, append(syn, 0, 0, 0, 0), nil) {
+		t.Error("a connection to this computer was let in")
+	}
+	if !in(first, append(ack, 0, 0, 0, 0), nil) || !in(3, make([]byte, 16), nil) || !in(0, ack, []byte{0, 0}) {
+		t.Error("an answer was not let in")
+	}
+	short := ip4(far, me, tcpProto, ack)
+	for _, n := range []uint16{0, 19, 41, 65535} {
+		binary.BigEndian.PutUint16(short[2:], n)
+		if _, ok := read(short); ok {
+			t.Error("a packet of another length than it says", n)
+		}
+	}
+}
+
+func TestNameServersOnANetworkHere(t *testing.T) {
+	const here = "192.168.1.0/24 10.40.1.0/24 "
+	all := []string{"10.40.1.2", "10.40.20.1", "10.40.1.3"}
+	for _, x := range []struct {
+		w    whole
+		all  []string
+		here int
+	}{{whole{}, all, 2}, {whole{Full: true, Near: true}, all, 2}, {whole{Full: true}, all, 0}, {whole{}, all[:1], 1}, {whole{}, all[1:2], 0}} {
+		there, left := reached(x.w, x.all, here)
+		if len(left) != x.here || len(there)+len(left) != len(x.all) || slices.Contains(left, "10.40.20.1") {
+			t.Errorf("%+v: %v, %v", x.w, there, left)
+		}
+	}
+	if there, left := reached(whole{}, all, ""); len(there) != 3 || left != nil {
+		t.Error("left out without a network here")
+	}
+}
+
 func TestNetworksThere(t *testing.T) {
-	got := networksThere([]string{"route_network_1=10.0.20.0", "route_netmask_1=255.255.255.0", "route_network_2=10.0.1.9", "route_netmask_2=255.255.255.0",
-		"route_network_3=10.0.3.0", "route_netmask_3=255.0.255.0", "ifconfig_local=10.99.0.2", "ifconfig_netmask=255.255.255.0"})
-	if want := []string{"10.0.20.0/24", "10.0.1.0/24", "10.99.0.0/24"}; !reflect.DeepEqual(got, want) {
+	got := networksThere([]string{"route_network_1=10.40.20.0", "route_netmask_1=255.255.255.0", "route_network_2=10.40.1.9", "route_netmask_2=255.255.255.0",
+		"route_network_3=10.40.3.0", "route_netmask_3=255.0.255.0", "ifconfig_local=10.88.0.2", "ifconfig_netmask=255.255.255.0"})
+	if want := []string{"10.40.20.0/24", "10.40.1.0/24", "10.88.0.0/24"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v", got)
 	}
 }

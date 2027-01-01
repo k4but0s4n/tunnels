@@ -253,6 +253,8 @@ enum PanelOpener {
 ///     tunnels://open-forward/NAME     (the first forward, in its app)
 ///     tunnels://shell/NAME            (a terminal tab on its server)
 ///     tunnels://terminal              tunnels://quick-share
+///     tunnels://networks              tunnels://servers
+///     tunnels://network-on/ID         tunnels://network-off/ID
 ///
 /// Each goes through the same control requests as the `tunnels` command, so
 /// the login limit and every other rule still apply.
@@ -276,6 +278,16 @@ enum TunnelsURL {
         case "quick-share":
             model.show(.quickShare)
             return
+        case "servers":
+            model.show(.main(.health))
+            return
+        case "networks":
+            NetworksModel.shared.openWindow()
+            return
+        case "network-on", "network-off":
+            // By its id only, from the widgets: another app or a web page doesn't know it.
+            guard let n = UUID(uuidString: name).flatMap({ NetworksModel.shared.network($0) }) else { model.showToast("Tunnels has no such network"); return }
+            if (action == "network-on") != n.isOn { NetworksModel.shared.turnFromMenu(n, on: !n.isOn) }
         case "open-forward", "shell":
             guard let t = try? model.manager.find(name) else { model.showToast("Tunnels has no tunnel called \(name)"); return }
             if action == "shell" { model.show(.terminal(t.id)); return }

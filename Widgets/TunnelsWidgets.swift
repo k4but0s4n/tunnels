@@ -41,7 +41,7 @@ enum Store {
 
     static let sample: WidgetSnapshot = {
         let now = Date()
-        return WidgetSnapshot(rows: [
+        var s = WidgetSnapshot(rows: [
             .init(id: UUID(), name: "localhost:3000", mark: .shared, status: "42 req · 1 h 12 min left", action: "Copy link",
                   link: nil, detail: "4f2a9c.lhr.life", connections: 1, traffic: wave(1)),
             .init(id: UUID(), name: "Staging DB", mark: .up, status: "Up · 2 h 14 min", action: "Pause", link: nil,
@@ -58,7 +58,21 @@ enum Store {
         shells: [.init(name: "staging", tabs: 2, link: "tunnels://terminal"), .init(name: "home-lab", tabs: 1, link: "tunnels://terminal")],
         events: [.init(at: now.addingTimeInterval(-600), text: "Staging DB is back up"),
                  .init(at: now.addingTimeInterval(-1500), text: "Shared localhost:3000 for 2 h")])
+        s.networks = [
+            .init(id: UUID(), name: "Office", mark: .up, status: "Connected", since: now.addingTimeInterval(-134 * 60), action: "Disconnect", link: "tunnels://networks",
+                  amounts: "48.2 MB in, 3.1 MB out", downNow: 1_400_000, upNow: 84_000, down: wave(2, 30), up: wave(2, 30).map { $0 / 5 }),
+            .init(id: UUID(), name: "Workshop", mark: .paused, status: "Off", action: "Connect", link: "tunnels://networks")]
+        s.servers = [
+            .init(id: "1", name: "web-1", warns: true, status: "Disk is nearly full", numbers: numbers("Load", "0.4", 48, 91, true)),
+            .init(id: "2", name: "pve-1", warns: false, status: "9 of 12 running", numbers: numbers("CPU", "23%", 72, 61, false)),
+            .init(id: "3", name: "db-1", warns: false, status: "7 containers", numbers: numbers("Load", "0.1", 55, 44, false)),
+            .init(id: "4", name: "nas", warns: false, status: "Up 41 days", numbers: numbers("Load", "0.2", 31, 58, false))]
+        return s
     }()
+
+    private static func numbers(_ first: String, _ value: String, _ memory: Int, _ disk: Int, _ full: Bool) -> [WidgetSnapshot.Server.Number] {
+        [.init(name: first, value: value), .init(name: "Mem", value: "\(memory)%"), .init(name: "Disk", value: "\(disk)%", warns: full)]
+    }
 }
 
 struct Provider: TimelineProvider {
@@ -109,29 +123,17 @@ extension WidgetSnapshot.Mark {
 }
 
 struct Title: View {
+    var name = "Tunnels"
+    var symbol = "point.3.connected.trianglepath.dotted"
     var trailing: String?
     var body: some View {
         HStack(spacing: 5) {
-            Image(systemName: "point.3.connected.trianglepath.dotted").font(.caption.weight(.semibold))
-            Text("Tunnels").font(.caption.weight(.semibold))
+            Image(systemName: symbol).font(.caption.weight(.semibold))
+            Text(name).font(.caption.weight(.semibold))
             Spacer(minLength: 4)
             if let t = trailing { Text(t).font(.caption2).foregroundStyle(Palette.dim).lineLimit(1) }
         }
         .foregroundStyle(Palette.text)
-    }
-}
-
-/// "✓ 3 up", "❙❙ 1 paused"…: symbol and words, colour only as a tint.
-struct Chip: View {
-    let text: String
-    let color: Color
-    var body: some View {
-        Text(text)
-            .font(.caption2.weight(.semibold))
-            .foregroundStyle(color)
-            .padding(.horizontal, 7)
-            .padding(.vertical, 3)
-            .background(color.opacity(0.16), in: Capsule())
     }
 }
 
@@ -208,6 +210,206 @@ struct EmptyNote: View {
     }
 }
 
+// MARK: - Networks and servers
+
+/// "2 h 14 min", "3 days"
+func lasted(_ since: Date) -> String {
+    let s = Date().timeIntervalSince(since)
+    return s >= 48 * 3600 ? "\(Int(s / 86_400)) days" : WidgetSnapshot.left(Date(), now: since)
+}
+
+/// Received as an area and sent as a line, to one scale.
+struct FlowLines: View {
+    let down: [Double], up: [Double]
+    var area = false
+    var body: some View {
+        let p = WidgetSnapshot.normalized(down, up)
+        ZStack {
+            Sparkline(values: p.down, color: Palette.blue, area: area)
+            Sparkline(values: p.up, color: Palette.green)
+        }
+    }
+}
+
+extension WidgetSnapshot.Network {
+    /// One that is off needs nothing.
+    var color: Color { mark == .paused ? Palette.dim : mark.color }
+    var line: String { mark == .up ? amounts ?? since.map { "Connected · " + lasted($0) } ?? status : status }
+}
+
+struct NetworkRow: View {
+    let network: WidgetSnapshot.Network
+    var sparkWidth: CGFloat = 56
+    /// In a narrow panel, which has the traffic above the rows.
+    var tight = false
+
+    var body: some View {
+        let n = network
+        HStack(spacing: 8) {
+            Text(n.mark.symbol).font(.caption.weight(.bold)).foregroundStyle(n.color).frame(width: 18).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(n.name).font(.callout.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                Text(tight && n.mark == .up ? n.since.map { "For " + lasted($0) } ?? n.status : n.line).font(.caption2.monospacedDigit()).foregroundStyle(Palette.dim).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 4)
+            if sparkWidth > 0, n.mark == .up, let d = n.down, let u = n.up { FlowLines(down: d, up: u).frame(width: sparkWidth, height: 20) }
+            ActionButton(title: n.action, url: n.link).fixedSize().accessibilityLabel("\(n.action) \(n.name)")
+        }
+    }
+}
+
+struct ServerRow: View {
+    let server: WidgetSnapshot.Server
+    /// In a narrow panel: fewer numbers, so that what is wrong can be read.
+    var tight = false
+
+    var body: some View {
+        let s = server
+        HStack(spacing: 8) {
+            Text(s.warns ? "!" : "✓").font(.caption.weight(.bold)).foregroundStyle(s.warns ? Palette.amber : Palette.green).frame(width: 18)
+                .accessibilityLabel(s.warns ? "Needs a look" : "Fine")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(s.name).font(.callout.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                Text(s.status).font(.caption2).foregroundStyle(Palette.dim).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            HStack(spacing: 2) {
+                ForEach(tight ? s.numbers.suffix(s.warns ? 1 : 2) : s.numbers[...], id: \.name) { n in
+                    VStack(alignment: .trailing, spacing: 0) {
+                        Text(n.value).font(.caption2.weight(.semibold).monospacedDigit()).foregroundStyle(n.warns ? Palette.amber : Palette.text)
+                        Text(n.name).font(.system(size: 9)).foregroundStyle(Palette.dim)
+                    }
+                    .frame(width: 32, alignment: .trailing)
+                }
+            }
+            .fixedSize()
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// "✓ 1 of 2", "✓ 4 fine  ! 1"
+struct NetworkCounts: View {
+    let s: WidgetSnapshot
+    var body: some View {
+        Text("✓ \(s.connected) of \(s.networks.count)").foregroundStyle(s.connected > 0 ? Palette.green : Palette.dim)
+            .font(.caption2.weight(.semibold)).fixedSize().accessibilityLabel("\(s.connected) of \(s.networks.count) connected")
+    }
+}
+
+struct ServerCounts: View {
+    let s: WidgetSnapshot
+    var body: some View {
+        HStack(spacing: 6) {
+            if s.servers.count > s.warnings { Text("✓ \(s.servers.count - s.warnings) fine").foregroundStyle(Palette.green) }
+            if s.warnings > 0 { Text("! \(s.warnings)").foregroundStyle(Palette.amber) }
+        }
+        .font(.caption2.weight(.semibold)).fixedSize()
+    }
+}
+
+struct Hint: View {
+    let text: String
+    var body: some View { Text(text).font(.caption).foregroundStyle(Palette.dim) }
+}
+
+private let openOnce = "Open Tunnels once to show this here."
+private let noNetworks = "No networks yet. Add one under Connect."
+
+func noServers(_ s: WidgetSnapshot) -> String {
+    s.unread > 0 ? "Nothing is read right now. Open a connection to a server, or monitor it." : "No servers yet. Add one under Servers."
+}
+
+struct ConnectView: View {
+    @Environment(\.widgetFamily) private var family
+    let snapshot: WidgetSnapshot?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Title(name: "Connect", symbol: "network")
+                if let s = snapshot, !s.networks.isEmpty { NetworkCounts(s: s) }
+            }
+            if let s = snapshot, let n = s.networks.first(where: { $0.mark == .up }) ?? s.networks.first {
+                if family == .systemSmall { small(n) } else {
+                    ForEach(s.networks.prefix(3), id: \.id) { NetworkRow(network: $0) }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Hint(text: snapshot == nil ? openOnce : noNetworks)
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetURL(URL(string: "tunnels://networks"))
+        .environment(\.colorScheme, .dark)
+        .containerBackground(Palette.one, for: .widget)
+    }
+
+    @ViewBuilder private func small(_ n: WidgetSnapshot.Network) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(n.name).font(.headline).foregroundStyle(Palette.text).lineLimit(1)
+            Text("\(n.mark.symbol) " + (n.mark == .up ? n.since.map { "Connected · " + lasted($0) } ?? n.status : n.status))
+                .font(.caption2).foregroundStyle(n.color).lineLimit(1).minimumScaleFactor(0.85)
+        }
+        .accessibilityElement(children: .combine)
+        if n.mark == .up {
+            FlowLines(down: n.down ?? [], up: n.up ?? [], area: true).frame(maxHeight: .infinity)
+            Text(n.amounts ?? "No traffic yet").font(.caption2.monospacedDigit()).foregroundStyle(Palette.dim).lineLimit(1).minimumScaleFactor(0.8)
+        } else {
+            Spacer(minLength: 0)
+            // A small widget is one link, so this says what a click opens.
+            Hint(text: "Click to open Connect")
+        }
+    }
+}
+
+struct ServersView: View {
+    @Environment(\.widgetFamily) private var family
+    let snapshot: WidgetSnapshot?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 7) {
+            HStack(spacing: 6) {
+                Title(name: "Servers", symbol: "server.rack", trailing: family == .systemSmall ? snapshot.flatMap { $0.servers.isEmpty ? nil : "\($0.servers.count)" } : nil)
+                if family != .systemSmall, let s = snapshot { ServerCounts(s: s) }
+            }
+            if let s = snapshot, !s.servers.isEmpty {
+                if family == .systemSmall { small(s) } else {
+                    ForEach(s.servers.prefix(3), id: \.id) { ServerRow(server: $0) }
+                    Spacer(minLength: 0)
+                }
+            } else {
+                Hint(text: snapshot.map(noServers) ?? openOnce)
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .widgetURL(URL(string: "tunnels://servers"))
+        .environment(\.colorScheme, .dark)
+        .containerBackground(Palette.card, for: .widget)
+    }
+
+    @ViewBuilder private func small(_ s: WidgetSnapshot) -> some View {
+        let fine = s.servers.count - s.warnings
+        HStack(alignment: .firstTextBaseline, spacing: 5) {
+            Text("\(fine)").font(.system(size: 30, weight: .bold, design: .rounded)).foregroundStyle(Palette.text)
+            Text("✓ fine").font(.caption.weight(.semibold)).foregroundStyle(Palette.green)
+        }
+        .accessibilityElement(children: .combine)
+        if let w = s.servers.first(where: \.warns) {
+            VStack(alignment: .leading, spacing: 1) {
+                Text("! \(w.name)" + (s.warnings > 1 ? " and \(s.warnings - 1) more" : "")).font(.caption2.weight(.semibold)).foregroundStyle(Palette.amber).lineLimit(1)
+                Text(w.status).font(.caption2).foregroundStyle(Palette.dim).lineLimit(2)
+            }
+            .accessibilityElement(children: .combine)
+        }
+        Spacer(minLength: 0)
+        Text(s.unread > 0 ? "\(s.unread) not read now" : "Read " + ago(s.at)).font(.caption2).foregroundStyle(Palette.dim).lineLimit(1)
+    }
+}
+
 // MARK: - Small: ring
 
 struct SmallView: View {
@@ -268,7 +470,8 @@ struct SmallView: View {
 struct TunnelRow: View {
     let row: WidgetSnapshot.Row
     var sparkWidth: CGFloat = 80
-    var showConnections = false
+    /// What it connects, rather than since when it is up.
+    var details = false
 
     var body: some View {
         HStack(spacing: 8) {
@@ -288,9 +491,6 @@ struct TunnelRow: View {
                     .frame(width: sparkWidth, height: 20)
                     .opacity(row.mark == .paused || row.mark == .failed ? 0.5 : 1)
             }
-            if showConnections, let c = row.connectionsText {
-                Text(c).font(.caption2.monospacedDigit()).foregroundStyle(Palette.dim).frame(width: 46, alignment: .trailing)
-            }
             if let b = button {
                 ActionButton(title: b.title, url: b.url)
                     .accessibilityLabel("\(b.title) \(row.name)")
@@ -299,7 +499,7 @@ struct TunnelRow: View {
     }
 
     private var sub: String {
-        if showConnections, let d = row.detail { return d }
+        if details, row.mark != .shared, let d = row.detail { return d }
         if let c = row.connectionsText, row.mark == .up { return c + " · " + row.status.replacingOccurrences(of: "Up · ", with: "") }
         return row.status
     }
@@ -320,7 +520,7 @@ struct MediumView: View {
         VStack(alignment: .leading, spacing: 7) {
             HStack(spacing: 6) {
                 Title()
-                if let s = snapshot { counts(s) }
+                if let s = snapshot { TunnelCounts(s: s) }
             }
             if let s = snapshot, !s.rows.isEmpty {
                 ForEach(s.rows.prefix(3), id: \.id) { TunnelRow(row: $0) }
@@ -332,8 +532,31 @@ struct MediumView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
+}
 
-    private func counts(_ s: WidgetSnapshot) -> some View {
+// MARK: - Large
+
+/// A part of the large widget: a line, its name and counts, and its rows.
+struct Part<Counts: View, Rows: View>: View {
+    let name: String, page: String
+    @ViewBuilder let counts: Counts
+    @ViewBuilder let rows: Rows
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Rectangle().fill(Color.white.opacity(0.1)).frame(height: 1)
+            HStack {
+                Link(destination: URL(string: page)!) { Text(name).font(.caption2.weight(.semibold)).foregroundStyle(Palette.text) }
+                Spacer(minLength: 4)
+                counts
+            }
+            rows
+        }
+    }
+}
+
+struct TunnelCounts: View {
+    let s: WidgetSnapshot
+    var body: some View {
         HStack(spacing: 6) {
             Text("✓ \(s.up) up").foregroundStyle(Palette.green)
             if s.paused > 0 { Text("❙❙ \(s.paused)").foregroundStyle(Palette.amber) }
@@ -345,60 +568,39 @@ struct MediumView: View {
     }
 }
 
-// MARK: - Large
-
-struct Chips: View {
-    let s: WidgetSnapshot
-    var body: some View {
-        HStack(spacing: 6) {
-            Chip(text: "✓ \(s.up) up", color: Palette.green)
-            Chip(text: "❙❙ \(s.paused) paused", color: Palette.amber)
-            Chip(text: "↗ \(s.shared) shared", color: Palette.violet)
-            Chip(text: "! \(s.failed) failed", color: s.failed > 0 ? Palette.red : Palette.dim)
-        }
-    }
-}
-
-struct TrafficChart: View {
-    let s: WidgetSnapshot
-    var height: CGFloat = 50
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack {
-                Text("Traffic, all tunnels · last hour").font(.caption2).foregroundStyle(Palette.dim)
-                Spacer()
-                Text("↓ \(WidgetSnapshot.speed(s.down))  ↑ \(WidgetSnapshot.speed(s.upload))")
-                    .font(.caption2.monospacedDigit()).foregroundStyle(Palette.text)
-            }
-            Sparkline(values: spark(s.history, count: 40), color: Palette.blue, area: true, lineWidth: 2)
-                .frame(height: height)
-        }
-        .padding(8)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
-    }
-}
-
 struct LargeView: View {
     let snapshot: WidgetSnapshot?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Title(trailing: snapshot.map { "updated " + ago($0.at) })
-            if let s = snapshot, !s.rows.isEmpty {
-                Chips(s: s)
-                TrafficChart(s: s)
-                VStack(spacing: 7) {
-                    ForEach(s.rows.prefix(4), id: \.id) { TunnelRow(row: $0, sparkWidth: 0, showConnections: true) }
+            if let s = snapshot, !s.isEmpty {
+                // Each part that isn't there leaves room for one more row.
+                let counts = [s.rows.count, s.servers.count, s.networks.count]
+                let n = WidgetSnapshot.divide(counts, room: 8 - counts.filter { $0 > 0 }.count)
+                if n[0] > 0 {
+                    Part(name: "Tunnels", page: "tunnels://open") { TunnelCounts(s: s) } rows: {
+                        ForEach(s.rows.prefix(n[0]), id: \.id) { TunnelRow(row: $0, sparkWidth: 56, details: true) }
+                    }
                 }
+                if n[2] > 0 {
+                    Part(name: "Connect", page: "tunnels://networks") { NetworkCounts(s: s) } rows: {
+                        ForEach(s.networks.prefix(n[2]), id: \.id) { NetworkRow(network: $0) }
+                    }
+                }
+                if n[1] > 0 {
+                    Part(name: "Servers", page: "tunnels://servers") { ServerCounts(s: s) } rows: {
+                        ForEach(s.servers.prefix(n[1]), id: \.id) { ServerRow(server: $0) }
+                    }
+                }
+                if n == [0, 0, 0] { Hint(text: noServers(s)) }
                 Spacer(minLength: 0)
                 HStack(spacing: 6) {
                     ActionButton(title: "Quick share", url: "tunnels://quick-share", prominent: true)
                     ActionButton(title: "Terminal", url: "tunnels://terminal")
-                    ActionButton(title: s.up + s.shared > 0 ? "Pause all" : "Resume all",
-                                 url: s.up + s.shared > 0 ? "tunnels://pause-all" : "tunnels://resume-all")
-                    Spacer()
-                    if s.rows.count > 4 {
-                        Text("\(s.rows.count - 4) more").font(.caption2).foregroundStyle(Palette.dim)
+                    if !s.rows.isEmpty {
+                        ActionButton(title: s.up + s.shared > 0 ? "Pause all tunnels" : "Resume all tunnels",
+                                     url: s.up + s.shared > 0 ? "tunnels://pause-all" : "tunnels://resume-all")
                     }
                 }
             } else {
@@ -430,69 +632,21 @@ struct ExtraLargeView: View {
     let snapshot: WidgetSnapshot?
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack {
-                Title(trailing: snapshot.map { "updated " + ago($0.at) })
-            }
-            if let s = snapshot, !s.rows.isEmpty {
-                HStack { Chips(s: s); Spacer() }
-                HStack(alignment: .top, spacing: 14) {
-                    VStack(alignment: .leading, spacing: 8) {
-                        TrafficChart(s: s, height: 56)
-                        ForEach(s.rows.prefix(6), id: \.id) { TunnelRow(row: $0, sparkWidth: 90) }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(maxWidth: .infinity)
-                    VStack(alignment: .leading, spacing: 10) {
-                        panel("↗ Shares") {
-                            if s.shares.isEmpty {
-                                Text("Nothing shared").font(.caption).foregroundStyle(Palette.dim)
-                                ActionButton(title: "Quick share", url: "tunnels://quick-share", prominent: true)
-                            }
-                            ForEach(s.shares.prefix(2), id: \.id) { sh in
-                                VStack(alignment: .leading, spacing: 2) {
-                                    HStack {
-                                        Text(sh.name).font(.callout.weight(.semibold)).foregroundStyle(Palette.text)
-                                        Spacer()
-                                        if let n = sh.requests { Text("\(n) requests").font(.caption2).foregroundStyle(Palette.violet) }
-                                    }
-                                    HStack {
-                                        Text(host(sh.url) + (sh.stopsAt.map { " · stops in " + WidgetSnapshot.left($0, now: Date()) } ?? ""))
-                                            .font(.caption2).foregroundStyle(Palette.dim).lineLimit(1)
-                                        Spacer()
-                                        ActionButton(title: "Copy", url: sh.copy)
-                                    }
-                                }
-                            }
-                        }
-                        panel("Open shells") {
-                            if s.shells.isEmpty {
-                                Text("No shells open").font(.caption).foregroundStyle(Palette.dim)
-                            }
-                            ForEach(s.shells.prefix(3), id: \.name) { sh in
-                                Link(destination: URL(string: sh.link) ?? URL(string: "tunnels://terminal")!) {
-                                    HStack {
-                                        Text(sh.name).font(.callout).foregroundStyle(Palette.text)
-                                        Spacer()
-                                        Text("● \(sh.tabs) tab\(sh.tabs == 1 ? "" : "s")").font(.caption2).foregroundStyle(Palette.green)
-                                    }
-                                }
-                            }
-                            ActionButton(title: "Terminal", url: "tunnels://terminal")
-                        }
-                        panel("Recent") {
-                            if s.events.isEmpty { Text("Nothing new").font(.caption).foregroundStyle(Palette.dim) }
-                            ForEach(Array(s.events.prefix(4).enumerated()), id: \.offset) { _, e in
-                                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                                    Text(clock(e.at)).font(.caption2.monospacedDigit()).foregroundStyle(Palette.dim)
-                                    Text(e.text).font(.caption).foregroundStyle(Palette.text).lineLimit(1)
-                                }
-                            }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .frame(width: 250)
+        VStack(alignment: .leading, spacing: 9) {
+            Title(trailing: snapshot.map { "updated " + ago($0.at) })
+            if let s = snapshot, !s.isEmpty {
+                HStack(spacing: 10) {
+                    panel("Tunnels", "tunnels://open") { TunnelCounts(s: s) } rows: { tunnels(s) }
+                    panel("Connect", "tunnels://networks") { if !s.networks.isEmpty { NetworkCounts(s: s) } } rows: { networks(s) }
+                    panel("Servers", "tunnels://servers") { ServerCounts(s: s) } rows: { servers(s) }
                 }
+                .frame(maxHeight: .infinity)
+                HStack(spacing: 10) {
+                    panel("Shared", nil) { if let n = s.shares.first?.requests { Text("\(n) requests").font(.caption2).foregroundStyle(Palette.violet) } } rows: { shares(s) }
+                    panel("Open shells", "tunnels://terminal") {} rows: { shells(s) }
+                    panel("Recent", nil) {} rows: { recent(s) }
+                }
+                .frame(height: 90)
             } else {
                 EmptyNote(snapshot: snapshot)
                 Spacer(minLength: 0)
@@ -501,14 +655,100 @@ struct ExtraLargeView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 
-    private func panel<C: View>(_ title: String, @ViewBuilder _ c: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.dim)
-            c()
+    @ViewBuilder private func tunnels(_ s: WidgetSnapshot) -> some View {
+        if s.rows.isEmpty { Hint(text: "No tunnels yet. Add one from the menu bar.") } else {
+            Sparkline(values: spark(s.history, count: 40), color: Palette.green, area: true).frame(height: 32)
+            speeds(s.down, s.upload)
+            ForEach(s.rows.prefix(3), id: \.id) { TunnelRow(row: $0, sparkWidth: 0) }
+        }
+    }
+
+    @ViewBuilder private func networks(_ s: WidgetSnapshot) -> some View {
+        if s.networks.isEmpty { Hint(text: noNetworks) } else {
+            let t = s.networkTraffic
+            FlowLines(down: t.down, up: t.up, area: true).frame(height: 32)
+            speeds(s.networks.reduce(0) { $0 + ($1.downNow ?? 0) }, s.networks.reduce(0) { $0 + ($1.upNow ?? 0) })
+            ForEach(s.networks.prefix(3), id: \.id) { NetworkRow(network: $0, sparkWidth: 0, tight: true) }
+        }
+    }
+
+    @ViewBuilder private func servers(_ s: WidgetSnapshot) -> some View {
+        if s.servers.isEmpty { Hint(text: noServers(s)) } else {
+            ForEach(s.servers.prefix(4), id: \.id) { ServerRow(server: $0, tight: true) }
+            let more = s.servers.count - min(4, s.servers.count)
+            if more + s.unread > 0 {
+                Text([more > 0 ? "\(more) more" : nil, s.unread > 0 ? "\(s.unread) not read now" : nil].compactMap { $0 }.joined(separator: " · "))
+                    .font(.caption2).foregroundStyle(Palette.dim).padding(.leading, 26)
+            }
+        }
+    }
+
+    private func speeds(_ down: Double, _ up: Double) -> some View {
+        HStack {
+            Text("Last hour").foregroundStyle(Palette.dim)
+            Spacer(minLength: 2)
+            Text("↓ \(WidgetSnapshot.speed(down)) ↑ \(WidgetSnapshot.speed(up))").foregroundStyle(Palette.text)
+        }
+        .font(.caption2.monospacedDigit()).lineLimit(1)
+    }
+
+    @ViewBuilder private func shares(_ s: WidgetSnapshot) -> some View {
+        if let sh = s.shares.first {
+            HStack {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(sh.name).font(.callout.weight(.semibold)).foregroundStyle(Palette.text).lineLimit(1)
+                    Text(sh.stopsAt.map { "Stops in " + WidgetSnapshot.left($0, now: Date()) } ?? host(sh.url)).font(.caption2).foregroundStyle(Palette.dim).lineLimit(1)
+                }
+                Spacer(minLength: 2)
+                ActionButton(title: "Copy", url: sh.copy).accessibilityLabel("Copy \(sh.url)")
+            }
+            if s.shares.count > 1 { Text("\(s.shares.count - 1) more").font(.caption2).foregroundStyle(Palette.dim) }
+        } else {
+            HStack {
+                Hint(text: "Nothing shared")
+                Spacer(minLength: 2)
+                ActionButton(title: "Quick share", url: "tunnels://quick-share", prominent: true)
+            }
+        }
+    }
+
+    @ViewBuilder private func shells(_ s: WidgetSnapshot) -> some View {
+        if s.shells.isEmpty { Hint(text: "No shells open") }
+        ForEach(s.shells.prefix(3), id: \.name) { sh in
+            Link(destination: URL(string: sh.link) ?? URL(string: "tunnels://terminal")!) {
+                HStack {
+                    Text(sh.name).font(.caption).foregroundStyle(Palette.text).lineLimit(1)
+                    Spacer(minLength: 2)
+                    Text("● \(sh.tabs) tab\(sh.tabs == 1 ? "" : "s")").font(.caption2).foregroundStyle(Palette.green)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder private func recent(_ s: WidgetSnapshot) -> some View {
+        if s.events.isEmpty { Hint(text: "Nothing new") }
+        ForEach(Array(s.events.prefix(3).enumerated()), id: \.offset) { _, e in
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text(clock(e.at)).font(.caption2.monospacedDigit()).foregroundStyle(Palette.dim)
+                Text(e.text).font(.caption).foregroundStyle(Palette.text).lineLimit(1)
+            }
+        }
+    }
+
+    private func panel<C: View, R: View>(_ title: String, _ page: String?, @ViewBuilder _ counts: () -> C, @ViewBuilder rows: () -> R) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                let t = Text(title).font(.caption.weight(.semibold)).foregroundStyle(Palette.text)
+                if let u = page.flatMap(URL.init(string:)) { Link(destination: u) { t } } else { t }
+                Spacer(minLength: 2)
+                counts()
+            }
+            rows()
+            Spacer(minLength: 0)
         }
         .padding(9)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.white.opacity(0.04), in: RoundedRectangle(cornerRadius: 10))
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .background(Color.white.opacity(0.05), in: RoundedRectangle(cornerRadius: 10))
     }
 }
 
@@ -568,7 +808,7 @@ struct TunnelsDashboardWidget: Widget {
             TunnelsWidgetView(entry: entry)
         }
         .configurationDisplayName("Tunnels dashboard")
-        .description("Every tunnel with its traffic graph and connections, plus Quick share, Terminal and Pause all.")
+        .description("Your tunnels, networks and servers in one place, plus Quick share, Terminal and Pause all.")
         .supportedFamilies([.systemLarge])
     }
 }
@@ -579,8 +819,26 @@ struct TunnelsOverviewWidget: Widget {
             TunnelsWidgetView(entry: entry)
         }
         .configurationDisplayName("Tunnels overview")
-        .description("The dashboard with your shares and their requests, open shells, and what happened lately.")
+        .description("Tunnels, networks with their traffic, and servers, with your shares, open shells and what happened lately.")
         .supportedFamilies([.systemExtraLarge])
+    }
+}
+
+struct ConnectWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "TunnelsConnect", provider: Provider()) { ConnectView(snapshot: $0.snapshot) }
+            .configurationDisplayName("Connect")
+            .description("The networks you connect to, with your traffic of the last hour.")
+            .supportedFamilies([.systemSmall, .systemMedium])
+    }
+}
+
+struct ServersWidget: Widget {
+    var body: some WidgetConfiguration {
+        StaticConfiguration(kind: "TunnelsServers", provider: Provider()) { ServersView(snapshot: $0.snapshot) }
+            .configurationDisplayName("Servers")
+            .description("How your servers are, with those that need a look first.")
+            .supportedFamilies([.systemSmall, .systemMedium])
     }
 }
 
@@ -767,5 +1025,7 @@ struct TunnelsWidgets: WidgetBundle {
         TunnelsOverviewWidget()
         OneTunnelWidget()
         SharedWidget()
+        ConnectWidget()
+        ServersWidget()
     }
 }

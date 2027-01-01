@@ -22,6 +22,9 @@ The folder can be read only by you (mode 700), and so can each file in it
 | `server-health.json` | The last readings of your servers and a week of how full their disks were. Mac only. |
 | `proxmox-health.json` | The last readings of what your Proxmox servers and ESXi hosts have, and a week of how full their disks and memory were. Mac only. |
 | `proxmox.json` | Your Proxmox servers and ESXi hosts: address, the ID of the token or the name of the user, the certificate you confirmed, and whether agents may read it. The secret or password is in the Keychain. Mac only. |
+| `sase.json` | Your SASE tenants: name, where it is hosted, workspace, how their MCP server runs, and what each said last. The API key is in the Keychain. Mac only. |
+| `sase-changes.json` | What you changed in a SASE tenant from this Mac in the last 30 days, so that it can be put back: the names you typed or chose, and for a list of rules, a group's members or an object what was there before. No key and no token. Mac only. |
+| `sase/` | The MCP packages you chose, unpacked. One that no tenant uses is deleted. Mac only. |
 | `setup.json` | Which of your computers keep the same setup, what they share, and its changes in the last 30 days. It holds the tunnels, hosts and snippets that changed, with the paths of your keys, but no key and no password. Mac only. |
 | `open-with.json` | Which app opens each service, and your own rules. |
 | `projects.json` | The `.tunnels.toml` files you approved, and which version of each. |
@@ -30,7 +33,7 @@ The folder can be read only by you (mode 700), and so can each file in it
 | `ai.json` | The AIs you connected (which kind, the account's address, the model) and what a question may include. Never a key or a sign-in: those are in the Keychain or the keyring. |
 | `agent-keys/` | The public halves of keys that live in an ssh agent. |
 | `relay_ed25519` | A key made only for sharing through a free relay. |
-| `widget.json` | Mac only: what the desktop widgets show. |
+| `widget.json` | Mac only: what the desktop widgets show: the names and states of your tunnels, networks and servers, their last hour of traffic, and how full the servers are. Also what each tunnel connects (`localhost:5433 → db:5432`), the public address of a share that is on, the names of your open Terminal sessions, and the last things that happened. No address of a network under Connect, no key and no password. A server that has no name of its own, as it is only used by a tunnel, is there by its address, as on the **Servers** page. |
 | `control.sock` | The local socket that the `tunnels` command talks to. It exists only while the app runs. On Linux it is `$XDG_RUNTIME_DIR/tunnels.sock` instead. |
 | `removed.json` | Tunnels removed in the last 30 days (at most 50), for Undo, **Recently removed** and `tunnels restore`. Mode 600. |
 | `tunnels.v1-backup.json` | A copy of a `tunnels.json` in another format version (older, or from a newer Tunnels), kept once before Tunnels rewrites it. |

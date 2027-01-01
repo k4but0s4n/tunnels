@@ -197,6 +197,75 @@ final class VPNTests: XCTestCase {
     static let up = #"echo '{"event":"state","state":"connecting"}'; echo '{"event":"state","state":"up","exchange":"X25519MLKEM768"}'; echo "{\"event\":\"service\",\"id\":\"$id\",\"state\":\"answers\"}""#
     let elastic = ConnectService(name: "Elasticsearch", host: "192.168.1.20", port: 9200)
 
+    func testTrafficOverTime() {
+        let start = Date(timeIntervalSince1970: 1000), at = { (s: Double) in start.addingTimeInterval(s) }
+        var f = VPNFlow(since: start)
+        // 1 MB/s for 10 seconds, a minute of nothing, then 2 MB/s for 2.
+        for i in 1...5 { f.add(down: UInt64(i) * 2_000_000, up: UInt64(i) * 200_000, at: at(Double(i) * 2)) }
+        f.add(down: 14_000_000, up: 1_000_000, at: at(72))
+        var p = f.points(.minutes, at: at(74))
+        XCTAssertEqual(p.count, 150)
+        XCTAssertEqual(p.last?.down ?? 0, 2_000_000, accuracy: 1)
+        XCTAssertEqual(p[p.count - 2], .init())
+        XCTAssertEqual(p.reduce(0) { $0 + $1.down * 2 }, 14_000_000, accuracy: 1)
+        XCTAssertEqual(p.reduce(0) { $0 + $1.up * 2 }, 1_000_000, accuracy: 1)
+        XCTAssertEqual(f.top.down, 2_000_000, accuracy: 1)
+        XCTAssertEqual(VPNFlow.scale(p), 2_000_000)
+        // Five minutes later it has left that graph, and is in the others.
+        XCTAssertEqual(f.points(.minutes, at: at(400)), Array(repeating: .init(), count: 150))
+        XCTAssertEqual(f.points(.hour, at: at(400)).reduce(0) { $0 + $1.down * 30 }, 14_000_000, accuracy: 1)
+        // Two days on, all of it is still in at most 150 steps.
+        p = f.points(.all, at: at(172_800))
+        XCTAssertTrue((75...150).contains(p.count))
+        let width = 172_800 / Double(p.count)
+        XCTAssertEqual(p.reduce(0) { $0 + $1.down * width }, 14_000_000, accuracy: 14_000_000 * 0.02)
+        // A count that goes back, or a clock that does, changes nothing.
+        let was = f
+        f.add(down: 1, up: 1, at: at(80))
+        f.add(down: 20_000_000, up: 2_000_000, at: at(60))
+        XCTAssertEqual(f, was)
+        XCTAssertEqual(f.points(.all, at: start).count, 1)
+        XCTAssertEqual(VPNFlow.scale([]), 2000)
+        // With steady traffic no step is empty, at either end.
+        var steady = VPNFlow(since: start)
+        for i in 1...400 { steady.add(down: UInt64(i) * 2000, up: 0, at: start + Double(i) * 2) }
+        for late in [0.0, 0.7, 1.9] { XCTAssertEqual(steady.points(.minutes, at: start + 800 + late).map(\.down), Array(repeating: 1000, count: 150)) }
+        XCTAssertEqual(VPNFlow.scale([.init(down: 900_000, up: 5)]), 1_000_000)
+        XCTAssertEqual(VPNFlow.scale([.init(down: 5, up: 130_000)]), 200_000)
+    }
+
+    func testWhatIsCounted() {
+        var r = VPNNetworks.Report(id: UUID(), name: "Office", server: "", asksPassword: false, state: "up", needsLogin: false, services: [])
+        XCTAssertEqual(Wording.vpnTrafficLine(r), "No traffic: turn on Whole network, or add a service.")
+        r.whole = true
+        XCTAssertEqual(Wording.vpnTrafficLine(r), "Your traffic: 0 KB received, 0 KB sent")
+        r.whole = false
+        r.traffic = .init(down: 5_200_000, up: 20_000)
+        r.services = [.init(id: UUID(), service: .init(name: "Wiki", host: "10.40.20.5", port: 80), localPort: 8080, web: nil, page: nil, answer: nil)]
+        XCTAssertEqual(Wording.vpnTrafficLine(r), "Your traffic: 5.2 MB received, 20 KB sent")
+    }
+
+    func testItsOwnTraffic() throws {
+        let n = try make(Self.up + #"; echo '{"event":"traffic","down":48200000,"up":3100000}'; sleep 1; echo '{"event":"traffic","down":50200000,"up":3100000}'"#)
+        let id = try n.add(name: "Home", profile: Self.opnsense)
+        try n.connect(id, user: "gian", password: Secret(Data("geheim".utf8)))
+        until("counted") { n.reports[0].traffic?.down == 50_200_000 }
+        let t = try XCTUnwrap(n.reports[0].traffic)
+        XCTAssertEqual(t.up, 3_100_000)
+        XCTAssertEqual(t.upRate, 0)
+        XCTAssertTrue((500_000...2_100_000).contains(t.downRate), "\(t.downRate)")
+        // Off, there is nothing to say of it.
+        try n.disconnect(id)
+        XCTAssertNil(n.reports[0].traffic)
+        XCTAssertTrue(n.flows.isEmpty)
+        var w = VPNNetworks.Traffic(down: 48_200_000, up: 3_100_000)
+        XCTAssertEqual(Wording.vpnTraffic(w), "48.2 MB received, 3.1 MB sent")
+        w = VPNNetworks.Traffic(down: 1_250_000_000, up: 900).after(VPNNetworks.Traffic(down: 1_247_200_000, up: 900), seconds: 2)
+        XCTAssertEqual(Wording.vpnTraffic(w), "1.2 GB received, 1 KB sent · now 1.4 MB/s down, 0 KB/s up")
+        // A count that went back, as after a restart, gives no speed.
+        XCTAssertEqual(VPNNetworks.Traffic(down: 5, up: 5).after(w, seconds: 2).downRate, 0)
+    }
+
     func testConnectsAndTurnsAServiceOff() throws {
         let n = try make(Self.up)
         let id = try n.add(name: "Home", profile: Self.opnsense)
@@ -294,10 +363,10 @@ final class VPNTests: XCTestCase {
 
     func testAddressesAsAPersonWritesThem() {
         func a(_ s: String) -> String? { VPNAddress(s).map { "\($0.web.rawValue) \($0.host) \($0.port)" } }
-        XCTAssertEqual(a("http://10.0.20.42:3000"), "http 10.0.20.42 3000")
+        XCTAssertEqual(a("http://10.40.20.42:3000"), "http 10.40.20.42 3000")
         XCTAssertEqual(a(" HTTPS://kibana.lan/app/home?x=1:2 "), "https kibana.lan 443")
         func page(_ s: String) -> String? { VPNAddress(s)?.page }
-        XCTAssertEqual(page("http://10.0.1.245:8080/admin/"), "/admin/")
+        XCTAssertEqual(page("http://10.40.1.24:8080/admin/"), "/admin/")
         XCTAssertEqual(page("https://kibana.lan/app/home?x=1:2#a%20b"), "/app/home?x=1:2#a%20b")
         XCTAssertEqual(page("http://nas.lan?q=é a"), "/?q=%C3%A9%20a")
         XCTAssertNil(page("http://nas.lan/"))
@@ -305,8 +374,8 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(a("http://nas.lan"), "http nas.lan 80")
         XCTAssertEqual(a("192.168.1.20:22"), "none 192.168.1.20 22")
         for bad in ["", "192.168.1.20", "10.0.0.1:", "10.0.0.1:0", "10.0.0.1:70000", "10.0.0.1:3,000", "http://", "http://user@10.0.0.1:1", "ftp://10.0.0.1:21", "a b:1", "[::1]:80", "10.0.0.1:+80"] { XCTAssertNil(a(bad), bad) }
-        XCTAssertEqual(VPNAddress.text("10.0.20.42", 3000, .http), "http://10.0.20.42:3000")
-        XCTAssertEqual(VPNAddress.text("10.0.20.42", 3000, WebScheme.none), "10.0.20.42:3000")
+        XCTAssertEqual(VPNAddress.text("10.40.20.42", 3000, .http), "http://10.40.20.42:3000")
+        XCTAssertEqual(VPNAddress.text("10.40.20.42", 3000, WebScheme.none), "10.40.20.42:3000")
     }
 
     func testAServiceIsEdited() throws {
@@ -318,17 +387,17 @@ final class VPNTests: XCTestCase {
         until("answers") { n.reports[0].services[0].answer == "answers" }
         try n.addService(.init(name: "SSH", host: "192.168.1.20", port: 22), to: id, localPort: 19222)
         XCTAssertEqual(n.reports[0].services[0].answer, "answers")
-        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.0.20.42", port: 3000), web: .http)
+        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.40.20.42", port: 3000), web: .http)
         let r = n.reports[0].services[0]
-        XCTAssertEqual([r.service.name, r.here, r.there], ["Grafana", "http://127.0.0.1:19200", "http://10.0.20.42:3000"])
+        XCTAssertEqual([r.service.name, r.here, r.there], ["Grafana", "http://127.0.0.1:19200", "http://10.40.20.42:3000"])
         XCTAssertEqual(r.id, s.id)
-        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.0.20.42", port: 3000), web: .http, page: "/admin/")
-        XCTAssertEqual([n.reports[0].services[0].here, n.reports[0].services[0].there], ["http://127.0.0.1:19200/admin/", "http://10.0.20.42:3000/admin/"])
+        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.40.20.42", port: 3000), web: .http, page: "/admin/")
+        XCTAssertEqual([n.reports[0].services[0].here, n.reports[0].services[0].there], ["http://127.0.0.1:19200/admin/", "http://10.40.20.42:3000/admin/"])
         // What the old address answered says nothing of the new one.
         XCTAssertNil(r.answer)
-        until("told") { self.got().contains("10.0.20.42") }
+        until("told") { self.got().contains("10.40.20.42") }
         func problem(_ name: String, _ port: Int?) -> VPNNetworks.Problem? {
-            do { try n.editService(s.id, on: id, to: .init(name: name, host: "10.0.20.42", port: 3000), localPort: port); return nil } catch { return error as? VPNNetworks.Problem }
+            do { try n.editService(s.id, on: id, to: .init(name: name, host: "10.40.20.42", port: 3000), localPort: port); return nil } catch { return error as? VPNNetworks.Problem }
         }
         XCTAssertEqual(problem("ssh", nil), .nameTaken)
         XCTAssertEqual(problem("Grafana", 19222), .portTaken(19222))
@@ -336,7 +405,7 @@ final class VPNTests: XCTestCase {
         XCTAssertNil(problem("Grafana", 19201))
         // Nobody said how it opens, so the port does; and what was said counts.
         XCTAssertEqual(n.reports[0].services.map(\.web), [.http, WebScheme.none])
-        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.0.20.42", port: 3000), web: WebScheme.none)
+        try n.editService(s.id, on: id, to: .init(name: "Grafana", host: "10.40.20.42", port: 3000), web: WebScheme.none)
         XCTAssertEqual(n.reports[0].services[0].here, "127.0.0.1:19201")
         XCTAssertThrowsError(try n.editService(UUID(), on: id, to: elastic))
         // It is all there after a new start, and a list of before is read too.
@@ -491,8 +560,8 @@ final class VPNTests: XCTestCase {
     }
 
     /// A stand-in that says what it reaches, once it is asked to.
-    static let whole = up.replacingOccurrences(of: #""exchange":"X25519MLKEM768""#, with: #""exchange":"X25519MLKEM768","networks":["10.0.1.0/24","10.0.20.0/24","10.99.0.0/24"],"servers":["10.0.20.1"]"#)
-        + #"; on() { case "$1" in *'"socket":"\/var'*) echo '{"event":"whole","state":"on","networks":["10.0.20.0/24","10.99.0.0/24"],"left":[{"network":"10.0.1.0/24","why":"here"}]}';; esac; }; on "$l"; while read -r l; do printf '%s\n' "$l" >> got; on "$l"; done"#
+    static let whole = up.replacingOccurrences(of: #""exchange":"X25519MLKEM768""#, with: #""exchange":"X25519MLKEM768","networks":["10.40.1.0/24","10.40.20.0/24","10.88.0.0/24"],"servers":["10.40.20.1"]"#)
+        + #"; on() { case "$1" in *'"socket":"\/var'*) echo '{"event":"whole","state":"on","networks":["10.40.20.0/24","10.88.0.0/24"],"left":[{"network":"10.40.1.0/24","why":"here"}]}';; esac; }; on "$l"; while read -r l; do printf '%s\n' "$l" >> got; on "$l"; done"#
 
     func testTheWholeNetworkOnlyOnceAllowed() throws {
         let n = try make(Self.whole)
@@ -509,10 +578,10 @@ final class VPNTests: XCTestCase {
         try n.setWhole(true, id)
         until("joined") { n.reports[0].joined != nil }
         let r = n.reports[0], say = Wording.vpnWhole(r)
-        XCTAssertEqual([r.sent ?? [], r.sentDNS ?? [], r.through], [["10.0.1.0/24", "10.0.20.0/24"], ["10.0.20.1"], ["10.0.20.0/24"]])
-        XCTAssertEqual(r.inside, "10.99.0.0/24")
+        XCTAssertEqual([r.sent ?? [], r.sentDNS ?? [], r.through], [["10.40.1.0/24", "10.40.20.0/24"], ["10.40.20.1"], ["10.40.20.0/24"]])
+        XCTAssertEqual(r.inside, "10.88.0.0/24")
         XCTAssertEqual(r.file, "home.ovpn")
-        XCTAssertEqual(say.text, "10.0.20.0/24 goes through the tunnel. All other traffic goes straight to the internet. 10.0.1.0/24 is reached directly, because \(Self.here) is on that network.")
+        XCTAssertEqual(say.text, "10.40.20.0/24 goes through the tunnel. All other traffic goes straight to the internet. 10.40.1.0/24 is reached directly, because \(Self.here) is on that network.")
         XCTAssertFalse(say.wrong)
         XCTAssertEqual(Wording.vpnLine(r, now: Date()), "Connected · split tunnel")
         XCTAssertEqual(Wording.vpnWholeShort(r), "Split tunnel, 1 network")
@@ -554,25 +623,25 @@ final class VPNTests: XCTestCase {
 
     func testTheListOfNetworks() {
         func text(_ r: VPNRouting, _ sent: [String]?) -> [String] { r.list(from: sent).map { $0.network + ($0.sent ? " server" : " own") } }
-        let sent = ["10.0.20.0/24", "10.0.1.0/24"]
+        let sent = ["10.40.20.0/24", "10.40.1.0/24"]
         var r = VPNRouting()
-        r.networks = ["10.0.30.0/24", "10.0.1.0/24"]
-        XCTAssertEqual(text(r, sent), ["10.0.20.0/24 server", "10.0.1.0/24 server", "10.0.30.0/24 own"])
-        XCTAssertEqual(text(r, nil), ["10.0.30.0/24 own", "10.0.1.0/24 own"])
+        r.networks = ["10.40.30.0/24", "10.40.1.0/24"]
+        XCTAssertEqual(text(r, sent), ["10.40.20.0/24 server", "10.40.1.0/24 server", "10.40.30.0/24 own"])
+        XCTAssertEqual(text(r, nil), ["10.40.30.0/24 own", "10.40.1.0/24 own"])
         // The person's own goes, and the server's are still followed.
         var s = r
-        s.leaveOut("10.0.30.0/24", from: sent)
+        s.leaveOut("10.40.30.0/24", from: sent)
         XCTAssertTrue(s.sent)
-        XCTAssertEqual(text(s, sent), ["10.0.20.0/24 server", "10.0.1.0/24 server"])
+        XCTAssertEqual(text(s, sent), ["10.40.20.0/24 server", "10.40.1.0/24 server"])
         // One of the server's goes, and the others stay.
-        r.leaveOut("10.0.1.0/24", from: sent)
+        r.leaveOut("10.40.1.0/24", from: sent)
         XCTAssertFalse(r.sent)
-        XCTAssertEqual(r.networks, ["10.0.20.0/24", "10.0.30.0/24"])
-        XCTAssertEqual(text(r, sent), ["10.0.20.0/24 server", "10.0.30.0/24 own"])
+        XCTAssertEqual(r.networks, ["10.40.20.0/24", "10.40.30.0/24"])
+        XCTAssertEqual(text(r, sent), ["10.40.20.0/24 server", "10.40.30.0/24 own"])
         r.followServer(sent)
         XCTAssertTrue(r.sent)
-        XCTAssertEqual(r.networks, ["10.0.30.0/24"])
-        XCTAssertEqual(text(r, sent), ["10.0.20.0/24 server", "10.0.1.0/24 server", "10.0.30.0/24 own"])
+        XCTAssertEqual(r.networks, ["10.40.30.0/24"])
+        XCTAssertEqual(text(r, sent), ["10.40.20.0/24 server", "10.40.1.0/24 server", "10.40.30.0/24 own"])
     }
 
     func testSplitAndFullTunnels() throws {
@@ -582,16 +651,16 @@ final class VPNTests: XCTestCase {
         let a = try n.add(name: "A", profile: Self.opnsense), b = try n.add(name: "B", profile: Self.opnsense, routing: { var r = VPNRouting(); r.full = true; return r }())
         for i in [a, b] { try n.connect(i, user: "u", password: pw, keep: true) }
         var r = VPNRouting()
-        r.networks = ["10.0.30.7/24", " 10.0.30.0/24 ", "9.9.9.9"]
+        r.networks = ["10.40.30.7/24", " 10.40.30.0/24 ", "9.9.9.9"]
         r.dns = .custom
-        r.servers = ["10.0.20.1, 10.0.20.2"]
+        r.servers = ["10.40.20.1, 10.40.20.2"]
         r.domains = ["*.Home.lan."]
         try n.route(a, r)
-        XCTAssertEqual(n.reports[0].routing.networks, ["10.0.30.0/24", "9.9.9.9/32"])
-        XCTAssertEqual(n.reports[0].routing.servers, ["10.0.20.1", "10.0.20.2"])
+        XCTAssertEqual(n.reports[0].routing.networks, ["10.40.30.0/24", "9.9.9.9/32"])
+        XCTAssertEqual(n.reports[0].routing.servers, ["10.40.20.1", "10.40.20.2"])
         XCTAssertEqual(n.reports[0].routing.domains, ["home.lan"])
         try n.setWhole(true, a)
-        until("split") { self.got().contains(#""own":["10.0.30.0\/24","9.9.9.9\/32"]"#) && self.got().contains(#""domains":["home.lan"]"#) }
+        until("split") { self.got().contains(#""own":["10.40.30.0\/24","9.9.9.9\/32"]"#) && self.got().contains(#""domains":["home.lan"]"#) }
         // All traffic can go to only one; the other split one stays.
         try n.setWhole(true, b)
         XCTAssertEqual(n.reports.map(\.whole), [true, true])
@@ -612,28 +681,40 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(problem { $0.networks = (0..<60).map { "10.1.\($0).0/24" } }, .tooManyNetworks)
         for bad in [[], ["10.0.0.1/24"], ["dns.example.com"], ["10.0.0.1,10.0.0.2,10.0.0.3,10.0.0.4,10.0.0.5"]] { XCTAssertEqual(problem { $0.dns = .custom; $0.servers = bad }, .badAddress) }
         for bad in ["a b!", "-x.lan", "a..b"] { XCTAssertNotNil(problem { $0.dns = .server; $0.domains = [bad] }, bad) }
-        XCTAssertEqual(VPNRouting.network("10.0.20.7/24"), "10.0.20.0/24")
+        XCTAssertEqual(VPNRouting.network("10.40.20.7/24"), "10.40.20.0/24")
         XCTAssertEqual(VPNRouting.network("70.0.0.0/3"), "64.0.0.0/3")
         // 169.254.0.0/16 is in it.
         XCTAssertNil(VPNRouting.network("128.0.0.0/2"))
     }
 
     func testWhatIsSaidOfIt() throws {
-        XCTAssertEqual(Wording.menuLine(tunnels: "3 of 4 up", networks: ["up", "off", "up"]), "3 of 4 up · 2 networks on")
+        XCTAssertEqual(Wording.menuLine(tunnels: "3 of 4 up", networks: ["up", "off", "up"]), "2 networks on · 3 of 4 tunnels up")
+        XCTAssertEqual(Wording.menuLine(tunnels: "2 of 2 up", networks: []), "2 of 2 tunnels up")
         XCTAssertEqual(Wording.menuLine(tunnels: "", networks: ["off"]), "No network on")
         XCTAssertEqual(Wording.menuLine(tunnels: "", networks: []), "No tunnels yet")
         let n = try make(Self.up)
         _ = try n.add(name: "Home", profile: Self.opnsense)
         var r = n.reports[0]
-        (r.state, r.whole, r.joined, r.inside) = ("up", true, ["10.255.3.64/26"], "10.255.3.64/26")
-        XCTAssertEqual(Wording.vpnWhole(r).text, "Only 10.255.3.64/26 goes through the tunnel, because the server sent no other network.")
+        (r.state, r.whole, r.joined, r.inside) = ("up", true, ["10.88.3.64/26"], "10.88.3.64/26")
+        XCTAssertEqual(Wording.vpnWhole(r).text, "Only 10.88.3.64/26 goes through the tunnel, because the server sent no other network.")
         XCTAssertTrue(Wording.vpnWhole(r).wrong)
         XCTAssertEqual(Wording.vpnWholeShort(r), "Needs a look in the window")
-        r.routing.networks = ["10.0.1.0/24", "10.0.20.0/24", "9.9.9.9/32"]
-        (r.joined, r.dns, r.dnsServers, r.routing.dns) = (["10.255.3.64/26", "10.0.1.0/24", "10.0.20.0/24", "9.9.9.9/32", "10.9.9.1/32"], "on", ["10.9.9.1"], .custom)
-        XCTAssertEqual(Wording.vpnWhole(r).text, "10.0.1.0/24, 10.0.20.0/24 and 9.9.9.9 go through the tunnel. All other traffic goes straight to the internet. Names are asked at 10.9.9.1.")
+        r.routing.networks = ["10.40.1.0/24", "10.40.20.0/24", "9.9.9.9/32"]
+        (r.joined, r.dns, r.dnsServers, r.routing.dns) = (["10.88.3.64/26", "10.40.1.0/24", "10.40.20.0/24", "9.9.9.9/32", "10.9.9.1/32"], "on", ["10.9.9.1"], .custom)
+        XCTAssertEqual(Wording.vpnWhole(r).text, "10.40.1.0/24, 10.40.20.0/24 and 9.9.9.9 go through the tunnel. All other traffic goes straight to the internet. Names are asked at 10.9.9.1.")
+        r.silentDNS = ["10.9.9.2"]
+        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("Names are asked at 10.9.9.1. 10.9.9.2 doesn't answer, so it is left out for now."))
+        XCTAssertFalse(Wording.vpnWhole(r).wrong)
+        (r.silentDNS, r.hereDNS) = (nil, ["10.40.1.2"])
+        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("Names are asked at 10.9.9.1. 10.40.1.2 is on the network that \(Self.here) is on, so it is left out."))
+        r.dns = "here"
+        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("10.40.1.2 is on the network that \(Self.here) is on, so \(Self.here) keeps its own DNS here."))
+        XCTAssertFalse(Wording.vpnWhole(r).wrong)
+        r.hereDNS = nil
         (r.dns, r.routing.servers) = ("no-answer", ["10.9.9.1"])
-        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("10.9.9.1 did not answer as a DNS server, so \(Self.here) keeps its own."))
+        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("10.9.9.1 doesn't answer through the tunnel, so \(Self.here) keeps its own DNS for now. The firewall there has to let UDP port 53 through, and the DNS server has to answer 10.88.3.64/26."))
+        r.dns = "only-tcp"
+        XCTAssertTrue(Wording.vpnWhole(r).text.hasSuffix("10.9.9.1 answers only over TCP, so \(Self.here) keeps its own DNS for now. The firewall there has to let UDP port 53 through too."))
         (r.dns, r.routing.full, r.joined) = (nil, true, ["0.0.0.0/0"])
         XCTAssertEqual(Wording.vpnWhole(r).text, "All traffic of \(Self.here) goes through Home.")
         XCTAssertTrue(Wording.vpnAllow(r).hasPrefix("All traffic"))

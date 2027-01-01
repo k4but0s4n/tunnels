@@ -184,8 +184,8 @@ public struct VPNServer: Sendable {
     }
 }
 
-/// Where a service is, as a person writes it: "http://10.0.20.42:3000" for a
-/// web page, "http://10.0.1.245:8080/admin/" when it isn't the first page
+/// Where a service is, as a person writes it: "http://10.40.20.42:3000" for a
+/// web page, "http://10.40.1.24:8080/admin/" when it isn't the first page
 /// there, "192.168.1.20:22" for anything else.
 public struct VPNAddress: Equatable, Sendable {
     public var host: String

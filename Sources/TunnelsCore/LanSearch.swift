@@ -69,12 +69,12 @@ public enum LanSearch {
     /// Networks that one search asks at most.
     public static let most = 8
 
-    /// What the person typed for another network: "10.0.20.0/24", "10.0.20.x",
-    /// "10.0.20." or an address in it. Nil: words say why not.
+    /// What the person typed for another network: "10.40.20.0/24", "10.40.20.x",
+    /// "10.40.20." or an address in it. Nil: words say why not.
     public static func range(_ typed: String) -> (range: String?, problem: String?) {
         let t = typed.trimmingCharacters(in: .whitespaces).lowercased()
         let parts = t.split(separator: "/", omittingEmptySubsequences: false)
-        let wrong = "Type a network such as 10.0.20.0/24 or 10.0.20.x."
+        let wrong = "Type a network such as 10.40.20.0/24 or 10.40.20.x."
         guard (1...2).contains(parts.count) else { return (nil, wrong) }
         var a = String(parts[0])
         if a.hasSuffix(".x") || a.hasSuffix(".*") { a = String(a.dropLast()) + "0" } else if a.hasSuffix(".") { a += "0" } else if a.filter({ $0 == "." }).count == 2 { a += ".0" }

@@ -207,6 +207,7 @@ struct FindOverlay: View {
                 c(.info, "Introduction to Tunnels", "", "tour help welcome getting started onboarding") { app.show(.introduction) },
                 c(.share, "Shared links") { nav.go(.shares) },
                 c(.laptop, "Connect", "", "incoming pair computer mac linux invitation receiver reverse virtual machine vm") { nav.go(.connect) },
+                c(.sase, "SASE", "", "check point harmony tenant region gateway ztna application mcp") { nav.go(.sase) },
                 c(.key, "Keys", "", "identities generate") { nav.go(.keys) },
                 c(.snippets, "Snippets", "", "commands") { nav.go(.snippets) },
                 c(.shield, "Known servers", "", "known_hosts identity fingerprint") { nav.go(.servers) },

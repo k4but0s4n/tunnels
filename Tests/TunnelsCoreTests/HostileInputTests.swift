@@ -183,6 +183,22 @@ final class HostileInputTests: XCTestCase {
         XCTAssertEqual(cut.compactMap { parts.add($0) }, [Data(repeating: 7, count: 20_000)])
     }
 
+    func testWhatATenantSays() throws {
+        let networks = #"{"data":[{"id":"n1","name":"Europe","subnet":"10.60.0.0/16","regions":[{"id":"r1","name":"Madrid","instances":[{"id":"g1","ip":"203.0.113.20","statusFailed":false,"tunnels":[{"id":"t1","interfaceName":"A","type":"ipsec","leftAllowedIP":["10.40.1.0/24"]}]}]}]}],"itemsTotal":1}"#
+        let applications = #"{"data":[{"id":"a1","name":"Grafana","type":"https","host":"10.40.20.42","port":3000,"enabled":true,"network":{"id":"n1","name":"Europe"}}],"itemsTotal":3}"#
+        func use(_ n: Data, _ a: Data) {
+            guard let r = try? SASEReading(networks: n, applications: a) else { return }
+            _ = (Wording.saseWorks(r), Wording.saseApplications([r, r, r], tenants: 3), r.byNetwork, r.after(r, now: Date()), r.tunnel(of: "203.0.113.20:1194, UDP"))
+        }
+        each(networks) { d, _ in use(d, Data(applications.utf8)) }
+        each(applications) { d, _ in use(Data(networks.utf8), d) }
+        for n in Self.nasty.prefix(6) {
+            use(Data(networks.utf8), Data(#"{"data":[],"itemsTotal":\#(n)}"#.utf8))
+        }
+        XCTAssertEqual(try SASEReading(networks: Data(networks.utf8), applications: Data(#"{"data":[],"itemsTotal":9223372036854775807}"#.utf8)).unlisted, 1_000_000)
+        XCTAssertEqual(try SASEReading(networks: Data(networks.utf8), applications: Data(#"{"data":[],"itemsTotal":-9223372036854775808}"#.utf8)).unlisted, 0)
+    }
+
     func testThePiecesOfConnect() {
         each(#"{"event":"setup","device":"A","session":3,"data":"AAAA"}"#, 2000) { d, _ in _ = ReceiverEvent.parse(d) }
         each(#"{"services":[{"name":"web","port":3000}],"setup":1}"#, 2000) { _, s in _ = (ConnectorMessage.news(s), ConnectorMessage.setupPart(s), ConnectorMessage.canSetup(s)) }
@@ -197,6 +213,6 @@ final class HostileInputTests: XCTestCase {
             for l in s.split(separator: "\n") { if case .has(_, _, let v)? = KeyScript.said(String(l)) { _ = KeyScript.isTooOld(v, for: KeyFacts(publicKey: "ssh-ed25519 AAAA")) } }
         }
         each("ssh-rsa AAAAB3NzaC1yc2EAAAADAQABAAAAgQC7 me") { _, s in _ = KeyFacts(publicKey: s).name }
-        each("10.0.20.0/24", 3000) { _, s in _ = LanSearch.range(s) }
+        each("10.40.20.0/24", 3000) { _, s in _ = LanSearch.range(s) }
     }
 }

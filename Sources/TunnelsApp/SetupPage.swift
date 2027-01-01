@@ -2,6 +2,14 @@ import AppKit
 import SwiftUI
 import TunnelsCore
 
+/// Behind the chosen half of such a switch, and lighter than the rest in both looks.
+struct ChosenHalf: View {
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: 13, style: .circular)
+        shape.fill(Tint.segment).overlay(shape.strokeBorder(Tint.line))
+    }
+}
+
 /// "Computers | Networks | Same setup", at the top of Connect.
 struct ConnectHalves: View {
     @ObservedObject private var model = SetupModel.shared
@@ -22,7 +30,7 @@ struct ConnectHalves: View {
         return Button { networks.shown = network; model.shown = setup } label: {
             Text(title).font(.system(size: 13, weight: .medium)).foregroundStyle(Tint.text)
                 .padding(.horizontal, 13).frame(height: 26)
-                .background { if on { Capsule().fill(Tint.card).overlay(Capsule().strokeBorder(Tint.line)) } }
+                .background { if on { ChosenHalf() } }
                 .contentShape(Capsule())
         }
         .buttonStyle(.plain)

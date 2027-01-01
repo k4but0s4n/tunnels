@@ -19,7 +19,7 @@ struct PanelView: View {
         VStack(alignment: .leading, spacing: 12) {
             header
             HStack(spacing: 8) {
-                MenuTile(glyph: .tunnel, title: "Tunnels", text: "Open the window") { model.show(.main(.tunnels)) }
+                MenuTile(glyph: .window, title: "Open", text: "The main window") { model.show(.main(.tunnels)) }
                 MenuTile(glyph: .terminal, title: "Terminal", text: terminal.liveCount == 0 ? "Connect to a host"
                          : "\(terminal.liveCount) session\(terminal.liveCount == 1 ? "" : "s") open") { model.show(.terminal(nil)) }
             }
@@ -70,33 +70,44 @@ struct PanelView: View {
                 }
             }
             Spacer()
-            if !model.tunnels.isEmpty {
-                Button(model.anyRunning ? "Pause all" : "Resume all") { model.anyRunning ? model.pauseAll() : model.resumeAll() }
-                    .buttonStyle(.pill(.soft, 28))
-            }
         }
     }
 
     // MARK: Groups
 
-    @ViewBuilder private var groups: some View {
+    /// Every group in one card, each under a band with its name. One group
+    /// without a name needs no band.
+    private var groups: some View {
         // One that stopped is already at the top, with what to do.
         let stopped = Set((needsYou + noAnswer).map(\.id))
-        ForEach(model.projects) { p in
-            MenuGroup(title: p.name, folds: "project " + p.directory, tunnels: p.tunnels, hidden: stopped, opened: $opened)
-        }
-        let sections = model.sections
-        let named = sections.contains { $0.name != nil } || !model.projects.isEmpty
-        ForEach(sections, id: \.key) { s in
-            let mine = s.items.filter { !$0.isShare }
-            if !mine.isEmpty {
-                MenuGroup(title: s.name ?? (named ? "Personal" : "All tunnels"), folds: s.name, tunnels: mine, hidden: stopped, opened: $opened)
+        let all = bands.filter { b in b.tunnels.contains { !stopped.contains($0.id) } }
+        return VStack(alignment: .leading, spacing: 6) {
+            MenuHeading(glyph: .tunnel, title: "Tunnels", text: model.upLine) {
+                Button(model.anyRunning ? "Pause all" : "Resume all") { model.anyRunning ? model.pauseAll() : model.resumeAll() }
+                    .buttonStyle(.pill(.soft, 24, padding: 10))
+            }
+            if !all.isEmpty {
+                VStack(spacing: 0) {
+                    ForEach(all) { b in
+                        if b.id != all.first?.id { Rule() }
+                        MenuGroup(band: b, named: bands.count > 1 || b.isNamed, hidden: stopped, opened: $opened)
+                    }
+                }
+                .whiteCard(15)
             }
         }
-        let shares = sections.flatMap(\.items).filter(\.isShare)
-        if !shares.isEmpty {
-            MenuGroup(title: "Shared links", folds: "shared links", tunnels: shares, hidden: stopped, opened: $opened)
+    }
+
+    private var bands: [MenuBand] {
+        var out = model.projects.map { MenuBand(title: $0.name, folds: "project " + $0.directory, isNamed: true, tunnels: $0.tunnels) }
+        let sections = model.sections
+        for s in sections {
+            let mine = s.items.filter { !$0.isShare }
+            if !mine.isEmpty { out.append(MenuBand(title: s.name ?? "Personal", folds: s.name ?? " personal", isNamed: s.name != nil, tunnels: mine)) }
         }
+        let shares = sections.flatMap(\.items).filter(\.isShare)
+        if !shares.isEmpty { out.append(MenuBand(title: "Shared links", folds: "shared links", isNamed: true, tunnels: shares)) }
+        return out.filter { !$0.tunnels.isEmpty }
     }
 
     private var footer: some View {
@@ -238,73 +249,83 @@ private struct NoAnswerBox: View {
     }
 }
 
-/// A group in the menu: its rows, or one line of names when folded.
+/// What a part of the menu has, and how much of it is on.
+struct MenuHeading<Action: View>: View {
+    let glyph: Glyph, title: String, text: String
+    @ViewBuilder let action: Action
+    init(glyph: Glyph, title: String, text: String, @ViewBuilder action: () -> Action = { EmptyView() }) {
+        self.glyph = glyph
+        self.title = title
+        self.text = text
+        self.action = action()
+    }
+    var body: some View {
+        HStack(spacing: 7) {
+            HStack(spacing: 7) {
+                Icon(glyph, 16, weight: 1.9).foregroundStyle(Tint.link)
+                Text(title).font(.system(size: 13.5, weight: .bold)).foregroundStyle(Tint.text)
+                Text(text).font(.system(size: 12)).monospacedDigit().foregroundStyle(Tint.dim)
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            Spacer(minLength: 0)
+            action
+        }
+        .padding(.horizontal, 4).frame(minHeight: 26)
+    }
+}
+
+/// A group of tunnels in the menu.
+struct MenuBand: Identifiable {
+    let title: String
+    /// What the fold is kept under.
+    let folds: String
+    let isNamed: Bool
+    let tunnels: [Tunnel]
+    var id: String { folds }
+}
+
+/// A band with the group's name, and its rows unless it is folded.
 private struct MenuGroup: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    let title: String
-    /// What the fold is kept under; nil when it can't be folded.
-    let folds: String?
-    let tunnels: [Tunnel]
+    let band: MenuBand
+    let named: Bool
     let hidden: Set<UUID>
     @Binding var opened: UUID?
 
     /// Folded here only: the window keeps its own.
-    private var key: String? { folds.map { "menu " + $0 } }
-    private var folded: Bool { key.map(model.isCollapsed) ?? false }
-    private func fold() { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { if let key { model.toggleCollapsed(key) } } }
+    private var key: String { "menu " + band.folds }
 
     var body: some View {
-        let up = tunnels.filter { model.state($0.id).isUp }.count
-        let shown = tunnels.filter { !hidden.contains($0.id) }
-        if !shown.isEmpty {
-            VStack(alignment: .leading, spacing: 6) {
-                Button(action: fold) {
-                    HStack {
-                        Text(title).font(.system(size: 12, weight: .semibold))
-                        Spacer()
-                        Text("\(up) of \(tunnels.count) up").font(.system(size: 12))
+        let all = band.tunnels, up = all.filter { model.state($0.id).isUp }.count, folded = named && model.isCollapsed(key)
+        VStack(spacing: 0) {
+            if named {
+                Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { model.toggleCollapsed(key) } } label: {
+                    HStack(spacing: 5) {
+                        Icon(folded ? .right : .down, 13, weight: 2).foregroundStyle(Tint.dim)
+                        Text(band.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.text)
+                        Spacer(minLength: 8)
+                        Text("\(up) of \(all.count) up").font(.system(size: 12)).monospacedDigit().foregroundStyle(Tint.dim)
                     }
-                    .foregroundStyle(Tint.dim).padding(.horizontal, 4).contentShape(Rectangle())
+                    .lineLimit(1).padding(.leading, 10).padding(.trailing, 12).frame(height: 27)
+                    .background(Tint.side, in: Rectangle()).contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .disabled(folds == nil)
-                .help(folds == nil ? "" : folded ? "Show the group" : "Fold the group")
+                .help(folded ? "Show the group" : "Fold the group")
                 .contextMenu {
-                    let running = tunnels.contains { !$0.paused }
-                    Button(running ? "Pause group" : "Resume group") { for t in tunnels { running ? model.pause(t.id) : model.resume(t.id) } }
+                    let running = all.contains { !$0.paused }
+                    Button(running ? "Pause group" : "Resume group") { for t in all { running ? model.pause(t.id) : model.resume(t.id) } }
                 }
-                if folded {
-                    Button(action: fold) {
-                        HStack(spacing: 10) {
-                            Badge(status: worst(shown), size: 28)
-                            Text(Wording.names(shown.map(\.name))).font(.system(size: 13, weight: .medium)).lineLimit(1)
-                            Spacer(minLength: 0)
-                            Icon(.right, 15).foregroundStyle(Tint.dim)
-                        }
-                        .padding(.horizontal, 12).padding(.vertical, 9).contentShape(Rectangle())
-                    }
-                    .buttonStyle(HoverRow(radius: 15))
-                    .whiteCard(15)
-                } else {
-                    VStack(spacing: 0) {
-                        ForEach(shown) { t in
-                            MenuRow(tunnel: t, opened: $opened)
-                            if t.id != shown.last?.id { Rule() }
-                        }
-                    }
-                    .whiteCard(15)
+            }
+            if !folded {
+                let shown = all.filter { !hidden.contains($0.id) }
+                ForEach(shown) { t in
+                    if named || t.id != shown.first?.id { Rule() }
+                    MenuRow(tunnel: t, opened: $opened)
                 }
             }
         }
-    }
-
-    /// A folded group shows the state that most needs a look.
-    private func worst(_ list: [Tunnel]) -> Status {
-        let states = list.map { model.state($0.id) }
-        let s = states.first { if case .connecting = $0 { return true }; if case .waiting = $0 { return true }; return false }
-            ?? states.first { $0.isUp } ?? states.first ?? .paused
-        return .of(s, now: model.now)
     }
 }
 

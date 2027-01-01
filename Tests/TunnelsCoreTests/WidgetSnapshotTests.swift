@@ -50,6 +50,63 @@ final class WidgetSnapshotTests: XCTestCase {
         XCTAssertEqual(WidgetSnapshot.decode(Data(old.utf8))?.history, [])
     }
 
+    func testNetworks() throws {
+        func report(_ state: String, login: Bool = false) -> VPNNetworks.Report {
+            .init(id: UUID(), name: "Office", server: "203.0.113.5:1194, UDP", asksPassword: login, state: state, needsLogin: login, services: [])
+        }
+        var r = report("up")
+        r.since = now.addingTimeInterval(-600)
+        r.traffic = .init(down: 48_200_000, up: 3_100_000)
+        var flow = VPNFlow(since: now.addingTimeInterval(-600))
+        flow.add(down: 48_200_000, up: 3_100_000, at: now.addingTimeInterval(-300))
+        let n = WidgetSnapshot.network(r, flow, now: now)
+        XCTAssertEqual(n.mark, .up)
+        XCTAssertEqual(n.action, "Disconnect")
+        XCTAssertEqual(n.link, "tunnels://network-off/\(r.id.uuidString)")
+        XCTAssertEqual(n.amounts, "48.2 MB in, 3.1 MB out")
+        XCTAssertEqual(n.down?.count, 30)
+        XCTAssertEqual((n.down ?? []).reduce(0) { $0 + $1 * 120 }, 48_200_000, accuracy: 1000)
+        let off = WidgetSnapshot.network(report("off"), nil, now: now)
+        XCTAssertEqual([off.mark.rawValue, off.status, off.action], ["paused", "Off", "Connect"])
+        XCTAssertNil(off.down)
+        let bad = WidgetSnapshot.network(report("failed", login: true), nil, now: now)
+        XCTAssertEqual([bad.mark.rawValue, bad.status, bad.action], ["failed", "Sign in again", "Sign in…"])
+        XCTAssertEqual(WidgetSnapshot.network(report("waiting"), nil, now: now).mark, .waiting)
+
+        var s = WidgetSnapshot(rows: [], up: 0, paused: 0, shared: 0, failed: 0, at: now)
+        XCTAssertTrue(s.isEmpty)
+        s.networks = [n, off, n]
+        XCTAssertEqual(s.connected, 2)
+        XCTAssertEqual(s.networkTraffic.up.count, 30)
+        XCTAssertEqual(s.networkTraffic.down.max(), n.down!.max()! * 2)
+        XCTAssertEqual(WidgetSnapshot.decode(try s.encoded()), s)
+        let both = WidgetSnapshot.normalized([0, 100], [0, 50])
+        XCTAssertEqual(both.down.last, 1)
+        XCTAssertEqual(both.up.last ?? 0, 0.525, accuracy: 0.001)
+        XCTAssertEqual(WidgetSnapshot.normalized([], []).down.count, 20)
+    }
+
+    func testServers() throws {
+        let h = ServerHealth(uptime: 41 * 86_400, disk: .init(mount: "/", totalKB: 100, usedKB: 91, freeKB: 9), memoryTotalKB: 100, memoryUsedKB: 48, load: 0.42, cores: 4)
+        var s = WidgetSnapshot.server("a", "web-1", h, [.disk])
+        XCTAssertTrue(s.warns)
+        XCTAssertEqual(s.status, "Disk is nearly full")
+        XCTAssertEqual(s.numbers, [.init(name: "Load", value: "0.4"), .init(name: "Mem", value: "48%"), .init(name: "Disk", value: "91%", warns: true)])
+        s = WidgetSnapshot.server("b", "nas", h, [])
+        XCTAssertEqual(s.status, "Up 41 days")
+        XCTAssertFalse(s.warns)
+        s = WidgetSnapshot.server("c", "pve-1", h, cpu: 23, [], machines: (9, 12))
+        XCTAssertEqual(s.status, "9 of 12 running")
+        XCTAssertEqual(s.numbers.first, .init(name: "CPU", value: "23%"))
+        s = WidgetSnapshot.server("c", "pve-1", h, cpu: 23, [], told: "db: disk is nearly full", machines: (9, 12))
+        XCTAssertTrue(s.warns)
+        XCTAssertEqual(s.status, "db: disk is nearly full")
+        XCTAssertEqual(WidgetSnapshot.divide([4, 5, 2], room: 5), [2, 2, 1])
+        XCTAssertEqual(WidgetSnapshot.divide([9, 0, 0], room: 7), [7, 0, 0])
+        XCTAssertEqual(WidgetSnapshot.divide([1, 1, 0], room: 6), [1, 1, 0])
+        XCTAssertEqual(WidgetSnapshot.divide([], room: 6), [])
+    }
+
     func testFormatting() {
         XCTAssertEqual(WidgetSnapshot.speed(2_400_000), "2.4 MB/s")
         XCTAssertEqual(WidgetSnapshot.speed(180_000), "180 KB/s")

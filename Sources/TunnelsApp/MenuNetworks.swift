@@ -68,12 +68,7 @@ struct MenuNetworks: View {
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 6) {
                 Button { model.openWindow() } label: {
-                    HStack {
-                        Text("Networks").font(.system(size: 12, weight: .semibold))
-                        Spacer()
-                        Text("\(model.list.filter { $0.state == "up" }.count) of \(model.list.count) connected").font(.system(size: 12))
-                    }
-                    .foregroundStyle(Tint.dim).padding(.horizontal, 4).contentShape(Rectangle())
+                    MenuHeading(glyph: .network, title: "Networks", text: "\(model.list.filter { $0.state == "up" }.count) of \(model.list.count) connected").contentShape(Rectangle())
                 }
                 .buttonStyle(.plain).help("Show them in the window")
                 VStack(spacing: 0) {
@@ -103,7 +98,9 @@ private struct MenuNetworkRow: View {
                     withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { opened = open ? nil : n.id }
                 } label: {
                     HStack(spacing: 10) {
-                        Badge(status: look, size: 28)
+                        // Square, and the same drawing for each: not a tunnel's round badge.
+                        Icon(.network, 16, weight: 1.9).foregroundStyle(look.color).frame(width: 28, height: 28)
+                            .background(n.state == "off" ? Tint.line : look.back, in: RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
                         VStack(alignment: .leading, spacing: 1) {
                             Text(n.name).font(.system(size: 13.5, weight: .semibold))
                             Text(Wording.vpnLine(n, now: app.now)).font(.system(size: 12)).monospacedDigit().foregroundStyle(quiet ? Tint.dim : look.color)

@@ -17,7 +17,7 @@ Reach services on a network through its OpenVPN server:
                                 for older servers: when it connects and nothing answers
   tunnels vpn service NAME SERVICE=ADDRESS [--port LOCAL]
                                 Open one service of that network on 127.0.0.1 here:
-                                Grafana=http://10.0.20.42:3000 or DB=10.0.20.7:5432
+                                Grafana=http://10.40.20.42:3000 or DB=10.40.20.7:5432
   tunnels vpn edit-service NAME SERVICE [--name NEW] [--to ADDRESS] [--port LOCAL]
   tunnels vpn remove-service NAME SERVICE
   tunnels vpn connect NAME [--user USER] [--keep-password]
@@ -168,7 +168,7 @@ private func vpnRoute(_ a: [String]) -> Never {
         print("  From the server: \(!r.sent ? "not used" : n.sent.map { $0.isEmpty ? "none" : $0.joined(separator: ", ") } ?? "known after the first connection")")
         print("  Yours: \(r.networks.isEmpty ? "none" : r.networks.joined(separator: ", "))")
     }
-    print("  DNS: \(r.dns == .usual ? "as it is" : r.dns == .server ? "from the server" : r.servers.joined(separator: ", "))\(r.domains.isEmpty ? "" : ", for " + r.domains.joined(separator: ", "))")
+    print("  DNS: \(r.dns == .usual ? "this computer's" : r.dns == .server ? "remote server" : r.servers.joined(separator: ", "))\(r.domains.isEmpty ? "" : ", for " + r.domains.joined(separator: ", "))")
     exit(0)
 }
 
@@ -189,7 +189,7 @@ private func localPort(_ s: String?) -> Int? {
 }
 
 private func address(_ s: String) -> VPNAddress {
-    guard let a = VPNAddress(s) else { fail("An address is written as http://10.0.20.42:3000 or 192.168.1.20:22.", code: 2) }
+    guard let a = VPNAddress(s) else { fail("An address is written as http://10.40.20.42:3000 or 192.168.1.20:22.", code: 2) }
     return a
 }
 

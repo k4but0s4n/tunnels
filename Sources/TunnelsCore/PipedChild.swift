@@ -14,16 +14,20 @@ final class PipedChild {
     private let lock = NSLock()
     private var ended = false
     private var input: Int32
+    /// It leads a process group of its own, which ends with it.
+    private let group: Bool
 
-    private init(pid: Int32, input: Int32) {
+    private init(pid: Int32, input: Int32, group: Bool) {
         self.pid = pid
+        self.group = group
         self.input = input
     }
 
     /// `onLine` gets each line, without its end. Nil means that a line was
     /// too long; no more follow. `onExit` is called once, after the last line.
-    /// Without `onError`, what it says on stderr is thrown away.
-    static func start(_ path: String, arguments: [String] = [], environment: [String: String] = [:], maxLine: Int = PipedChild.usualLine,
+    /// Without `onError`, what it says on stderr is thrown away. With `group`,
+    /// what it starts itself doesn't outlive it.
+    static func start(_ path: String, arguments: [String] = [], environment: [String: String] = [:], maxLine: Int = PipedChild.usualLine, group: Bool = false,
                       onLine: @escaping (Data?) -> Void, onError: ((Data?) -> Void)? = nil,
                       onExit: @escaping () -> Void) throws -> PipedChild {
         var toChild: [Int32] = [-1, -1], fromChild: [Int32] = [-1, -1], errors: [Int32] = [-1, -1]
@@ -74,6 +78,10 @@ final class PipedChild {
         #else
         flags |= POSIX_SPAWN_CLOEXEC_DEFAULT
         #endif
+        if group {
+            flags |= POSIX_SPAWN_SETPGROUP
+            posix_spawnattr_setpgroup(&attr, 0)
+        }
         posix_spawnattr_setflags(&attr, Int16(flags))
 
         var argv = ([path] + arguments).map { strdup($0) } + [nil]
@@ -89,7 +97,7 @@ final class PipedChild {
             throw POSIXError(.init(rawValue: rc) ?? .EIO)
         }
 
-        let run = PipedChild(pid: pid, input: toChild[1])
+        let run = PipedChild(pid: pid, input: toChild[1], group: group)
         let read = DispatchSemaphore(value: 0)
         if let onError {
             let t = Thread {
@@ -155,6 +163,8 @@ final class PipedChild {
         while waitid(P_PID, id_t(pid), &info, WEXITED | WNOWAIT) == -1 && errno == EINTR {}
         lock.lock()
         ended = true
+        // Its number is still taken, so the group is still its own.
+        if group { _ = signalProcess(-pid, SIGKILL) }
         lock.unlock()
         var status: Int32 = 0
         while waitpid(pid, &status, 0) == -1 && errno == EINTR {}
@@ -198,7 +208,7 @@ final class PipedChild {
 
     func kill() {
         lock.lock(); defer { lock.unlock() }
-        if !ended { _ = signalProcess(pid, SIGKILL) }
+        if !ended { _ = signalProcess(group ? -pid : pid, SIGKILL) }
     }
 }
 

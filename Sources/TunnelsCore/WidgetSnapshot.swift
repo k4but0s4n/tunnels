@@ -103,6 +103,50 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         public init(at: Date, text: String) { self.at = at; self.text = text }
     }
 
+    /// A network under Connect.
+    public struct Network: Codable, Equatable, Sendable {
+        public var id: UUID
+        public var name: String
+        /// `paused` is one that is off.
+        public var mark: Mark
+        public var status: String
+        public var since: Date?
+        /// "Connect", "Disconnect" or "Sign in…".
+        public var action: String
+        public var link: String
+        /// "48.2 MB in, 3.1 MB out" since it connected, once something moved.
+        public var amounts: String?
+        /// Bytes per second now, and over the last hour, oldest first.
+        public var downNow: Double?, upNow: Double?
+        public var down: [Double]?, up: [Double]?
+        public init(id: UUID, name: String, mark: Mark, status: String, since: Date? = nil, action: String, link: String, amounts: String? = nil,
+                    downNow: Double? = nil, upNow: Double? = nil, down: [Double]? = nil, up: [Double]? = nil) {
+            (self.id, self.name, self.mark, self.status, self.since) = (id, name, mark, status, since)
+            (self.action, self.link, self.amounts) = (action, link, amounts)
+            (self.downNow, self.upNow, self.down, self.up) = (downNow, upNow, down, up)
+        }
+    }
+
+    /// A server that was read a moment ago, or a Proxmox or ESXi that can't be.
+    public struct Server: Codable, Equatable, Sendable {
+        public struct Number: Codable, Equatable, Sendable {
+            /// "CPU", "Load", "Mem" or "Disk"
+            public var name: String
+            public var value: String
+            public var warns: Bool
+            public init(name: String, value: String, warns: Bool = false) { (self.name, self.value, self.warns) = (name, value, warns) }
+        }
+        public var id: String
+        public var name: String
+        public var warns: Bool
+        /// "Disk is nearly full", "9 of 12 running", "7 containers", "Up 41 d"
+        public var status: String
+        public var numbers: [Number]
+        public init(id: String, name: String, warns: Bool, status: String, numbers: [Number]) {
+            (self.id, self.name, self.warns, self.status, self.numbers) = (id, name, warns, status, numbers)
+        }
+    }
+
     public var rows: [Row]
     public var up: Int
     public var paused: Int
@@ -117,6 +161,11 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     public var shares: [Share]
     public var shells: [Shell]
     public var events: [Event]
+    public var networks: [Network] = []
+    /// Those with a warning first.
+    public var servers: [Server] = []
+    /// Servers that nothing is open to, so nothing is known of them.
+    public var unread = 0
 
     public static let fileName = "widget.json"
 
@@ -138,7 +187,7 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case rows, up, paused, shared, failed, at, down, upload, history, shares, shells, events
+        case rows, up, paused, shared, failed, at, down, upload, history, shares, shells, events, networks, servers, unread
     }
 
     public init(from decoder: Decoder) throws {
@@ -155,6 +204,41 @@ public struct WidgetSnapshot: Codable, Equatable, Sendable {
         shares = try c.decodeIfPresent([Share].self, forKey: .shares) ?? []
         shells = try c.decodeIfPresent([Shell].self, forKey: .shells) ?? []
         events = try c.decodeIfPresent([Event].self, forKey: .events) ?? []
+        networks = try c.decodeIfPresent([Network].self, forKey: .networks) ?? []
+        servers = try c.decodeIfPresent([Server].self, forKey: .servers) ?? []
+        unread = try c.decodeIfPresent(Int.self, forKey: .unread) ?? 0
+    }
+
+    /// Nothing at all to show.
+    public var isEmpty: Bool { rows.isEmpty && networks.isEmpty && servers.isEmpty && unread == 0 }
+    public var connected: Int { networks.filter { $0.mark == .up }.count }
+    public var warnings: Int { servers.filter(\.warns).count }
+
+    /// How many rows of each of several lists fit in `room`: one of each
+    /// first, then one more of each in turn.
+    public static func divide(_ counts: [Int], room: Int) -> [Int] {
+        var out = counts.map { _ in 0 }, left = room
+        while left > 0, zip(out, counts).contains(where: { $0 < $1 }) {
+            for i in counts.indices where left > 0 && out[i] < counts[i] { out[i] += 1; left -= 1 }
+        }
+        return out
+    }
+
+    /// What all networks moved over the last hour.
+    public var networkTraffic: (down: [Double], up: [Double]) {
+        func sum(_ all: [[Double]]) -> [Double] {
+            var out: [Double] = Array(repeating: 0, count: all.map(\.count).max() ?? 0)
+            for list in all { for (i, v) in list.enumerated() { out[i] += v } }
+            return out
+        }
+        return (sum(networks.compactMap(\.down)), sum(networks.compactMap(\.up)))
+    }
+
+    /// Received and sent as points from 0 to 1, both to the same scale.
+    public static func normalized(_ down: [Double], _ up: [Double]) -> (down: [Double], up: [Double]) {
+        let top = max(down.max() ?? 0, up.max() ?? 0), none = Array(repeating: 0.05, count: 20)
+        func points(_ v: [Double]) -> [Double] { v.count < 2 || top <= 0 ? none : v.map { 0.05 + 0.95 * $0 / top } }
+        return (points(down), points(up))
     }
 
     /// Tunnels that count toward the ring: everything but shares.

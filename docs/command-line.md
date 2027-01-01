@@ -87,6 +87,8 @@ tunnels://open-forward/NAME      opens the first forward in its app
 tunnels://shell/NAME             opens a session on its server
 tunnels://terminal               opens Terminal in the window
 tunnels://quick-share            opens Quick share
+tunnels://networks               opens Connect › Networks (Mac)
+tunnels://servers                opens Servers (Mac)
 ```
 
 The Shortcuts app also has Tunnels' own actions (Start Tunnel, Share a
@@ -118,6 +120,26 @@ tunnels explain "Cloud web" --show
 ```
 
 See [AI in Tunnels](ai.md#explain-a-problem).
+
+### Networks
+
+`tunnels vpn` reaches a [network behind a firewall](networks.md) through its OpenVPN server.
+
+| Command | What it does |
+| --- | --- |
+| `tunnels vpn [--json]` | Your networks and their services |
+| `tunnels vpn add NAME FILE` | Adds one from a profile (`.ovpn`) |
+| `tunnels vpn add NAME --server HOST[:PORT] …` | Adds one without a profile: `--tcp`, `--ca`, `--p12`, or `--cert` with `--key`, `--tls-crypt` or `--tls-auth`. Without `--ca` you compare the server's fingerprint yourself |
+| `tunnels vpn service NAME SERVICE=ADDRESS [--port LOCAL]` | Opens a service there on `127.0.0.1` here |
+| `tunnels vpn edit-service`, `remove-service` | Changes or removes one |
+| `tunnels vpn connect NAME [--user USER] [--keep-password]` | Connects. It asks for the password, and keeps it only when you say so |
+| `tunnels vpn disconnect NAME` | Disconnects |
+| `tunnels vpn whole NAME on\|off` | Mac: lets every program reach every address there |
+| `tunnels vpn route NAME …` | Mac: `--split` or `--full`, `--networks`, `--dns usual\|server\|ADDRESS`, `--dns-for DOMAIN`, `--by-itself on` |
+| `tunnels vpn log NAME` | What OpenVPN said |
+| `tunnels vpn rename`, `remove`, `forget-password` | The rest |
+
+A Check Point SASE tenant has no command: it is only in the Mac app.
 
 ### When the app is not running
 

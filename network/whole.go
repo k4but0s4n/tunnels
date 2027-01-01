@@ -1,14 +1,17 @@
 package main
 
 import (
+	"context"
 	"encoding/binary"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/netip"
 	"os"
 	"runtime"
 	"slices"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -176,9 +179,19 @@ func read(b []byte) (packet, bool) {
 	if h < 20 || len(b) < h {
 		return p, false
 	}
+	// What follows the packet's own length is not part of it.
+	total := int(binary.BigEndian.Uint16(b[2:]))
+	if total < h || total > len(b) {
+		return p, false
+	}
+	b = b[:total]
 	p.from, p.to = netip.AddrFrom4([4]byte(b[12:16])), netip.AddrFrom4([4]byte(b[16:20]))
 	p.proto = b[9]
-	if binary.BigEndian.Uint16(b[6:])&0x1fff != 0 {
+	if part := binary.BigEndian.Uint16(b[6:]) & 0x1fff; part != 0 {
+		// The first part must hold all of TCP's flags.
+		if part == 1 && p.proto == tcpProto {
+			return p, false
+		}
 		p.later = true
 		return p, true
 	}
@@ -331,37 +344,81 @@ func around() string {
 	return s
 }
 
+// reached are those of these name servers that the tunnel leads to. One with
+// an address of a network that this computer is on would be asked there.
+func reached(w whole, servers []string, around string) (there, here []string) {
+	if w.Full && !w.Near {
+		return servers, nil
+	}
+	for _, s := range servers {
+		a, _ := netip.ParseAddr(s)
+		if slices.ContainsFunc(strings.Fields(around), func(f string) bool {
+			p, err := netip.ParsePrefix(f)
+			return err == nil && p.Contains(a)
+		}) {
+			here = append(here, s)
+		} else {
+			there = append(there, s)
+		}
+	}
+	return there, here
+}
+
 // answering are those of these name servers that say anything at all, asked
 // through the tunnel. A server that stays silent would leave this computer
 // without names.
 func (n *network) answering(servers []string) []string {
+	return those(servers, func(a tcpip.Address) bool {
+		c, err := gonet.DialUDP(n.s, nil, &tcpip.FullAddress{NIC: 1, Addr: a, Port: 53}, ipv4.ProtocolNumber)
+		if err != nil {
+			return false
+		}
+		defer c.Close()
+		for try := range 3 {
+			// Who has the root? Every name server knows, or says no.
+			id := byte(try + 1)
+			c.Write([]byte{'t', id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
+			c.SetReadDeadline(time.Now().Add(1200 * time.Millisecond))
+			b := make([]byte, 1500)
+			if k, err := c.Read(b); err == nil && k >= 12 && b[0] == 't' && b[2]&0x80 != 0 {
+				return true
+			}
+		}
+		return false
+	})
+}
+
+// answeringTCP are those that answer over TCP, which this computer doesn't
+// use first.
+func (n *network) answeringTCP(servers []string) []string {
+	return those(servers, func(a tcpip.Address) bool {
+		ctx, stop := context.WithTimeout(context.Background(), 2*time.Second)
+		defer stop()
+		c, err := gonet.DialContextTCP(ctx, n.s, tcpip.FullAddress{NIC: 1, Addr: a, Port: 53}, ipv4.ProtocolNumber)
+		if err != nil {
+			return false
+		}
+		defer c.Close()
+		c.SetDeadline(time.Now().Add(2 * time.Second))
+		c.Write([]byte{0, 17, 't', 9, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
+		b := make([]byte, 5)
+		_, err = io.ReadFull(c, b)
+		return err == nil && b[2] == 't' && b[3] == 9 && b[4]&0x80 != 0
+	})
+}
+
+// those of these addresses for which it is so, asked all at once.
+func those(servers []string, is func(tcpip.Address) bool) []string {
 	out := make([]bool, len(servers))
 	var all sync.WaitGroup
 	for i, s := range servers {
-		a, err := netip.ParseAddr(s)
-		if err != nil || !a.Is4() {
-			continue
+		if a, err := netip.ParseAddr(s); err == nil && a.Is4() {
+			all.Add(1)
+			go func() {
+				defer all.Done()
+				out[i] = is(a)
+			}()
 		}
-		all.Add(1)
-		go func() {
-			defer all.Done()
-			c, err := gonet.DialUDP(n.s, nil, &tcpip.FullAddress{NIC: 1, Addr: a, Port: 53}, ipv4.ProtocolNumber)
-			if err != nil {
-				return
-			}
-			defer c.Close()
-			for try := range 3 {
-				// Who has the root? Every name server knows, or says no.
-				id := byte(try + 1)
-				c.Write([]byte{'t', id, 1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 2, 0, 1})
-				c.SetReadDeadline(time.Now().Add(1200 * time.Millisecond))
-				b := make([]byte, 1500)
-				if k, err := c.Read(b); err == nil && k >= 12 && b[0] == 't' && b[2]&0x80 != 0 {
-					out[i] = true
-					return
-				}
-			}
-		}()
 	}
 	all.Wait()
 	var yes []string
@@ -387,21 +444,40 @@ func (r *run) setWhole(w whole) {
 	}
 }
 
+// askAgain is how long name servers that said nothing are left alone. Four
+// times as long while another one answers.
+var askAgain = 15 * time.Second
+
 // watch notices when this computer comes to another network, such as home:
-// what is there is then reached directly. And when tunnels-device ended by
-// itself, it is asked again.
+// what is there is then reached directly. And it notices when a name server
+// that said nothing answers after all, such as once the firewall there lets
+// the question through.
 func (r *run) watch() {
+	last := time.Now()
 	for {
 		select {
 		case <-r.gone:
 			return
-		case <-time.After(3 * time.Second):
+		case <-time.After(min(3*time.Second, askAgain)):
 		}
 		r.joinM.Lock()
-		old := r.around
+		old, n, silent, every := r.around, r.silentOn, r.silent, askAgain
+		if r.another {
+			every *= 4
+		}
 		r.joinM.Unlock()
 		if old != "" && around()+"." != old {
 			r.join()
+		} else if len(silent) > 0 && time.Since(last) >= every {
+			if len(n.answering(silent)) > 0 {
+				r.joinM.Lock()
+				same := r.silentOn == n && slices.Equal(r.silent, silent)
+				r.joinM.Unlock()
+				if same {
+					r.join()
+				}
+			}
+			last = time.Now()
 		}
 	}
 }
@@ -440,9 +516,10 @@ func (r *run) join() {
 	if n == nil || !up && w.Socket != "" {
 		return
 	}
-	had := n.dev.Load() != nil
-	n.leave()
+	r.silentOn, r.silent, r.another = nil, nil, false
 	if w.Socket == "" {
+		had := n.dev.Load() != nil
+		n.leave()
 		r.around = ""
 		if had {
 			r.say(event{Event: "whole", State: "off"})
@@ -451,18 +528,39 @@ func (r *run) join() {
 	}
 	e := event{Event: "whole", State: "on"}
 	var servers []string
+	// Asking takes seconds, so a device that is there stays until then.
+	t, at := n.told(), around()
 	if w.DNS != nil {
 		if servers = w.DNS.Servers; len(servers) == 0 {
-			servers = n.t.DNS
+			servers = t.DNS
 		}
 		if len(servers) == 0 {
 			e.DNS = "none"
-		} else if servers = n.answering(servers); len(servers) == 0 {
+		} else if servers, e.Here = reached(w, servers, at); len(servers) == 0 {
+			e.DNS = "here"
+		} else if yes := n.answering(servers); len(yes) > 0 {
+			// The others are left out, and asked again like all that are silent.
+			for _, s := range servers {
+				if !slices.Contains(yes, s) {
+					e.Silent = append(e.Silent, s)
+				}
+			}
+			if len(e.Silent) > 0 {
+				r.silentOn, r.silent, r.another = n, e.Silent, true
+			}
+			servers = yes
+		} else {
 			e.DNS = "no-answer"
+			// A firewall that lets only TCP through is a common reason.
+			if e.Servers = n.answeringTCP(servers); len(e.Servers) > 0 {
+				e.DNS = "only-tcp"
+			}
+			r.silentOn, r.silent, servers = n, servers, nil
 		}
 	}
-	r.around = around() + "."
-	d, a, err := askDevice(w, n.t, servers)
+	n.leave()
+	r.around = at + "."
+	d, a, err := askDevice(w, t, servers)
 	if err != nil {
 		r.say(event{Event: "log", Line: "Whole network: " + err.Error()})
 		r.say(event{Event: "whole", State: "failed"})

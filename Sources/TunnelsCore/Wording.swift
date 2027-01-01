@@ -520,14 +520,14 @@ extension Wording {
         return "\(n) port\(n == 1 ? "" : "s") listening on \(host)" + (docker > 0 ? ", \(docker) of them from Docker." : ".")
     }
 
-    /// "localhost:8053 on this Mac now goes to port 53 on 10.0.1.170, as part
+    /// "localhost:8053 on this Mac now goes to port 53 on 10.40.1.170, as part
     /// of the Web tunnel." `stays`: over the connection that is open.
     public static func forwardAdded(remote: Int, local: Int, tunnel t: Tunnel, stays: Bool = false) -> String {
         t.paused ? "Added to the \(t.name) tunnel: localhost:\(local) on \(here) goes to port \(remote) on \(t.host) once you resume it."
             : "localhost:\(local) on \(here) now goes to port \(remote) on \(t.host), as part of the \(t.name) tunnel." + (stays ? "" : " \(t.name) reconnects to use it.")
     }
 
-    /// "Stopped: localhost:8053 no longer goes to port 53 on 10.0.1.170."
+    /// "Stopped: localhost:8053 no longer goes to port 53 on 10.40.1.170."
     public static func forwardStopped(_ f: Forward, tunnel t: Tunnel, stays: Bool) -> String {
         let what: String
         switch f.kind {
@@ -1520,9 +1520,35 @@ extension Wording {
     }
 
     /// "a, b and c"
-    static func and(_ all: [String]) -> String {
+    public static func and(_ all: [String]) -> String {
         all.count < 2 ? all.joined() : all.dropLast().joined(separator: ", ") + " and " + all[all.count - 1]
     }
+
+    /// "1.2 GB", "340 MB", "12 KB", "0 KB"
+    public static func amount(_ bytes: Double) -> String {
+        let kb = bytes / 1000
+        if kb >= 999_500 { return String(format: "%.1f GB", kb / 1_000_000) }
+        if kb >= 999.5 { return String(format: kb >= 99_950 ? "%.0f MB" : "%.1f MB", kb / 1000) }
+        return String(format: "%.0f KB", kb)
+    }
+
+    /// "48.2 MB received, 3.1 MB sent · now 1.4 MB/s down, 12 KB/s up"
+    public static func vpnTraffic(_ t: VPNNetworks.Traffic) -> String {
+        let all = "\(amount(Double(t.down))) received, \(amount(Double(t.up))) sent"
+        guard t.downRate >= 500 || t.upRate >= 500 else { return all }
+        return all + " · now \(amount(t.downRate))/s down, \(amount(t.upRate))/s up"
+    }
+
+    /// The line of a connected network. It counts since it connected, also
+    /// from before Whole network was turned off.
+    public static func vpnTrafficLine(_ r: VPNNetworks.Report) -> String {
+        if !r.whole, r.services.isEmpty, r.traffic == nil { return "No traffic: turn on Whole network, or add a service." }
+        return "Your traffic: " + vpnTraffic(r.traffic ?? .init(down: 0, up: 0))
+    }
+
+    /// Under the graph while the whole network is off: a service that is
+    /// opened by its own address goes around the tunnel, or nowhere.
+    public static let vpnOnlyServices = "Whole network is off, so this counts only what you open with Open or at 127.0.0.1. A service opened by its own address, such as 10.40.20.5, doesn\u{2019}t go through the tunnel."
 
     /// Under "Whole network", and whether that needs a look.
     public static func vpnWhole(_ r: VPNNetworks.Report) -> (text: String, wrong: Bool) {
@@ -1536,6 +1562,7 @@ extension Wording {
         }
         guard r.joined != nil else { return ("Turning on…", false) }
         var parts: [String] = [], wrong = false
+        func near(_ s: [String]) -> String { "\(and(s)) \(s.count > 1 ? "are" : "is") on the network that \(vpnHere) is on" }
         let goes = r.through, left = (r.left ?? []).filter { $0.network != r.inside }
         if r.routing.full {
             parts.append("All traffic of \(vpnHere) goes through \(name).")
@@ -1554,10 +1581,16 @@ extension Wording {
         }
         switch r.dns {
         case "on"?: parts.append("Names\(r.routing.domains.isEmpty ? "" : " in " + and(r.routing.domains)) are asked at \(and(r.dnsServers)).")
+            if let s = r.silentDNS { parts.append("\(and(s)) \(s.count > 1 ? "don't answer, so they are" : "doesn't answer, so it is") left out for now.") }
+            if let h = r.hereDNS { parts.append("\(near(h)), so \(h.count > 1 ? "they are" : "it is") left out.") }
+        case "here"?: parts.append("\(r.hereDNS.map(near) ?? "The DNS server is on the network that \(vpnHere) is on"), so \(vpnHere) keeps its own DNS here.")
         case "none"?: parts.append("The server sent no DNS server, so \(vpnHere) keeps its own."); wrong = true
+        case "only-tcp"?:
+            parts.append("\(r.dnsServers.isEmpty ? "The DNS server there" : and(r.dnsServers)) \(r.dnsServers.count > 1 ? "answer" : "answers") only over TCP, so \(vpnHere) keeps its own DNS for now. The firewall there has to let UDP port 53 through too.")
+            wrong = true
         case "no-answer"?:
             let asked = r.routing.dns == .custom ? r.routing.servers : r.sentDNS ?? []
-            parts.append("\(asked.isEmpty ? "The DNS server there" : and(asked)) did not answer as a DNS server, so \(vpnHere) keeps its own.")
+            parts.append("\(asked.isEmpty ? "The DNS server there" : and(asked)) \(asked.count > 1 ? "don't" : "doesn't") answer through the tunnel, so \(vpnHere) keeps its own DNS for now. The firewall there has to let UDP port 53 through, and the DNS server has to answer \(r.inside ?? "the VPN's network").")
             wrong = true
         case "failed"?: parts.append("The DNS could not be changed, so \(vpnHere) keeps its own."); wrong = true
         default: break
@@ -1570,11 +1603,13 @@ extension Wording {
         r.routing.full ? "All traffic of \(vpnHere) will go through \(SafeText.line(r.name, limit: 64))." : "Every app on \(vpnHere) will be able to reach it, not only the services you added."
     }
 
-    /// Under the name in the menu: "3 of 4 up · 2 networks on".
+    /// Under the name in the menu: "2 networks on · 3 of 4 tunnels up".
     public static func menuLine(tunnels: String, networks: [String]) -> String {
         let on = networks.filter { $0 == "up" }.count
         let n = networks.isEmpty ? "" : on == 1 ? "1 network on" : "\(on == 0 ? "no" : "\(on)") network\(on == 0 && networks.count == 1 ? "" : "s") on"
-        let all = [tunnels, n].filter { !$0.isEmpty }.joined(separator: " · ")
+        // With a word for what is up: networks are counted beside them.
+        let t = tunnels.hasSuffix(" up") && tunnels.contains(" of ") ? tunnels.dropLast(3) + " tunnels up" : tunnels
+        let all = [n, t].filter { !$0.isEmpty }.joined(separator: " · ")
         return all.isEmpty ? "No tunnels yet" : all.prefix(1).uppercased() + all.dropFirst()
     }
 
@@ -1599,9 +1634,9 @@ extension Wording {
 
     static func vpnRouting(_ p: VPNRouting.Problem) -> String {
         switch p {
-        case .badNetwork(let n): return (n.isEmpty ? "" : "\(n) can't be used. ") + "Type a network, such as 10.0.20.0/24, or one address."
+        case .badNetwork(let n): return (n.isEmpty ? "" : "\(n) can't be used. ") + "Type a network, such as 10.40.20.0/24, or one address."
         case .tooManyNetworks: return "There is room for \(VPNRouting.most) networks."
-        case .badAddress: return "A DNS server is an IPv4 address, such as 10.0.1.254. Up to four, with commas."
+        case .badAddress: return "A DNS server is an IPv4 address, such as 10.40.1.2. Up to four, with commas."
         case .badDomain(let d): return "\(d.isEmpty ? "That" : d) is not a domain, such as home.lan."
         }
     }

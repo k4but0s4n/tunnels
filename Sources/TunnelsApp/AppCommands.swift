@@ -76,6 +76,7 @@ struct AppCommands: Commands {
             Button("Servers") { model.show(.main(.health)) }
             Button("Workspaces") { model.show(.main(.workspaces)) }
             Button("Connect") { model.show(.main(.connect)) }
+            Button("SASE") { model.show(.main(.sase)) }
             Button("Keys") { model.show(.main(.keys)) }
             Button("Snippets") { model.show(.main(.snippets)) }
             Button("Known Servers") { model.show(.main(.servers)) }

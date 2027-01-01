@@ -16,7 +16,7 @@ public struct VPNRouting: Codable, Equatable, Sendable {
     public var full = false
     /// The networks that the server names.
     public var sent = true
-    /// The person's own: "10.0.20.0/24".
+    /// The person's own: "10.40.20.0/24".
     public var networks: [String] = []
     /// With all traffic in the tunnel: the networks that this computer is on
     /// stay within reach.
@@ -48,7 +48,7 @@ public struct VPNRouting: Codable, Equatable, Sendable {
     }
     private static func text(_ a: UInt32) -> String { [24, 16, 8, 0].map { String(a >> $0 & 255) }.joined(separator: ".") }
 
-    /// "10.0.20.7/24" is 10.0.20.0/24, and one address is a network of one.
+    /// "10.40.20.7/24" is 10.40.20.0/24, and one address is a network of one.
     /// Nil for what can't be somewhere else: this computer itself, what is
     /// only on the same wire, and what goes to many.
     public static func network(_ s: String) -> String? {
@@ -61,7 +61,7 @@ public struct VPNRouting: Codable, Equatable, Sendable {
 
     private static func words(_ s: String) -> [String] { s.components(separatedBy: CharacterSet(charactersIn: ", ;\n\t")).filter { !$0.isEmpty } }
 
-    /// "10.0.1.254, 10.0.1.253"
+    /// "10.40.1.2, 10.40.1.3"
     public static func addresses(_ s: String) throws -> [String] {
         let all = words(s)
         guard (1...4).contains(all.count), all.allSatisfy({ !$0.contains("/") && network($0) != nil }) else { throw Problem.badAddress }

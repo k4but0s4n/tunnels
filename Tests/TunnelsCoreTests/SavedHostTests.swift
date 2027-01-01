@@ -188,7 +188,7 @@ final class SSHKeysTests: XCTestCase {
     }
 
     func testATunnelsKeyIsAddedWithItsPasswordOnlyWithNoJumpHostBetween() throws {
-        var t = SavedHost(label: "Desk", host: "vm.lab.internal", user: "me", identity: "/k/id").server
+        var t = SavedHost(label: "Desk", host: "vm.example.internal", user: "me", identity: "/k/id").server
         let h = try XCTUnwrap(SavedHost.passwordLogin(for: t))
         XCTAssertEqual(h.auth, .password)
         XCTAssertNotEqual(h.id, t.id, "its password is kept apart from anything saved")

@@ -3,7 +3,9 @@ package main
 import (
 	"encoding/json"
 	"net"
+	"net/netip"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -64,6 +66,61 @@ func nameServers(env []string) []string {
 		if !seen[f.value] && len(out) < 4 {
 			seen[f.value] = true
 			out = append(out, f.value)
+		}
+	}
+	return out
+}
+
+const pushedReply = "PUSH: Received control message: 'PUSH_REPLY"
+
+// pushedDNS is a server of "dns server 0 address 10.0.0.1". openvpn 2.7 tells
+// of it only its own script for that, which is off here, and its log.
+type pushedDNS struct {
+	order   int
+	address string // empty when this one can't be asked in the plain way
+}
+
+func pushedNames(line string) []pushedDNS {
+	var out []pushedDNS
+	for _, o := range strings.Split(strings.TrimSuffix(line, "'"), ",") {
+		f := strings.Fields(o)
+		if len(f) < 5 || f[0] != "dns" || f[1] != "server" {
+			continue
+		}
+		order, err := strconv.Atoi(f[2])
+		if err != nil {
+			continue
+		}
+		switch f[3] {
+		case "address":
+			for _, a := range f[4:] {
+				if ip, err := netip.ParseAddr(strings.TrimSuffix(a, ":53")); err == nil {
+					out = append(out, pushedDNS{order, ip.String()})
+				}
+			}
+		case "transport":
+			if f[4] != "plain" {
+				out = append(out, pushedDNS{order, ""})
+			}
+		}
+	}
+	return out
+}
+
+// asked are their addresses, the first in order first.
+func asked(all []pushedDNS) []string {
+	odd := map[int]bool{}
+	for _, d := range all {
+		if d.address == "" {
+			odd[d.order] = true
+		}
+	}
+	all = append([]pushedDNS(nil), all...)
+	sort.SliceStable(all, func(i, j int) bool { return all[i].order < all[j].order })
+	var out []string
+	for _, d := range all {
+		if !odd[d.order] && len(out) < 4 && !slices.Contains(out, d.address) {
+			out = append(out, d.address)
 		}
 	}
 	return out

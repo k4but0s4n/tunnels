@@ -232,7 +232,7 @@ struct LanSheet: View {
                     .frame(height: min(116, CGFloat(others.count + more.count) * 41))
                 }
                 HStack(spacing: 8) {
-                    TextField("Add a network, such as 10.0.20.0/24", text: $typing).textFieldStyle(.roundedBorder).font(.system(size: 13)).frame(width: 270).onSubmit(add).accessibilityLabel("Add a network")
+                    TextField("Add a network, such as 10.40.20.0/24", text: $typing).textFieldStyle(.roundedBorder).font(.system(size: 13)).frame(width: 270).onSubmit(add).accessibilityLabel("Add a network")
                     Button("Add", action: add).buttonStyle(.pill(.soft, 28)).disabled(typing.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
                 .padding(.top, 2)

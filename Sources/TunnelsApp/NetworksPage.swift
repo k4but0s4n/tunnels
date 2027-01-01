@@ -87,6 +87,11 @@ final class NetworksModel: ObservableObject {
     /// The page's Networks half is shown: it comes first.
     @Published var shown = true
     @Published private(set) var list: [VPNNetworks.Report] = []
+    /// How fast the traffic of each connected one went.
+    @Published private(set) var flows: [UUID: VPNFlow] = [:]
+    /// The networks whose graph shows, and how far back it goes.
+    @Published var graphs: Set<UUID> = []
+    @Published var span = VPNFlow.Span.minutes
     @Published private(set) var busy = false
     @Published var problem: String?
     @Published var sheet: Sheet?
@@ -105,8 +110,8 @@ final class NetworksModel: ObservableObject {
         let n = networks
         n.otherPorts = { Set(manager.tunnels.flatMap { $0.forwards.filter { $0.kind != .remote }.map(\.listenPort) }).union(incoming.snapshot.takenPorts) }
         n.onChange = {
-            let all = n.reports
-            DispatchQueue.main.async { MainActor.assumeIsolated { NetworksModel.shared.list = all } }
+            let all = n.reports, flows = n.flows
+            DispatchQueue.main.async { MainActor.assumeIsolated { NetworksModel.shared.took(all, flows) } }
         }
         let d = device
         n.device = { d.isInstalled ? d.socket : nil }
@@ -114,6 +119,13 @@ final class NetworksModel: ObservableObject {
         for c in VPNNetworks.commands { manager.extraCommands[c] = { n.handle($0) } }
         list = n.reports
         work.async { n.start() }
+    }
+
+    private func took(_ all: [VPNNetworks.Report], _ flows: [UUID: VPNFlow]) {
+        // The traffic moves all the time; the widgets follow what it is.
+        let changed = all.map { [$0.id.uuidString, $0.name, $0.state] } != list.map { [$0.id.uuidString, $0.name, $0.state] }
+        (list, self.flows) = (all, flows)
+        if changed { WidgetBridge.shared.update(AppModel.shared) }
     }
 
     func network(_ id: UUID) -> VPNNetworks.Report? { list.first { $0.id == id } }
@@ -168,7 +180,7 @@ final class NetworksModel: ObservableObject {
     }
 
     /// Once the sheet that is open has gone.
-    private func afterSheet(_ body: @escaping @MainActor () -> Void) {
+    func afterSheet(_ body: @escaping @MainActor () -> Void) {
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { MainActor.assumeIsolated(body) }
     }
 
@@ -316,10 +328,93 @@ private struct NetworksStart: View {
     }
 }
 
+/// This Mac's traffic through a network: received as an area, sent as a line.
+private struct FlowGraph: View {
+    let network: VPNNetworks.Report
+    let flow: VPNFlow
+    @ObservedObject private var model = NetworksModel.shared
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 16) {
+                // The line above says whose it is.
+                key("Received", Tint.blue, network.traffic?.downRate)
+                key("Sent", Tint.green, network.traffic?.upRate)
+                Spacer(minLength: 0)
+                Pick("How far back", [(.minutes, "5 min"), (.hour, "1 hour"), (.all, "Since it connected")], $model.span)
+            }
+            // It moves on while nothing is reported, which is while nothing moves.
+            TimelineView(.periodic(from: flow.since, by: 2)) { t in graph(t.date) }
+            if !network.whole {
+                Text(Wording.vpnOnlyServices).font(.system(size: 12)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func key(_ name: String, _ color: Color, _ rate: Double?) -> some View {
+        HStack(spacing: 5) {
+            RoundedRectangle(cornerRadius: 2).fill(color).frame(width: 8, height: 8).accessibilityHidden(true)
+            Text(name).foregroundStyle(Tint.dim)
+            Text(Self.rate(rate ?? 0)).fontWeight(.semibold).monospacedDigit()
+        }
+        .font(.system(size: 12.5)).fixedSize().accessibilityElement(children: .combine)
+    }
+
+    private static func rate(_ r: Double) -> String { Wording.amount(r) + "/s" }
+
+    private func graph(_ now: Date) -> some View {
+        let p = flow.points(model.span, at: now), top = VPNFlow.scale(p), since = flow.since.formatted(date: .omitted, time: .shortened)
+        let start = model.span == .minutes ? "5 min ago" : model.span == .hour ? "1 hour ago" : since
+        let most = "Most at once since \(since): \(Self.rate(flow.top.down)) down, \(Self.rate(flow.top.up)) up"
+        return VStack(spacing: 5) {
+            HStack(spacing: 8) {
+                VStack(alignment: .trailing) {
+                    Text(Self.rate(top))
+                    Spacer(minLength: 0)
+                    Text(Self.rate(top / 2))
+                    Spacer(minLength: 0)
+                    Text("0")
+                }
+                .frame(width: 62, alignment: .trailing)
+                ZStack {
+                    VStack(spacing: 0) { Rule(); Spacer(minLength: 0); Rule(); Spacer(minLength: 0); Rectangle().fill(Tint.edge).frame(height: 1) }
+                    FlowShape(values: p.map(\.down), top: top, closed: true).fill(Tint.blue.opacity(0.18))
+                    FlowShape(values: p.map(\.down), top: top, closed: false).stroke(Tint.blue, style: .init(lineWidth: 1.5, lineJoin: .round))
+                    FlowShape(values: p.map(\.up), top: top, closed: false).stroke(Tint.green, style: .init(lineWidth: 1.5, lineJoin: .round))
+                }
+            }
+            .frame(height: 130)
+            HStack { Text(start); Spacer(); Text(most); Spacer(); Text("Now") }.padding(.leading, 70)
+        }
+        .font(.system(size: 11.5)).foregroundStyle(Tint.dim).monospacedDigit().lineLimit(1)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Graph of your traffic through \(network.name). \(most)")
+    }
+}
+
+private struct FlowShape: Shape {
+    let values: [Double], top: Double
+    /// Down to the bottom line, to be filled.
+    let closed: Bool
+    func path(in r: CGRect) -> Path {
+        var p = Path()
+        guard values.count > 1, top > 0 else { return p }
+        let step = r.width / CGFloat(values.count - 1)
+        p.addLines(values.enumerated().map { .init(x: r.minX + CGFloat($0.offset) * step, y: r.maxY - r.height * min(1, $0.element / top)) })
+        if closed {
+            p.addLine(to: .init(x: r.maxX, y: r.maxY))
+            p.addLine(to: .init(x: r.minX, y: r.maxY))
+            p.closeSubpath()
+        }
+        return p
+    }
+}
+
 private struct NetworkGroup: View {
     let network: VPNNetworks.Report
     @ObservedObject private var model = NetworksModel.shared
     @EnvironmentObject private var app: AppModel
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Where the names begin, so that the services stand under their network.
     private static let indent: CGFloat = 60
@@ -330,6 +425,10 @@ private struct NetworkGroup: View {
             head
             Rule()
             if let p = n.problem { why(p) }
+            if n.state == "up", model.graphs.contains(n.id) {
+                FlowGraph(network: n, flow: model.flows[n.id] ?? VPNFlow(since: n.since ?? app.now)).padding(EdgeInsets(top: 12, leading: Self.indent, bottom: 13, trailing: 14))
+                Rule()
+            }
             everything
             Rule().padding(.leading, Self.indent)
             Text(n.services.isEmpty ? "No service yet" : "Services on \(n.name)").font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
@@ -354,6 +453,20 @@ private struct NetworkGroup: View {
         .padding(.top, 6)
     }
 
+    private var graphLink: some View {
+        let open = model.graphs.contains(network.id)
+        return Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { model.graphs.formSymmetricDifference([network.id]) } } label: {
+            HStack(spacing: 3) {
+                Text("Graph").font(.system(size: 12.5, weight: .medium))
+                Icon(open ? .down : .right, 13, weight: 2)
+            }
+            .foregroundStyle(Tint.link).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain).fixedSize()
+        .help(open ? "Hide the graph" : "Show your traffic as a graph")
+        .accessibilityLabel(open ? "Hide the graph of \(network.name)" : "Show the graph of \(network.name)")
+    }
+
     private var head: some View {
         let n = network, look = n.look(app.now)
         return HStack(spacing: 12) {
@@ -365,14 +478,23 @@ private struct NetworkGroup: View {
                 }
                 Text([n.server, n.state == "up" ? Wording.vpnExchange(n.exchange) : nil].compactMap { $0 }.joined(separator: " · "))
                     .font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                if n.state == "up" {
+                    HStack(spacing: 8) {
+                        Text(Wording.vpnTrafficLine(n)).font(.system(size: 12.5)).foregroundStyle(Tint.dim).monospacedDigit()
+                            .help("What this Mac sent and received through this network since it connected." + (n.whole ? "" : " " + Wording.vpnOnlyServices))
+                        graphLink
+                    }
+                }
             }
             .lineLimit(1)
-            .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
             IconMenu(glyph: .more, label: "More for \(n.name)", size: 26) {
                 Button("Edit…") { model.ask(.edit(n.id, .server)) }
                 Button("Routing and DNS…") { model.ask(.edit(n.id, .routing)) }
-                if n.state == "up" { Button("Look again") { model.change { try $0.check(n.id) } } }
+                if n.state == "up" {
+                    Button("Connect again") { model.turn(n, on: true) }
+                    Button("Look again") { model.change { try $0.check(n.id) } }
+                }
                 if n.keepsPassword { Button("Forget the password") { model.change { try $0.forgetPassword(n.id) } } }
                 Button("Log…") { model.ask(.log(n.id)) }
                 Divider()
@@ -382,7 +504,7 @@ private struct NetworkGroup: View {
                 .toggleStyle(Switch()).disabled(model.busy)
         }
         .padding(.horizontal, 14).padding(.vertical, 12)
-        .background(Tint.side)
+        .background(Tint.side, in: Rectangle())
     }
 
     private var everything: some View {
@@ -405,7 +527,11 @@ private struct NetworkGroup: View {
                 } else if say.wrong, n.dns == nil || n.dns == "on", !n.wholeFailed, !n.routing.full {
                     fix("Add networks…") { model.ask(.edit(n.id, .routing)) }
                 } else if say.wrong, n.dns != nil {
-                    fix("Change the DNS…") { model.ask(.edit(n.id, .dns)) }
+                    HStack(spacing: 14) {
+                        fix("Change the DNS…") { model.ask(.edit(n.id, .dns)) }
+                        // What the server sends comes only with a new connection.
+                        if n.routing.dns == .server { fix("Connect again") { model.turn(n, on: true) }.disabled(model.busy) }
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -510,7 +636,10 @@ private struct NetworkSheet: View {
     private func remove(_ n: VPNNetworks.Report) -> some View {
         Asks(title: "Remove \(n.name)?", action: "Remove", kind: .danger, ready: true) {
             Dim("The connection ends, and its services, its profile with the key in it, and a kept password are deleted from this Mac. Nothing on the server changes. To stop this Mac's key from working, revoke its certificate there.")
-        } run: { model.change { try $0.remove(n.id) } }
+        } run: {
+            let id = n.id
+            model.ask({ try $0.remove(id) }, then: { model.sheet = nil })
+        }
     }
 }
 
@@ -819,7 +948,7 @@ private struct ServerFields {
 /// file or was typed.
 private struct NetworkSettingsSheet: View {
     enum SignIn: Hashable { case password, certificate, both }
-    private enum Next { case compare(VPNServer, String), done }
+    private enum Next { case compare(VPNServer, String), done(UUID) }
     typealias Picked = (name: String, data: Data)
 
     /// Nil for a new one.
@@ -871,6 +1000,15 @@ private struct NetworkSettingsSheet: View {
         return !clean(host).isEmpty && (signIn == .password || hasCertificate)
     }
 
+    /// Whether what is changed takes a new connection. Routing and DNS don't.
+    private var reconnects: Bool {
+        guard let n = network, n.isOn else { return false }
+        if profile != nil || !own.isEmpty || authority != nil || tlsKey != nil || noTLSKey { return true }
+        guard let p = parts else { return false }
+        return clean(host) != p.remote.host || clean(port) != String(p.remote.port) || tcp != p.remote.tcp || oldCompression != p.oldCompression
+            || signIn != (p.asksPassword ? (p.certificate ? .both : .password) : .certificate)
+    }
+
     var body: some View {
         if let f = found {
             Asks(title: "Is this your server?", action: "It matches, add it", width: 540, ready: true) {
@@ -888,7 +1026,7 @@ private struct NetworkSettingsSheet: View {
                 if same { model.sheet = nil } else { model.change { try $0.trust(n.id, f) } }
             }
         } else {
-            Asks(title: network.map { "Edit " + ($0.name.count > 40 ? $0.name.prefix(39) + "…" : $0.name) } ?? "Add a network", action: network != nil ? "Save" : byFile || authority != nil ? "Add" : "Continue", width: 580, ready: ready, content: {
+            Asks(title: network.map { "Edit " + ($0.name.count > 40 ? $0.name.prefix(39) + "…" : $0.name) } ?? "Add a network", action: network != nil ? (reconnects ? "Save and reconnect" : "Save") : byFile || authority != nil ? "Add" : "Continue", width: 580, ready: ready, content: {
                 Pick("Settings", NetworksModel.Part.allCases.map { ($0, $0.rawValue) }, $part)
                 // As high on each tab, so that nothing jumps.
                 VStack(alignment: .leading, spacing: 16) {
@@ -1067,7 +1205,7 @@ private struct NetworkSettingsSheet: View {
                 AddRow(hint: "Add a network, such as 192.168.1.0/24", text: $newNetwork) { addNetwork() }
             }
             .onChange(of: newNetwork) { _, _ in badNetwork = false }
-            if badNetwork { Wrong("Type a network, such as 10.0.20.0/24, or one address.") }
+            if badNetwork { Wrong("Type a network, such as 10.40.20.0/24, or one address.") }
             if !routing.sent {
                 Button("Use the server's networks again") { routing.followServer(network?.sent) }.buttonStyle(.plain)
                     .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.link)
@@ -1102,21 +1240,24 @@ private struct NetworkSettingsSheet: View {
 
     @ViewBuilder private var dnsPart: some View {
         Topic("Which DNS this Mac uses")
-        Way("The usual one", "Nothing changes.", on: routing.dns == .usual, bare: !routing.full, pick: { routing.dns = .usual }) {
+        Way("This Mac's DNS", "Nothing changes.", on: routing.dns == .usual, bare: !routing.full, pick: { routing.dns = .usual }) {
             Text("With Full tunnel, names are still looked up outside the tunnel.").font(.system(size: 12.5)).foregroundStyle(Tint.amber)
                 .fixedSize(horizontal: false, vertical: true)
         }
-        Way("From the server", "The one \(who) sends, through the tunnel.", on: routing.dns == .server, pick: { routing.dns = .server }) {
+        Way("Remote server", "The DNS \(who) sends, through the tunnel.", on: routing.dns == .server, pick: { routing.dns = .server }) {
             let sent = network?.sentDNS
             Rows {
                 if let sent, sent.isEmpty {
-                    Text("This server sent none. Use your own.").foregroundStyle(Tint.amber).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    Text("This server sent none. Set a DNS server in its OpenVPN settings and connect again, or use your own.").foregroundStyle(Tint.amber).fixedSize(horizontal: false, vertical: true).padding(.horizontal, 12).padding(.vertical, 8).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
                 } else if let sent {
                     ForEach(sent, id: \.self) { s in
                         if s != sent.first { Rule() }
                         ListRow(text: s, from: "From the server")
                     }
                 } else { ListRow(text: "The server's DNS", from: "Known once connected") }
+            }
+            if network?.state == "up", sent?.isEmpty == false {
+                Text("Changed on the server? Connect again to get it.").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
             onlyFor
         }
@@ -1126,10 +1267,10 @@ private struct NetworkSettingsSheet: View {
                     ListRow(text: s) { routing.servers.removeAll { $0 == s } }
                     Rule()
                 }
-                AddRow(hint: "Add a DNS server, such as 10.0.1.254", text: $newServer) { addServer() }
+                AddRow(hint: "Add a DNS server, such as 10.40.1.2", text: $newServer) { addServer() }
             }
             .onChange(of: newServer) { _, _ in badServer = false }
-            if badServer { Wrong(routing.servers.count >= 4 ? "There is room for four." : "Type an address, such as 10.0.1.254.") }
+            if badServer { Wrong(routing.servers.count >= 4 ? "There is room for four." : "Type an address, such as 10.40.1.2.") }
             onlyFor
         }
     }
@@ -1138,7 +1279,7 @@ private struct NetworkSettingsSheet: View {
         HStack(spacing: 10) {
             Text("Only for names ending in")
             TextField("", text: $domains, prompt: Text("Every name")).textFieldStyle(.roundedBorder).accessibilityLabel("Only for names ending in")
-                .help("Such as home.lan. Separate several with commas. All other names stay with your usual DNS.")
+                .help("Such as home.lan. Separate several with commas. All other names stay with this Mac's DNS.")
         }
     }
 
@@ -1165,23 +1306,28 @@ private struct NetworkSettingsSheet: View {
             host: host, port: clean(port), tcp: tcp, asksPassword: signIn != .certificate, certificate: signIn != .password, own: own.map(\.data), passphrase: Secret(Data(passphrase.utf8)),
             authority: authority?.data, tlsKey: tlsKey?.data, noTLSKey: noTLSKey, tlsUse: tlsUse, digest: digest, oldCompression: oldCompression)
         if let id = network?.id {
-            let now = parts
-            return model.change { networks in
+            let now = parts, again = reconnects
+            return model.ask({ networks in
                 guard file == nil, let now, let typed else { return try networks.edit(id, name: n, profile: file?.text, file: file?.name, routing: wanted) }
                 try networks.edit(id, name: n, server: typed.server().remote, parts: typed.edit(now), routing: wanted)
-            }
+            }, then: {
+                model.sheet = nil
+                // It is off now if it needs a login.
+                if again, let n = model.network(id), !n.isOn { model.afterSheet { model.turn(n, on: true) } }
+            })
         }
         model.ask({ networks -> Next in
             guard let typed else {
-                _ = try networks.add(name: n, profile: file?.text ?? "", file: file?.name, routing: wanted)
-                return .done
+                return .done(try networks.add(name: n, profile: file?.text ?? "", file: file?.name, routing: wanted))
             }
             let s = try typed.described()
             if s.needsLook { return .compare(s, try networks.look(s.profile())) }
-            _ = try networks.add(name: n, profile: s.profile().text, routing: wanted)
-            return .done
+            return .done(try networks.add(name: n, profile: s.profile().text, routing: wanted))
         }, then: { r in
-            if case .compare(let s, let f) = r { found = (s, f) } else { model.sheet = nil }
+            switch r {
+            case .compare(let s, let f): found = (s, f)
+            case .done: model.sheet = nil
+            }
         })
     }
 
@@ -1190,7 +1336,7 @@ private struct NetworkSettingsSheet: View {
         var r = routing
         r.domains = [domains]
         let wanted = r
-        model.change { _ = try $0.add(name: n, profile: s.profile().text, routing: wanted) }
+        model.ask({ try $0.add(name: n, profile: s.profile().text, routing: wanted) }, then: { _ in model.sheet = nil })
     }
 }
 

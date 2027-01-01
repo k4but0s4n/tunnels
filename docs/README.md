@@ -4,7 +4,8 @@ Tunnels is one app to reach, watch and work on your servers and private networks
 macOS (a window, a built-in terminal and a menu bar icon) and Linux (a window, a background
 service, `tunnels ui`, and a panel in the Omarchy bar). It keeps SSH tunnels up without ever
 getting your address banned by a server, reaches networks behind a firewall through their
-OpenVPN server, and with an AI that you already use it explains what went wrong.
+OpenVPN server, shows and changes your Check Point SASE tenants, and with an AI that you
+already use it explains what went wrong.
 
 ## For people who use Tunnels
 
@@ -12,7 +13,9 @@ OpenVPN server, and with an AI that you already use it explains what went wrong.
 | --- | --- |
 | [Installing](installing.md) | On the Mac: system requirements, installing, the `tunnels` command, updating and removing |
 | [Tunnels on Linux](linux.md) | On Linux: the downloads, the window, the Omarchy bar panel, `tunnels ui`, the service and the ssh agent |
-| [User guide](user-guide.md) | The window and the menu, creating tunnels, your servers with their containers, Proxmox and ESXi, networks behind a firewall, workspaces, the terminal and its split view, replacing a key, files, themes, sharing, asking an AI, keys, the log, notifications and settings |
+| [User guide](user-guide.md) | The window and the menu, creating tunnels, your servers with their containers, Proxmox and ESXi, workspaces, the terminal and its split view, replacing a key, files, themes, sharing, asking an AI, keys, the log, notifications and settings |
+| [Networks behind a firewall](networks.md) | Reaching a private network through its OpenVPN server: setting up the server, chosen services or the whole network, split and full tunnel, DNS, your traffic |
+| [Check Point SASE](sase.md) | Adding a tenant with an API key, what each part shows, and changing networks, tunnels, rules, members and objects |
 | [How Tunnels keeps you from being banned](staying-unbanned.md) | The exact ssh command, the login limits, reconnect timing and host keys |
 | [Command line](command-line.md) | The `tunnels` command, on both systems |
 | [Sharing](sharing.md) | A public address for a port on your computer, through your own server or a free relay |

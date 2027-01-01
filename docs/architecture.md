@@ -54,6 +54,9 @@ where the tests can reach it.
 | `IncomingControl.swift`, `IdentityFile.swift`, `Firewall.swift` | The same on Linux: its commands over the control socket, the receiver's key in a file, and the firewall that is on. |
 | `Connector.swift`, `Pairing.swift`, `Invitation.swift`, `ConnectFile.swift`, `ConnectActivity.swift` | The other side, which connects out, how the two pair, and their settings. The design is in [connect/decision.md](connect/decision.md). |
 | `VPNProfile.swift`, `VPNServer.swift`, `VPNClient.swift`, `VPNNetworks.swift` | Networks behind a firewall's OpenVPN server: what is taken over from a profile (a list of what is allowed, never the file itself), one connection, and the list with its services. |
+| `VPNRouting.swift`, `VPNDevice.swift`, `VPNFlow.swift` | What goes through a network and who is asked for names, what an administrator runs to install the part that makes the device, and how much went through over time. |
+| `SASE.swift`, `SASEAPI.swift`, `MCPClient.swift`, `MCPPackage.swift` | Check Point SASE: a tenant and what it said last, its API, its MCP server, and the package that one comes in. |
+| `SASEForms.swift`, `SASEChange.swift` | Changing a tenant: what each form asks for, the only calls that may be sent, the lists of rules that go back whole, and the list of recent changes. |
 | `WidgetHelper.swift` | Which widget helper process an update left behind, and when to end it. |
 | `Version.swift` | `TunnelsVersion.string`. See [Versioning](versioning.md). |
 
@@ -118,7 +121,8 @@ to run quickly, while the app always uses `Policy.standard`.
 | `LibraryPages.swift`, `KeychainView.swift` | Shared links, Snippets, Keys and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
-| `NetworksPage.swift` | Networks under Connect, and the profiles in the Keychain. |
+| `NetworksPage.swift` | Networks under Connect with their settings and the graph, and the profiles in the Keychain. |
+| `SASEPage.swift`, `SASEPolicies.swift`, `SASESheets.swift`, `SASEModel.swift` | SASE: its pages, its forms and questions, when a tenant is read, and the API keys in the Keychain. |
 | `AppModel.swift` | Connects the manager to SwiftUI: sleep and wake, network, the 24-hour history, notifications with actions, and Open at login (`SMAppService`). |
 | `Theme.swift` | Bringing windows to the front, the menu bar and Dock icons (`Presence`, `DockPresence`), and the look of the small windows. |
 | `PanelView.swift` | The menu under the menu bar icon. |
@@ -208,6 +212,8 @@ owns no tunnel, and everything that logs in asks tunnelsd first.
 | `HostKeyBudgetTests.swift` | Reading a host key counts against the same login limit, and a known key is never replaced. |
 | `UptimeLogTests.swift` | The 24-hour history (short drops stay visible, a start isn't counted as down) and the Linux settings file. |
 | `TerminalStreamTests.swift` | Command marks read out of a session's bytes, however they are cut up. |
+| `VPNTests.swift`, `network/*_test.go` | Networks behind a firewall: what is refused in a profile, routing and DNS in words, and the helper against a stand-in server: services, reconnecting, a silent name server, and what may come in from there. |
+| `SASETests.swift` | Check Point SASE against made-up answers: what is taken over and what is dropped, the only calls that may be sent, rules that somebody else changed meanwhile, and that no key is kept. |
 | `ServiceTests.swift` | Sessions and tunnels sharing one login limit, and what the Linux service and the bar read: the live status fields, `watch` sending each change once, an imported tunnel staying paused, and trusting only the fingerprint that was shown. |
 
 `linux/tests/model.test.js` (run with Node) covers the bar plugin's wording.
@@ -236,6 +242,11 @@ address. `VPNDevice.swift` writes what an administrator runs to install it.
 The profile and the password go in over the input, never in an argument, the
 environment or a file. When Tunnels ends, in whatever way, the input closes and
 both programs end.
+
+Before a name server there is used, `tunnels-network` asks it through the tunnel. One that stays
+silent is left out and asked again, and the connection joins again once it answers. Pushed name
+servers come in two ways: `dhcp-option DNS` in openvpn's environment, and the newer `dns server`,
+which openvpn only logs, so that is read from its log (`handover.go`).
 
 `openvpn` is OpenVPN's own source, unchanged, built by `scripts/build-openvpn.sh`
 with a current OpenSSL. It is GPL-2.0, and Tunnels only starts it as a program.

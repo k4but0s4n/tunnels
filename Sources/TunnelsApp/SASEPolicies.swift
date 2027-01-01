@@ -1,0 +1,526 @@
+import SwiftUI
+import TunnelsCore
+
+// What Check Point's API adds to a tenant: the firewall of each network, the
+// Internet Access rules, the members with their groups and roles, the objects
+// that rules name, and what was changed from this Mac. Where the tenant's
+// owner allowed it, each of them can be changed here too.
+
+/// Names of columns, and rows with a line between them.
+struct SASETable<Row: Identifiable, Cells: View>: View {
+    let titles: [(String, CGFloat?)]
+    let rows: [Row]
+    /// Its rows have buttons in them.
+    var acts = false
+    @ViewBuilder let cells: (Row) -> Cells
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                ForEach(titles, id: \.0) { t in
+                    if let w = t.1 { Text(t.0).frame(width: w, alignment: .leading) } else { Text(t.0).frame(maxWidth: .infinity, alignment: .leading) }
+                }
+            }
+            .font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
+            .padding(.horizontal, 16).padding(.vertical, 8)
+            .accessibilityHidden(true)
+            ForEach(rows) { r in
+                Rule()
+                HStack(alignment: .top, spacing: 14) { cells(r) }
+                    .font(.system(size: 13)).foregroundStyle(Tint.text)
+                    .padding(.horizontal, 16).padding(.vertical, 9)
+                    .accessibilityElement(children: acts ? .contain : .combine)
+            }
+        }
+    }
+}
+
+extension View {
+    func cell(_ width: CGFloat? = nil) -> some View {
+        Group { if let width { frame(width: width, alignment: .leading) } else { frame(maxWidth: .infinity, alignment: .leading) } }
+    }
+}
+
+/// A card with a name, something beside it, and what belongs to it.
+struct SASECard<C: View>: View {
+    let glyph: Glyph, title: String, say: String
+    var good: Bool?
+    @ViewBuilder let content: C
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 12) {
+                Icon(glyph, 18, weight: 1.9).foregroundStyle(Tint.link).frame(width: 34, height: 34)
+                    .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
+                Text(verbatim: title).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text)
+                Spacer(minLength: 8)
+                HStack(spacing: 6) {
+                    if let good { Circle().fill(good ? Tint.green : Tint.dim).frame(width: 7, height: 7) }
+                    Text(verbatim: say).font(.system(size: 12.5, weight: good == nil ? .regular : .semibold)).foregroundStyle(good == true ? Tint.green : Tint.dim).monospacedDigit()
+                }
+            }
+            .lineLimit(1)
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 14).padding(.vertical, 10)
+            .background(Tint.side, in: Rectangle())
+            Rule()
+            content
+        }
+        .whiteCard()
+    }
+}
+
+struct SASENote: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View {
+        Text(text).font(.system(size: 13)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, 16).padding(.vertical, 12).frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// Before the API was asked, or when it can't be.
+private struct Waiting: View {
+    let more: SASEMore?
+    var body: some View {
+        SASENote(more?.problem.map { "Check Point’s API can’t be read: " + Wording.sase($0) } ?? "Reading it from Check Point…").whiteCard()
+    }
+}
+
+private extension SASEMore {
+    /// Signed in at least once.
+    var isRead: Bool { problem == nil || !members.isEmpty || !groups.isEmpty || !networks.isEmpty }
+}
+
+private struct RuleTable: View {
+    let rules: [SASEMore.Rule], also: String
+    /// Where they can be changed: the tenant and their list.
+    var edit: (tenant: UUID, doc: SASEDoc)?
+    @ObservedObject private var model = SASEModel.shared
+    private func color(_ a: String) -> Color { a == "allow" ? Tint.green : a == "block" ? Tint.red : a == "warning" ? Tint.amber : Tint.dim }
+    var body: some View {
+        SASETable(titles: [("Rule", nil), ("From", nil), ("To", nil), (also, 116), ("Action", 104)] + (edit == nil ? [] : [("", 74)]), rows: rules, acts: edit != nil) { r in
+            VStack(alignment: .leading, spacing: 1) {
+                Text(verbatim: r.name.isEmpty ? "No name" : r.name).font(.system(size: 13.5, weight: .semibold))
+                if !r.on { Text("Turned off").font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
+            }
+            .cell()
+            long(r.from).cell()
+            long(r.to).cell()
+            long(r.also).cell(116)
+            HStack(spacing: 6) {
+                Circle().fill(r.on ? color(r.action) : Tint.dim).frame(width: 7, height: 7)
+                Text(Wording.saseAction(r.action)).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(r.on ? color(r.action) : Tint.dim)
+            }
+            .cell(104)
+            if let e = edit {
+                HStack(spacing: 6) {
+                    Toggle("\(r.name) is on", isOn: Binding(get: { r.on }, set: { model.step(e.tenant, e.doc, .turn(r.key, $0)) })).toggleStyle(Switch())
+                    IconMenu(glyph: .more, label: "More for the rule \(r.name)", size: 24) {
+                        Button("Change…") { model.open(e.tenant, .form(.rule(e.doc, r.key))) }
+                        Button("Move up") { model.step(e.tenant, e.doc, .move(r.key, -1)) }.disabled(r.id == rules.first?.id)
+                        Button("Move down") { model.step(e.tenant, e.doc, .move(r.key, 1)) }.disabled(r.id == rules.last?.id)
+                        Divider()
+                        Button("Delete", role: .destructive) { model.step(e.tenant, e.doc, .remove(r.key)) }
+                    }
+                }
+                .cell(74)
+            }
+        }
+    }
+    private func long(_ s: String) -> some View { Text(verbatim: s).lineLimit(3).help(s) }
+}
+
+/// A line inside a card with something to do at its end.
+private struct SASEAct<A: View>: View {
+    let text: String
+    @ViewBuilder let actions: A
+    var body: some View {
+        HStack(spacing: 8) {
+            Text(text).font(.system(size: 13)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            actions
+        }
+        .padding(.horizontal, 16).padding(.vertical, 8)
+    }
+}
+
+/// A list of rules: as Check Point has it, or as it was changed here and not saved yet.
+private struct RulesCard: View {
+    let tenant: UUID, doc: SASEDoc, title: String, also: String, none: String
+    let more: SASEMore
+    @ObservedObject private var model = SASEModel.shared
+
+    var body: some View {
+        let data = model.document(tenant, doc), rules = data.map { SASEMore.rules(doc, $0, more.known) } ?? []
+        let locked = more.locked.contains(doc), can = model.mayChange(tenant) && !locked && data != nil
+        let pending = model.pending(tenant, doc)
+        let firewall: (on: Bool, allows: Bool)? = doc == .web || doc == .inspection || doc == .files ? nil : data.map { ($0["enabled"].isOn ?? false, $0["allowed"].isOn ?? true) }
+        SASECard(glyph: firewall == nil ? .share : .shield, title: title, say: firewall.map { ($0.on ? "On" : "Off") + (rules.isEmpty ? "" : rules.count == 1 ? ", 1 rule" : ", \(rules.count) rules") } ?? (rules.isEmpty ? "" : rules.count == 1 ? "1 rule" : "\(rules.count) rules"), good: firewall?.on) {
+            if !pending.isEmpty {
+                HStack(spacing: 8) {
+                    Icon(.edit, 15)
+                    Text(pending.count == 1 ? "1 change here is not saved yet. Check Point still has the rules as they were." : "\(pending.count) changes here are not saved yet. Check Point still has the rules as they were.")
+                        .font(.system(size: 13, weight: .medium)).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 8)
+                    Button("Discard") { model.discard(tenant, doc) }.buttonStyle(.pill(.soft, 26, padding: 10))
+                    Button("Review and save…") { model.open(tenant, .review(doc)) }.buttonStyle(.pill(.primary, 26, padding: 10))
+                }
+                .foregroundStyle(Tint.amber)
+                .padding(.horizontal, 16).padding(.vertical, 8)
+                .background(Tint.amberBack, in: Rectangle())
+                Rule()
+            }
+            if data == nil { SASENote("Check Point has nothing to read here for this tenant.") } else {
+                if let f = firewall {
+                    if can {
+                        SASEAct(text: f.on ? "The firewall of this network is on." : "The firewall of this network is off: nothing is filtered.") {
+                            Toggle("Firewall of this network", isOn: Binding(get: { f.on }, set: { model.step(tenant, doc, .set("enabled", .bool($0))) })).toggleStyle(Switch())
+                        }
+                        Rule()
+                    } else if !f.on {
+                        SASENote("The firewall of this network is off: nothing is filtered." + (rules.isEmpty ? "" : " These rules are kept and don’t apply now."))
+                        if !rules.isEmpty { Rule() }
+                    }
+                }
+                if rules.isEmpty { if firewall == nil || can { SASENote(none) } } else { RuleTable(rules: rules, also: also, edit: can ? (tenant, doc) : nil) }
+                if let f = firewall, f.on || can {
+                    Rule()
+                    if can {
+                        SASEAct(text: "Everything else") {
+                            Picker("Everything else", selection: Binding(get: { f.allows }, set: { model.step(tenant, doc, .set("allowed", .bool($0))) })) {
+                                Text("Is allowed").tag(true)
+                                Text("Is blocked").tag(false)
+                            }
+                            .labelsHidden().fixedSize()
+                        }
+                    } else { SASENote(f.allows ? "Everything else is allowed." : "Everything else is blocked.") }
+                }
+                if doc == .inspection, let d = data, !d["cleanupBypassRuleDefaultAction"].text.isEmpty {
+                    Rule()
+                    if can {
+                        SASEAct(text: "Everything else") {
+                            Picker("Everything else", selection: Binding(get: { d["cleanupBypassRuleDefaultAction"].text }, set: { model.step(tenant, doc, .set("cleanupBypassRuleDefaultAction", .string($0))) })) {
+                                ForEach(["inspect", "bypass", "inspectNoDecrypt"], id: \.self) { Text(Wording.saseAction($0)).tag($0) }
+                            }
+                            .labelsHidden().fixedSize()
+                        }
+                    } else { SASENote("Everything else: " + Wording.saseAction(d["cleanupBypassRuleDefaultAction"].text)) }
+                }
+                if can {
+                    Rule()
+                    HStack {
+                        LinkButton("New rule…", size: 13) { model.open(tenant, .form(.rule(doc, nil))) }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 5)
+                }
+                if locked {
+                    Rule()
+                    SASENote("These rules are managed in Check Point’s Infinity Portal, so they are only read here.")
+                }
+            }
+        }
+    }
+}
+
+private struct PolicyTabs: View {
+    @ObservedObject private var model = SASEModel.shared
+    var body: some View {
+        Picker("Which policy", selection: $model.policy) { ForEach(SASEModel.Policy.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.horizontal, 4)
+    }
+}
+
+struct PoliciesPart: View {
+    let tenant: SASETenant, reading: SASEReading, more: SASEMore?
+    @ObservedObject private var model = SASEModel.shared
+    @State private var asksOff = false
+
+    var body: some View {
+        if let m = more, m.isRead {
+            PolicyTabs()
+            switch model.policy {
+            case .firewall:
+                if let g = m.gaps[.firewall] {
+                    SASECard(glyph: .shield, title: "Firewall", say: "") { SASENote(Wording.sase(g, .firewall)) }
+                } else {
+                    ForEach(reading.byNetwork) { n in
+                        RulesCard(tenant: tenant.id, doc: .firewall(n.regions.first?.networkID ?? ""), title: "Firewall of \(n.name)", also: "Services", none: "No rules yet.", more: m)
+                    }
+                }
+            case .web:
+                if let g = m.gaps[.internet] { gap(g) } else {
+                    protection(m)
+                    RulesCard(tenant: tenant.id, doc: .web, title: "Internet Access", also: "Applies to", none: "No rules yet.", more: m)
+                    if m.pages != nil, model.mayChange(tenant.id), m.locked.isEmpty { link("Blocked and warning pages…", .pages) }
+                }
+            case .inspection:
+                if let g = m.gaps[.internet] { gap(g) } else {
+                    RulesCard(tenant: tenant.id, doc: .inspection, title: "HTTPS inspection", also: "Applies to", none: "No exceptions.", more: m)
+                    if m.settings != nil, model.mayChange(tenant.id), m.locked.isEmpty { link("Ports and certificates…", .inspection) }
+                }
+            case .files:
+                if let g = m.gaps[.internet] { gap(g) } else {
+                    RulesCard(tenant: tenant.id, doc: .files, title: "File access", also: "For", none: "No rules yet: every file may be downloaded and uploaded.", more: m)
+                }
+            }
+            if m.gaps[.objects] == .permission { Text("Some names in the rules are missing. " + Wording.sase(.permission, .objects)).font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.horizontal, 4) }
+        } else { Waiting(more: more) }
+    }
+
+    private func gap(_ g: SASEMore.Gap) -> some View { SASECard(glyph: .share, title: model.policy.rawValue, say: "") { SASENote(Wording.sase(g, .internet)) } }
+
+    private func link(_ title: String, _ what: SASEWhat) -> some View {
+        HStack {
+            LinkButton(title, size: 13) { model.open(tenant.id, .form(what)) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 2)
+    }
+
+    @ViewBuilder private func protection(_ m: SASEMore) -> some View {
+        if let on = m.protection {
+            SASECard(glyph: .shield, title: "Internet protection", say: on ? "On" : "Off", good: on) {
+                if model.mayChange(tenant.id), m.locked.isEmpty {
+                    SASEAct(text: on ? "The rules below apply to everyone who connects." : "It is off: the rules below don’t apply, and nothing on the internet is filtered.") {
+                        Toggle("Internet protection", isOn: Binding(get: { on }, set: { new in if new { protect(true) } else { asksOff = true } })).toggleStyle(Switch())
+                            .disabled(model.sending.contains(tenant.id))
+                    }
+                    .confirmationDialog("Turn internet protection off for everyone?", isPresented: $asksOff) {
+                        Button("Turn off", role: .destructive) { protect(false) }
+                        Button("Cancel", role: .cancel) {}
+                    } message: { Text("Until it is on again, no Internet Access rule applies to anybody in this tenant.") }
+                } else if !on { SASENote("It is off: the rules below don’t apply.") }
+            }
+        }
+    }
+
+    private func protect(_ on: Bool) {
+        func call(_ on: Bool) -> SASECall { SASECall("POST", "/ia/status", ["iaStatus": on ? "active" : "inactive"]) }
+        model.apply(tenant.id, .calls(title: "Internet protection", say: on ? "Turned on" : "Turned off", [call(on)], undo: [call(!on)])) { p in if let p { model.problem = p } }
+    }
+}
+
+struct UsersPart: View {
+    let tenant: SASETenant, reading: SASEReading, more: SASEMore?
+    @ObservedObject private var model = SASEModel.shared
+    @State private var find = ""
+
+    private func names(_ ids: [String], _ known: [String: String], _ one: String) -> String {
+        let l = ids.compactMap { known[$0] }
+        return l.isEmpty ? (ids.isEmpty ? "–" : ids.count == 1 ? "1 \(one)" : "\(ids.count) \(one)s") : l.joined(separator: ", ")
+    }
+
+    private func add(_ title: String, _ what: SASEWhat) -> some View {
+        Group {
+            Rule()
+            HStack {
+                LinkButton(title, size: 13) { model.open(tenant.id, .form(what)) }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 12).padding(.vertical, 5)
+        }
+    }
+
+    var body: some View {
+        if let m = more, m.isRead {
+            let can = model.mayChange(tenant.id)
+            let f = find.trimmingCharacters(in: .whitespaces)
+            let shown = f.isEmpty ? m.members : m.members.filter { ([$0.name, $0.email, $0.role] + $0.groups).contains { $0.localizedCaseInsensitiveContains(f) } }
+            SASECard(glyph: .laptop, title: "Members", say: m.gaps[.members] != nil ? "" : m.members.count == 1 ? "1 member" : "\(m.members.count) members") {
+                if let g = m.gaps[.members] { SASENote(Wording.sase(g, .members)) } else {
+                    if m.members.isEmpty { SASENote("No members yet.") }
+                    if m.members.count > 8 {
+                        TextField("", text: $find, prompt: Text("Find a member, a role or a group")).textFieldStyle(.roundedBorder).font(.system(size: 13)).accessibilityLabel("Find a member")
+                            .padding(.horizontal, 16).padding(.vertical, 9)
+                        Rule()
+                    }
+                    if shown.isEmpty, !m.members.isEmpty { SASENote("Nobody matches.") } else if !shown.isEmpty {
+                        // A long list is found, not scrolled.
+                        SASETable(titles: [("Name", nil), ("Role", 150), ("Groups", nil)] + (can ? [("", 26)] : []), rows: Array(shown.prefix(200)), acts: can) { p in
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text(verbatim: p.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                                if p.email != p.name, !p.email.isEmpty { Text(verbatim: p.email).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1).textSelection(.enabled) }
+                            }
+                            .cell()
+                            Text(verbatim: p.role.isEmpty ? "–" : p.role).lineLimit(2).cell(150)
+                            Text(verbatim: p.groups.isEmpty ? "–" : p.groups.joined(separator: ", ")).lineLimit(2).help(p.groups.joined(separator: ", ")).cell()
+                            if can {
+                                IconMenu(glyph: .more, label: "More for \(p.name)", size: 24) {
+                                    Button("Remove…", role: .destructive) { model.open(tenant.id, .delete(.member(p.id))) }
+                                }
+                                .cell(26)
+                            }
+                        }
+                        if shown.count > 200 {
+                            Rule()
+                            SASENote("\(shown.count - 200) more. Type a part of a name to find one.")
+                        }
+                    }
+                    if can { add("Add a member…", .member) }
+                }
+            }
+            let networks = Dictionary(reading.byNetwork.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            let apps = Dictionary(reading.applications.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
+            SASECard(glyph: .workspace, title: "Groups", say: m.gaps[.groups] != nil ? "" : m.groups.count == 1 ? "1 group" : "\(m.groups.count) groups") {
+                if let g = m.gaps[.groups] { SASENote(Wording.sase(g, .groups)) } else {
+                    if m.groups.isEmpty { SASENote("No groups yet.") } else {
+                        SASETable(titles: [("Group", nil), ("Members", 70), ("Networks", nil), ("Applications", nil)] + (can ? [("", 26)] : []), rows: m.groups, acts: can) { g in
+                            Text(verbatim: g.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1).cell()
+                            Text("\(g.users.count)").monospacedDigit().cell(70)
+                            Text(verbatim: names(g.networks, networks, "network")).lineLimit(2).cell()
+                            Text(verbatim: names(g.applications, apps, "application")).lineLimit(2).cell()
+                            if can {
+                                IconMenu(glyph: .more, label: "More for \(g.name)", size: 24) {
+                                    Button("Members…") { model.open(tenant.id, .form(.groupMembers(g.id))) }
+                                    Divider()
+                                    Button("Delete…", role: .destructive) { model.open(tenant.id, .delete(.group(g.id))) }.disabled(g.isDefault)
+                                }
+                                .cell(26)
+                            }
+                        }
+                    }
+                    if can { add("New group…", .group) }
+                }
+            }
+            if m.gaps[.roles] == .permission || !m.roles.isEmpty || can && m.gaps[.roles] == nil {
+                SASECard(glyph: .key, title: "Your own roles", say: m.roles.isEmpty ? "" : m.roles.count == 1 ? "1 role" : "\(m.roles.count) roles") {
+                    if let g = m.gaps[.roles] { SASENote(Wording.sase(g, .roles)) } else {
+                        if m.roles.isEmpty { SASENote("No roles of your own yet. Check Point’s own roles are in the portal.") } else {
+                            SASETable(titles: [("Role", nil), ("What it is for", nil)] + (can ? [("", 26)] : []), rows: m.roles, acts: can) { r in
+                                Text(verbatim: r.name).font(.system(size: 13.5, weight: .semibold)).cell()
+                                Text(verbatim: r.say.isEmpty ? "–" : r.say).cell()
+                                if can {
+                                    IconMenu(glyph: .more, label: "More for \(r.name)", size: 24) {
+                                        Button("Change…") { model.open(tenant.id, .form(.role(r.id))) }
+                                        Divider()
+                                        Button("Delete…", role: .destructive) { model.open(tenant.id, .delete(.role(r.id))) }
+                                    }
+                                    .cell(26)
+                                }
+                            }
+                        }
+                        if can { add("New role…", .role(nil)) }
+                    }
+                }
+            }
+        } else { Waiting(more: more) }
+    }
+}
+
+/// What rules name: addresses, services and lists of web addresses.
+struct ObjectsPart: View {
+    let tenant: SASETenant, more: SASEMore?
+    @ObservedObject private var model = SASEModel.shared
+
+    var body: some View {
+        if let m = more, m.isRead {
+            if let g = m.gaps[.objects] { SASECard(glyph: .stack, title: "Objects", say: "") { SASENote(Wording.sase(g, .objects)) } } else {
+                things("Addresses", "address", .host, m.addresses, m, "No addresses yet. An address names a server or a network, to use it in rules.") { .address($0) } delete: { .address($0) }
+                things("Services", "service", .ports, m.services, m, "No services yet. A service names ports, to use them in firewall rules.") { .service($0) } delete: { .service($0) }
+                things("Web addresses", "list", .open, m.urls, m, "No lists yet. A list names web addresses, to use them in Internet Access rules.") { .urls($0) } delete: { .urls($0) }
+            }
+        } else { Waiting(more: more) }
+    }
+
+    private func things(_ title: String, _ one: String, _ glyph: Glyph, _ l: [SASEMore.Thing], _ m: SASEMore, _ none: String, what: @escaping (String?) -> SASEWhat, delete: @escaping (String) -> SASEDelete) -> some View {
+        let can = model.mayChange(tenant.id)
+        return SASECard(glyph: glyph, title: title, say: l.isEmpty ? "" : "\(l.count)") {
+            if l.isEmpty { SASENote(none) } else {
+                SASETable(titles: [("Name", nil), ("What it is", nil), ("Used in", 170)] + (can ? [("", 26)] : []), rows: Array(l.prefix(300)), acts: can) { t in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: t.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                        if !t.say.isEmpty { Text(verbatim: t.say).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1) }
+                    }
+                    .cell()
+                    Text(verbatim: t.value.isEmpty ? "–" : t.value).monospacedDigit().lineLimit(2).help(t.value).textSelection(.enabled).cell()
+                    Text(verbatim: m.uses(t.id).isEmpty ? "–" : m.uses(t.id)).foregroundStyle(Tint.dim).lineLimit(2).cell(170)
+                    if can {
+                        IconMenu(glyph: .more, label: "More for \(t.name)", size: 24) {
+                            if t.locked { Text("Managed in Check Point’s Infinity Portal") } else {
+                                Button("Change…") { model.open(tenant.id, .form(what(t.id))) }
+                                Divider()
+                                Button("Delete…", role: .destructive) { model.open(tenant.id, .delete(delete(t.id))) }
+                            }
+                        }
+                        .cell(26)
+                    }
+                }
+                if l.count > 300 {
+                    Rule()
+                    SASENote("\(l.count - 300) more are in the portal.")
+                }
+            }
+            if can {
+                Rule()
+                HStack {
+                    LinkButton("New \(one)…", size: 13) { model.open(tenant.id, .form(what(nil))) }
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 5)
+            }
+        }
+    }
+}
+
+/// Whether this Mac may change the tenant, and what it changed.
+struct SASESettingsPart: View {
+    let tenant: SASETenant, more: SASEMore?
+    @ObservedObject private var model = SASEModel.shared
+    @State private var asksAllow = false
+
+    var body: some View {
+        let can = model.mayChange(tenant.id)
+        SASECard(glyph: .lock, title: "Changes from this Mac", say: can ? "Read and change" : "Only read", good: can ? true : nil) {
+            SASEAct(text: can ? "Tunnels can add, change and delete things in this tenant, when you ask it to. What your API key may do is set in the SASE portal."
+                        : "Tunnels only reads this tenant. Allow changes to add networks, tunnels, rules, members and more from here.") {
+                Picker("Changes from this Mac", selection: Binding(get: { can }, set: { new in if new { asksAllow = true } else { model.allow(tenant.id, changes: false) } })) {
+                    Text("Only read").tag(false)
+                    Text("Read and change").tag(true)
+                }
+                .pickerStyle(.segmented).labelsHidden().fixedSize().disabled(model.unreadable)
+            }
+            .confirmationDialog("Let Tunnels change \(tenant.name)?", isPresented: $asksAllow) {
+                Button("Allow changes") { model.allow(tenant.id, changes: true) }
+                Button("Cancel", role: .cancel) {}
+            } message: { Text("Nothing is changed until you ask for it. Rules are saved only after you looked at them, and deleting asks you first.") }
+            if can {
+                Rule()
+                SASEAct(text: "Ask for Touch ID or your password before something is deleted") {
+                    Toggle("Ask before deleting", isOn: Binding(get: { tenant.guarded != false }, set: { model.guardDeletes(tenant.id, $0) })).toggleStyle(Switch())
+                }
+            }
+        }
+        let changes = model.changes(tenant.id)
+        SASECard(glyph: .clock, title: "Recent changes", say: changes.isEmpty ? "" : "\(changes.count)") {
+            if changes.isEmpty { SASENote("Nothing was changed from this Mac in the last 30 days.") } else {
+                SASETable(titles: [("What", nil), ("When", 150), ("", 150)], rows: changes, acts: true) { e in
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(verbatim: e.title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                        Text(verbatim: e.state == .failed ? e.why ?? "It failed." : e.state == .waiting ? e.say + ". Check Point is still at it." : e.say)
+                            .font(.system(size: 12.5)).foregroundStyle(e.state == .failed ? Tint.red : e.state == .waiting ? Tint.amber : Tint.dim).lineLimit(3)
+                    }
+                    .cell()
+                    Text(e.at.formatted(date: .abbreviated, time: .shortened)).foregroundStyle(Tint.dim).monospacedDigit().cell(150)
+                    HStack {
+                        Spacer(minLength: 0)
+                        if e.undo != nil, e.state == .done, can { Button("Put back…") { model.open(tenant.id, .putBack(e.id)) }.buttonStyle(.pill(.soft, 26, padding: 10)) }
+                    }
+                    .cell(150)
+                }
+                Rule()
+                SASENote("Kept on this Mac for 30 days, with the names you typed or chose and never a key. What is added or deleted can’t be put back from here.")
+            }
+        }
+        if let s = more?.support {
+            SASECard(glyph: .info, title: "Support for your members", say: "") {
+                let phone = ["harmonySaseDefault": "Check Point’s number", "custom": "Your own number", "hidden": "No phone number"][s["phoneSupportType"].text] ?? "Phone not set"
+                let chat = ["harmonySaseDefault": "Check Point’s chat", "custom": "Your own chat", "hidden": "no chat"][s["liveChatType"].text] ?? "chat not set"
+                SASEAct(text: "\(phone), \(chat), guides \(s["userGuidesEnabled"].isOn == false ? "hidden" : "shown").") {
+                    if can { Button("Change…") { model.open(tenant.id, .form(.support)) }.buttonStyle(.pill(.soft, 26, padding: 10)) }
+                }
+            }
+        } else if more?.gaps[.settings] == .permission {
+            SASECard(glyph: .info, title: "Support for your members", say: "") { SASENote(Wording.sase(.permission, .settings)) }
+        }
+    }
+}

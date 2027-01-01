@@ -159,6 +159,7 @@ final class AppModel: ObservableObject {
                 SetupModel.shared.tick()
                 HealthModel.shared.tick(self.now)
                 ProxmoxModel.shared.tick(self.now)
+                SASEModel.shared.tick(self.now)
                 WorkspacesModel.shared.tick(self.now)
                 self.healthMonitor.tick(self.tunnels, state: { self.state($0) }, now: self.now)
                 if Int(self.now.timeIntervalSince1970) % 2 == 0 { self.sampleTraffic(); WidgetBridge.shared.record(self) }
@@ -190,6 +191,7 @@ final class AppModel: ObservableObject {
         history.save()
         HealthModel.shared.save()
         ProxmoxModel.shared.saveBook()
+        SASEModel.shared.save()
         WorkspacesModel.shared.remember(at: Date())
         supervisor.shutdown()
         IncomingModel.shared.shutdown()

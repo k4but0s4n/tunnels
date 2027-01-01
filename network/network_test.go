@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -12,7 +13,9 @@ import (
 	"os/exec"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -33,6 +36,7 @@ func TestMain(m *testing.M) {
 		standIn()
 	case os.Getenv("TUNNELS_TEST_MAIN") != "":
 		os.Args = os.Args[:1]
+		askAgain = 300 * time.Millisecond
 		main()
 	default:
 		os.Exit(m.Run())
@@ -69,6 +73,10 @@ func standIn() {
 	if bytes.Contains(profile, []byte("silent")) {
 		os.Exit(1)
 	}
+	if newer = bytes.Contains(profile, []byte("newer")); newer {
+		say(pushedReply + ",dns server 0 address " + server + ",route-gateway 10.8.0.1'")
+	}
+	quiet = bytes.Contains(profile, []byte("quiet"))
 	say("Control Channel: TLSv1.3, cipher TLSv1.3 TLS_AES_256_GCM_SHA384, key agreement: X25519MLKEM768")
 	give()
 	say("Initialization Sequence Completed")
@@ -90,6 +98,16 @@ func standIn() {
 // far is the other end of the network that was given last.
 var far *network
 
+// newer is a server that names its DNS in the newer way.
+var newer bool
+
+// quiet is a server whose firewall lets names through only over TCP, and
+// after a while also over UDP.
+var quiet bool
+
+// later is another one there, which answers last.
+const later = "10.8.0.9"
+
 // give hands a network over, as openvpn does, and ends the one before.
 func give() {
 	if far != nil {
@@ -104,6 +122,9 @@ func give() {
 	shim.ExtraFiles = []*os.File{os.NewFile(uintptr(fds[0]), "tun")}
 	shim.Env = []string{"TUNTAP_SOCKET_FD=3", "TUNTAP_MTU=1500", "ifconfig_local=" + me, "ifconfig_netmask=255.255.255.0", "foreign_option_1=dhcp-option DNS " + server, "trusted_ip=" + outside,
 		socketName + "=" + os.Args[indexOf(socketName)+1]}
+	if newer {
+		shim.Env = slices.DeleteFunc(shim.Env, func(s string) bool { return strings.HasPrefix(s, "foreign_option_") })
+	}
 	if err := shim.Start(); err != nil {
 		panic(err)
 	}
@@ -126,7 +147,31 @@ func give() {
 			go func() { io.Copy(c, c); c.(*gonet.TCPConn).CloseWrite() }()
 		}
 	}()
-	answerNames(far.s)
+	if !quiet {
+		answerNames(far.s, server)
+		return
+	}
+	s := far.s
+	time.AfterFunc(8*time.Second, func() { answerNames(s, server) })
+	s.AddProtocolAddress(1, tcpip.ProtocolAddress{Protocol: ipv4.ProtocolNumber, AddressWithPrefix: netip.PrefixFrom(netip.MustParseAddr(later), 32)}, stack.AddressProperties{})
+	time.AfterFunc(16*time.Second, func() { answerNames(s, later) })
+	tcp, err := gonet.ListenTCP(s, tcpip.FullAddress{NIC: 1, Addr: netip.MustParseAddr(server), Port: 53}, ipv4.ProtocolNumber)
+	if err != nil {
+		panic(err)
+	}
+	go func() {
+		for {
+			c, err := tcp.Accept()
+			if err != nil {
+				return
+			}
+			b := make([]byte, 19)
+			io.ReadFull(c, b)
+			b[4] |= 0x80
+			c.Write(b)
+			c.Close()
+		}
+	}()
 }
 
 func indexOf(s string) int {
@@ -139,8 +184,8 @@ func indexOf(s string) int {
 }
 
 // answerNames is a name server that knows only elastic.home.
-func answerNames(s *stack.Stack) {
-	c, err := gonet.DialUDP(s, &tcpip.FullAddress{NIC: 1, Addr: netip.MustParseAddr(server), Port: 53}, nil, ipv4.ProtocolNumber)
+func answerNames(s *stack.Stack, at string) {
+	c, err := gonet.DialUDP(s, &tcpip.FullAddress{NIC: 1, Addr: netip.MustParseAddr(at), Port: 53}, nil, ipv4.ProtocolNumber)
 	if err != nil {
 		panic(err)
 	}
@@ -257,6 +302,18 @@ func TestReachesOnlyTheChosenServices(t *testing.T) {
 	data := bytes.Repeat([]byte("0123456789abcdef"), 1<<16)
 	if got, err := through(es.Local, data); err != nil || !bytes.Equal(got, data) {
 		t.Fatalf("got %d bytes, %v", len(got), err)
+	}
+	// It says how much went through, both ways.
+	for counted, late := false, time.After(10*time.Second); !counted; {
+		select {
+		case e, ok := <-c.ev:
+			if !ok {
+				t.Fatal("ended before it said how much went through")
+			}
+			counted = e.Event == "traffic" && e.Down >= uint64(len(data)) && e.Up >= uint64(len(data))
+		case <-late:
+			t.Fatal("never said how much went through")
+		}
 	}
 
 	// By its name there, which only that network's name server knows.
@@ -547,6 +604,148 @@ func TestNothingSecretInArguments(t *testing.T) {
 		if strings.Contains(a, "auth-user-pass") || a == "--askpass" {
 			t.Fatal(a)
 		}
+	}
+}
+
+func TestTheNewerWayToNameServers(t *testing.T) {
+	line := pushedReply + ",route 10.2.0.0 255.255.255.0,dns server 5 address 10.0.0.3,dns server 1 address 10.0.0.1:53 10.0.0.2,dns server 2 address 9.9.9.9,dns server 2 transport DoT,dns server 1 address 10.0.0.1:5353,dns search-domains home'"
+	if got := asked(pushedNames(line)); !reflect.DeepEqual(got, []string{"10.0.0.1", "10.0.0.2", "10.0.0.3"}) {
+		t.Fatal(got)
+	}
+	if got := asked(pushedNames(pushedReply + ",dns server 0 address 10.2.0.53'")); !reflect.DeepEqual(got, []string{"10.2.0.53"}) {
+		t.Fatal(got)
+	}
+	if got := asked(pushedNames(pushedReply + ",dhcp-option DNS 10.0.0.1,dns server x address 1.1.1.1,dns server 0 address'")); got != nil {
+		t.Fatal(got)
+	}
+}
+
+func TestAsksTheNewerNameServer(t *testing.T) {
+	es := service{ID: "es", Host: "elastic.home", Port: 9200, Local: free(t)}
+	c := begin(t, "newer", es)
+	c.wait(isUp)
+	c.wait(event{Event: "service", ID: "es", State: "answers"})
+}
+
+// devices is a stand-in for tunnels-device, which gives devices that lead
+// nowhere. It tells which name servers each was wanted with, and when one went.
+func devices(t *testing.T) (socket string, wanted chan string, gone chan time.Time) {
+	t.Helper()
+	dir, err := os.MkdirTemp("/tmp", "tn")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	l, err := net.ListenUnix("unix", &net.UnixAddr{Name: dir + "/s", Net: "unix"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { l.Close() })
+	wanted, gone = make(chan string, 9), make(chan time.Time, 9)
+	go func() {
+		for {
+			c, err := l.AcceptUnix()
+			if err != nil {
+				return
+			}
+			go func() {
+				defer c.Close()
+				line, _ := bufio.NewReader(c).ReadBytes('\n')
+				var q struct{ DNS *names }
+				json.Unmarshal(line, &q)
+				fds, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_DGRAM, 0)
+				if err != nil {
+					return
+				}
+				defer syscall.Close(fds[1])
+				a := given{Name: "test0", Networks: []string{"10.8.0.0/24"}}
+				if q.DNS != nil {
+					a.DNS = true
+					wanted <- strings.Join(q.DNS.Servers, " ")
+				} else {
+					wanted <- ""
+				}
+				b, _ := json.Marshal(a)
+				c.WriteMsgUnix(b, syscall.UnixRights(fds[0]), nil)
+				syscall.Close(fds[0])
+				c.Read(make([]byte, 1))
+				gone <- time.Now()
+			}()
+		}
+	}()
+	return dir + "/s", wanted, gone
+}
+
+// The way through the tunnel stays while new name servers are asked.
+func TestStaysWhileItAsks(t *testing.T) {
+	socket, wanted, gone := devices(t)
+	c := begin(t, "quiet")
+	c.wait(isUp)
+	c.tell(order{Whole: &whole{Socket: socket, Full: true}})
+	<-wanted
+	c.tell(order{Whole: &whole{Socket: socket, Full: true, DNS: &names{Servers: []string{"10.8.0.77"}}}})
+	at := <-gone
+	<-wanted
+	if d := time.Since(at); d > time.Second {
+		t.Fatal("no tunnel for", d)
+	}
+}
+
+// The name servers may change while a name is looked up.
+func TestNameServersChangeInUse(t *testing.T) {
+	p, err := syscall.Socketpair(syscall.AF_UNIX, syscall.SOCK_DGRAM, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer syscall.Close(p[1])
+	syscall.SetNonblock(p[0], true)
+	n, err := open(tunnel{Fd: p[0], IP: me, MTU: 1500, DNS: []string{"10.0.0.1"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer n.close()
+	ctx, stop := context.WithTimeout(context.Background(), 100*time.Millisecond)
+	defer stop()
+	var all sync.WaitGroup
+	for range 20 {
+		all.Add(1)
+		go func() { defer all.Done(); n.find(ctx, "a.b") }()
+		n.names([]string{"10.0.0.1", "10.0.0.2"})
+		if len(n.told().DNS) != 2 {
+			t.Error("not taken")
+		}
+	}
+	all.Wait()
+}
+
+// A name server that says nothing isn't used, until it answers.
+func TestAsksASilentNameServerAgain(t *testing.T) {
+	socket, wanted, _ := devices(t)
+	c := begin(t, "quiet")
+	c.wait(isUp)
+	c.tell(order{Whole: &whole{Socket: socket, Sent: true, DNS: &names{}}})
+	on := event{Event: "whole", State: "on", Networks: []string{"10.8.0.0/24"}, DNS: "only-tcp", Servers: []string{server}}
+	c.wait(on)
+	on.DNS = "on"
+	c.wait(on)
+	if a, b := <-wanted, <-wanted; a != "" || b != server {
+		t.Fatalf("%q, then %q", a, b)
+	}
+	// One that is silent beside it is left out, until it answers.
+	c.tell(order{Whole: &whole{Socket: socket, Sent: true, DNS: &names{Servers: []string{later, server}}}})
+	on.Silent = []string{later}
+	c.wait(on)
+	if a := <-wanted; a != server {
+		t.Fatalf("%q", a)
+	}
+	on.Servers, on.Silent = []string{later, server}, nil
+	c.wait(on)
+	if a := <-wanted; a != later+" "+server {
+		t.Fatalf("%q", a)
+	}
+	time.Sleep(time.Second)
+	if len(wanted) > 0 {
+		t.Fatal("asked for a device once too often")
 	}
 }
 

@@ -51,7 +51,7 @@ If you connected an [AI](ai.md), **Explain this** reads the log for you.
 
 ## Networks
 
-For [networks behind a firewall](user-guide.md#networks-behind-a-firewall), under
+For [networks behind a firewall](networks.md), under
 **Connect › Networks**. **Log** under the network's three dots shows what OpenVPN said.
 
 | Message | What to do |
@@ -87,12 +87,46 @@ pass it on. On its firewall, that takes two things: a rule that lets OpenVPN's c
 reach any address, and source NAT (also called outbound NAT or masquerading) for their
 network on the internet side. Until then, choose **Split tunnel**.
 
-**Where does my traffic go?** In Terminal, `route -n get 10.0.20.42` shows `utun…` beside
+**Where does my traffic go?** In Terminal, `route -n get 10.40.20.42` shows `utun…` beside
 "interface" for what goes through the tunnel, and for example `en0` for what doesn't.
 
-**Names don't work there.** Under **Edit… › DNS**, choose the server's DNS or your own one
-there. The firewall has to let UDP port 53 through to it. "… did not answer as a DNS server"
-means that it didn't, and your Mac keeps its usual DNS.
+**Names don't work there.** Under **Edit… › DNS**, choose **Remote server** or **Your own**.
+"… answers only over TCP" means that the firewall there lets only TCP through: allow UDP port
+53 too, on OPNsense under **Firewall › Rules › OpenVPN**. "… doesn't answer through the tunnel"
+can also be the DNS server itself: a Pi-hole answers only its own network until you choose
+**Permit all origins**. Your Mac keeps its own DNS meanwhile, and Tunnels asks again every
+15 seconds, or once a minute while another one answers.
+
+**I changed the server's DNS or networks, and nothing happens here.** A server sends them only when you
+connect. Choose **Connect again** under the network's three dots.
+
+**Your traffic stays at 0.** With **Whole network** off, only what you open with **Open** or at
+`127.0.0.1` goes through the tunnel. A service opened by its own address doesn't, and at home that
+works without the tunnel.
+
+## Check Point SASE
+
+For a [tenant](sase.md) under **SASE**.
+
+| Message | What to do |
+| --- | --- |
+| The API key was refused. It may have expired. | Make a new one in the SASE portal under **Settings › API Support**, and choose **New API key…** under the tenant's three dots. |
+| Your API key isn't allowed to read this. … | Give the key that read access in the portal. The other parts still show. |
+| Your API key isn't allowed to do this. … | To change a tenant, the key needs access that changes that part, besides **Read and change** here. |
+| Check Point answered with an error (…). Check where it is hosted, and the workspace. | Choose **Edit…** and compare the place and the workspace's name with the address of your portal: `example.perimeter81.com` is United States, workspace `example`. |
+| The package needs Node.js 20 or later, … | Install it from [nodejs.org](https://nodejs.org) or with Homebrew, then try again. |
+| That command isn't on this Mac. | Type the command's full path, or install Node.js for `npx`. |
+| The MCP server ended before it answered. | Run the command in Terminal to see what it says, or choose the package file again. |
+| The MCP server didn't answer in time. | The first start with `npx` has to fetch it. Try again. |
+| This MCP server isn't the one for Check Point SASE, … | Use `@chkp/harmony-sase-mcp`, or Check Point's package for SASE. |
+| Check Point asks to wait … | Too many questions in a short time. Tunnels asks again later by itself. |
+| Check Point can't be reached from here. | Check your internet connection. With a full tunnel on, the network has to pass internet traffic on. |
+| Check Point didn't answer, so the change may have been made or not. … | Look at the tenant with **Check now** before you send it again. |
+
+**A gateway says "Not reported".** Check Point's answer doesn't say how it is. That isn't a failure.
+
+**Somebody else changed the rules.** Tunnels shows what they did. **Put mine on top of the new rules**
+makes your changes again on the newer list, and **Discard mine** drops them.
 
 ## AI
 

@@ -9,6 +9,62 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [5.4.0] - 2027-01-01
+
+For the Mac. See your **Check Point SASE** tenants under **SASE** in the sidebar, and change them from there
+once you allow it. Linux has nothing new in this version and skips it.
+
+### Added
+
+- **SASE**, in the sidebar, on the Mac: see one or more Check Point SASE tenants through Check
+  Point's own MCP and API. **Networks** shows each network's regions, gateways and tunnels, and
+  which of them are down; **ZTNA** shows the applications with their network, users and policy, and
+  opens them in the browser; **Policies** has the firewall and Internet Access rules, and
+  **Users** the members and groups, and **Objects** what rules name.
+  [How to add a tenant](docs/sase.md#add-a-tenant).
+- SASE can also change a tenant, once you choose **Read and change** for it under
+  **Settings**: networks, regions, gateways and tunnels; firewall, Internet Access, HTTPS
+  inspection and file access rules; members, groups and roles; addresses, services and web
+  addresses; ZTNA applications. Rules are saved only after you looked at the changes, deleting
+  asks first, and **Recent changes** puts many of them back.
+  [What can be changed](docs/sase.md#change-a-tenant).
+- SASE shows your own network, with its switch, at the tunnel it connects to, when its server
+  is that tunnel's gateway.
+- A connected network shows **Your traffic** on the Mac: how much this computer received and
+  sent through it since it connected, and how fast it goes now. **Graph** shows the last
+  5 minutes, the last hour, or all of it.
+- **The remote server's DNS** also works with an OpenVPN server that names it in the newer way
+  (`dns server`), and the DNS tab says what to do when the server names none.
+- A network's DNS that doesn't answer is **asked again** and used once it does.
+  The card names it, and says why it isn't used, such as a firewall there that lets only TCP
+  through.
+- **Connect again**, in the menu of a connected network and beside a DNS problem, gets what you
+  changed on the server. When you edit a connected network, the button says **Save and
+  reconnect** if the change needs that.
+- **Widgets for Connect and Servers**, small and medium: your networks with your traffic of the
+  last hour, and how your servers are. The large widgets now show tunnels, networks and servers
+  together.
+
+### Changed
+
+- A network's DNS choices have clearer names: **This Mac's DNS**, **Remote server** and
+  **Your own**.
+- The menu under the **menu bar icon** keeps networks and tunnels clearly apart: each has its own
+  heading and icon, and your groups of tunnels are in one list. **Pause all** is now beside
+  **Tunnels**, which is what it pauses.
+
+### Fixed
+
+- A DNS server on the network that your Mac is on is no longer asked as if it were behind the
+  tunnel: the card says that your Mac keeps its own DNS there.
+- Turning on a changed setting of **Whole network** no longer leaves the network for some seconds
+  while its DNS servers are asked.
+
+### Security
+
+- **Whole network** is stricter about what an OpenVPN server may send to your Mac. If you use it in
+  5.3.0 with a server that you don't run yourself, update.
+
 ## [5.3.0] - 2026-12-31
 
 Reach what is behind your firewall through its own **OpenVPN server**, without a VPN app:
@@ -1326,7 +1382,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.3.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.4.0...HEAD
+[5.4.0]: https://github.com/k4but0s4n/tunnels/compare/v5.3.0...v5.4.0
 [5.3.0]: https://github.com/k4but0s4n/tunnels/compare/v5.2.0...v5.3.0
 [5.2.0]: https://github.com/k4but0s4n/tunnels/compare/v5.1.0...v5.2.0
 [5.1.0]: https://github.com/k4but0s4n/tunnels/compare/v5.0.1...v5.1.0
