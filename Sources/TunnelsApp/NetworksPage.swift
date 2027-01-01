@@ -1052,7 +1052,7 @@ private struct NetworkSettingsSheet: View {
                 // A long list scrolls, and half a row shows that there is more.
                 if list.count > 4 {
                     ScrollViewReader { to in
-                        ScrollView { networkRows(list) }.frame(height: 157).onChange(of: added) { _, new in to.scrollTo(new, anchor: .bottom) }
+                        ScrollView { networkRows(list) }.frame(height: 157).onChange(of: added, initial: true) { _, new in to.scrollTo(new, anchor: .bottom) }
                     }
                     Rule()
                 } else { networkRows(list) }
@@ -1081,7 +1081,10 @@ private struct NetworkSettingsSheet: View {
     private func networkRows(_ list: [(network: String, sent: Bool)]) -> some View {
         VStack(spacing: 0) {
             ForEach(list, id: \.network) { n in
-                ListRow(text: n.network, from: n.sent ? "From the server" : "Added by you") { routing.leaveOut(n.network, from: network?.sent) }
+                ListRow(text: n.network, from: n.sent ? "From the server" : "Added by you") {
+                    routing.leaveOut(n.network, from: network?.sent)
+                    added = ""
+                }
                 Rule()
             }
         }
