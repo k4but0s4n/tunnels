@@ -886,7 +886,7 @@ private struct NetworkSettingsSheet: View {
                 if same { model.sheet = nil } else { model.change { try $0.trust(n.id, f) } }
             }
         } else {
-            Asks(title: network.map { "Edit \($0.name)" } ?? "Add a network", action: network != nil ? "Save" : byFile || authority != nil ? "Add" : "Continue", width: 580, ready: ready, content: {
+            Asks(title: network.map { "Edit " + ($0.name.count > 40 ? $0.name.prefix(39) + "…" : $0.name) } ?? "Add a network", action: network != nil ? "Save" : byFile || authority != nil ? "Add" : "Continue", width: 580, ready: ready, content: {
                 Pick("Settings", NetworksModel.Part.allCases.map { ($0, $0.rawValue) }, $part)
                 // As high on each tab, so that nothing jumps.
                 VStack(alignment: .leading, spacing: 16) {
@@ -896,7 +896,7 @@ private struct NetworkSettingsSheet: View {
                     case .dns: dnsPart
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 342, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 364, alignment: .topLeading)
                 VStack(alignment: .leading, spacing: 12) {
                     Rule()
                     below.font(.system(size: 13)).frame(minHeight: 18)
@@ -1047,10 +1047,8 @@ private struct NetworkSettingsSheet: View {
         Way("Split tunnel", "Only your networks. Everything else goes straight to the internet.", on: !routing.full, pick: { routing.full = false }) {
             let list = routing.list(from: network?.sent)
             Rows {
-                ForEach(list, id: \.network) { n in
-                    ListRow(text: n.network, from: n.sent ? "From the server" : "Added by you") { routing.leaveOut(n.network, from: network?.sent) }
-                    Rule()
-                }
+                // A long list scrolls, and half a row shows that there is more.
+                if list.count > 4 { ScrollView { networkRows(list) }.frame(height: 157); Rule() } else { networkRows(list) }
                 if routing.sent, network?.sent == nil {
                     ListRow(text: "The server's networks", from: "Known once connected") { routing.sent = false }
                     Rule()
@@ -1070,6 +1068,15 @@ private struct NetworkSettingsSheet: View {
         }
         Way("Full tunnel", "Everything, including internet traffic.", on: routing.full, pick: { routing.full = true }) {
             Toggle("Keep printers and other local devices reachable", isOn: $routing.near).toggleStyle(.checkbox)
+        }
+    }
+
+    private func networkRows(_ list: [(network: String, sent: Bool)]) -> some View {
+        VStack(spacing: 0) {
+            ForEach(list, id: \.network) { n in
+                ListRow(text: n.network, from: n.sent ? "From the server" : "Added by you") { routing.leaveOut(n.network, from: network?.sent) }
+                Rule()
+            }
         }
     }
 
