@@ -25,10 +25,11 @@ commit=$(git rev-parse "v$v^{commit}")
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 gh release download "v$v" --repo "$repo" --dir "$tmp" \
-  --pattern '*.tar.gz' --pattern '*.deb' --pattern '*.sha256'
+  --pattern 'Tunnels-*.tar.gz' --pattern '*.deb' --pattern '*.sha256'
 cd "$tmp"
 files=()
-for f in *.tar.gz *.deb; do
+# Not the sources of OpenVPN and OpenSSL, which are attached too.
+for f in Tunnels-*.tar.gz *.deb; do
   [ -f "$f" ] || { echo "The release has no $f yet: is the Linux release workflow done?" >&2; exit 1; }
   shasum -a 256 -c "$f.sha256"
   gh attestation verify "$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/linux-release.yml" \
