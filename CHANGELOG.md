@@ -9,6 +9,11 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [5.3.0] - 2026-12-31
+
+Reach what is behind your firewall through its own **OpenVPN server**, without a VPN app:
+chosen services on the Mac and on Linux, and on the Mac the whole network too.
+
 ### Added
 
 - **Networks**, first under Connect: reach services behind a firewall, such as
@@ -1321,7 +1326,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.2.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.3.0...HEAD
+[5.3.0]: https://github.com/k4but0s4n/tunnels/compare/v5.2.0...v5.3.0
 [5.2.0]: https://github.com/k4but0s4n/tunnels/compare/v5.1.0...v5.2.0
 [5.1.0]: https://github.com/k4but0s4n/tunnels/compare/v5.0.1...v5.1.0
 [5.0.1]: https://github.com/k4but0s4n/tunnels/compare/v5.0.0...v5.0.1

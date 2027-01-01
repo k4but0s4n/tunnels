@@ -47,6 +47,7 @@ what's new in the [changelog](CHANGELOG.md).
 | --- | --- |
 | **[Servers](docs/user-guide.md#servers)** | Disk, memory, load and containers of each server at a glance, and a word when one needs a look. Docker and Podman by Compose project. Tunnels only reads, and installs nothing. |
 | **[Proxmox and ESXi](docs/user-guide.md#proxmox-and-esxi)** | Hosts, virtual machines, containers and storage, with their IP addresses and network traffic, and a login that can't change anything. **Restart…** puts the command at the prompt of the right host, for you to run. AI agents can read it too, if you allow it. |
+| **[Networks](docs/user-guide.md#networks-behind-a-firewall)** | Reach what is behind your firewall through its OpenVPN server, without another VPN app: only the services you add, or the whole network as a split or a full tunnel. Nothing to install on the servers there. |
 | **[Workspaces](docs/user-guide.md#workspaces)** | A job's tunnels, sessions and folders in one click. After a restart, you [pick up where you left off](docs/user-guide.md#pick-up-where-you-left-off). |
 | **[Run on several servers](docs/user-guide.md#run-on-several-servers)** | One command, one server after another. One that could change something waits after the first. |
 | **[Replace a key everywhere](docs/user-guide.md#replace-a-key-everywhere)** | The old key goes only after the new one has logged in, so you are never locked out. |
@@ -57,7 +58,7 @@ what's new in the [changelog](CHANGELOG.md).
   <img src="docs/images/servers.png" width="820" alt="The Servers page: disk, memory, load and containers of each server, with one that needs a look.">
 </p>
 
-On Linux, the newest version is 5.1, with the parts both share.
+On Linux, 5.3 has the parts both share, and networks with `tunnels vpn`.
 
 ## Ask your own AI
 
