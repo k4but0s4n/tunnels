@@ -987,7 +987,7 @@ The service is then on `127.0.0.1`, on the port that its row shows.
   CA and the TLS key there, or take a new profile file, and compare a renewed server
   certificate. Its services stay.
 - **Connected, but no service answers?** An older server may use the `comp-lzo`
-  setting. Choose **Edit…** and tick **It has the old comp-lzo setting**.
+  setting. Choose **Edit…** and tick **Older server that uses comp-lzo**.
 - **One-time codes.** Some servers want the code and the password typed together: don't keep
   the password then. When the connection is lost for longer, you
   sign in again with a new code.
@@ -1007,25 +1007,27 @@ On the Mac, **Whole network**, in the network's card, lets every app reach every
 there that the server allows, as a VPN app does: `ssh you@10.0.1.20`, or a browser on
 `http://10.0.20.42:3000`. Connect the network, then turn it on.
 
-It turns off when you disconnect. To have it on each time, tick **Turn on Whole network by
-itself** under **Routing**. When only the connection drops, it comes back with it.
+It turns off when you disconnect. To have it on each time, tick **Turn on Whole network when …
+connects** under **Routing**. When only the connection drops, it comes back with it.
 
 **Edit…** under the network's three dots, or the **Split tunnel** or **Full tunnel** button in
 the card, opens its settings. They are the same for a network from a file and for one you
 typed, and you can set them when you add it or later.
 
 - **Split tunnel**, under **Routing**: only some networks go through the tunnel. All other
-  traffic goes straight to the internet. They are the networks that the server sends, those
-  that you add, or both. If the card says that the server sent none, add yours, such as
-  `10.0.20.0/24`.
+  traffic goes straight to the internet. The list shows the networks that the server sends
+  and those that you add, such as `10.0.20.0/24`. Take out what you don't want. After you take
+  out one of the server's, what it sends later isn't followed, until you choose **Use the
+  server's networks again**.
 - **Full tunnel**: all traffic of this Mac goes through the network, including the
   internet. The server has to pass it on, which many don't without a rule for that. IPv6
   pauses meanwhile, so that nothing goes around the tunnel. Printers and other devices near
   you stay within reach unless you untick that. Only one network at a time can have all
   traffic. If the connection drops, this Mac uses its usual internet until it is back.
-- **DNS**: your DNS stays as it is, unless you choose the server's own or type the address of
-  one there. It is then asked through the tunnel, for every name or only for names that end
-  in, say, `home.lan`. Your usual DNS comes back when Whole network is off. A DNS server that
+- **DNS**: this Mac keeps its usual one, unless you choose the one that the server sends or add
+  your own there. It is then asked through the tunnel, for every name or only for names that end
+  in, say, `home.lan`. Your usual DNS comes back when Whole network is off. With a full
+  tunnel and your usual DNS, names are still looked up outside the tunnel. A DNS server that
   doesn't answer is not used, and the card says so.
 - **An administrator allows it once.** Only an administrator may change a Mac's network, so
   macOS asks for one the first time, and again when a new version of Tunnels needs it.

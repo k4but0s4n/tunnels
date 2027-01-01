@@ -83,6 +83,29 @@ public struct VPNRouting: Codable, Equatable, Sendable {
         }
     }
 
+    /// The networks of a split tunnel, one under the other, and which of them
+    /// the server sent. `from`: what it sent the last time.
+    public func list(from server: [String]?) -> [(network: String, sent: Bool)] {
+        let theirs = server ?? []
+        return (sent ? theirs.map { ($0, true) } : []) + networks.filter { !sent || !theirs.contains($0) }.map { ($0, !sent && theirs.contains($0)) }
+    }
+
+    /// Takes one out of that list. The others that the server sent stay, as
+    /// the person's own: whatever else it sends later isn't followed then.
+    public mutating func leaveOut(_ network: String, from server: [String]?) {
+        if sent, let server, server.contains(network) {
+            networks = server.filter { !networks.contains($0) } + networks
+            sent = false
+        }
+        networks.removeAll { $0 == network }
+    }
+
+    /// Goes by what the server sends again.
+    public mutating func followServer(_ server: [String]?) {
+        sent = true
+        networks.removeAll { (server ?? []).contains($0) }
+    }
+
     /// As it is kept: each network once, and written the same way.
     func checked() throws -> VPNRouting {
         var r = self, seen = Set<String>()

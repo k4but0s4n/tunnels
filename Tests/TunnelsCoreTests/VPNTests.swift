@@ -544,6 +544,29 @@ final class VPNTests: XCTestCase {
     static let here = "this computer"
     #endif
 
+    func testTheListOfNetworks() {
+        func text(_ r: VPNRouting, _ sent: [String]?) -> [String] { r.list(from: sent).map { $0.network + ($0.sent ? " server" : " own") } }
+        let sent = ["10.0.20.0/24", "10.0.1.0/24"]
+        var r = VPNRouting()
+        r.networks = ["10.0.30.0/24", "10.0.1.0/24"]
+        XCTAssertEqual(text(r, sent), ["10.0.20.0/24 server", "10.0.1.0/24 server", "10.0.30.0/24 own"])
+        XCTAssertEqual(text(r, nil), ["10.0.30.0/24 own", "10.0.1.0/24 own"])
+        // The person's own goes, and the server's are still followed.
+        var s = r
+        s.leaveOut("10.0.30.0/24", from: sent)
+        XCTAssertTrue(s.sent)
+        XCTAssertEqual(text(s, sent), ["10.0.20.0/24 server", "10.0.1.0/24 server"])
+        // One of the server's goes, and the others stay.
+        r.leaveOut("10.0.1.0/24", from: sent)
+        XCTAssertFalse(r.sent)
+        XCTAssertEqual(r.networks, ["10.0.20.0/24", "10.0.30.0/24"])
+        XCTAssertEqual(text(r, sent), ["10.0.20.0/24 server", "10.0.30.0/24 own"])
+        r.followServer(sent)
+        XCTAssertTrue(r.sent)
+        XCTAssertEqual(r.networks, ["10.0.30.0/24"])
+        XCTAssertEqual(text(r, sent), ["10.0.20.0/24 server", "10.0.1.0/24 server", "10.0.30.0/24 own"])
+    }
+
     func testSplitAndFullTunnels() throws {
         let n = try make(Self.whole)
         n.device = { "/var/run/x.sock" }

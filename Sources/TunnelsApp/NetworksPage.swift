@@ -585,26 +585,147 @@ private struct Pick<T: Hashable>: View {
     }
 }
 
+private struct Wrong: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.red).fixedSize(horizontal: false, vertical: true) }
+}
+
+/// What the lines under it are about.
+private struct Topic: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.dim).accessibilityAddTraits(.isHeader) }
+}
+
+private struct RadioDot: View {
+    let on: Bool
+    var body: some View {
+        Circle().strokeBorder(on ? Tint.blue : Tint.switchOff, lineWidth: on ? 5 : 1.5).background(on ? Color.white : .clear, in: Circle())
+            .frame(width: 16, height: 16).accessibilityHidden(true)
+    }
+}
+
+/// One of a few ways, with what it means, and its own settings once it is picked.
+private struct Way<C: View>: View {
+    let title: String, say: String, on: Bool
+    /// It has nothing to set.
+    let bare: Bool
+    let pick: () -> Void
+    let content: C
+    init(_ title: String, _ say: String, on: Bool, bare: Bool = false, pick: @escaping () -> Void, @ViewBuilder content: () -> C) {
+        self.title = title
+        self.say = say
+        self.on = on
+        self.bare = bare
+        self.pick = pick
+        self.content = content()
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Button(action: pick) {
+                HStack(alignment: .top, spacing: 10) {
+                    RadioDot(on: on).padding(.top, 1)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(title).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
+                        Dim(say)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            if on, !bare { VStack(alignment: .leading, spacing: 9) { content }.font(.system(size: 13)).padding(.leading, 26) }
+        }
+    }
+}
+
+/// The same in one line, for what needs no explaining.
+private struct Ways<T: Hashable>: View {
+    let all: [(T, String)]
+    @Binding var picked: T
+    init(_ all: [(T, String)], _ picked: Binding<T>) {
+        self.all = all
+        _picked = picked
+    }
+    var body: some View {
+        HStack(spacing: 22) {
+            ForEach(all, id: \.0) { way in
+                Button { picked = way.0 } label: {
+                    HStack(spacing: 8) {
+                        RadioDot(on: picked == way.0)
+                        Text(way.1).font(.system(size: 13, weight: .semibold)).foregroundStyle(Tint.text)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(picked == way.0 ? .isSelected : [])
+            }
+        }
+    }
+}
+
+/// Rows in a frame, with a line between them.
+private struct Rows<C: View>: View {
+    @ViewBuilder let content: C
+    var body: some View {
+        VStack(spacing: 0) { content }
+            .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(Tint.edge))
+    }
+}
+
+/// A network or a DNS server in such a frame. Without `remove`, it stays.
+private struct ListRow: View {
+    let text: String
+    var from: String?
+    var remove: (() -> Void)?
+    var body: some View {
+        HStack(spacing: 6) {
+            Text(verbatim: text).monospacedDigit().textSelection(.enabled)
+            Spacer(minLength: 0)
+            if let from { Text(from).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
+            if let remove {
+                Button(action: remove) { Icon(.close, 14).foregroundStyle(Tint.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
+                    .buttonStyle(.plain).accessibilityLabel("Remove \(text)")
+            }
+        }
+        .lineLimit(1)
+        .padding(.leading, 12).padding(.trailing, remove == nil ? 12 : 6).frame(height: 34)
+    }
+}
+
+private struct AddRow: View {
+    let hint: String
+    @Binding var text: String
+    let add: () -> Void
+    var body: some View {
+        HStack(spacing: 8) {
+            TextField("", text: $text, prompt: Text(verbatim: hint)).textFieldStyle(.roundedBorder).accessibilityLabel(hint).onSubmit(add)
+            Button("Add", action: add).buttonStyle(.pill(.soft, 26, padding: 11)).disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+        }
+        .padding(.horizontal, 6).padding(.vertical, 5).background(Tint.well)
+    }
+}
+
 /// A file that was chosen, or a button to choose one. `kept` says that the
 /// network has one already, which a new one replaces.
-private struct FileLine: View {
+private struct FileRow: View {
     let title: String, name: String?
     var kept: String?
     let none: String
-    var hint: String?
     let choose: () -> Void, clear: () -> Void
     var drop: (() -> Void)?
     var body: some View {
-        Below(title) {
-            HStack(spacing: 9) {
-                let verb = name != nil ? (kept == nil ? "Remove" : "Undo") : kept == nil ? "Choose…" : "Replace…"
-                Button(verb) { if name == nil { choose() } else { clear() } }.buttonStyle(.pill(.soft, 26, padding: 11))
-                    .accessibilityLabel("\(verb) \(title)")
-                if name == nil, kept != nil, let drop { Button("Remove", action: drop).buttonStyle(.pill(.soft, 26, padding: 11)).accessibilityLabel("Remove \(title)") }
-                Text(verbatim: name ?? kept ?? none).font(.system(size: 13)).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle)
-            }
-            if let hint { Dim(hint) }
+        let verb = name != nil ? (kept == nil ? "Remove" : "Undo") : kept == nil ? "Choose…" : "Replace…"
+        HStack(spacing: 7) {
+            Text(title).frame(width: 96, alignment: .leading)
+            Text(verbatim: name ?? kept ?? none).font(.system(size: 12.5)).foregroundStyle(name == nil ? Tint.dim : Tint.text).truncationMode(.middle).help(name ?? kept ?? none)
+            Spacer(minLength: 0)
+            if name == nil, kept != nil, let drop { Button("Remove", action: drop).buttonStyle(.pill(.soft, 25, padding: 11)).accessibilityLabel("Remove \(title)") }
+            Button(verb) { if name == nil { choose() } else { clear() } }.buttonStyle(.pill(.soft, 25, padding: 11)).accessibilityLabel("\(verb) \(title)")
         }
+        .lineLimit(1).font(.system(size: 13))
+        .padding(.leading, 12).padding(.trailing, 6).frame(height: 36)
     }
 }
 
@@ -624,19 +745,15 @@ private struct Below<C: View>: View {
     }
 }
 
-private struct RemoteLine: View {
-    @Binding var host: String
-    @Binding var port: String
-    @Binding var tcp: Bool
+private struct ShortLine<C: View>: View {
+    let name: String
+    @ViewBuilder let content: C
     var body: some View {
-        Below("Server") {
-            HStack(spacing: 8) {
-                TextField("", text: $host, prompt: Text(verbatim: "vpn.example.com or its IP address")).accessibilityLabel("Server")
-                Text("Port").foregroundStyle(Tint.dim)
-                TextField("", text: $port, prompt: Text(verbatim: "1194")).frame(width: 66).accessibilityLabel("Port of the server")
-            }
-            Pick("Protocol", [(false, "UDP"), (true, "TCP")], $tcp)
+        HStack(spacing: 10) {
+            Text(name).frame(width: 62, alignment: .leading)
+            content
         }
+        .textFieldStyle(.roundedBorder).font(.system(size: 13))
     }
 }
 
@@ -727,7 +844,8 @@ private struct NetworkSettingsSheet: View {
     @State private var routing = VPNRouting()
     @State private var newNetwork = ""
     @State private var badNetwork = false
-    @State private var servers = ""
+    @State private var newServer = ""
+    @State private var badServer = false
     @State private var domains = ""
     /// What the network has now.
     @State private var parts: VPNProfile.Parts?
@@ -770,14 +888,19 @@ private struct NetworkSettingsSheet: View {
         } else {
             Asks(title: network.map { "Edit \($0.name)" } ?? "Add a network", action: network != nil ? "Save" : byFile || authority != nil ? "Add" : "Continue", width: 580, ready: ready, content: {
                 Pick("Settings", NetworksModel.Part.allCases.map { ($0, $0.rawValue) }, $part)
-                VStack(alignment: .leading, spacing: 14) {
+                // As high on each tab, so that nothing jumps.
+                VStack(alignment: .leading, spacing: 16) {
                     switch part {
                     case .server: serverPart
                     case .routing: routingPart
                     case .dns: dnsPart
                     }
                 }
-                .frame(maxWidth: .infinity, minHeight: 300, alignment: .topLeading)
+                .frame(maxWidth: .infinity, minHeight: 342, alignment: .topLeading)
+                VStack(alignment: .leading, spacing: 12) {
+                    Rule()
+                    below.font(.system(size: 13)).frame(minHeight: 18)
+                }
             }, run: save)
             .onAppear(perform: load)
         }
@@ -792,7 +915,6 @@ private struct NetworkSettingsSheet: View {
         }
         name = n.name
         routing = n.routing
-        servers = n.routing.servers.joined(separator: ", ")
         domains = n.routing.domains.joined(separator: ", ")
         model.ask({ try $0.parts(n.id) }, then: { p in
             parts = p
@@ -802,35 +924,69 @@ private struct NetworkSettingsSheet: View {
         })
     }
 
+    /// Under the line at the bottom of each tab.
+    @ViewBuilder private var below: some View {
+        switch part {
+        case .server:
+            if network == nil, byFile { Dim("Tunnels keeps the profile in the Keychain of this Mac. You can delete the file.") }
+            else if profile != nil { Dim("It replaces the server settings. Your services, routing and DNS stay.") }
+            else {
+                Toggle("Older server that uses comp-lzo", isOn: $oldCompression).toggleStyle(.checkbox)
+                    .help("Try this if the network connects and nothing answers")
+            }
+        case .routing: Toggle("Turn on Whole network when \(who) connects", isOn: $routing.byItself).toggleStyle(.checkbox)
+        case .dns: Dim("Used while Whole network is on.")
+        }
+    }
+
     // MARK: Server
 
     /// Where what is in use came from.
     private func kept(_ has: Bool?) -> String? { has == true ? network?.file.map { "From \($0)" } ?? "Saved" : nil }
 
     @ViewBuilder private var serverPart: some View {
-        if network == nil { Pick("How", [(false, "Type the server"), (true, "Use a profile file")], $byFile) }
-        Line(name: "Name") { TextField("", text: $name, prompt: Text(verbatim: "Office")) }
-        if network == nil, byFile { profileLine }
-        else {
-            if profile == nil { fields }
-            if let n = network {
-                profileLine
-                if n.fingerprint != nil, profile == nil, authority == nil {
-                    Below("Certificate") {
-                        Button("Look at it again…") { model.ask({ try $0.look(n.id) }, then: { seen = $0 }) }
-                            .buttonStyle(.pill(.soft, 26, padding: 11)).disabled(model.busy)
-                        Dim("If the server has a new certificate, you compare its fingerprint here.")
-                    }
+        if network == nil {
+            VStack(alignment: .leading, spacing: 10) {
+                Topic("How to add it")
+                Ways([(false, "Type the server"), (true, "Use a profile file")], $byFile)
+            }
+        }
+        let typed = profile == nil && !(network == nil && byFile)
+        VStack(alignment: .leading, spacing: 9) {
+            Topic(typed ? "Where to connect" : "What to call it")
+            ShortLine(name: "Name") { TextField("", text: $name, prompt: Text(verbatim: "Office")).accessibilityLabel("Name") }
+            if typed {
+                ShortLine(name: "Address") {
+                    TextField("", text: $host, prompt: Text(verbatim: "vpn.example.com")).accessibilityLabel("Address of the server")
+                    Text("Port")
+                    TextField("", text: $port, prompt: Text(verbatim: "1194")).frame(width: 62).accessibilityLabel("Port of the server")
+                    Pick("Protocol", [(false, "UDP"), (true, "TCP")], $tcp)
                 }
             }
         }
+        if typed {
+            VStack(alignment: .leading, spacing: 10) {
+                Topic("How you sign in")
+                Ways([(.password, "Password"), (.certificate, "Certificate"), (.both, "Both")], $signIn)
+            }
+        }
+        VStack(alignment: .leading, spacing: 10) {
+            Topic(typed ? "Files" : "Profile")
+            Rows {
+                if network != nil || byFile { profileRow }
+                if typed { files }
+            }
+            if typed { more } else { about }
+        }
     }
 
-    @ViewBuilder private var profileLine: some View {
-        FileLine(title: "Profile", name: profile?.name, kept: network?.file, none: network == nil ? "No file" : "None",
-                 hint: network == nil ? "The .ovpn file you got for your server. It fills in the rest. Routing and DNS are still yours to choose, here or later."
-                     : "A new file replaces the server settings above. Your services, routing and DNS stay.",
-                 choose: { if let p = model.pickProfile() { profile = p } }, clear: { profile = nil })
+    private var profileRow: some View {
+        FileRow(title: "Profile", name: profile?.name, kept: network?.file, none: network == nil ? "The .ovpn file you got for your server" : "None",
+                choose: { if let p = model.pickProfile() { profile = p } }, clear: { profile = nil })
+    }
+
+    /// What a chosen profile says.
+    @ViewBuilder private var about: some View {
         if let p = profile.flatMap({ try? VPNProfile($0.text) }) {
             VStack(alignment: .leading, spacing: 0) {
                 Fact("Server", p.server, lines: 2)
@@ -838,76 +994,82 @@ private struct NetworkSettingsSheet: View {
             }
             .padding(.horizontal, 14).padding(.vertical, 10)
             .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-            if network == nil { Dim("A profile can hold a private key, so Tunnels keeps it in the Keychain of this Mac. Delete the file if you don't need it.") }
+        } else { Dim("It fills in the rest. Routing and DNS are still yours to choose.") }
+    }
+
+    @ViewBuilder private var files: some View {
+        if network != nil { Rule() }
+        if signIn != .password {
+            FileRow(title: "Certificate", name: own.isEmpty ? nil : own.map(\.name).joined(separator: ", "), kept: kept(parts?.certificate), none: "A .p12 file, or the certificate and its key",
+                    choose: { if let f = model.pick("Choose a .p12 file, or the certificate and its key together", several: true) { own = f } }, clear: { own = []; passphrase = "" })
+            Rule()
+        }
+        FileRow(title: "Server's CA", name: authority?.name, kept: kept(parts?.authority), none: network == nil ? "Optional. Without it, you compare a fingerprint" : "Optional",
+                choose: { authority = model.pick("Choose the certificate of the authority (CA) that signed the server's certificate")?.first ?? authority }, clear: { authority = nil })
+        Rule()
+        FileRow(title: "TLS key", name: tlsKey?.name, kept: noTLSKey ? nil : kept(parts?.tlsKey), none: "Only if your server uses one",
+                choose: { tlsKey = model.pick("Choose the server's TLS key, also called the static key")?.first ?? tlsKey }, clear: { tlsKey = nil }, drop: { noTLSKey = true })
+        if let n = network, n.fingerprint != nil, authority == nil {
+            Rule()
+            HStack(spacing: 7) {
+                Text("Fingerprint").frame(width: 96, alignment: .leading)
+                Text("You compared it yourself").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Spacer(minLength: 0)
+                Button("Compare again…") { model.ask({ try $0.look(n.id) }, then: { seen = $0 }) }.buttonStyle(.pill(.soft, 25, padding: 11)).disabled(model.busy)
+                    .help("For when the server has a new certificate")
+            }
+            .lineLimit(1).font(.system(size: 13)).padding(.leading, 12).padding(.trailing, 6).frame(height: 36)
         }
     }
 
-    @ViewBuilder private var fields: some View {
-        RemoteLine(host: $host, port: $port, tcp: $tcp)
-        Below("Sign in with") { Pick("Sign in with", [(.password, "Password"), (.certificate, "Certificate"), (.both, "Both")], $signIn) }
-        if signIn != .password {
-            FileLine(title: "Certificate", name: own.isEmpty ? nil : own.map(\.name).joined(separator: ", "), kept: kept(parts?.certificate), none: "A .p12 file, or the certificate and its key",
-                     choose: { if let f = model.pick("Choose a .p12 file, or the certificate and its key together", several: true) { own = f } }, clear: { own = []; passphrase = "" })
-            if needsP12 { Line(name: "Its passphrase") { SecureField("", text: $passphrase) } }
-        }
-        FileLine(title: "Server's CA", name: authority?.name, kept: kept(parts?.authority), none: "Optional",
-                 hint: network == nil && authority == nil ? "Without it, you compare the server's fingerprint yourself, once." : nil,
-                 choose: { authority = model.pick("Choose the certificate of the authority (CA) that signed the server's certificate")?.first ?? authority }, clear: { authority = nil })
-        FileLine(title: "TLS key", name: tlsKey?.name, kept: noTLSKey ? nil : kept(parts?.tlsKey), none: "Only if the server uses one",
-                 choose: { tlsKey = model.pick("Choose the server's TLS key, also called the static key")?.first ?? tlsKey }, clear: { tlsKey = nil }, drop: { noTLSKey = true })
-        if tlsKey != nil {
-            Below("Its use") {
-                HStack(spacing: 10) {
-                    Pick("Use of the TLS key", [(.crypt, "tls-crypt"), (.auth, "tls-auth")], $tlsUse)
-                    if tlsUse == .auth { Pick("Digest", VPNServer.digests.map { ($0, $0) }, $digest) }
-                }
+    /// What a chosen file needs to be told.
+    @ViewBuilder private var more: some View {
+        if signIn != .password, needsP12 {
+            HStack(spacing: 10) {
+                Text("Passphrase of the certificate")
+                SecureField("", text: $passphrase).textFieldStyle(.roundedBorder).accessibilityLabel("Passphrase of the certificate")
             }
+            .font(.system(size: 13))
         }
-        Below("Older server") {
-            Toggle("It has the old comp-lzo setting", isOn: $oldCompression).toggleStyle(.checkbox)
-            Dim("Try this if the network connects and nothing answers.")
+        if tlsKey != nil {
+            HStack(spacing: 10) {
+                Text("The TLS key is for").font(.system(size: 13))
+                Pick("Use of the TLS key", [(.crypt, "tls-crypt"), (.auth, "tls-auth")], $tlsUse)
+                if tlsUse == .auth { Pick("Digest", VPNServer.digests.map { ($0, $0) }, $digest) }
+            }
         }
     }
 
     // MARK: Routing and DNS
 
     @ViewBuilder private var routingPart: some View {
-        Below("Tunnel") {
-            Pick("Tunnel", [(false, "Split tunnel"), (true, "Full tunnel")], $routing.full)
-            Dim(routing.full ? "All traffic of this Mac goes through \(who), including the internet."
-                : "Only the networks below go through \(who). All other traffic goes straight to the internet, outside the tunnel.")
-        }
-        if routing.full {
-            Below("Near this Mac") { Toggle("Still reach printers and other devices here", isOn: $routing.near).toggleStyle(.checkbox) }
-            Below("Good to know") {
-                Dim("The server has to pass internet traffic on. IPv6 pauses meanwhile, so nothing goes around the tunnel. Only one network at a time can be a full tunnel. If it drops, this Mac goes back to its usual internet until it reconnects.")
+        Topic("What goes through the tunnel")
+        Way("Split tunnel", "Only your networks. Everything else goes straight to the internet.", on: !routing.full, pick: { routing.full = false }) {
+            let list = routing.list(from: network?.sent)
+            Rows {
+                ForEach(list, id: \.network) { n in
+                    ListRow(text: n.network, from: n.sent ? "From the server" : "Added by you") { routing.leaveOut(n.network, from: network?.sent) }
+                    Rule()
+                }
+                if routing.sent, network?.sent == nil {
+                    ListRow(text: "The server's networks", from: "Known once connected") { routing.sent = false }
+                    Rule()
+                } else if list.isEmpty {
+                    Text(routing.sent ? "This server sent no networks. Add yours." : "No networks yet. Add yours.").foregroundStyle(Tint.amber)
+                        .padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                    Rule()
+                }
+                AddRow(hint: "Add a network, such as 192.168.1.0/24", text: $newNetwork) { addNetwork() }
             }
-        } else {
-            Below("Networks to route") {
-                Toggle("The ones the server sends", isOn: $routing.sent).toggleStyle(.checkbox)
-                Dim(network?.sent.map { $0.isEmpty ? "This server sent none" : $0.joined(separator: ", ") } ?? "Known after the first connection").padding(.leading, 20)
-                ForEach(routing.networks, id: \.self) { n in
-                    HStack {
-                        Text(verbatim: n).monospacedDigit()
-                        Spacer(minLength: 0)
-                        Button { routing.networks.removeAll { $0 == n } } label: { Icon(.close, 14).foregroundStyle(Tint.dim).frame(width: 26, height: 26).contentShape(Rectangle()) }
-                            .buttonStyle(.plain).accessibilityLabel("Remove \(n)")
-                    }
-                    .padding(EdgeInsets(top: 2, leading: 11, bottom: 2, trailing: 4))
-                    .background(Tint.well, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                }
-                HStack(spacing: 8) {
-                    TextField("", text: $newNetwork, prompt: Text(verbatim: "192.168.1.0/24")).accessibilityLabel("A network to route")
-                        .onSubmit { addNetwork() }
-                        .onChange(of: newNetwork) { _, _ in badNetwork = false }
-                    Button("Add") { addNetwork() }.buttonStyle(.pill(.soft, 26, padding: 11)).disabled(clean(newNetwork).isEmpty)
-                }
-                if badNetwork { Text("Type a network, such as 10.0.20.0/24, or one address.").font(.system(size: 12.5)).foregroundStyle(Tint.red) }
+            .onChange(of: newNetwork) { _, _ in badNetwork = false }
+            if badNetwork { Wrong("Type a network, such as 10.0.20.0/24, or one address.") }
+            if !routing.sent {
+                Button("Use the server's networks again") { routing.followServer(network?.sent) }.buttonStyle(.plain)
+                    .font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.link)
             }
         }
-        Below("When it connects") {
-            Toggle("Turn on Whole network by itself", isOn: $routing.byItself).toggleStyle(.checkbox)
-            Dim("It always turns off when you disconnect.").padding(.leading, 20)
+        Way("Full tunnel", "Everything, including internet traffic.", on: routing.full, pick: { routing.full = true }) {
+            Toggle("Keep printers and other local devices reachable", isOn: $routing.near).toggleStyle(.checkbox)
         }
     }
 
@@ -915,39 +1077,71 @@ private struct NetworkSettingsSheet: View {
     @discardableResult private func addNetwork() -> Bool {
         guard !clean(newNetwork).isEmpty else { return true }
         guard let n = VPNRouting.network(newNetwork) else { badNetwork = true; return false }
-        if !routing.networks.contains(n) { routing.networks.append(n) }
+        if !routing.list(from: network?.sent).contains(where: { $0.network == n }) { routing.networks.append(n) }
         newNetwork = ""
         return true
     }
 
     @ViewBuilder private var dnsPart: some View {
-        Below("DNS server") {
-            Pick("DNS server", [(.usual, "Leave as it is"), (.server, "From the server"), (.custom, "Custom")], $routing.dns)
-            Dim(routing.dns == .usual ? "This Mac keeps the DNS it uses now."
-                : routing.dns == .server ? "This Mac uses the DNS that \(who) sends, through the tunnel." + (network?.sentDNS.map { $0.isEmpty ? " It sent none so far." : " It sent \($0.joined(separator: ", "))." } ?? "")
-                : "This Mac uses your own DNS server behind \(who), through the tunnel.")
+        Topic("Which DNS this Mac uses")
+        Way("The usual one", "Nothing changes.", on: routing.dns == .usual, bare: !routing.full, pick: { routing.dns = .usual }) {
+            Text("With Full tunnel, names are still looked up outside the tunnel.").font(.system(size: 12.5)).foregroundStyle(Tint.amber)
+                .fixedSize(horizontal: false, vertical: true)
         }
-        if routing.dns == .custom {
-            Below("Addresses") {
-                TextField("", text: $servers, prompt: Text(verbatim: "10.0.1.254")).accessibilityLabel("Addresses")
-                Dim("One or more, with commas. Asked through the tunnel.")
+        Way("From the server", "The one \(who) sends, through the tunnel.", on: routing.dns == .server, pick: { routing.dns = .server }) {
+            let sent = network?.sentDNS
+            Rows {
+                if let sent, sent.isEmpty {
+                    Text("This server sent none. Use your own.").foregroundStyle(Tint.amber).padding(.horizontal, 12).frame(maxWidth: .infinity, minHeight: 34, alignment: .leading)
+                } else if let sent {
+                    ForEach(sent, id: \.self) { s in
+                        if s != sent.first { Rule() }
+                        ListRow(text: s, from: "From the server")
+                    }
+                } else { ListRow(text: "The server's DNS", from: "Known once connected") }
             }
+            onlyFor
         }
-        if routing.dns != .usual {
-            Below("Only for") {
-                TextField("", text: $domains, prompt: Text("Every name")).accessibilityLabel("Only for")
-                Dim("Optional. Names that end in these, such as home.lan, go to this server. All others stay with your usual DNS.")
+        Way("Your own", "A DNS server you choose, through the tunnel.", on: routing.dns == .custom, pick: { routing.dns = .custom }) {
+            Rows {
+                ForEach(routing.servers, id: \.self) { s in
+                    ListRow(text: s) { routing.servers.removeAll { $0 == s } }
+                    Rule()
+                }
+                AddRow(hint: "Add a DNS server, such as 10.0.1.254", text: $newServer) { addServer() }
             }
+            .onChange(of: newServer) { _, _ in badServer = false }
+            if badServer { Wrong(routing.servers.count >= 4 ? "There is room for four." : "Type an address, such as 10.0.1.254.") }
+            onlyFor
         }
-        Dim("Used while Whole network is on. Your usual DNS comes back when it is off.").padding(.leading, 130)
+    }
+
+    private var onlyFor: some View {
+        HStack(spacing: 10) {
+            Text("Only for names ending in")
+            TextField("", text: $domains, prompt: Text("Every name")).textFieldStyle(.roundedBorder).accessibilityLabel("Only for names ending in")
+                .help("Such as home.lan. Separate several with commas. All other names stay with your usual DNS.")
+        }
+    }
+
+    /// False when what is typed isn't an address, or is one too many.
+    @discardableResult private func addServer() -> Bool {
+        guard !clean(newServer).isEmpty else { return true }
+        guard let new = try? VPNRouting.addresses(newServer) else { badServer = true; return false }
+        let all = routing.servers + new.filter { !routing.servers.contains($0) }
+        guard all.count <= 4 else { badServer = true; return false }
+        routing.servers = all
+        newServer = ""
+        return true
     }
 
     // MARK: Saving
 
     private func save() {
-        guard addNetwork() else { part = .routing; return }
+        // What was typed and not added yet counts too.
+        guard routing.full || addNetwork() else { part = .routing; return }
+        guard routing.dns != .custom || addServer() else { part = .dns; return }
         var r = routing
-        r.servers = [servers]
         r.domains = [domains]
         let wanted = r, n = clean(name), file = profile, typed = byFile ? nil : ServerFields(
             host: host, port: clean(port), tcp: tcp, asksPassword: signIn != .certificate, certificate: signIn != .password, own: own.map(\.data), passphrase: Secret(Data(passphrase.utf8)),
@@ -976,7 +1170,6 @@ private struct NetworkSettingsSheet: View {
     private func add(_ s: VPNServer) {
         let n = clean(name)
         var r = routing
-        r.servers = [servers]
         r.domains = [domains]
         let wanted = r
         model.change { _ = try $0.add(name: n, profile: s.profile().text, routing: wanted) }
