@@ -29,6 +29,8 @@ type order struct {
 type start struct {
 	OpenVPN string `json:"openvpn"`
 	Profile string `json:"profile"`
+	// Where the names in it lead, while nothing may be asked for them.
+	Hosts map[string][]string `json:"hosts,omitempty"`
 }
 
 type service struct {
@@ -64,6 +66,8 @@ type event struct {
 	// whole: on, none, here, only-tcp, no-answer or failed; the name servers in use
 	// (only-tcp: those that answer that way), and those left out beside them
 	// up: only those that the server named
+	// up: the address that it was reached at
+	Server  string   `json:"server,omitempty"`
 	DNS     string   `json:"dns,omitempty"`
 	Servers []string `json:"servers,omitempty"`
 	Silent  []string `json:"silent,omitempty"`
@@ -168,7 +172,7 @@ func arguments(self, socket string) []string {
 		"--config", "stdin",
 		"--dev", "tun", "--dev-node", "unix:" + self,
 		"--script-security", "2", "--setenv", socketName, socket,
-		"--route-noexec", "--dns-updown", "disable", "--persist-tun", "--nobind",
+		"--route-noexec", "--dns-updown", "disable", "--persist-tun", "--persist-remote-ip", "--nobind",
 		"--pull-filter", "ignore", "redirect-gateway",
 		"--auth-retry", "none", "--connect-retry-max", "1", "--connect-timeout", strconv.Itoa(int(connectWait / time.Second)),
 		"--verb", "3", "--suppress-timestamps",
@@ -201,7 +205,7 @@ func (r *run) launch(s start) error {
 
 	c := exec.Command(s.OpenVPN, arguments(self, socket)...)
 	c.Env = []string{"PATH=/usr/bin:/bin"}
-	c.Stdin = strings.NewReader(s.Profile + "\n")
+	c.Stdin = strings.NewReader(substitute(s.Profile, s.Hosts) + "\n")
 	pr, pw, err := os.Pipe()
 	if err != nil {
 		return err
@@ -369,7 +373,7 @@ func (r *run) tell() {
 	x, t := r.exchange, r.net.t
 	all := r.want
 	r.mu.Unlock()
-	r.say(event{Event: "state", State: "up", Exchange: x, Networks: t.Networks, Servers: t.DNS})
+	r.say(event{Event: "state", State: "up", Exchange: x, Networks: t.Networks, Servers: t.DNS, Server: t.Server})
 	for _, s := range all {
 		go r.check(s)
 	}

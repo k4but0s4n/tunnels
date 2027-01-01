@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"encoding/json"
 	"net/netip"
 	"reflect"
 	"strings"
@@ -43,7 +44,11 @@ func TestRefusesOddRequests(t *testing.T) {
 		`{"ip":"10.8.0.2","mtu":1500,"dns":{"servers":["10.0.0.1"],"domains":["home\nset State:/x"]}}` + "\n",
 	} {
 		var back undo
-		if _, _, err := serve(bufio.NewReader(strings.NewReader(s)), &back); err != errAsk || len(back) != 0 {
+		q, err := read(bufio.NewReader(strings.NewReader(s)))
+		if err == nil {
+			_, _, err = serve(q, &back)
+		}
+		if err != errAsk || len(back.all) != 0 {
 			t.Errorf("%.60q: %v", s, err)
 		}
 	}
@@ -63,5 +68,46 @@ func TestEverythingInHalves(t *testing.T) {
 	}
 	if got := text(everything(here, false)); got != "0.0.0.0/1 128.0.0.0/1 192.168.1.0/25 192.168.1.128/25" {
 		t.Error(got)
+	}
+}
+
+func TestBlocksOnlyWhatIsAsked(t *testing.T) {
+	for _, s := range []string{
+		`{}`, `{"networks":["nonsense"]}`, `{"networks":["10.0.0.0/8; pass out all"]}`, `{"networks":["0.0.0.0/0"]}`, `{"networks":["10.1.2.3/8"]}`,
+		`{"full":true,"near":["8.8.8.0/24"]}`, `{"full":true,"near":["0.0.0.0/1"]}`, `{"full":true,"names":["9.0.0.0/8"]}`,
+		`{"full":true,"ask":53}`, `{"full":true,"ask":70000}`, `{"full":true,"servers":["192.0.2.7"]}`, `{"full":true,"servers":["192.0.2.7:0/udp"]}`,
+		`{"full":true,"servers":["192.0.2.7:1/any"]}`, `{"full":true,"servers":["[::1]:1/udp"]}`, `{"full":true,"servers":["127.0.0.1:1/udp"]}`,
+	} {
+		var b block
+		if err := json.Unmarshal([]byte(s), &b); err != nil {
+			t.Fatal(s, err)
+		}
+		if _, err := b.checked(); err == nil {
+			t.Error("taken:", s)
+		}
+	}
+	w, err := block{Full: true, Near: []string{"192.168.1.0/24"}, Servers: []string{"192.0.2.7:1194/udp"}, Ask: 50000, Wire: true}.checked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := w.pfRules("m")
+	for _, want := range []string{"table <near> const { 192.168.1.0/24 }\n", "pass out on lo0 all no state tag m\n", "pass out on utun63 all no state tag m\n",
+		"pass out inet proto udp from any to 192.0.2.7 port = 1194 no state tag m\n", "pass out inet proto udp from any port = 50000 to any port = 53 no state tag m\n",
+		"pass out inet from any to <near> no state tag m\n"} {
+		if !strings.Contains(r, want) {
+			t.Errorf("without %q", want)
+		}
+	}
+	if !strings.HasSuffix(r, "\nblock drop out quick all ! tagged m\n") || strings.Contains(r, "<names>") {
+		t.Error(r)
+	}
+	// A split tunnel leaves all other traffic to the person's own rules.
+	w, err = block{Networks: []string{"10.40.20.0/24"}, Wire: true, Names: []string{"10.40.20.0/24"}}.checked()
+	if err != nil {
+		t.Fatal(err)
+	}
+	r = w.pfRules("m")
+	if !strings.HasSuffix(r, "\nblock drop out quick inet from any to <networks> ! tagged m\n") || !strings.Contains(r, "on lo0 inet from any to <networks> ") || strings.Contains(r, "inet6") {
+		t.Error(r)
 	}
 }

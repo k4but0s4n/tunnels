@@ -16,6 +16,10 @@ import (
 )
 
 func main() {
+	if len(os.Args) == 2 && os.Args[1] == "guard" {
+		guardMain(os.Stdin, os.Stdout)
+		return
+	}
 	if len(os.Args) != 1 {
 		fmt.Fprintln(os.Stderr, "tunnels-network is started by Tunnels.")
 		os.Exit(2)

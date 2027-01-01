@@ -134,4 +134,9 @@ func TestNetworksThere(t *testing.T) {
 	if want := []string{"10.40.20.0/24", "10.40.1.0/24", "10.88.0.0/24"}; !reflect.DeepEqual(got, want) {
 		t.Fatalf("%v", got)
 	}
+	// Without a mask, a route of the server's isn't taken for the VPN's own.
+	got = networksThere([]string{"route_network_1=10.40.20.0", "route_netmask_1=255.255.255.0", "ifconfig_local=10.88.0.6", "ifconfig_remote=10.88.0.5"})
+	if want := []string{"10.40.20.0/24", "10.88.0.6/32"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("%v", got)
+	}
 }

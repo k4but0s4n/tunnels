@@ -34,6 +34,8 @@ func TestMain(m *testing.M) {
 		os.Exit(handOver())
 	case len(os.Args) > 1 && os.Args[1] == "--config":
 		standIn()
+	case len(os.Args) == 2 && os.Args[1] == "guard":
+		guardMain(os.Stdin, os.Stdout)
 	case os.Getenv("TUNNELS_TEST_MAIN") != "":
 		os.Args = os.Args[:1]
 		askAgain = 300 * time.Millisecond
@@ -292,7 +294,7 @@ func through(port int, data []byte) ([]byte, error) {
 	return io.ReadAll(c)
 }
 
-var isUp = event{Event: "state", State: "up", Exchange: "X25519MLKEM768", Networks: []string{"10.8.0.0/24"}, Servers: []string{server}}
+var isUp = event{Event: "state", State: "up", Exchange: "X25519MLKEM768", Networks: []string{"10.8.0.0/24"}, Servers: []string{server}, Server: outside}
 
 func TestReachesOnlyTheChosenServices(t *testing.T) {
 	es := service{ID: "es", Host: server, Port: 9200, Local: free(t)}

@@ -4,10 +4,12 @@
 // each connection to its socket, which only the person who installed it may
 // open. It makes one device with the routes that were asked for, hands it
 // over, and waits for the other end to go. Then it takes back what does not
-// go with the device: the way to the VPN server, and the DNS.
+// go with the device: the way to the VPN server, and the DNS. Or it keeps
+// traffic from leaving outside the tunnel, for as long as the connection to it
+// lasts (block.go).
 //
 // What asks is not trusted more than the person is: it can lead this
-// computer's traffic to itself, as the person can, and nothing else. All of
+// computer's traffic to itself or stop it, as the person can, and nothing else. All of
 // it ends with the connection, and nothing is written down.
 package main
 
@@ -21,6 +23,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -41,6 +44,8 @@ type ask struct {
 	Full bool `json:"full,omitempty"`
 	Near bool `json:"near,omitempty"`
 	DNS  *dns `json:"dns,omitempty"`
+	// Nothing of the above, but a block.
+	Block *block `json:"block,omitempty"`
 }
 
 // dns is asked through the device, for every name or only for these.
@@ -69,23 +74,62 @@ var (
 	errAsk  = errors.New("bad request")
 	errWay  = errors.New("no way to the server")
 	errFull = errors.New("another connection takes all traffic")
+	errHere = errors.New("the address there is on a network here")
 )
 
 // undo is what has to be taken back at the end, the last one first.
-type undo []func()
+type undo struct {
+	all []func()
+	// A program beside this one, which does it if this one can't.
+	beside *exec.Cmd
+	tell   io.WriteCloser
+}
 
-func (u *undo) add(f func()) { *u = append(*u, f) }
-func (u *undo) run() {
-	for i := len(*u) - 1; i >= 0; i-- {
-		(*u)[i]()
+func (u *undo) add(f func()) { u.all = append(u.all, f) }
+
+// command is taken back by running this. What is beside this program does
+// that too, however this one ends.
+func (u *undo) command(args ...string) {
+	u.add(func() { command(args[0], args[1:]...) })
+	if u.tell == nil {
+		self, err := os.Executable()
+		if err != nil {
+			return
+		}
+		c := exec.Command(self, "keep")
+		// What ends this program's group must not end it too.
+		c.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		in, err := c.StdinPipe()
+		if err != nil || c.Start() != nil {
+			return
+		}
+		u.beside, u.tell = c, in
 	}
-	*u = nil
+	line, _ := json.Marshal(args)
+	u.tell.Write(append(line, '\n'))
+}
+
+func (u *undo) run() {
+	for i := len(u.all) - 1; i >= 0; i-- {
+		u.all[i]()
+	}
+	u.all = nil
+	if u.tell != nil {
+		io.WriteString(u.tell, "[]\n")
+		u.tell.Close()
+		u.beside.Wait()
+		u.tell = nil
+	}
 }
 
 func main() {
 	os.Clearenv()
 	if len(os.Args) != 2 {
 		os.Exit(2)
+	}
+	if os.Args[1] == "keep" {
+		keep()
+		return
 	}
 	uid, err := strconv.Atoi(os.Args[1])
 	if err != nil {
@@ -103,8 +147,27 @@ func main() {
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT, syscall.SIGHUP)
 	u.SetDeadline(time.Now().Add(20 * time.Second))
 	var back undo
-	in := bufio.NewReader(io.LimitReader(u, 16<<10))
-	a, fd, err := serve(in, &back)
+	in := bufio.NewReaderSize(u, 16<<10)
+	q, err := read(in)
+	if err == nil && q.Block != nil {
+		u.SetDeadline(time.Time{})
+		done := make(chan struct{})
+		go func() { holdBlock(u, in, *q.Block, &back); close(done) }()
+		select {
+		case <-done:
+		case <-stop:
+			// So that nothing is set any more while it is taken back.
+			u.Close()
+			<-done
+		}
+		back.run()
+		return
+	}
+	var a answer
+	var fd int
+	if err == nil {
+		a, fd, err = serve(q, &back)
+	}
 	if err != nil {
 		back.run()
 		a = answer{Error: err.Error()}
@@ -134,15 +197,16 @@ func main() {
 	back.run()
 }
 
-func serve(in *bufio.Reader, back *undo) (answer, int, error) {
-	line, err := in.ReadBytes('\n')
-	if err != nil {
-		return answer{}, 0, errAsk
-	}
+func read(in *bufio.Reader) (ask, error) {
 	var q ask
-	if json.Unmarshal(line, &q) != nil {
-		return answer{}, 0, errAsk
+	line, err := in.ReadSlice('\n')
+	if err != nil || json.Unmarshal(line, &q) != nil {
+		return q, errAsk
 	}
+	return q, nil
+}
+
+func serve(q ask, back *undo) (answer, int, error) {
 	me, err := netip.ParseAddr(q.IP)
 	if err != nil || !private(netip.PrefixFrom(me, 32)) || q.MTU < 576 || q.MTU > 9000 || len(q.Networks)+len(q.Own) > mostNetworks || q.DNS != nil && !q.DNS.valid() {
 		return answer{}, 0, errAsk
@@ -150,6 +214,12 @@ func serve(in *bufio.Reader, back *undo) (answer, int, error) {
 	srv, _ := netip.ParseAddr(q.Server)
 	srv = srv.Unmap()
 	around := here()
+	// With such an address, what is near could no longer be reached.
+	if covers(around, me) {
+		return answer{}, 0, errHere
+	}
+	// The address of this computer itself needs no way.
+	q.Networks = slices.DeleteFunc(q.Networks, func(n string) bool { return n == q.IP+"/32" })
 	take, out := choose(q.Networks, q.Own, around)
 	if q.Full {
 		take, out = everything(around, q.Near), nil
@@ -357,12 +427,12 @@ func keepWay(srv netip.Addr, router bool, back *undo) error {
 	}
 	if gw.IsValid() && router && gw.Is4() {
 		if hold(gw, netip.Addr{}, dev) == nil {
-			back.add(func() { letGo(gw, netip.Addr{}, dev) })
+			back.command(way("delete", gw, netip.Addr{}, dev)...)
 		}
 	}
 	switch err := hold(srv, gw, dev); {
 	case err == nil:
-		back.add(func() { letGo(srv, gw, dev) })
+		back.command(way("delete", srv, gw, dev)...)
 	case !errors.Is(err, os.ErrExist):
 		return err
 	}
@@ -388,3 +458,7 @@ func output(path string, args ...string) (string, error) {
 	}
 	return out, nil
 }
+
+func run(args []string) error { return command(args[0], args[1:]...) }
+
+func hold(a, gw netip.Addr, dev string) error { return run(way("add", a, gw, dev)) }

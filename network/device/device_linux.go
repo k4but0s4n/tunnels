@@ -4,6 +4,8 @@ import (
 	"errors"
 	"net"
 	"net/netip"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 
@@ -73,16 +75,13 @@ func wayTo(a netip.Addr) (netip.Addr, string, error) {
 	return gw, dev, nil
 }
 
-func way(verb string, a, gw netip.Addr, dev string) error {
-	args := []string{"route", verb, a.String()}
+func way(verb string, a, gw netip.Addr, dev string) []string {
+	args := []string{"/sbin/ip", "route", verb, a.String()}
 	if gw.IsValid() {
 		args = append(args, "via", gw.String())
 	}
-	return command("/sbin/ip", append(args, "dev", dev)...)
+	return append(args, "dev", dev)
 }
-
-func hold(a, gw netip.Addr, dev string) error { return way("add", a, gw, dev) }
-func letGo(a, gw netip.Addr, dev string)      { way("del", a, gw, dev) }
 
 func stopIPv6(name string, back *undo) error {
 	args := []string{"-6", "route", "add", "unreachable", "2000::/3", "metric", "1"}
@@ -94,3 +93,65 @@ func stopIPv6(name string, back *undo) error {
 }
 
 func setDNS(string, dns, *undo) error { return errors.New("not here") }
+
+// firewall is nftables here, with the same rules as on a Mac.
+type firewall struct {
+	back  *undo
+	place string
+}
+
+const nft = "/usr/sbin/nft"
+
+func (f *firewall) set(w wall) error {
+	if f.place == "" {
+		f.place = "tunnels" + strconv.Itoa(os.Getpid())
+		f.back.command(nft, "delete", "table", "inet", f.place)
+	}
+	c := exec.Command(nft, "-f", "-")
+	c.Stdin = strings.NewReader(w.nftRules(f.place))
+	if out, err := c.CombinedOutput(); err != nil {
+		return errors.New("nft: " + strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (f *firewall) clear() error {
+	if f.place == "" {
+		return nil
+	}
+	return command(nft, "flush", "table", "inet", f.place)
+}
+
+func (w wall) nftRules(place string) string {
+	set := func(all []netip.Prefix) string {
+		var s []string
+		for _, p := range all {
+			s = append(s, p.String())
+		}
+		return "ip daddr { " + strings.Join(s, ", ") + " }"
+	}
+	rules := []string{`oifname "lo" accept`, `oifname "tunnels*" accept`}
+	for _, v := range w.servers {
+		rules = append(rules, "ip daddr "+v.at.Addr().String()+" "+v.proto()+" dport "+strconv.Itoa(int(v.at.Port()))+" accept")
+	}
+	if w.ask != 0 {
+		rules = append(rules, "udp sport "+strconv.Itoa(w.ask)+" udp dport 53 accept")
+	}
+	if len(w.names) > 0 {
+		rules = append(rules, set(w.names)+" meta l4proto { tcp, udp } th dport 53 accept")
+	}
+	rules = append(rules, "udp sport 68 udp dport 67 accept")
+	if len(w.near) > 0 {
+		rules = append(rules, set(w.near)+" accept")
+	}
+	if w.full {
+		if w.wire {
+			rules = append(rules, "ip daddr { 169.254.0.0/16, 224.0.0.0/4, 255.255.255.255 } accept", "ip6 daddr { fe80::/10, ff00::/8, fc00::/7 } accept")
+		}
+		rules = append(rules, "drop")
+	} else {
+		rules = append(rules, set(w.networks)+" drop")
+	}
+	t := "table inet " + place
+	return t + "\ndelete " + t + "\n" + t + " {\nchain out {\ntype filter hook output priority 0;\n" + strings.Join(rules, "\n") + "\n}\n}\n"
+}

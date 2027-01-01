@@ -6,6 +6,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"os"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -83,18 +84,13 @@ func wayTo(a netip.Addr) (netip.Addr, string, error) {
 	return gw, dev, nil
 }
 
-func way(verb string, a, gw netip.Addr, dev string) error {
-	args := []string{"-n", verb, family(a), "-host", a.String()}
+func way(verb string, a, gw netip.Addr, dev string) []string {
+	args := []string{"/sbin/route", "-n", verb, family(a), "-host", a.String()}
 	if gw.IsValid() {
-		args = append(args, gw.String())
-	} else {
-		args = append(args, "-interface", dev)
+		return append(args, gw.String())
 	}
-	return command("/sbin/route", args...)
+	return append(args, "-interface", dev)
 }
-
-func hold(a, gw netip.Addr, dev string) error { return way("add", a, gw, dev) }
-func letGo(a, gw netip.Addr, dev string)      { way("delete", a, gw, dev) }
 
 // stopIPv6 refuses the IPv6 internet, so that programs take IPv4 at once.
 // It goes with the device.
@@ -174,4 +170,53 @@ func setDNS(name string, d dns, back *undo) error {
 	}
 	end()
 	return errors.New("scutil")
+}
+
+// firewall is pf, with rules in a place of their own. What is there already,
+// the person's own rules too, stays as it is.
+type firewall struct {
+	back  *undo
+	place string
+	on    bool
+}
+
+const pfctl = "/sbin/pfctl"
+
+func (f *firewall) set(w wall) error {
+	if out, err := output(pfctl, "-s", "rules"); err != nil {
+		return err
+	} else if !strings.Contains(out, pfPlace) {
+		return errFirewall
+	}
+	mark := "tunnels" + strconv.Itoa(os.Getpid())
+	if f.place == "" {
+		f.place = "com.apple/" + mark
+		for _, what := range []string{"Tables", "rules"} {
+			f.back.command(pfctl, "-a", f.place, "-F", what)
+		}
+	}
+	// It counts who wants it on. Something else may have turned it off for all.
+	if out, _ := output(pfctl, "-s", "info"); !f.on || !strings.Contains(out, "Status: Enabled") {
+		out, err := output(pfctl, "-E")
+		_, token, ok := strings.Cut(out, "Token : ")
+		if err != nil || !ok {
+			return errors.New("pfctl -E: " + strings.TrimSpace(out))
+		}
+		f.back.command(pfctl, "-X", strings.Fields(token + " ?")[0])
+		f.on = true
+	}
+	c := exec.Command(pfctl, "-a", f.place, "-f", "-")
+	c.Env = []string{"LC_ALL=C"}
+	c.Stdin = strings.NewReader(w.pfRules(mark))
+	if out, err := c.CombinedOutput(); err != nil {
+		return errors.New("pfctl: " + strings.TrimSpace(string(out)))
+	}
+	return nil
+}
+
+func (f *firewall) clear() error {
+	if f.place == "" {
+		return nil
+	}
+	return command(pfctl, "-a", f.place, "-F", "rules")
 }

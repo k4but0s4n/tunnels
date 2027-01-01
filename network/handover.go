@@ -189,6 +189,12 @@ func networksThere(env []string) []string {
 		}
 		add(at["route_network_"+n], at["route_netmask_"+n])
 	}
-	add(at["ifconfig_local"], at["ifconfig_netmask"])
+	// The last one is always the VPN's own, also when the server gave no mask:
+	// otherwise one of its routes would be taken for it.
+	if n := len(out); at["ifconfig_local"] != "" {
+		if add(at["ifconfig_local"], at["ifconfig_netmask"]); len(out) == n {
+			add(at["ifconfig_local"], "255.255.255.255")
+		}
+	}
 	return out
 }
