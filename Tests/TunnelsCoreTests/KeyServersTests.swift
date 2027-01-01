@@ -23,11 +23,19 @@ final class KeyServersTests: XCTestCase {
         }
         book.add(check("mlkem768x25519-sha256"), all[2].id)
         book.add(check("curve25519-sha256"), all[3].id)
-        func order() -> [String] { KeyServer.sorted(all, book, weak: { $0.hasSuffix("id_rsa") }, now: now).map(\.user) + [] }
         XCTAssertEqual(KeyServer.sorted(all, book, weak: { $0.hasSuffix("id_rsa") }, now: now).map(\.host), ["M.example.com", "erp.example.com", "db.example.com", "web.example.com"])
         book.later[all[3].id] = now.addingTimeInterval(60)
         XCTAssertFalse(book.needsLook(all[3].id, now: now))
         XCTAssertTrue(book.needsLook(all[3].id, now: now.addingTimeInterval(61)))
+
+        // Only one that is reached directly, and isn't the same server.
+        XCTAssertEqual(all[1].through(all, book).map(\.name), ["web"])
+        XCTAssertEqual(all[2].through(all, book), [])
+        XCTAssertEqual(all[3].through(all, book), [])
+        let on = all[1].going(through: all[2])
+        XCTAssertEqual(on.saved?.server.jumpChain.map(\.host), ["web.example.com"])
+        XCTAssertEqual(on.behind, ["web.example.com"])
+        XCTAssertEqual(on.id, all[1].id)
 
         let u = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         defer { try? FileManager.default.removeItem(at: u) }
@@ -36,6 +44,23 @@ final class KeyServersTests: XCTestCase {
         book.keep([all[2].id])
         XCTAssertEqual(book.checks.count, 1)
         XCTAssertTrue(book.later.isEmpty)
+    }
+
+    func testRefusingPasswords() throws {
+        let new = RefusePasswords.commands(ServerSoftware("OpenSSH_10.0p2 Debian-7"))
+        XCTAssertTrue(new.contains("00-no-passwords.conf") && new.contains("KbdInteractiveAuthentication no"), new)
+        XCTAssertTrue(RefusePasswords.commands(ServerSoftware("OpenSSH_8.4p1")).contains("ChallengeResponseAuthentication no"))
+        let old = RefusePasswords.commands(ServerSoftware("OpenSSH_7.4"))
+        XCTAssertFalse(old.contains("sshd_config.d"), old)
+
+        // The old form really puts the lines first and keeps the rest.
+        let d = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: d) }
+        try "Port 22\n".write(to: d.appendingPathComponent("sshd_config"), atomically: true, encoding: .utf8)
+        let lines = old.split(separator: "\n").prefix(2).joined(separator: "\n").replacingOccurrences(of: "sudo ", with: "").replacingOccurrences(of: "/etc/ssh", with: d.path)
+        XCTAssertEqual(Spawn.run("/bin/sh", ["-c", lines])?.status, 0)
+        XCTAssertEqual(try String(contentsOf: d.appendingPathComponent("sshd_config"), encoding: .utf8), "PasswordAuthentication no\nChallengeResponseAuthentication no\nPort 22\n")
     }
 
     func testMovesOnlyWhatWorked() {

@@ -160,7 +160,66 @@ public enum KeyMove {
     }
 }
 
+/// Why a server can't be looked at without logging in to another one first.
+extension KeyServer {
+    public var cantCheck: String? {
+        if saved?.proxy != nil { return "Reached through a proxy, which a check doesn\u{2019}t use" }
+        if let j = behind.last { return "Reached through \(SafeText.line(j, limit: 60)). A check doesn\u{2019}t log in there" }
+        return nil
+    }
+
+    /// Servers that `self` could be reached through: reached directly, with a
+    /// key, and with good encryption when they were last looked at.
+    public func through(_ all: [KeyServer], _ book: ServerCheckBook) -> [KeyServer] {
+        guard cantCheck == nil else { return [] }
+        return all.filter { o in
+            guard case .key(let k) = o.login, !k.isEmpty, o.cantCheck == nil, (o.host.lowercased(), o.port) != (host.lowercased(), port), let c = book.checks[o.id] else { return false }
+            return c.encryption == .standard && c.identity == .known
+        }
+    }
+
+    /// The same login, through one more server.
+    public func going(through o: KeyServer) -> KeyServer {
+        let j = JumpHost(host: o.host, port: o.port, user: o.user, keyPath: o.server.keyPath)
+        var s = self
+        s.server.jump = j
+        s.saved?.jumps = [j]
+        return s
+    }
+}
+
 // MARK: - In words
+
+/// The lines that make a server refuse passwords. The person runs them.
+public enum RefusePasswords {
+    /// From 8.2 on, sshd reads a folder of its own first, and what it reads
+    /// first counts.
+    public static func commands(_ s: ServerSoftware?) -> String {
+        let name = s?.isAtLeast(8, 7) == false ? "ChallengeResponseAuthentication" : "KbdInteractiveAuthentication"
+        return s?.isAtLeast(8, 2) == false ? """
+        sudo cp /etc/ssh/sshd_config /etc/ssh/sshd_config.before-tunnels
+        printf 'PasswordAuthentication no\\n\(name) no\\n' | sudo sh -c 'cat - /etc/ssh/sshd_config.before-tunnels > /etc/ssh/sshd_config'
+        sudo sshd -t && (sudo systemctl reload ssh || sudo systemctl reload sshd)
+        """ : """
+        printf 'PasswordAuthentication no\\n\(name) no\\n' | sudo tee /etc/ssh/sshd_config.d/00-no-passwords.conf
+        sudo sshd -t && (sudo systemctl reload ssh || sudo systemctl reload sshd)
+        """
+    }
+}
+
+extension ServerRemedy {
+    /// Its makers' own page about it.
+    public var guide: URL? {
+        switch self {
+        case .upgradeSystem(let from, _, _, _):
+            if from.hasPrefix("Debian") { return URL(string: "https://www.debian.org/releases/" + (from == "Debian 12" ? "trixie/release-notes/upgrading.html" : "")) }
+            if from.hasPrefix("Ubuntu") { return URL(string: "https://ubuntu.com/server/docs/how-to/software/upgrade-your-release/") }
+            return URL(string: "https://www.raspberrypi.com/documentation/computers/os.html")
+        case .updateSSH, .setting: return URL(string: "https://www.openssh.org/pq.html")
+        case .updateHere, .through, .vpn: return nil
+        }
+    }
+}
 
 extension Wording {
     public static func serverLogin(_ s: KeyServer, kept: Bool, facts: KeyFacts?) -> (title: String, text: String, wrong: Bool) {

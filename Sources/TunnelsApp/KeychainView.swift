@@ -14,9 +14,22 @@ struct KeychainPage: View {
     @State private var editingIdentity: SavedIdentity?
     @State private var installKey: SSHKeyFile?
 
+    @ObservedObject private var pages = KeyServersModel.shared
+
     var body: some View {
+        Group {
+            switch pages.tab {
+            case .servers: KeyServersPage()
+            case .keys: keys
+            }
+        }
+        .modifier(KeyServerSheets())
+    }
+
+    private var keys: some View {
         VStack(spacing: 0) {
             PageBar("Keys", "In ~/.ssh on this Mac") {
+                KeyTabs()
                 Button("Import…", action: importKey).buttonStyle(.pill(.soft, 32))
                 Button("Check-up") { KeyReplaceModel.shared.show() }.buttonStyle(.pill(.soft, 32))
                 Button { generating = true } label: { Tag("Generate key", .plus) }.buttonStyle(.pill(.primary, 32))

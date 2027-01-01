@@ -1,0 +1,789 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+
+// The Servers half of the Keys page: how each server lets this Mac in and how
+// it encrypts, the way from passwords to one key, and what to do about a
+// server whose encryption is old.
+
+@MainActor
+final class KeyServersModel: ObservableObject {
+    static let shared = KeyServersModel()
+
+    enum Tab: String, CaseIterable { case servers = "Servers", keys = "Keys" }
+    enum Sheet: Identifiable {
+        case check, move, refuse([KeyServer]), fix(KeyServer), through(KeyServer, KeyServer)
+        var id: String {
+            switch self {
+            case .check: return "check"
+            case .move: return "move"
+            case .refuse: return "refuse"
+            case .fix(let s): return "fix" + s.id
+            case .through(let s, _): return "through" + s.id
+            }
+        }
+    }
+    enum Move: Equatable { case waiting, adding, checking, moved, stays(String) }
+
+    @Published var tab = Tab.servers
+    @Published var sheet: Sheet?
+    @Published var selected: String?
+    @Published private(set) var servers: [KeyServer] = []
+    @Published private(set) var book = ServerCheckBook.load()
+    /// Being checked now.
+    @Published private(set) var checking: Set<String> = []
+    /// Why the last check of a server found nothing.
+    @Published private(set) var problems: [String: String] = [:]
+    /// The servers picked in the sheet, and how far each is.
+    @Published private(set) var moving: [KeyServer] = []
+    @Published private(set) var moves: [String: Move] = [:]
+    /// Trying the way through another server.
+    @Published private(set) var trying = false
+    @Published var problem: String?
+
+    var isMoving: Bool { moves.values.contains { $0 == .waiting || $0 == .adding || $0 == .checking } }
+    var withPassword: [KeyServer] { servers.filter { $0.login == .password } }
+    var canCheck: [KeyServer] { servers.filter { $0.cantCheck == nil } }
+
+    func facts(_ path: String) -> KeyFacts? {
+        let p = SSHKeys.expand(path)
+        return HostsModel.shared.keys.first { $0.path == p }.map { KeyFacts(publicKey: $0.publicKey) }
+    }
+
+    func look() {
+        let h = HostsModel.shared
+        let all = KeyServer.all(tunnels: AppModel.shared.tunnels, hosts: h.hosts, identities: h.identities)
+        let next = KeyServer.sorted(all, book, weak: { self.facts($0)?.isWeak == true })
+        if next != servers { servers = next }
+        if !servers.contains(where: { $0.id == selected }) { selected = servers.first?.id }
+    }
+
+    func kept(_ s: KeyServer) -> Bool { s.saved.map { HostsModel.shared.hasPassword($0) } ?? false }
+
+    private func write() {
+        book.keep(Set(servers.map(\.id)))
+        do { try book.save() } catch { AppModel.shared.showToast("The result of the check couldn\u{2019}t be saved") }
+    }
+
+    // MARK: Looking
+
+    /// One connection to each, a few at a time. None of them logs in.
+    func check(_ list: [KeyServer]) {
+        let list = list.filter { $0.cantCheck == nil && !checking.contains($0.id) }
+        guard !list.isEmpty else { return }
+        for s in list { checking.insert(s.id); problems[s.id] = nil }
+        let sup = AppModel.shared.supervisor
+        Task {
+            await withTaskGroup(of: Void.self) { g in
+                for (i, s) in list.enumerated() {
+                    if i >= 4 { _ = await g.next() }
+                    g.addTask {
+                        let found: Result<ServerCheck, ServerCheck.Problem>?
+                        var wait: Date?
+                        wait = sup.reserveConnection(to: [ServerKey(host: s.host, port: s.port)])
+                        if wait == nil {
+                            found = await Task.detached(priority: .userInitiated) { ServerCheck.run(host: s.host, port: s.port, user: s.user) }.value
+                        } else { found = nil }
+                        let until = wait
+                        await MainActor.run { KeyServersModel.shared.got(found, until: until, s) }
+                    }
+                }
+            }
+            self.look()
+            self.write()
+        }
+    }
+
+    private func got(_ r: Result<ServerCheck, ServerCheck.Problem>?, until: Date?, _ s: KeyServer) {
+        checking.remove(s.id)
+        switch r {
+        case .success(let c)?: book.add(c, s.id)
+        case .failure(let p)?: problems[s.id] = Wording.serverCheck(p)
+        case nil: problems[s.id] = "Login limit reached. Try again at \((until ?? Date()).formatted(date: .omitted, time: .shortened))"
+        }
+    }
+
+    func leave(_ s: KeyServer) {
+        book.later[s.id] = Calendar.current.date(byAdding: .day, value: 30, to: Date())
+        look()
+        write()
+    }
+
+    // MARK: From passwords to a key
+
+    /// The key that this Mac uses for all of them.
+    static let ownKey = "tunnels_ed25519"
+    var own: SSHKeyFile? { HostsModel.shared.keys.first { $0.name == Self.ownKey && !$0.isSecurityKey && !KeyFacts(publicKey: $0.publicKey).isWeak } }
+
+    func openMove() {
+        guard !isMoving else { sheet = .move; return }
+        moving = []
+        moves = [:]
+        problem = nil
+        sheet = .move
+    }
+
+    /// `key` nil: this Mac's own, made when it isn't there. `typed`: the
+    /// passwords that aren't in the Keychain.
+    func move(_ list: [KeyServer], to key: SSHKeyFile?, typed: [String: String]) {
+        guard !isMoving, !list.isEmpty else { return }
+        problem = nil
+        moving = list
+        moves = Dictionary(uniqueKeysWithValues: list.map { ($0.id, Move.waiting) })
+        Task {
+            guard let key = await self.ready(key) else {
+                self.moves = [:]
+                self.moving = []
+                return
+            }
+            for s in list { await self.move(s, to: key, typed: typed[s.id] ?? "") }
+            HostsModel.shared.reload()
+            self.look()
+        }
+    }
+
+    private func ready(_ key: SSHKeyFile?) async -> SSHKeyFile? {
+        if let key = key ?? own {
+            // A locked key would only cost logins: found out here, for free.
+            let path = key.path
+            if !key.isSecurityKey, let p = await Task.detached(operation: { StandardPreflight().check(Tunnel(name: "", host: "", user: "", keyPath: path, forwards: [])) }).value {
+                problem = key.encrypted ? "Unlock \(key.name) first, under Keys. You type its passphrase in Terminal, never in Tunnels." : p
+                return nil
+            }
+            return key
+        }
+        if let p = SSHKeys.nameProblem(Self.ownKey) { problem = p; return nil }
+        let args = SSHKeys.generateArguments(name: Self.ownKey, comment: "tunnels@" + (Host.current().localizedName ?? "mac"), securityKey: false)
+        try? FileManager.default.createDirectory(atPath: SSHKeys.directory, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        let out = await Task.detached { Spawn.run("/usr/bin/ssh-keygen", args) }.value
+        HostsModel.shared.reloadKeys()
+        guard out?.status == 0, let k = own else { problem = "ssh-keygen couldn\u{2019}t make the key."; return nil }
+        return k
+    }
+
+    private func move(_ s: KeyServer, to key: SSHKeyFile, typed: String) async {
+        guard let saved = s.saved else { moves[s.id] = .stays("It isn\u{2019}t a saved server"); return }
+        guard !HostKeys.knownFingerprints(host: s.host, port: s.port).isEmpty else {
+            moves[s.id] = .stays("You haven\u{2019}t checked its identity yet. Connect to it once first")
+            return
+        }
+        let sup = AppModel.shared.supervisor
+        guard sup.loginsLeft(s.server) >= 2 else { moves[s.id] = .stays("Login limit reached. Try again in 10 minutes"); return }
+        // ssh gets a password from the Keychain only. One that was typed for
+        // this goes away again if it doesn't work.
+        let account = saved.keychainAccount, had = TerminalKeychain.has(account)
+        if !had {
+            guard !typed.isEmpty, TerminalKeychain.save(typed, account: account) else { moves[s.id] = .stays("Its password is missing"); return }
+        }
+        var next = saved
+        next.identityID = nil
+        next.auth = key.isSecurityKey ? .securityKey : .key
+        next.identity = key.path
+        let withKey = next, id = s.id, pub = key.publicKey
+        let env = SSHCommandBuilder.askpassEnvironment(for: saved, helper: Bundle.main.executablePath ?? "")
+        let end = await Task.detached(priority: .userInitiated) { () -> KeyMove.End in
+            func way(_ p: TerminalPlan, _ env: [String: String]) -> KeyWork.Way {
+                switch p {
+                case .reuse(let args, _, _): return .go(args, env)
+                case .login(let args, _): return .go(args, env)
+                case .refused(let why): return .no(why)
+                }
+            }
+            return KeyMove.run(publicKey: pub, password: true,
+                               first: { way(sup.singleLogin(for: saved.server, command: $0, saved: saved), env) },
+                               second: { way(sup.singleLogin(for: withKey.server, command: $0, saved: withKey), [:]) },
+                               step: { st in DispatchQueue.main.async { MainActor.assumeIsolated { KeyServersModel.shared.at(st, id) } } },
+                               save: { DispatchQueue.main.sync { MainActor.assumeIsolated { HostsModel.shared.switchToKey(saved, key: withKey.identity, forgetPassword: true, auth: withKey.auth) } } })
+        }.value
+        if end != .moved, !had { TerminalKeychain.delete(account) }
+        switch end {
+        case .moved: moves[s.id] = .moved
+        case .stays(let why): moves[s.id] = .stays(why)
+        }
+    }
+
+    private func at(_ st: KeyMove.Step, _ id: String) {
+        guard let m = moves[id], m == .waiting || m == .adding else { return }
+        moves[id] = st == .adding ? .adding : .checking
+    }
+
+    // MARK: Through a newer server
+
+    /// Logs in that way once, and uses it from then on only if that worked.
+    func use(_ s: KeyServer, through o: KeyServer) {
+        guard !trying else { return }
+        problem = nil
+        let next = s.going(through: o), sup = AppModel.shared.supervisor
+        guard s.saved == nil || s.saved?.auth != .password || kept(s) else { problem = "Move it to a key first. Its password isn\u{2019}t in your Keychain."; return }
+        guard !HostKeys.knownFingerprints(host: s.host, port: s.port).isEmpty else { problem = "You haven\u{2019}t checked the identity of \(s.name) yet. Connect to it once first."; return }
+        trying = true
+        let env = next.saved.map { SSHCommandBuilder.askpassEnvironment(for: $0, helper: Bundle.main.executablePath ?? "") } ?? [:]
+        Task {
+            let why = await Task.detached(priority: .userInitiated) { () -> String? in
+                guard case .login(let args, _) = sup.singleLogin(for: next.server, command: "true", saved: next.saved) else { return "Not connecting now. Try again in 10 minutes." }
+                guard let p = Spawn.start(SSHCommandBuilder.systemSSH, args, environment: env.mapValues { Optional($0) }) else { return "ssh didn\u{2019}t start." }
+                if !p.wait(40) { p.stop() }
+                return p.result().status == 0 ? nil : "\(s.name) couldn\u{2019}t be reached through \(o.name). Nothing was changed."
+            }.value
+            self.trying = false
+            if let why { self.problem = why; return }
+            if var h = s.saved.flatMap({ HostsModel.shared.host($0.id) }) {
+                h.jumps = next.saved?.jumps ?? []
+                do { try SavedHostStore().upsert(h) } catch { self.problem = "The change couldn\u{2019}t be saved."; return }
+                HostsModel.shared.reload()
+            }
+            // Its tunnels too: they log in as the same user there.
+            for t in AppModel.shared.tunnels where t.shareRelay == nil && t.jumpChain.isEmpty && ServerCheckBook.id(user: t.user, host: t.host, port: t.port) == s.id {
+                var t = t
+                t.jump = next.server.jump
+                AppModel.shared.save(t)
+            }
+            self.sheet = nil
+            self.look()
+            AppModel.shared.showToast("\(s.name) is now reached through \(o.name)")
+        }
+    }
+}
+
+// MARK: - The page
+
+struct KeyTabs: View {
+    @ObservedObject private var model = KeyServersModel.shared
+    var body: some View {
+        HStack(spacing: 0) {
+            ForEach(KeyServersModel.Tab.allCases, id: \.self) { t in
+                let on = model.tab == t
+                Button { model.tab = t } label: {
+                    Text(t.rawValue).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(on ? Tint.text : Tint.dim)
+                        .padding(.horizontal, 13).frame(height: 26)
+                        .background(on ? Tint.card : .clear, in: Capsule()).contentShape(Capsule())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+        .padding(3).background(Tint.well, in: Capsule())
+    }
+}
+
+struct KeyServersPage: View {
+    @EnvironmentObject private var app: AppModel
+    @ObservedObject private var model = KeyServersModel.shared
+    @ObservedObject private var hosts = HostsModel.shared
+
+    private static let columns: [(name: String, share: CGFloat)] = [("Server", 24), ("You log in with", 29), ("Encryption", 29), ("Passwords there", 18)]
+
+    private var subtitle: String {
+        let n = model.withPassword.count
+        if model.servers.isEmpty { return "" }
+        return n == 0 ? "No server uses a password" : "\(n) of \(Wording.count(model.servers.count, "server")) still \(n == 1 ? "uses" : "use") a password"
+    }
+
+    private var note: String {
+        guard let last = model.servers.compactMap({ model.book.checks[$0.id]?.at }).max() else { return "Nothing was checked yet. A check connects to each server once and doesn\u{2019}t log in." }
+        return "Last checked \(last.formatted(.relative(presentation: .named))), without logging in. The next check is when you ask for it."
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            PageBar("Keys", subtitle) {
+                KeyTabs()
+                Button("Check servers\u{2026}") { model.sheet = .check }.buttonStyle(.pill(.soft, 32)).disabled(model.canCheck.isEmpty || !model.checking.isEmpty)
+                if !model.withPassword.isEmpty {
+                    Button(model.withPassword.count == 1 ? "Move 1 to a key\u{2026}" : "Move \(model.withPassword.count) to keys\u{2026}") { model.openMove() }.buttonStyle(.pill(.primary, 32))
+                }
+            }
+            PageBody(note: model.servers.isEmpty ? "" : note) {
+                if model.servers.isEmpty {
+                    Note("No servers yet. Add one under Servers, and it shows here how you log in to it.").padding(.horizontal, 4)
+                } else {
+                    TableCard(columns: Self.columns) { ForEach(model.servers) { s in row(s) } }
+                }
+            } details: {
+                if let s = model.servers.first(where: { $0.id == model.selected }) { KeyServerDetails(server: s) }
+            }
+        }
+        .onAppear { hosts.reloadKeys(); model.look() }
+        .onReceive(app.$tunnels) { _ in DispatchQueue.main.async { model.look() } }
+        .onReceive(hosts.$hosts) { _ in DispatchQueue.main.async { model.look() } }
+    }
+
+    private func row(_ s: KeyServer) -> some View {
+        let login = Wording.serverLogin(s, kept: model.kept(s), facts: { if case .key(let p) = s.login { return model.facts(p) }; return nil }())
+        let c = model.book.checks[s.id]
+        return TableRow(shares: Self.columns.map(\.share), selected: model.selected == s.id, action: { model.selected = s.id }) {
+            TwoLines(s.name, s.user, size: 13.5)
+            coloured(login.title, login.text, login.wrong ? Tint.amber : Tint.text)
+            encryption(s, c)
+            Group {
+                if let c { Text(c.takesPasswords ? "Accepted" : "Refused").fontWeight(c.takesPasswords ? .regular : .semibold).foregroundStyle(c.takesPasswords ? Tint.dim : Tint.green) } else { Text("\u{2013}").foregroundStyle(Tint.dim).accessibilityLabel("Not checked") }
+            }
+            .font(.system(size: 13))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func encryption(_ s: KeyServer, _ c: ServerCheck?) -> some View {
+        if model.checking.contains(s.id) {
+            HStack(spacing: 8) { ProgressView().controlSize(.small); Text("Checking").font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
+        } else if let p = model.problems[s.id] {
+            coloured("Couldn\u{2019}t check", p, Tint.amber)
+        } else if let c {
+            let w = Wording.serverEncryption(c)
+            coloured(w.title, w.text, w.wrong ? Tint.amber : Tint.green)
+        } else {
+            coloured("Not checked", s.cantCheck ?? "", Tint.dim)
+        }
+    }
+
+    private func coloured(_ a: String, _ b: String, _ c: Color) -> some View {
+        VStack(alignment: .leading, spacing: 1) {
+            Text(a).font(.system(size: 13, weight: .semibold)).foregroundStyle(c)
+            if !b.isEmpty { Text(b).font(.system(size: 12.5)).foregroundStyle(Tint.dim).help(b) }
+        }
+        .lineLimit(1)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+private struct KeyServerDetails: View {
+    let server: KeyServer
+    @ObservedObject private var model = KeyServersModel.shared
+
+    var body: some View {
+        let s = server, c = model.book.checks[s.id]
+        let login = Wording.serverLogin(s, kept: model.kept(s), facts: { if case .key(let p) = s.login { return model.facts(p) }; return nil }())
+        ScrollView {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    InfoDot(glyph: s.login == .password ? .key : .host, kind: login.wrong ? .warn : .blue, size: 32)
+                    TwoLines(s.name, s.login == .password ? "Logs in with a password" : s.login == .securityKey ? "Logs in with a security key" : "Logs in with a key", size: 16)
+                }
+                if s.login == .password {
+                    InfoBox {
+                        Text("Let your Mac log in for you").font(.system(size: 13.5, weight: .semibold))
+                        Note("Tunnels makes a key, puts it on the server and checks it. After that nobody types a password.", color: Tint.text)
+                        Button("Move to a key\u{2026}") { model.openMove() }.buttonStyle(.pill(.primary, 30))
+                    }
+                } else if case .key(let p) = s.login, let f = model.facts(p), f.isWeak, let k = HostsModel.shared.keys.first(where: { $0.path == SSHKeys.expand(p) }) {
+                    InfoBox {
+                        Text("\(k.name) is an old key").font(.system(size: 13.5, weight: .semibold))
+                        Note("\(f.name) is too short or too old. Tunnels can put a new one in its place on each server.", color: Tint.text)
+                        Button("Replace it\u{2026}") { KeyReplaceModel.shared.show(k) }.buttonStyle(.pill(.primary, 30))
+                    }
+                }
+                if let c {
+                    if c.identity == .changed {
+                        InfoBox(kind: .bad) {
+                            Text("Its identity changed").font(.system(size: 13.5, weight: .semibold))
+                            Note("It isn\u{2019}t the one this Mac knows. Find out why before you log in there.", color: Tint.text)
+                            Button("Compare\u{2026}") { AppModel.shared.show(.trust(TrustTarget(kind: .changed, host: s.host, port: s.port, tunnelID: nil))) }.buttonStyle(.pill(.soft, 30))
+                        }
+                    }
+                    if c.encryption != .standard {
+                        InfoBox {
+                            Text(c.heldBackHere ? "This Mac\u{2019}s ssh is too old" : "Its encryption is old").font(.system(size: 13.5, weight: .semibold))
+                            Note("Someone who records this traffic now could read it once quantum computers are strong enough.", color: Tint.text)
+                            Button("See what helps\u{2026}") { model.problem = nil; model.sheet = .fix(s) }.buttonStyle(.pill(s.login == .password ? .soft : .primary, 30))
+                        }
+                    }
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("What the check found").font(.system(size: 13, weight: .semibold))
+                        Fact("Ways to log in", Wording.serverLogins(c))
+                        Fact("Encryption", Wording.serverEncryption(c).title)
+                        Fact("Method", KeyExchange.words(c.exchange), lines: 2)
+                        Fact("Server", c.software.name)
+                        Fact("Its identity", KeyFacts.named(c.hostKey) + (c.identity == .known ? ", known" : c.identity == .new ? ", not known yet" : ", changed"))
+                    }
+                } else {
+                    Note(model.problems[s.id] ?? s.cantCheck ?? "Not checked yet. A check shows how it lets you in and how it encrypts.")
+                }
+                if s.cantCheck == nil {
+                    Button(c == nil ? "Check it" : "Check again") { model.check([s]) }.buttonStyle(.pill(.soft, 30)).disabled(model.checking.contains(s.id))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .scrollIndicators(.never)
+        .detailsPanel()
+    }
+}
+
+// MARK: - Sheets
+
+struct KeyServerSheets: ViewModifier {
+    @ObservedObject private var model = KeyServersModel.shared
+    func body(content: Content) -> some View {
+        content.sheet(item: $model.sheet) { s in
+            switch s {
+            case .check: CheckSheet()
+            case .move: MoveSheet()
+            case .refuse(let l): RefuseSheet(servers: l)
+            case .fix(let s): FixSheet(server: s)
+            case .through(let s, let o): ThroughSheet(server: s, other: o)
+            }
+        }
+    }
+}
+
+/// Lines in one white card, with a thin line between them.
+private struct Lines<C: View>: View {
+    @ViewBuilder let content: C
+    var body: some View { VStack(spacing: 0) { content }.whiteCard() }
+}
+
+private struct Line<Trailing: View>: View {
+    let glyph: Glyph, kind: InfoDot.Kind, title: String, text: String
+    var first = false
+    @ViewBuilder let trailing: Trailing
+    var body: some View {
+        VStack(spacing: 0) {
+            if !first { Rule() }
+            HStack(spacing: 11) {
+                InfoDot(glyph: glyph, kind: kind, size: 28)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                    if !text.isEmpty { Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).fixedSize(horizontal: false, vertical: true) }
+                }
+                Spacer(minLength: 8)
+                trailing
+            }
+            .padding(.horizontal, 13).padding(.vertical, 9)
+        }
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A line to pick, with a round or a square mark.
+private struct PickLine<Trailing: View>: View {
+    let title: String, text: String
+    let on: Bool
+    var round = true
+    var first = false
+    let pick: () -> Void
+    @ViewBuilder let trailing: Trailing
+    @Environment(\.isEnabled) private var enabled
+    var body: some View {
+        VStack(spacing: 0) {
+            if !first { Rule() }
+            HStack(spacing: 11) {
+                Button(action: pick) {
+                    HStack(spacing: 11) {
+                        Image(systemName: round ? (on ? "largecircle.fill.circle" : "circle") : (on ? "checkmark.square.fill" : "square"))
+                            .font(.system(size: 16)).foregroundStyle(on ? Tint.link : Tint.dim).accessibilityHidden(true)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(title).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
+                            if !text.isEmpty { Text(text).font(.system(size: 12.5)).foregroundStyle(Tint.dim).multilineTextAlignment(.leading).fixedSize(horizontal: false, vertical: true) }
+                        }
+                        Spacer(minLength: 8)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain).accessibilityAddTraits(on ? .isSelected : [])
+                trailing
+            }
+            .padding(.horizontal, 13).padding(.vertical, 9)
+            .opacity(enabled ? 1 : 0.5)
+        }
+    }
+}
+
+private struct Small: View {
+    let text: String
+    init(_ text: String) { self.text = text }
+    var body: some View { Text(text).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.dim) }
+}
+
+private struct Wrong: View {
+    let text: String?
+    var body: some View {
+        if let text { InfoBox(kind: .bad) { Note(text, size: 13, color: Tint.text) } }
+    }
+}
+
+private struct CheckSheet: View {
+    @ObservedObject private var model = KeyServersModel.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        let n = model.canCheck.count, left = model.servers.count - n
+        SheetFrame(title: "Check your servers", saysProblem: false) {
+            Note("See how each one lets you in, before you change anything.", size: 13)
+            Lines {
+                Line(glyph: .key, kind: .blue, title: "Ways to log in", text: "Keys, passwords or both", first: true) {}
+                Line(glyph: .shield, kind: .blue, title: "Encryption", text: "Post-quantum or classical, and what to update") {}
+                Line(glyph: .host, kind: .blue, title: "Server software", text: "Its version, and whether its identity is the one you know") {}
+            }
+            InfoBox(kind: .off) {
+                Text("It never tries a password or a key").font(.system(size: 13.5, weight: .semibold))
+                Note("Each server gets one connection, which counts toward your login limit. Its log shows a connection that closed before logging in.", color: Tint.text)
+            }
+            if left > 0 { Note("\(Wording.count(left, "server")) can\u{2019}t be checked, because \(left == 1 ? "it is" : "they are") reached through another one.") }
+        } foot: {
+            Spacer()
+            Button("Cancel") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Check \(Wording.count(n, "server"))") { dismiss(); model.check(model.canCheck) }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction).disabled(n == 0)
+        }
+    }
+}
+
+private struct MoveSheet: View {
+    private enum With: Hashable { case own, file(String), touch(String) }
+
+    @ObservedObject private var model = KeyServersModel.shared
+    @ObservedObject private var hosts = HostsModel.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var off: Set<String> = []
+    @State private var typed: [String: String] = [:]
+    @State private var with = With.own
+
+    private var picked: [KeyServer] { model.withPassword.filter { !off.contains($0.id) } }
+    private var files: [SSHKeyFile] { hosts.keys.filter { !$0.isSecurityKey && $0.name != KeyServersModel.ownKey && !KeyFacts(publicKey: $0.publicKey).isWeak } }
+    private var touch: [SSHKeyFile] { hosts.keys.filter(\.isSecurityKey) }
+    private var ready: Bool { !picked.isEmpty && picked.allSatisfy { model.kept($0) || !(typed[$0.id] ?? "").isEmpty } }
+
+    var body: some View {
+        if model.moving.isEmpty { ask } else if model.isMoving { working } else { done }
+    }
+
+    private var ask: some View {
+        SheetFrame(title: "Stop using passwords", saysProblem: false) {
+            Note("Your Mac logs in for you, with a key. Tunnels does the setup.", size: 13)
+            Small("Servers")
+            ScrollView {
+                Lines {
+                    ForEach(Array(model.withPassword.enumerated()), id: \.element.id) { i, s in
+                        let on = !off.contains(s.id), kept = model.kept(s)
+                        PickLine(title: s.name, text: kept ? "Password from your Keychain" : "Type its password once more", on: on, round: false, first: i == 0, pick: { if on { off.insert(s.id) } else { off.remove(s.id) } }) {
+                            if on, !kept {
+                                SecureField("Password", text: Binding(get: { typed[s.id] ?? "" }, set: { typed[s.id] = $0 })).textFieldStyle(.roundedBorder).frame(width: 150).accessibilityLabel("Password for \(s.name)")
+                            }
+                        }
+                    }
+                }
+            }
+            .frame(height: min(210, CGFloat(model.withPassword.count) * 54))
+            Small("Key")
+            Lines {
+                PickLine(title: "One key for this Mac (recommended)", text: (model.own == nil ? "New, Ed25519" : "\(KeyServersModel.ownKey), Ed25519") + ". It stays in ~/.ssh, readable only by you.", on: with == .own, first: true, pick: { with = .own }) {}
+                PickLine(title: "A key I already have", text: files.isEmpty ? "There is no other good one on this Mac" : "Pick one from this Mac", on: isFile, pick: { if let f = files.first { with = .file(f.path) } }) {
+                    if case .file(let p) = with { PickMenu(name(p)) { ForEach(files) { f in Button(f.name) { with = .file(f.path) } } } }
+                }
+                .disabled(files.isEmpty)
+                PickLine(title: "A security key", text: touch.isEmpty ? "Make one under Keys first" : "You touch it at each login", on: isTouch, pick: { if let f = touch.first { with = .touch(f.path) } }) {
+                    if case .touch(let p) = with, touch.count > 1 { PickMenu(name(p)) { ForEach(touch) { f in Button(f.name) { with = .touch(f.path) } } } }
+                }
+                .disabled(touch.isEmpty)
+            }
+            InfoBox(kind: .off) {
+                Text("Your password stays until the key works").font(.system(size: 13.5, weight: .semibold))
+                Note("Tunnels forgets it only after the key has logged in by itself. If anything fails, nothing changes for you.", color: Tint.text)
+            }
+            Wrong(text: model.problem)
+        } foot: {
+            Text("2 logins on each server").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            Spacer()
+            Button("Not now") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button("Move \(Wording.count(picked.count, "server"))") {
+                let key: SSHKeyFile?
+                switch with {
+                case .own: key = nil
+                case .file(let p), .touch(let p): key = hosts.keys.first { $0.path == p }
+                }
+                model.move(picked, to: key, typed: typed)
+                typed = [:]
+            }
+            .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction).disabled(!ready)
+        }
+    }
+
+    private var isFile: Bool { if case .file = with { return true }; return false }
+    private var isTouch: Bool { if case .touch = with { return true }; return false }
+    private func name(_ path: String) -> String { (path as NSString).lastPathComponent }
+
+    private var list: some View {
+        ScrollView {
+            Lines {
+                ForEach(Array(model.moving.enumerated()), id: \.element.id) { i, s in
+                    let w = Self.words(model.moves[s.id] ?? .waiting, touch: isTouch)
+                    Line(glyph: w.0, kind: w.1, title: s.name, text: w.2, first: i == 0) {
+                        if w.3 { ProgressView().controlSize(.small) }
+                    }
+                }
+            }
+        }
+        .frame(height: min(330, CGFloat(model.moving.count) * 56))
+    }
+
+    private static func words(_ m: KeyServersModel.Move, touch: Bool) -> (Glyph, InfoDot.Kind, String, Bool) {
+        switch m {
+        case .waiting: return (.clock, .off, "Next", false)
+        case .adding: return (.key, .blue, "Adding the key", true)
+        case .checking: return (.key, .blue, touch ? "Checking the key. Touch it when it blinks" : "Checking the key with a fresh login", true)
+        case .moved: return (.check, .ok, "Checked with a fresh login. Password forgotten.", false)
+        case .stays(let why): return (.warning, .warn, why + ".", false)
+        }
+    }
+
+    private var working: some View {
+        SheetFrame(title: "Moving \(Wording.count(model.moving.count, "server")) to your key", saysProblem: false) {
+            list
+        } foot: {
+            Spacer()
+            Button("Hide") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction).help("It goes on")
+        }
+    }
+
+    private var done: some View {
+        let ok = model.moving.filter { model.moves[$0.id] == .moved }, all = model.moving.count
+        let open = ok.filter { model.book.checks[$0.id]?.takesPasswords != false }
+        return SheetFrame(title: ok.isEmpty ? "No server was changed" : ok.count == all ? (all == 1 ? "\(ok[0].name) uses your key now" : "All \(all) servers use your key now") : "\(ok.count) of \(all) servers use your key now", saysProblem: false) {
+            if !ok.isEmpty { Note("You don\u{2019}t need a password for \(ok.count == 1 ? "it" : "them") anymore.", size: 13) }
+            list
+            if !ok.isEmpty {
+                InfoBox(kind: .off) {
+                    Text("If you lose this Mac").font(.system(size: 13.5, weight: .semibold))
+                    Note("Put the key of a second computer, or a security key, on these servers too. Then one lost computer doesn\u{2019}t lock you out.", color: Tint.text)
+                    Button("Open your keys") { model.sheet = nil; model.tab = .keys }.buttonStyle(.pill(.soft, 30))
+                }
+            }
+            if !open.isEmpty {
+                InfoBox(kind: .off) {
+                    Text("Refuse passwords on the server").font(.system(size: 13.5, weight: .semibold))
+                    Note("\(Wording.and(open.map(\.name))) still \(open.count == 1 ? "accepts" : "accept") a password from anyone who guesses it. Turn that off when everyone who logs in there has a key.", color: Tint.text)
+                    Button("Show me how\u{2026}") { model.sheet = .refuse(open) }.buttonStyle(.pill(.soft, 30))
+                }
+            }
+        } foot: {
+            Spacer()
+            Button("Done") { dismiss() }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+private struct RefuseSheet: View {
+    let servers: [KeyServer]
+    @ObservedObject private var model = KeyServersModel.shared
+    @Environment(\.dismiss) private var dismiss
+    var body: some View {
+        // Old servers need other lines than new ones.
+        let groups = Dictionary(grouping: servers) { RefusePasswords.commands(model.book.checks[$0.id]?.software) }.sorted { $0.value[0].name < $1.value[0].name }
+        SheetFrame(title: "Refuse passwords on the server", saysProblem: false) {
+            Note("Run these lines on the server. They need an administrator there.", size: 13)
+            ForEach(groups, id: \.key) { g in
+                VStack(alignment: .leading, spacing: 7) {
+                    Small(g.value.map(\.name).joined(separator: ", "))
+                    Text(g.key).font(.system(size: 11.5, design: .monospaced)).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+                        .padding(12).frame(maxWidth: .infinity, alignment: .leading).background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    Button("Copy") { AppModel.shared.copy(g.key) }.buttonStyle(.pill(.soft, 28))
+                }
+            }
+            InfoBox {
+                Text("Keep a session open while you do this").font(.system(size: 13.5, weight: .semibold))
+                Note("Then log in once more in a new one. If that fails, you can still undo it in the first. Everyone else who logs in there needs a key before this.", color: Tint.text)
+            }
+        } foot: {
+            Spacer()
+            Button("Done") { dismiss() }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+        }
+    }
+}
+
+private struct FixSheet: View {
+    let server: KeyServer
+    @ObservedObject private var model = KeyServersModel.shared
+    @Environment(\.dismiss) private var dismiss
+    @State private var pick = 0
+
+    var body: some View {
+        let others = Array(server.through(model.servers, model.book).prefix(3))
+        if let c = model.book.checks[server.id] {
+            let ways = ServerRemedy.ways(c, newer: others.map(\.name))
+            SheetFrame(title: c.heldBackHere ? "This Mac is what holds \(server.name) back" : "\(server.name) uses old encryption", saysProblem: false) {
+                Note(Self.about(c), size: 13)
+                Small("Ways to fix it, best first")
+                Lines {
+                    ForEach(Array(ways.enumerated()), id: \.offset) { i, r in
+                        let w = Wording.remedy(r)
+                        PickLine(title: w.title, text: w.text, on: pick == i, first: i == 0, pick: { pick = i }) { if let t = w.tag { WordTag(t, t == "Works today" ? .blue : .ok) } }
+                    }
+                    PickLine(title: "Leave it for now", text: "Tunnels reminds you in 30 days", on: pick == ways.count, pick: { pick = ways.count }) {}
+                }
+                if pick < ways.count, let n = Self.note(ways[pick]) {
+                    InfoBox(kind: .off) { Note(n, size: 13, color: Tint.text) }
+                }
+            } foot: {
+                Text("Tunnels never upgrades a server itself").font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+                Spacer()
+                Button("Close") { dismiss() }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+                Button(pick < ways.count && ways[pick].guide != nil ? "Open the guide" : "Go on") { go(pick < ways.count ? ways[pick] : nil, others) }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+            }
+        }
+    }
+
+    private static func about(_ c: ServerCheck) -> String {
+        if c.heldBackHere { return "The server can do post-quantum encryption. The ssh that comes with this macOS can\u{2019}t." }
+        let on = (c.software.system.map { $0.name + " with " } ?? "") + c.software.name
+        if c.encryption == .other { return "\(on). Its post-quantum encryption isn\u{2019}t the one NIST made a standard." }
+        return c.best == .classical && c.software.isAtLeast(9, 9) != true ? "\(on). It can\u{2019}t do post-quantum encryption with the NIST standard." : "\(on). It encrypts in the classical way."
+    }
+
+    private static func note(_ r: ServerRemedy) -> String? {
+        switch r {
+        case .upgradeSystem, .updateSSH: return "Why this is the better fix: an old server misses other security updates as well. Going through another one doesn\u{2019}t change that."
+        case .setting: return "Find the line on the server with: sudo grep -ri kexalgorithms /etc/ssh. Remove it, or add mlkem768x25519-sha256 at its start, and reload ssh."
+        case .through, .vpn, .updateHere: return nil
+        }
+    }
+
+    private func go(_ r: ServerRemedy?, _ others: [KeyServer]) {
+        guard let r else { model.leave(server); dismiss(); return }
+        if let u = r.guide { NSWorkspace.shared.open(u); return }
+        switch r {
+        case .through(let n): if let o = others.first(where: { $0.name == n }) { model.problem = nil; model.sheet = .through(server, o) }
+        case .vpn: dismiss(); MainNav.shared.go(.connect)
+        case .updateHere: if let u = URL(string: "x-apple.systempreferences:com.apple.Software-Update-Settings.extension") { NSWorkspace.shared.open(u) }
+        default: break
+        }
+    }
+}
+
+private struct ThroughSheet: View {
+    let server: KeyServer, other: KeyServer
+    @ObservedObject private var model = KeyServersModel.shared
+
+    var body: some View {
+        let a = model.book.checks[other.id], b = model.book.checks[server.id]
+        SheetFrame(title: "Reach \(server.name) through \(other.name)", saysProblem: false) {
+            Note("What you send to it is then post-quantum when it leaves your Mac.", size: 13)
+            VStack(alignment: .leading, spacing: 0) {
+                stop(.laptop, "Your Mac", "")
+                way("Post-quantum", .ok, a.map { KeyExchange.words($0.exchange) } ?? "")
+                stop(.host, other.name, a?.software.name ?? "")
+                way(b?.encryption == .other ? "Not NIST" : "Classical", .warn, "Only between these two servers")
+                stop(.host, server.name, (b.map { $0.software.name + ", " } ?? "") + "unchanged")
+            }
+            .padding(14).frame(maxWidth: .infinity, alignment: .leading).background(Tint.well, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            InfoBox(kind: .off) {
+                Text("What stays the same").font(.system(size: 13.5, weight: .semibold))
+                Note("\(other.name) can\u{2019}t read your session: it is still encrypted from your Mac to \(server.name). How you log in and the check of its identity don\u{2019}t change.", color: Tint.text)
+            }
+            Note("If \(other.name) is down, or doesn\u{2019}t reach \(server.name), this way doesn\u{2019}t work. Tunnels tries it once before it uses it.")
+            Wrong(text: model.problem)
+        } foot: {
+            Spacer()
+            Button("Back") { model.problem = nil; model.sheet = .fix(server) }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction).disabled(model.trying)
+            Button(model.trying ? "Testing\u{2026}" : "Test and use it") { model.use(server, through: other) }.buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction).disabled(model.trying)
+        }
+    }
+
+    private func stop(_ g: Glyph, _ a: String, _ b: String) -> some View {
+        HStack(spacing: 11) { InfoDot(glyph: g, kind: .blue, size: 30); TwoLines(a, b, size: 13.5) }
+    }
+
+    private func way(_ t: String, _ k: InfoDot.Kind, _ b: String) -> some View {
+        HStack(spacing: 11) {
+            Rectangle().fill(InfoDot.colours(k).front).frame(width: 2, height: 32).frame(width: 30)
+            WordTag(t, k)
+            Text(b).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1)
+        }
+    }
+}

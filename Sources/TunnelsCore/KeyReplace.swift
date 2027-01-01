@@ -39,6 +39,13 @@ public struct KeyFacts: Equatable, Sendable {
         bits = n.count * 8 - first.leadingZeroBitCount
     }
 
+    /// "Ed25519" for "ssh-ed25519"
+    public static func named(_ type: String) -> String {
+        var f = KeyFacts(publicKey: "")
+        f.type = type
+        return f.name
+    }
+
     /// "Ed25519", "RSA 2048"
     public var name: String {
         switch type {

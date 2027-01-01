@@ -222,6 +222,7 @@ private struct Sidebar: View {
     @ObservedObject private var health = HealthModel.shared
     @ObservedObject private var proxmox = ProxmoxModel.shared
     @ObservedObject private var workspaces = WorkspacesModel.shared
+    @ObservedObject private var keyServers = KeyServersModel.shared
 
     var body: some View {
         let links = model.tunnels.filter(\.isShare)
@@ -249,7 +250,8 @@ private struct Sidebar: View {
                     Text("Library").font(.system(size: 11.5, weight: .semibold)).foregroundStyle(Tint.dim)
                         .padding(.horizontal, 10).padding(.top, 16).padding(.bottom, 4)
                         .accessibilityAddTraits(.isHeader)
-                    row(.key, "Keys", "", .keys, Tint.dim)
+                    row(.key, "Keys", keyServers.withPassword.isEmpty ? "" : "\(keyServers.withPassword.count) to move", .keys, Tint.dim)
+                        .onAppear { keyServers.look() }
                     row(.snippets, "Snippets", terminal.snippets.isEmpty ? "" : "\(terminal.snippets.count)", .snippets, Tint.dim)
                     row(.shield, "Known servers", "", .servers, Tint.dim)
                 }

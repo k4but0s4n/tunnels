@@ -416,16 +416,19 @@ final class HostsModel: ObservableObject {
     }
 
     /// Uses a key instead of the password from now on (after key setup).
-    func switchToKey(_ h: SavedHost, key: String, forgetPassword: Bool) {
+    /// False when it couldn't be written down.
+    @discardableResult
+    func switchToKey(_ h: SavedHost, key: String, forgetPassword: Bool, auth: SavedHost.Auth = .key) -> Bool {
         var c = host(h.id) ?? h
         let account = c.resolved(identities).keychainAccount
         if c.identityID != nil { c.user = c.resolved(identities).user }
         c.identityID = nil
-        c.auth = .key
+        c.auth = auth
         c.identity = key
-        try? SavedHostStore().upsert(c)
+        do { try SavedHostStore().upsert(c) } catch { return false }
         if forgetPassword && account == h.id.uuidString { TerminalKeychain.delete(account) }
         reload()
+        return true
     }
 
     /// Hosts and shared logins with a new key, after it was checked. The
@@ -654,7 +657,7 @@ struct HostEditorPanel: View {
                     if shown.isEmpty { Text(host.auth == .securityKey ? "No security keys in ~/.ssh" : "No keys in ~/.ssh") }
                     Divider()
                     Button("Choose file…", action: chooseKeyFile)
-                    Button("Generate a key in Keys…") { MainNav.shared.go(.keys) }
+                    Button("Generate a key in Keys…") { KeyServersModel.shared.tab = .keys; MainNav.shared.go(.keys) }
                 } label: {
                     HStack {
                         Text(host.identity.isEmpty ? "Choose a key" : (host.identity as NSString).lastPathComponent)
