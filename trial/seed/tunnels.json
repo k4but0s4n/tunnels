@@ -1,0 +1,30 @@
+{
+  "tunnels" : [
+    {
+      "forwards" : [
+        {
+          "id" : "FAFD4E40-3F75-4D8C-829C-22345E2E71BA",
+          "kind" : "local",
+          "listenPort" : 3000,
+          "targetHost" : "localhost",
+          "targetPort" : 3000
+        },
+        {
+          "id" : "EF360E47-3586-40F7-A8DC-1C4AE091585F",
+          "kind" : "local",
+          "listenPort" : 5433,
+          "targetHost" : "localhost",
+          "targetPort" : 5432
+        }
+      ],
+      "host" : "db-staging.example.com",
+      "id" : "667E527C-2C63-47C5-8AEE-A1FD15EF32BE",
+      "keyPath" : "~\/.ssh\/tunnels_ed25519",
+      "name" : "Grafana",
+      "paused" : true,
+      "port" : 22,
+      "user" : "ops"
+    }
+  ],
+  "version" : 2
+}

@@ -1,0 +1,199 @@
+{
+  "access" : {
+    "ops@bastion.example.com:22" : {
+      "at" : 820528607.676759,
+      "keys" : [
+        {
+          "blob" : "AAAAC3NzaC1lZDI1NTE5AAAAIJ0pnq6vFPHlmoBTWpRH8zv7zJgYI3sWO2lMxwOuSU5W",
+          "comment" : "ops@mac",
+          "limited" : false,
+          "type" : "ssh-ed25519",
+          "vouches" : false
+        },
+        {
+          "blob" : "AAAAC3NzaC1lZDI1NTE5AAAAIID1GDRepAzLKCDUYt1w2TK3vNj9cKEahmgiUxyzAbcd",
+          "comment" : "sam@old-laptop",
+          "limited" : false,
+          "type" : "ssh-ed25519",
+          "vouches" : false
+        }
+      ]
+    },
+    "ops@web-1.example.com:22" : {
+      "at" : 820528607.676749,
+      "keys" : [
+        {
+          "blob" : "AAAAC3NzaC1lZDI1NTE5AAAAIJ0pnq6vFPHlmoBTWpRH8zv7zJgYI3sWO2lMxwOuSU5W",
+          "comment" : "ops@mac",
+          "limited" : false,
+          "type" : "ssh-ed25519",
+          "vouches" : false
+        },
+        {
+          "blob" : "AAAAC3NzaC1lZDI1NTE5AAAAIID1GDRepAzLKCDUYt1w2TK3vNj9cKEahmgiUxyzAbcd",
+          "comment" : "sam@old-laptop",
+          "limited" : false,
+          "type" : "ssh-ed25519",
+          "vouches" : false
+        }
+      ]
+    },
+    "sam@media-1.example.com:22" : {
+      "at" : 820528607.6767116,
+      "keys" : [
+        {
+          "blob" : "AAAAC3NzaC1lZDI1NTE5AAAAIJ0pnq6vFPHlmoBTWpRH8zv7zJgYI3sWO2lMxwOuSU5W",
+          "comment" : "ops@mac",
+          "limited" : false,
+          "type" : "ssh-ed25519",
+          "vouches" : false
+        },
+        {
+          "blob" : "AAAAC3NzaC1lZDI1NTE5AAAAIID1GDRepAzLKCDUYt1w2TK3vNj9cKEahmgiUxyzAbcd",
+          "comment" : "sam@old-laptop",
+          "limited" : false,
+          "type" : "ssh-ed25519",
+          "vouches" : false
+        }
+      ]
+    }
+  },
+  "apps" : [
+    {
+      "host" : "192.0.2.30",
+      "name" : "Kibana",
+      "port" : 5601
+    },
+    {
+      "host" : "nas.example.com",
+      "name" : "Old wiki",
+      "port" : 8080
+    }
+  ],
+  "checks" : {
+    "admin@erp.example.com:22" : {
+      "at" : 820528007.6767343,
+      "exchange" : "curve25519-sha256",
+      "fingerprint" : "SHA256:x",
+      "hostKey" : "ssh-ed25519",
+      "identity" : "known",
+      "logins" : [
+        "publickey",
+        "password"
+      ],
+      "offers" : [
+        "curve25519-sha256"
+      ],
+      "software" : {
+        "text" : "OpenSSH_7.4"
+      }
+    },
+    "admin@nas.example.com:22" : {
+      "at" : 820528007.6767268,
+      "exchange" : "sntrup761x25519-sha512@openssh.com",
+      "fingerprint" : "SHA256:x",
+      "hostKey" : "ssh-ed25519",
+      "identity" : "known",
+      "logins" : [
+        "publickey",
+        "password"
+      ],
+      "offers" : [
+        "sntrup761x25519-sha512@openssh.com"
+      ],
+      "software" : {
+        "text" : "OpenSSH_9.6"
+      }
+    },
+    "ops@bastion.example.com:22" : {
+      "at" : 820528007.6767508,
+      "exchange" : "mlkem768x25519-sha256",
+      "fingerprint" : "SHA256:x",
+      "hostKey" : "ssh-ed25519",
+      "identity" : "known",
+      "logins" : [
+        "publickey"
+      ],
+      "offers" : [
+        "mlkem768x25519-sha256"
+      ],
+      "software" : {
+        "text" : "OpenSSH_10.2p1 Ubuntu-2ubuntu3"
+      }
+    },
+    "ops@metrics-1.example.com:22" : {
+      "at" : 820528007.6765627,
+      "exchange" : "mlkem768x25519-sha256",
+      "fingerprint" : "SHA256:x",
+      "hostKey" : "ssh-ed25519",
+      "identity" : "known",
+      "logins" : [
+        "publickey",
+        "password"
+      ],
+      "offers" : [
+        "mlkem768x25519-sha256"
+      ],
+      "software" : {
+        "text" : "OpenSSH_10.0p2 Debian-7"
+      }
+    },
+    "ops@web-1.example.com:22" : {
+      "at" : 820528007.6767404,
+      "exchange" : "mlkem768x25519-sha256",
+      "fingerprint" : "SHA256:x",
+      "hostKey" : "ssh-ed25519",
+      "identity" : "known",
+      "logins" : [
+        "publickey"
+      ],
+      "offers" : [
+        "mlkem768x25519-sha256"
+      ],
+      "software" : {
+        "text" : "OpenSSH_10.2p1 Ubuntu-2ubuntu3"
+      }
+    },
+    "sam@media-1.example.com:22" : {
+      "at" : 820528007.6766926,
+      "exchange" : "curve25519-sha256",
+      "fingerprint" : "SHA256:x",
+      "hostKey" : "ssh-ed25519",
+      "identity" : "known",
+      "logins" : [
+        "publickey",
+        "password"
+      ],
+      "offers" : [
+        "curve25519-sha256"
+      ],
+      "software" : {
+        "text" : "OpenSSH_8.4p1 Debian-5+deb11u3"
+      }
+    }
+  },
+  "later" : {
+
+  },
+  "names" : {
+
+  },
+  "web" : {
+    "192.0.2.30:5601" : {
+      "at" : 820528607.6767675,
+      "found" : {
+        "tls" : {
+          "group" : 29
+        }
+      }
+    },
+    "nas.example.com:8080" : {
+      "at" : 820528607.6767676,
+      "found" : {
+        "none" : {
+
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,146 @@
+[
+  {
+    "agentForwarding" : false,
+    "auth" : "password",
+    "backspace" : "delete",
+    "charset" : "UTF-8",
+    "environment" : [
+
+    ],
+    "host" : "metrics-1.example.com",
+    "id" : "056E5E70-3F00-4B1E-9457-40C21ECA8F62",
+    "identity" : "",
+    "jumps" : [
+
+    ],
+    "keepAlive" : 30,
+    "label" : "metrics-1",
+    "neverAI" : false,
+    "port" : 22,
+    "reattach" : "off",
+    "tags" : [
+
+    ],
+    "user" : "ops"
+  },
+  {
+    "agentForwarding" : false,
+    "auth" : "password",
+    "backspace" : "delete",
+    "charset" : "UTF-8",
+    "environment" : [
+
+    ],
+    "host" : "media-1.example.com",
+    "id" : "5BE5BD9F-1BB4-4FE8-8EB2-E60E16B2CB0C",
+    "identity" : "",
+    "jumps" : [
+
+    ],
+    "keepAlive" : 30,
+    "label" : "media-1",
+    "neverAI" : false,
+    "port" : 22,
+    "reattach" : "off",
+    "tags" : [
+
+    ],
+    "user" : "sam"
+  },
+  {
+    "agentForwarding" : false,
+    "auth" : "password",
+    "backspace" : "delete",
+    "charset" : "UTF-8",
+    "environment" : [
+
+    ],
+    "host" : "nas.example.com",
+    "id" : "CF83459C-E45E-4B76-A684-D19923214629",
+    "identity" : "",
+    "jumps" : [
+
+    ],
+    "keepAlive" : 30,
+    "label" : "nas",
+    "neverAI" : false,
+    "port" : 22,
+    "reattach" : "off",
+    "tags" : [
+
+    ],
+    "user" : "admin"
+  },
+  {
+    "agentForwarding" : false,
+    "auth" : "key",
+    "backspace" : "delete",
+    "charset" : "UTF-8",
+    "environment" : [
+
+    ],
+    "host" : "erp.example.com",
+    "id" : "772A4074-07F7-4775-B066-5FCE26B0427B",
+    "identity" : "~\/.ssh\/id_rsa",
+    "jumps" : [
+
+    ],
+    "keepAlive" : 30,
+    "label" : "legacy-erp",
+    "neverAI" : false,
+    "port" : 22,
+    "reattach" : "off",
+    "tags" : [
+
+    ],
+    "user" : "admin"
+  },
+  {
+    "agentForwarding" : false,
+    "auth" : "key",
+    "backspace" : "delete",
+    "charset" : "UTF-8",
+    "environment" : [
+
+    ],
+    "host" : "web-1.example.com",
+    "id" : "E4146DEB-08F1-44F7-A28A-F6C6E02B7B86",
+    "identity" : "~\/.ssh\/tunnels_ed25519",
+    "jumps" : [
+
+    ],
+    "keepAlive" : 30,
+    "label" : "web-1",
+    "neverAI" : false,
+    "port" : 22,
+    "reattach" : "off",
+    "tags" : [
+
+    ],
+    "user" : "ops"
+  },
+  {
+    "agentForwarding" : false,
+    "auth" : "key",
+    "backspace" : "delete",
+    "charset" : "UTF-8",
+    "environment" : [
+
+    ],
+    "host" : "bastion.example.com",
+    "id" : "8BC5DA24-3D76-4526-875C-DFDCCE9906EA",
+    "identity" : "~\/.ssh\/tunnels_ed25519",
+    "jumps" : [
+
+    ],
+    "keepAlive" : 30,
+    "label" : "bastion",
+    "neverAI" : false,
+    "port" : 22,
+    "reattach" : "off",
+    "tags" : [
+
+    ],
+    "user" : "ops"
+  }
+]
