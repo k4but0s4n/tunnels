@@ -23,15 +23,17 @@ struct SASENetworksPage: View {
             bar(here)
             if model.showsPlan { AddressPlan(look: all) } else {
                 if let s = Wording.saseFound(model.typed, found, alone: model.tenants.count == 1) { NoteBar(text: s) { EmptyView() } }
-                HStack(spacing: 0) {
-                    NetworkList(listed: listed, chosen: chosen?.id).frame(width: 276)
-                    Rectangle().fill(Tint.line).frame(width: 1)
-                    if let c = chosen { SpotPage(spot: c, twins: c.twins.compactMap { all[$0] }).id(c.id) } else { nothing(here) }
+                GeometryReader { g in
+                    HStack(spacing: 0) {
+                        NetworkList(listed: listed, chosen: chosen?.id).frame(width: min(276, max(216, g.size.width * 0.27)))
+                        Rectangle().fill(Tint.line).frame(width: 1)
+                        if let c = chosen { SpotPage(spot: c, twins: c.twins.compactMap { all[$0] }).id(c.id) } else { nothing(here) }
+                    }
                 }
                 .whiteCard()
             }
         }
-        .padding(EdgeInsets(top: 0, leading: 24, bottom: 16, trailing: 20))
+        .padding(EdgeInsets(top: 0, leading: 24, bottom: 16, trailing: 16))
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
     }
 
@@ -44,7 +46,7 @@ struct SASENetworksPage: View {
             NewNetwork(tenants: can, range: all.spots.isEmpty ? nil : all.free)
             if model.shown.count == 1 { SASETenantMenu(tenant: model.shown[0], size: 30) }
         }
-        .lineLimit(1).padding(.leading, 4)
+        .lineLimit(1)
     }
 
     private func bar(_ here: [SASELook.Spot]) -> some View {
@@ -66,7 +68,7 @@ struct SASENetworksPage: View {
                     }
                 }
                 .padding(.horizontal, 12).frame(height: 30).frame(maxWidth: 360)
-                .background(Tint.card, in: Capsule()).overlay(Capsule().strokeBorder(Tint.edge))
+                .background(Tint.card, in: Capsule(style: .circular)).overlay(Capsule(style: .circular).strokeBorder(Tint.edge))
                 let bad = here.filter { $0.trouble != nil }.count
                 Picker("Which networks", selection: $model.onlyTroubled) {
                     Text("All \(here.count)").tag(false)
@@ -76,6 +78,8 @@ struct SASENetworksPage: View {
             }
             Spacer(minLength: 0)
         }
+        // The same with and without the search.
+        .frame(height: 30)
     }
 
     private func nothing(_ here: [SASELook.Spot]) -> some View {
@@ -173,7 +177,7 @@ private struct NetworkList: View {
             .padding(.vertical, 6)
         }
         .frame(maxHeight: .infinity)
-        .background(Tint.inset)
+        .background(Tint.inset, in: Rectangle())
         .accessibilityLabel("Networks")
     }
 
@@ -209,8 +213,9 @@ private struct NetworkList: View {
                 Text(Wording.saseSpot(s)).font(.system(size: 12, weight: s.trouble == nil ? .regular : .semibold)).foregroundStyle(s.trouble == nil ? Tint.dim : colour).fixedSize()
             }
             .lineLimit(1)
-            .padding(EdgeInsets(top: 6, leading: inside ? 32 : 12, bottom: 6, trailing: 12))
-            .background(on ? Tint.selected : .clear).contentShape(Rectangle())
+            .padding(EdgeInsets(top: 6, leading: inside ? 26 : 8, bottom: 6, trailing: 8))
+            .background(on ? Tint.selected : .clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .padding(.horizontal, 6).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .accessibilityElement(children: .combine).accessibilityAddTraits(on ? [.isButton, .isSelected] : .isButton)
@@ -362,12 +367,17 @@ private struct SpotPage: View {
     private var titles: some View {
         HStack(spacing: 14) {
             Text("Gateway").frame(width: GatewayRow.width, alignment: .leading)
-            Text("Tunnel").frame(maxWidth: .infinity, alignment: .leading)
-            Text("Other end").frame(width: TunnelLine.far, alignment: .leading)
+            // As the parts of a tunnel's line are laid out.
+            HStack(spacing: 8) {
+                Color.clear.frame(width: 12, height: 1)
+                Text("Tunnel").frame(minWidth: TunnelLine.least, maxWidth: TunnelLine.most, alignment: .leading)
+                Text("State").frame(minWidth: TunnelLine.wire, maxWidth: .infinity)
+                Text("Other end").frame(width: TunnelLine.far, alignment: .leading)
+            }
         }
         .font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
         .padding(EdgeInsets(top: 7, leading: 18, bottom: 7, trailing: 18))
-        .background(Tint.side)
+        .background(Tint.side, in: Rectangle())
         .accessibilityHidden(true)
     }
 
@@ -422,7 +432,7 @@ private struct Groups: View {
 
 /// One gateway, and its tunnels beside it. Without a gateway, the region.
 private struct GatewayRow: View {
-    static let width: CGFloat = 156
+    static let width: CGFloat = 146
     let spot: SASELook.Spot, region: SASEReading.Region, gateway: SASEReading.Gateway?
     let enhanced: Bool, can: Bool
     @ObservedObject private var model = SASEModel.shared
@@ -487,7 +497,7 @@ private struct GatewayRow: View {
 
 /// A tunnel from the gateway to its other end, and how it is set up once it is opened.
 private struct TunnelLine: View {
-    static let far: CGFloat = 138
+    static let far: CGFloat = 134, wire: CGFloat = 64, least: CGFloat = 90, most: CGFloat = 150
     let tunnel: SASEReading.Tunnel
     let tenant: UUID
     /// Its network, when it may be changed from here.
@@ -535,7 +545,7 @@ private struct TunnelLine: View {
                 Text(verbatim: t.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
                 Text(verbatim: Wording.saseTunnel(.kind(t))).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(minWidth: Self.least, maxWidth: Self.most, alignment: .leading)
             VStack(spacing: 4) {
                 Text(l.words.isEmpty ? " " : l.words).font(.system(size: 12, weight: .semibold)).foregroundStyle(l.colour)
                 HStack(spacing: 0) {
@@ -543,7 +553,7 @@ private struct TunnelLine: View {
                     Circle().fill(l.colour).frame(width: 7, height: 7)
                 }
             }
-            .frame(width: 84)
+            .frame(minWidth: Self.wire, maxWidth: .infinity)
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: t.end ?? "Any address").font(.system(size: 13, weight: .medium)).foregroundStyle(t.end == nil ? Tint.dim : Tint.text).monospacedDigit()
                 if !t.leads.isEmpty { Text(verbatim: t.leads.count > 1 ? "\(t.leads[0]), +\(t.leads.count - 1)" : t.leads[0]).font(.system(size: 12.5)).foregroundStyle(Tint.dim).monospacedDigit() }
@@ -565,7 +575,7 @@ private struct TunnelLine: View {
             }
             ForEach(t.facts ?? []) { f in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(f.name).foregroundStyle(Tint.dim).frame(width: 148, alignment: .leading)
+                    Text(f.name).foregroundStyle(Tint.dim).frame(width: 136, alignment: .leading)
                     Text(verbatim: f.value.replacingOccurrences(of: #"(\d) (?=[a-z]{1,3}\b)"#, with: "$1\u{00A0}", options: .regularExpression)).foregroundStyle(Tint.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
                     Spacer(minLength: 0)
                 }
@@ -619,7 +629,7 @@ private struct AddressPlan: View {
                 if model.scope != nil { Text("This shows every tenant, so that a free range is free everywhere.").font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.horizontal, 4) }
                 ForEach(look.blocks) { b in
                     SASECard(glyph: .network, title: b.title, say: "\(b.free) of \(b.cells.count) are free") {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 148), spacing: 8)], spacing: 8) {
+                        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8, alignment: .top), count: 4), spacing: 8) {
                             ForEach(b.cells) { cell($0, can) }
                         }
                         .padding(14)

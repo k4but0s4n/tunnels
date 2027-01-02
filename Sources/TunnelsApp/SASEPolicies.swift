@@ -547,7 +547,7 @@ struct SASESettingsPart: View {
             let o = model.book.organization(of: tenant.id)
             SASECard(glyph: .stack, title: "Managed", say: o == nil ? "On its own" : "Together", good: o == nil ? nil : true) {
                 SASEAct(text: o.map { "In \($0), with " + Wording.and((model.book.organizations.first { $0.tenants.contains { $0.id == tenant.id } }?.tenants ?? []).filter { $0.id != tenant.id }.map(\.name)) + ". Tunnels compares their networks. Each keeps its own rules." }
-                            ?? "It only shares this list with your other tenants. A change in one never touches the other.") {
+                            ?? "What you change here never touches your other tenants.") {
                     Button("Change…") { model.ask(.group(tenant.id)) }.buttonStyle(.pill(.soft, 26, padding: 10)).disabled(model.unreadable)
                 }
             }

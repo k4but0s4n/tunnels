@@ -90,7 +90,7 @@ struct SASEPicker: View {
                     if none { Text("No tenant has this name.").foregroundStyle(Tint.dim).padding(10) }
                 }
             }
-            .frame(height: min(430, CGFloat(model.tenants.count) * 46 + CGFloat(groups.count + 1) * 30 + 44))
+            .frame(height: min(430, CGFloat(model.tenants.count) * 45 + CGFloat(model.book.organizations.count + (model.book.alone.isEmpty ? 0 : 1)) * 28 + 32))
             Rule()
             LinkButton("Add a tenant…", size: 13) {
                 open = false
@@ -253,7 +253,7 @@ struct SASEGroupFields: View {
                             }
                             .frame(maxWidth: .infinity, alignment: .leading).padding(1)
                         }
-                        .frame(height: min(190, CGFloat(others.count) * 28))
+                        .frame(height: min(190, CGFloat(others.count) * 27 - 5))
                     }
                 }
             }
@@ -285,7 +285,7 @@ struct SASEGroupSheet: View {
     var body: some View {
         let now = model.book.organization(of: tenant.id)
         SheetFrame(title: "How do you want to manage \(tenant.name)?", width: 600, saysProblem: false) {
-            SASEGroupAnswers(together: $together)
+            SASEGroupAnswers(together: $together, one: true)
             if together, let p = pick { SASEGroupFields(pick: Binding(get: { p }, set: { pick = $0 }), tenant: now == nil ? tenant.id : nil) }
             SASESmall("Nothing changes at Check Point.")
             if let p = model.problem { SASETrouble(p) }
@@ -309,10 +309,12 @@ struct SASEGroupSheet: View {
 
 struct SASEGroupAnswers: View {
     @Binding var together: Bool
+    /// It is asked about one tenant, and not about all of them.
+    var one = false
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
             SASEAnswer(title: "Together", say: "You look after them as one. Tunnels compares their networks, and says when two use the same addresses.", on: together) { together = true }
-            SASEAnswer(title: "Each on its own", say: "They only share this list. A change in one never touches the other.", on: !together) { together = false }
+            SASEAnswer(title: one ? "On its own" : "Each on its own", say: (one ? "It only stands beside your other tenants." : "They only stand beside each other.") + " A change in one never touches the other.", on: !together) { together = false }
         }
         .fixedSize(horizontal: false, vertical: true)
     }

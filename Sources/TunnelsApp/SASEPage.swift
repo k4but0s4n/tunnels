@@ -559,7 +559,8 @@ struct TenantSheet: View {
     @ViewBuilder private func questions(_ now: Ask) -> some View {
         let name = works?.tenant.name ?? ""
         SheetFrame(title: "Add \(name)", width: 600, saysProblem: false) {
-            switch now {
+            // The buttons stay where they are from one question to the next.
+            VStack(alignment: .leading, spacing: 15) { switch now {
             case .belongs:
                 HStack(spacing: 8) {
                     Icon(.check, 16, weight: 2.2).foregroundStyle(Tint.green)
@@ -586,7 +587,8 @@ struct TenantSheet: View {
                     head("\(name) will be managed on its own")
                     Text("You switch between your tenants at the top of the page. A change in one never touches the other.").font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 }
-            }
+            } }
+            .frame(maxWidth: .infinity, minHeight: 210, alignment: .topLeading)
             if let p = model.problem { Trouble(p) }
         } foot: {
             Button("Back") { ask = now == .last && belongs ? .manage : now == .belongs ? nil : .belongs }.buttonStyle(.pill(.soft, 32))
