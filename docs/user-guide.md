@@ -1486,7 +1486,7 @@ settings on it, and ⌘K finds a single setting.
 | **Advanced** | **Keep the Mac awake while sharing**. **Install** puts the `tunnels` command in `~/.local/bin`, with no administrator password. **Diagnostics** copies a report for a bug report: versions, each tunnel's setup and state, recent events and ssh's last lines. With **Include tunnel, server and user names** off (the default), names, IP addresses, key paths, key fingerprints and your home folder are replaced, so it is safe to post. It never contains keys or passphrases. **Show in Finder** shows `tunnels.json`. |
 | **About and updates** | The version, **Check now**, **Check for updates automatically**, and links to releases, the documentation and the issue tracker. Updates are signed; Tunnels verifies the signature before installing. |
 
-Tunnels looks for a new version every 6 hours. When there is one, you see it
+Tunnels looks for a new version when it opens, and every 6 hours. When there is one, you see it
 in four places, and the first three don't need macOS's notifications:
 
 - a card at the bottom of the sidebar, with **Install…** and **What's new**;

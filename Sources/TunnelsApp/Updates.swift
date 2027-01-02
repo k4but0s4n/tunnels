@@ -85,6 +85,8 @@ final class Updates: ObservableObject {
         cancellable = c.updater.publisher(for: \.canCheckForUpdates)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] in self?.canCheck = $0 }
+        // Each time Tunnels opens, and not only when the 6 hours are over.
+        if c.updater.automaticallyChecksForUpdates { c.updater.checkForUpdatesInBackground() }
     }
 
     /// "Check for Updates…": shows Sparkle's window, in front.

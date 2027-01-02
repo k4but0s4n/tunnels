@@ -9,6 +9,10 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Changed
+
+- On the Mac, Tunnels looks for a new version each time it opens, and not only every 6 hours.
+
 ## [5.5.1] - 2027-01-02
 
 For the Mac. Fixes the order of **SASE** rules, which older versions showed upside down and could turn
