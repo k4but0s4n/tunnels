@@ -40,7 +40,7 @@ if Context.environment["TUNNELS_APP"] == "1" {
 #if os(macOS)
 // Sparkle 2 (MIT): signed automatic updates for the menu bar app only. The
 // core and the `tunnels` command have no dependencies.
-dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", from: "2.6.0"))
+dependencies.append(.package(url: "https://github.com/sparkle-project/Sparkle", from: "2.11.2"))
 // SwiftTerm (MIT): the built-in terminal's emulator, in the app only.
 dependencies.append(.package(url: "https://github.com/migueldeicaza/SwiftTerm", .upToNextMinor(from: "1.21.0")))
 products.append(.executable(name: "Tunnels", targets: ["Tunnels"]))

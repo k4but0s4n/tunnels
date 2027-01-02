@@ -26,7 +26,7 @@
 | Design branch | `claude/tunnels-connect-design`, local, documents only |
 | Mac | macOS 14 or later, Apple silicon and Intel; Xcode 26 to build |
 | Linux | x86_64 and arm64; Swift 6.0; glibc 2.35 or later |
-| Dependencies | Core, command and `tunnelsd`: none. Mac app: Sparkle 2.11.0, SwiftTerm 1.21.0 |
+| Dependencies | Core, command and `tunnelsd`: none. Mac app: Sparkle 2.11.2, SwiftTerm 1.21.0 |
 | Tests on `main` | 444 run, 0 failures, 2 skipped (no zsh or tcsh in the container), including those with a real `sshd` |
 | Tests on `claude/linux-window` (`4cb888d`) | 452 run, 0 failures, the same 2 skipped |
 | Bar plugin tests | Pass |

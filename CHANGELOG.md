@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+For the Mac.
+
+### Changed
+
+- Sparkle, which installs new versions of Tunnels on the Mac, is now 2.11.2.
+
 ## [5.5.0] - 2027-01-02
 
 For the Mac. **Whole network** keeps your traffic inside the tunnel on a Wi-Fi you can't trust, and

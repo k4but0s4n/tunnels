@@ -43,12 +43,13 @@ Three goals, for every version:
 | 5.2 | For the Mac: VMware ESXi beside Proxmox, with IP addresses, network traffic and Restart |
 | 5.3 | Networks behind a firewall through their own OpenVPN server: chosen services, and on the Mac the whole network as a split or a full tunnel |
 | 5.4 | For the Mac: Check Point SASE, to see your tenants and change them; your traffic through a network as a graph; widgets for networks and servers |
+| 5.5 | For the Mac: a whole network keeps your traffic inside the tunnel on a Wi-Fi you can't trust; Keys shows your servers, their encryption and how you log in, and helps you move to post-quantum encryption and away from passwords |
 
 The [changelog](CHANGELOG.md) has the details.
 
 ## Next
 
-**The Mac's new parts for Linux.** Servers, workspaces and the other new parts of 5.0 are on the Mac only. Which of
+**The Mac's new parts for Linux.** Servers, workspaces and most other new parts since 5.0 are on the Mac only. Which of
 them come to Linux, and in which order, isn't decided: say in an
 [issue](https://github.com/k4but0s4n/tunnels/issues) what you miss most.
 
