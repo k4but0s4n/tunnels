@@ -634,19 +634,6 @@ network). The command it runs only reads: `ss`
 (or `netstat`, or `lsof`) and `docker ps`. A server that is itself a Mac lists
 only your own user's programs.
 
-## Web consoles without a tunnel
-
-On the Mac, **Check a web console…** on the **Tunnels** page looks at a console that you open in the
-browser without a tunnel, such as Kibana or Proxmox. Tunnels connects once, without signing in, and
-says whether it is encrypted, and whether a recent browser gets post-quantum encryption there. It
-then stays under your tunnels, in **Without a tunnel**.
-
-**Make the tunnel…** fills in a tunnel to it: through its own machine when that is one of your
-servers, else through one beside it that has post-quantum encryption. Look at the server before you
-save, because it has to reach the console. The browser's traffic then travels inside the tunnel, up
-to that server, and the console leaves this list. How it talks to other machines behind it, such as
-Elasticsearch, isn't visible from here.
-
 ## New ports and Open with
 
 While a tunnel is connected, Tunnels lists its server's ports every 30 seconds
@@ -1031,7 +1018,7 @@ installed on the servers there.
    address and how you sign in.
 2. **Add a service…** in its card: a name and its address there, such as `http://192.168.1.20:3000`.
 3. Turn the network on. The service is then on `127.0.0.1`, on the port that its row shows, with
-   **Open** and **Copy**.
+   **Open** and **Copy**. **⋯**, **Edit…** says how your traffic is protected on the way there.
 
 **Your traffic** and its **Graph** show what goes through it. **[Networks behind a
 firewall](networks.md)** has all of it: setting up the server, signing in, routing, DNS, and the

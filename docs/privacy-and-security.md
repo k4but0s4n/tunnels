@@ -22,8 +22,8 @@ can open (mode 700), and each file in it can be read only by you (mode 600):
 - which AI you connected, if any, and what it may be told, also whether it may see your servers'
   readings and Terminal sessions without asking, but not its key;
 - what **Keys** found about your servers (`server-checks.json`): their software and encryption, the
-  public keys that can log in where you read them, the names you gave those, and the web consoles you
-  added. And which servers need post-quantum encryption (`encryption.json`). Nothing secret is in them;
+  public keys that can log in where you read them, and the names you gave those.
+  And which servers need post-quantum encryption (`encryption.json`). Nothing secret is in them;
 - your SASE tenants and what each said last: names and addresses of regions, gateways,
   tunnels and applications, and the names of user groups. The MCP package you chose is
   unpacked there too;

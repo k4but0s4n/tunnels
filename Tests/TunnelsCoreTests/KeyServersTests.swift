@@ -41,6 +41,9 @@ final class KeyServersTests: XCTestCase {
         defer { try? FileManager.default.removeItem(at: u) }
         XCTAssertNoThrow(try book.save(u))
         XCTAssertEqual(ServerCheckBook.load(u).checks.keys.sorted(), book.checks.keys.sorted())
+        // What an earlier build kept there is passed over.
+        let more = Data(#"{"names":{"k":"Laptop"},"apps":[{"name":"a","host":"b","port":1}],"web":{"b:1":{"at":1,"found":{"none":{}}}}}"#.utf8)
+        XCTAssertEqual(try JSONDecoder().decode(ServerCheckBook.self, from: more).names, ["k": "Laptop"])
         book.keep([all[2].id])
         XCTAssertEqual(book.checks.count, 1)
         XCTAssertTrue(book.later.isEmpty)

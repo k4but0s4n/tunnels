@@ -55,8 +55,6 @@ struct TunnelsPage: View {
     @ObservedObject private var nav = MainNav.shared
     @ObservedObject private var rows = TunnelRows.shared
     @ObservedObject private var ai = AIModel.shared
-    @ObservedObject private var consoles = KeyServersModel.shared
-    @State private var addingConsole = false
     @FocusState private var onList: Bool
 
     static let columns: [(name: String, share: CGFloat)] = [("Tunnel", 28), ("On this Mac", 24), ("State", 19), ("Last 24 hours", 20), ("On", 9)]
@@ -71,8 +69,6 @@ struct TunnelsPage: View {
         let lines = shown.flatMap(\.tunnels), picked = pick(lines, filter.isOn)
         VStack(spacing: 0) {
             PageBar("Tunnels", list.isEmpty ? "" : filter.isOn ? "\(lines.count) of \(list.count) shown" : Wording.tunnelsLine(list.count, up: list.filter { model.state($0.id).isUp }.count)) {
-                Button("Check a web console\u{2026}") { addingConsole = true }.buttonStyle(.pill(.soft, 32))
-                    .help("Whether your browser\u{2019}s traffic to Kibana, Proxmox and the like is encrypted")
                 Button { model.show(.editor(EditorTarget())) } label: { Tag("New tunnel", .plus) }
                     .buttonStyle(.pill(.primary, padding: 14))
                     .help("New tunnel (⌘N)")
@@ -80,7 +76,6 @@ struct TunnelsPage: View {
             if list.isEmpty {
                 banners.padding(.horizontal, 24)
                 empty
-                if !consoles.looseWeb.isEmpty { WebConsoles().padding(EdgeInsets(top: 0, leading: 24, bottom: 18, trailing: 24)) }
             } else {
                 PageSearch(prompt: "Find a tunnel, server or port", help: "By name, server, group, port or what listens there", text: $rows.filter.text,
                            count: filter.count, isOn: filter.isOn, clear: { rows.filter = TunnelFilter() }, choose: { if let t = lines.first { rows.pick(t) } }) { done in
@@ -97,7 +92,6 @@ struct TunnelsPage: View {
                         .padding(.horizontal, 4).padding(.top, 14)
                     }
                     ForEach(shown) { s in TunnelTable(section: s, picked: picked?.id, only: list.count == 1, first: s.id == shown.first?.id) }
-                    if !filter.isOn { WebConsoles().padding(.top, GroupTitle.apart) }
                 } details: {
                     if let t = picked {
                         if let k = ai.talks[t.id] { ExplainPanel(tunnel: t, talk: k).id(t.id) }
@@ -114,7 +108,6 @@ struct TunnelsPage: View {
             }
         }
         .sheet(item: ai.sheet { !$0.isRequest }) { SendSheet(draft: $0) }
-        .background { Color.clear.sheet(isPresented: $addingConsole) { AddWebSheet() } }
     }
 
     /// The picked tunnel, else the one that needs you, else the first shown.

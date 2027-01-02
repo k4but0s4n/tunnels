@@ -1520,6 +1520,7 @@ private struct NetworkServiceSheet: View {
             if let a {
                 VStack(alignment: .leading, spacing: 0) {
                     Fact("On this Mac", here.map { VPNAddress.text("127.0.0.1", $0, old == nil && a.web == .none ? Forward.guessWeb(port: 0, targetPort: a.port) : a.web, page: a.page) } ?? "The same port, if it is free here", lines: 2)
+                    if network.state == "up", let p = Wording.servicePath(network.exchange, network: network.name, web: old == nil && a.web == .none ? Forward.guessWeb(port: 0, targetPort: a.port) : a.web) { Fact("On the way", p, lines: 3) }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 10)
                 .background(Tint.well, in: RoundedRectangle(cornerRadius: 10, style: .continuous))

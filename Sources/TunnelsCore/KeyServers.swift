@@ -73,9 +73,6 @@ public struct ServerCheckBook: Codable, Equatable, Sendable {
     public var access: [String: KeyAccess] = [:]
     /// What the person calls a key of another computer, by the key itself.
     public var names: [String: String] = [:]
-    /// Web consoles that the person added, and what was found there.
-    public var apps: [WebApp] = []
-    public var web: [String: WebCheck] = [:]
     public init() {}
 
     public static func id(user: String, host: String, port: Int) -> String { "\(user)@\(host.lowercased()):\(port)" }
@@ -86,8 +83,6 @@ public struct ServerCheckBook: Codable, Equatable, Sendable {
         later = try c.decodeIfPresent([String: Date].self, forKey: .later) ?? [:]
         access = try c.decodeIfPresent([String: KeyAccess].self, forKey: .access) ?? [:]
         names = try c.decodeIfPresent([String: String].self, forKey: .names) ?? [:]
-        apps = try c.decodeIfPresent([WebApp].self, forKey: .apps) ?? []
-        web = try c.decodeIfPresent([String: WebCheck].self, forKey: .web) ?? [:]
     }
 
     public func needsLook(_ id: String, now: Date = Date()) -> Bool {

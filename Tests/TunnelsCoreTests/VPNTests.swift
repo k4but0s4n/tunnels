@@ -283,6 +283,9 @@ final class VPNTests: XCTestCase {
         XCTAssertEqual(r.state, "up")
         XCTAssertEqual(r.user, "gian")
         XCTAssertEqual(Wording.vpnExchange(r.exchange), "X25519MLKEM768, post-quantum")
+        XCTAssertEqual(Wording.servicePath(r.exchange, network: "Office", web: .http), "Post-quantum up to Office. Inside that network it is plain HTTP.")
+        XCTAssertEqual(Wording.servicePath("X25519", network: "Office", web: .https), "Encrypted, not post-quantum, up to Office. Inside that network it is HTTPS.")
+        XCTAssertNil(Wording.servicePath(nil, network: "Office", web: .http))
         XCTAssertTrue(got().contains("geheim"))
         try n.removeService(s.id, from: id)
         until("told") { self.got().contains(#"{"services":[]}"#) }

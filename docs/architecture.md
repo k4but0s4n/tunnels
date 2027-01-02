@@ -40,7 +40,7 @@ where the tests can reach it.
 | `TerminalThemes.swift` | The ready-made terminal themes. |
 | `Wording.swift` | Every sentence a person reads. |
 | `HostKeys.swift` | Reads `known_hosts`, asks a server for its key with `ssh-keyscan`, and adds a key for a server that has none. It never replaces a key. |
-| `ServerCheck.swift`, `KeyServers.swift`, `KeyAccess.swift`, `WebApps.swift`, `EncryptionRules.swift` | The **Keys** page: how a server encrypts and lets people in, from passwords to a key, who can get in, web consoles, and requiring post-quantum encryption. |
+| `ServerCheck.swift`, `KeyServers.swift`, `KeyAccess.swift`, `EncryptionRules.swift` | The **Keys** page: how a server encrypts and lets people in, from passwords to a key, who can get in, and requiring post-quantum encryption. |
 | `SSHKeys.swift`, `Agent.swift` | Keys in `~/.ssh`, new keys, installing one on a server, and keys that live in an ssh agent. |
 | `RemoteFiles.swift` | A server's folders over a session's own connection: listing, uploading under a temporary name, renaming, deleting. Also the copy that **Open in editor** opens: only plain names, always a regular file that can't run. |
 | `FilePlan.swift`, `FileSession.swift` | What an upload or a download would do before it starts (what is new, what is taken, what to ask), and one session's Files: the folder, the questions, and the transfers. Both windows draw it. |

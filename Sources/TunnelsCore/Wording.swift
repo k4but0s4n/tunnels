@@ -1783,6 +1783,15 @@ extension Wording {
         return known.contains(x.uppercased()) ? "\(x), post-quantum" : "\(x), not post-quantum"
     }
 
+    /// How what you send to a service on a network is protected: up to that
+    /// network by its connection, and from there on by the service itself.
+    public static func servicePath(_ x: String?, network: String, web: WebScheme?) -> String? {
+        guard let x = vpnExchange(x) else { return nil }
+        let way = x.hasSuffix(", post-quantum") ? "Post-quantum" : "Encrypted, not post-quantum,"
+        let rest = web == .http ? "Inside that network it is plain HTTP." : web == .https ? "Inside that network it is HTTPS." : "Inside that network it is as the service does it."
+        return "\(way) up to \(network). \(rest)"
+    }
+
     #if os(macOS)
     private static let vpnHere = "this Mac"
     #else

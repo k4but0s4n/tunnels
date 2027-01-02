@@ -47,8 +47,6 @@ final class KeyServersModel: ObservableObject {
     @Published private(set) var removals: [String: Removal] = [:]
     /// Which servers may only be reached with post-quantum encryption.
     @Published private(set) var rules = EncryptionRules.load()
-    @Published private(set) var webChecking: Set<String> = []
-    @Published private(set) var webProblems: [String: String] = [:]
     /// Trying the way through another server.
     @Published private(set) var trying = false
     @Published var problem: String?
@@ -144,56 +142,6 @@ final class KeyServersModel: ObservableObject {
     func encryption(_ t: Tunnel) -> ServerCheck? {
         let first = t.jumpChain.first
         return book.checks[first.map { ServerCheckBook.id(user: $0.user, host: $0.host, port: $0.port) } ?? ServerCheckBook.id(user: t.user, host: t.host, port: t.port)]
-    }
-
-    // MARK: Web consoles, on the Tunnels page
-
-    func add(web a: WebApp) {
-        book.apps.removeAll { $0.id == a.id }
-        book.apps.append(a)
-        write()
-        check(web: [a])
-    }
-
-    func remove(web a: WebApp) {
-        book.apps.removeAll { $0.id == a.id }
-        book.web[a.id] = nil
-        webProblems[a.id] = nil
-        write()
-    }
-
-    func check(web list: [WebApp]) {
-        for a in list where !webChecking.contains(a.id) {
-            webChecking.insert(a.id)
-            webProblems[a.id] = nil
-            Task {
-                let r = await Task.detached(priority: .userInitiated) { WebLook.run(host: a.host, port: a.port) }.value
-                self.webChecking.remove(a.id)
-                guard self.book.apps.contains(where: { $0.id == a.id }) else { return }
-                switch r {
-                case .success(let e): self.book.web[a.id] = WebCheck(found: e); self.write()
-                case .failure(.unreachable): self.webProblems[a.id] = "It didn\u{2019}t answer"
-                case .failure(.notWeb): self.webProblems[a.id] = "No web server answers there"
-                }
-            }
-        }
-    }
-
-    /// The editor, filled in with a server whose encryption is good. The
-    /// person looks at it and saves it.
-    func makeTunnel(_ a: WebApp) {
-        look()
-        let good = servers.filter { s in
-            if case .key = s.login { return s.cantCheck == nil && book.checks[s.id]?.encryption == .standard }
-            return false
-        }
-        let s = a.way(among: good) { $0.host }
-        let used = Set(AppModel.shared.tunnels.flatMap { $0.forwards.map(\.listenPort) })
-        let wanted = a.port < 1024 ? a.port + 8000 : a.port
-        let port = (wanted...min(65535, wanted + 200)).first { !used.contains($0) } ?? wanted
-        let https = book.web[a.id]?.found != WebEncryption.none
-        let f = Forward(kind: .local, listenPort: port, targetHost: s?.host.lowercased() == a.host.lowercased() ? "localhost" : a.host, targetPort: a.port, web: https ? .https : .http, label: a.name)
-        AppModel.shared.show(.editor(EditorTarget(id: nil, configHost: nil, filled: Tunnel(name: a.name, host: s?.host ?? "", port: s?.port ?? 22, user: s?.user ?? "", keyPath: s?.server.keyPath ?? "", forwards: [f]))))
     }
 
     // MARK: Who can get in
