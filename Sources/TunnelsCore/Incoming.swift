@@ -165,6 +165,9 @@ public final class Incoming: @unchecked Sendable {
         }
     }
 
+    /// The computer woke up or has a network again: one that waits to listen tries at once.
+    public func retryNow() { receiver.retryNow() }
+
     /// For when the app quits. The receiver starts again with the app.
     public func shutdown() {
         receiver.stop(wait: true)

@@ -13,7 +13,16 @@ For the Mac.
 
 ### Changed
 
+- **SASE:** before **Put back** returns a list of rules to what it was, it shows what was changed since.
+- **SASE:** a tenant that starts with a command can stay with one version of Check Point's package.
 - Sparkle, which installs new versions of Tunnels on the Mac, is now 2.11.2.
+
+### Fixed
+
+- **SASE:** "Check Point is working on…" goes away sooner after the work is done.
+- **SASE:** a slow or very large answer no longer holds up the page.
+- **Connect** listens again as soon as your Mac has a network, and not up to a minute later.
+- The terminal no longer shows through **About this connection**.
 
 ## [5.5.0] - 2027-01-02
 

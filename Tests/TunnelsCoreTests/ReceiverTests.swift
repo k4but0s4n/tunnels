@@ -224,6 +224,18 @@ final class ReceiverTests: XCTestCase {
         XCTAssertEqual(runs.count, n, "it came back after it was turned off")
     }
 
+    func testTriesAtOnceWhenTheNetworkIsBack() throws {
+        let r = try run("echo '{\"event\":\"failed\",\"reason\":\"no-address\"}'; exit 1") { $0.waits = Backoff(steps: [60]) }
+        waitUntil(5, "the long wait") { if case .waiting = r.state { return true }; return false }
+        XCTAssertEqual(runs.count, 1)
+        r.retryNow()
+        waitUntil(5, "a second run") { runs.count == 2 }
+        // One that was turned off stays off.
+        r.stop(wait: true)
+        r.retryNow()
+        XCTAssertEqual(r.state, .off)
+    }
+
     func testAnotherIdentityOrStrangeWordsEndIt() throws {
         for (body, word) in [("hello; sleep 100", "another identity"),
                              ("echo 'hello there'; sleep 100", "does not understand"),

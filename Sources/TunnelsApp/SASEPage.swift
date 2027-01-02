@@ -800,7 +800,11 @@ struct TenantSheet: View {
             }
         case .command:
             field("Command", "It is started without a shell, and is given the API key.") {
-                TextField("", text: $command, prompt: Text(verbatim: "npx -y @chkp/harmony-sase-mcp")).font(.system(size: 12.5, design: .monospaced)).accessibilityLabel("Command")
+                TextField("", text: $command, prompt: Text(verbatim: SASETenant.command)).font(.system(size: 12.5, design: .monospaced)).accessibilityLabel("Command")
+                if let p = SASETenant.pinned(command) {
+                    Small("This gets the newest package each time it starts. With a version, the same one starts each time.")
+                    LinkButton("Use version \(SASETenant.packageVersion)") { command = p }.padding(.leading, -4)
+                }
             }
         case .web:
             field("Address") { TextField("", text: $web, prompt: Text(verbatim: "https://mcp.example.com/mcp")).accessibilityLabel("Web address") }

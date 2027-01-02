@@ -110,6 +110,10 @@ public final class SASEAPI: @unchecked Sendable {
     // One reading of a tenant at a time.
     private var door: Door?
     private var token = "", until = Date.distantPast
+    /// When a reading has to be over. Only for what runs inside it, and not for a change that is made meanwhile.
+    @TaskLocal private static var end: Date?
+    /// How long a reading may take, however many answers it needs.
+    var longest: TimeInterval = 240
 
     public init(_ t: SASETenant, send: @escaping Send) {
         doors = Self.doors(t)
@@ -151,6 +155,7 @@ public final class SASEAPI: @unchecked Sendable {
     private func exchange(_ method: String, _ path: String, _ body: Data?, _ key: String) throws -> (status: Int, body: Data) {
         lock.lock()
         defer { lock.unlock() }
+        if let e = Self.end, e.timeIntervalSinceNow < 0 { throw Stop(problem: .late) }
         for again in [false, true] {
             if again || until.timeIntervalSinceNow < 30 { try signIn(key) }
             guard let d = door, let u = URL(string: d.root + path) else { throw Stop(problem: .strange) }
@@ -202,11 +207,20 @@ public final class SASEAPI: @unchecked Sendable {
     /// What it says now about the networks in `r`. Without `all`, only how
     /// they are; the rest is as `before`. Blocks.
     public func read(_ key: String, _ r: SASEReading, before: SASEMore?, all: Bool) -> SASEMore {
+        Self.$end.withValue(Date().addingTimeInterval(longest)) { reading(key, r, before: before, all: all) }
+    }
+
+    private func reading(_ key: String, _ r: SASEReading, before: SASEMore?, all: Bool) -> SASEMore {
         var m = before ?? SASEMore()
         m.problem = nil
         let ids = Array(Set(r.regions.compactMap(\.networkID))).sorted().prefix(60)
         do {
-            if all || before == nil { try rest(key, r, ids, &m) }
+            if all || before == nil {
+                // One that stops halfway leaves what was there.
+                var new = m
+                try rest(key, r, ids, &new)
+                m = new
+            }
             m.gaps[.networks] = nil
             for id in ids where Self.isID(id) {
                 let kinds = m.networks[id]?.enhanced.map { [$0] } ?? [false, true]

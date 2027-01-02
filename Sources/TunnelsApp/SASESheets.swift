@@ -312,13 +312,13 @@ private struct SASEReviewSheet: View {
         SheetFrame(title: theirs == nil ? "Save to \(model.title(doc, tenant))?" : "These rules changed at Check Point", width: 540, saysProblem: false) {
             if let t = theirs {
                 SASESmall("Somebody changed them since you started, so nothing was sent. This is what they did:")
-                lines(t.lines)
+                SASELines(t.lines)
                 if !t.lost.isEmpty { SASETrouble("No longer there, so your change to it is dropped: " + Wording.and(t.lost)) }
                 SASESmall("Yours:")
-                lines(mine)
+                SASELines(mine)
             } else {
                 SASESmall("Tunnels reads the rules again first. If nobody else changed them, it sends the whole list with these changes:")
-                lines(mine)
+                SASELines(mine)
                 SASESmall("You can put the list back as it was for 30 days, under Settings.")
             }
             if let p = problem { SASETrouble(p) }
@@ -351,8 +351,13 @@ private struct SASEReviewSheet: View {
             }
         }
     }
+}
 
-    private func lines(_ l: [SASEEdits.Line]) -> some View {
+/// What changed in a list of rules, a line for each.
+private struct SASELines: View {
+    let l: [SASEEdits.Line]
+    init(_ l: [SASEEdits.Line]) { self.l = l }
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(l) { x in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
@@ -378,27 +383,69 @@ private struct SASEPutBackSheet: View {
     @ObservedObject private var model = SASEModel.shared
     @State private var busy = false
     @State private var problem: String?
+    /// For a list of rules: how it is now, and what putting it back does.
+    @State private var look: SASEPutBack?
+    /// It changed while this was open.
+    @State private var again = false
 
     var body: some View {
         let e = model.journal.entries.first { $0.id == entry }
-        SheetFrame(title: "Put back \(e?.title ?? "it")?", width: 500, saysProblem: false) {
+        let rules = e.map(isRules) ?? false
+        SheetFrame(title: "Put back \(e?.title ?? "it")?", width: rules ? 540 : 500, saysProblem: false) {
             if let e {
-                Text("\(e.say), \(e.at.formatted(date: .abbreviated, time: .shortened)). Tunnels sends what was there before that. What was changed since, here or in the portal, is written over.")
+                let what = "\(e.say), \(e.at.formatted(date: .abbreviated, time: .shortened)). "
+                Text(what + (rules ? "Tunnels sends the whole list as it was before that." : "Tunnels sends what was there before that. What was changed since, here or in the portal, is written over."))
                     .font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+            }
+            if let l = look {
+                if again { SASETrouble("The rules changed while this was open, so nothing was sent. This is how it is now.") }
+                if l.does.isEmpty { SASESmall("The rules are already as they were, so there is nothing to put back.") } else {
+                    if let since = l.since {
+                        if since.isEmpty { SASESmall("Nobody changed these rules since.") } else {
+                            SASESmall("Changed since then, here or in the portal. Putting it back undoes this too:")
+                            SASELines(since)
+                        }
+                    } else { SASESmall("Tunnels can\u{2019}t tell which of this was changed later, here or in the portal.") }
+                    SASESmall("Putting it back does this to the rules as they are now:")
+                    SASELines(l.does)
+                }
+            } else if rules, problem == nil {
+                HStack(spacing: 8) {
+                    ProgressView().controlSize(.small)
+                    SASESmall("Reading the rules as they are now.")
+                }
             }
             if let p = problem { SASETrouble(p) }
         } foot: {
             if busy { ProgressView().controlSize(.small) }
+            if rules, look == nil, problem != nil { Button("Try again", action: read).buttonStyle(.pill(.soft, 32)) }
             Spacer(minLength: 0)
             Button("Cancel") { model.work = nil }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
             Button("Put back") {
                 busy = true
-                model.putBack(entry) { p in
+                problem = nil
+                model.putBack(entry, seen: look?.now, changed: { l in
+                    busy = false
+                    (look, again) = (l, true)
+                }) { p in
                     busy = false
                     if let p { problem = p } else { model.work = nil }
                 }
             }
-            .buttonStyle(.pill(.primary, 32)).disabled(busy || e?.undo == nil)
+            .buttonStyle(.pill(.primary, 32)).disabled(busy || e?.undo == nil || rules && look?.does.isEmpty != false)
+        }
+        .onAppear { if rules { read() } }
+    }
+
+    private func isRules(_ e: SASEJournal.Entry) -> Bool { if case .doc? = e.undo { return true }; return false }
+
+    private func read() {
+        problem = nil
+        model.look(entry) { r in
+            switch r {
+            case .success(let l): look = l
+            case .failure(let f): problem = Wording.sase(f)
+            }
         }
     }
 }

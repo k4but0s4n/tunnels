@@ -888,10 +888,13 @@ final class AppModel: ObservableObject {
 
     private func watchNetworkAndSleep() {
         let monitor = NWPathMonitor()
-        let networks = NetworksModel.shared.networks
+        let networks = NetworksModel.shared.networks, incoming = IncomingModel.shared.incoming
         monitor.pathUpdateHandler = { [supervisor] path in
             supervisor.setNetwork(online: path.status == .satisfied)
-            if path.status == .satisfied { networks.retryNow() }
+            if path.status == .satisfied {
+                networks.retryNow()
+                incoming.retryNow()
+            }
             supervisor.setNetworkName(MacWiFi.shared.current())
             // Just joined, the name can come a moment after the network does.
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { MainActor.assumeIsolated { AppModel.shared.readWiFi() } }
@@ -908,6 +911,7 @@ final class AppModel: ObservableObject {
         nc.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { [supervisor] _ in
             supervisor.didWake()
             networks.retryNow()
+            incoming.retryNow()
         }
     }
 }

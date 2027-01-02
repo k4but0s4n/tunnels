@@ -340,6 +340,9 @@ private struct StatusStrip: View {
                         }
                     }
                     .padding(16).frame(width: 320)
+                    .foregroundStyle(Tint.text)
+                    // The terminal behind it would show through.
+                    .presentationBackground(Tint.card)
                 }
         }
         .font(.system(size: 12))

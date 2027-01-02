@@ -126,6 +126,10 @@ public struct SASEWait: Codable, Equatable, Sendable {
         path = String(url[r])
         every = min(300, max(10, answer?["samplingTime"].int ?? 30))
     }
+
+    /// How long to wait before it is asked again. Most changes are done in a
+    /// few minutes, so it is asked often at first, and then as it says.
+    public func pause(after age: TimeInterval) -> TimeInterval { age < 300 ? min(15, TimeInterval(every)) : TimeInterval(every) }
 }
 
 // MARK: Lists of rules
@@ -307,6 +311,28 @@ public struct SASEEdits: Equatable, Sendable {
     }
 }
 
+/// What it means to put a list of rules back to how it was.
+public struct SASEPutBack: Equatable, Sendable {
+    /// As it is at Check Point now.
+    public var now: JSON
+    /// What was changed since, by anybody. Nil when it isn't known.
+    public var since: [SASEEdits.Line]?
+    /// What putting it back does.
+    public var does: [SASEEdits.Line]
+
+    public init(_ doc: SASEDoc, old: JSON, made: JSON?, now: JSON) {
+        self.now = now
+        since = made.map { SASEEdits.differences(doc, from: $0, to: now) }
+        does = SASEEdits.differences(doc, from: now, to: old)
+    }
+
+    /// The list that was read after a change, if it is the one that was sent.
+    public static func made(_ doc: SASEDoc, sent: JSON, read: JSON?) -> JSON? {
+        func names(_ d: JSON) -> [String] { d[doc.rules].list.map { $0["name"].text } }
+        return read.flatMap { names($0) == names(sent) ? $0 : nil }
+    }
+}
+
 extension SASEMore {
     /// The rules of a list in words.
     public static func rules(_ doc: SASEDoc, _ data: JSON, _ known: [String: [String: String]]) -> [Rule] {
@@ -369,8 +395,10 @@ public struct SASEJournal: Codable, Equatable, Sendable {
         public var why: String?
         public var wait: SASEWait?
         public var undo: Undo?
-        public init(tenant: UUID, at: Date, title: String, say: String, state: State, why: String? = nil, wait: SASEWait? = nil, undo: Undo? = nil) {
-            (self.tenant, self.at, self.title, self.say, self.state, self.why, self.wait, self.undo) = (tenant, at, title, say, state, why, wait, undo)
+        /// The list of rules as it was after this change, to see what was changed since.
+        public var made: JSON?
+        public init(tenant: UUID, at: Date, title: String, say: String, state: State, why: String? = nil, wait: SASEWait? = nil, undo: Undo? = nil, made: JSON? = nil) {
+            (self.tenant, self.at, self.title, self.say, self.state, self.why, self.wait, self.undo, self.made) = (tenant, at, title, say, state, why, wait, undo, made)
         }
     }
     public var entries: [Entry] = []

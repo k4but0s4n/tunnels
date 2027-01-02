@@ -42,9 +42,10 @@ public final class MCPClient {
             _ = try ask("initialize", ["protocolVersion": Self.protocolVersion, "capabilities": [String: Any](), "clientInfo": ["name": "Tunnels", "version": version]], timeout)
             _ = try wire.send(Self.message("notifications/initialized", nil, id: nil), id: nil, timeout: timeout)
             var next: String?
+            let end = Date().addingTimeInterval(timeout)
             // A list that never ends is not followed for ever.
             for _ in 0..<20 {
-                let r = try ask("tools/list", next.map { ["cursor": $0] } ?? [:], timeout)
+                let r = try ask("tools/list", next.map { ["cursor": $0] } ?? [:], min(timeout, end.timeIntervalSinceNow))
                 guard let l = r["tools"] as? [[String: Any]] else { throw Problem.strange }
                 tools.formUnion(l.compactMap { $0["name"] as? String })
                 next = r["nextCursor"] as? String
@@ -67,6 +68,7 @@ public final class MCPClient {
     }
 
     private func ask(_ method: String, _ params: [String: Any], _ timeout: TimeInterval) throws -> [String: Any] {
+        guard timeout > 0 else { throw Problem.slow }
         last += 1
         guard let d = try wire.send(Self.message(method, params, id: last), id: last, timeout: timeout) else { throw Problem.strange }
         return try Self.result(d)
@@ -116,13 +118,22 @@ public final class MCPProgram: MCPWire {
     private var child: PipedChild?
     private let lock = NSCondition()
     private var answers: [Data] = []
+    /// The bytes in them.
+    private var waiting = 0
     private var over: MCPClient.Problem?
 
     public init(_ path: String, _ arguments: [String], environment: [String: String]) throws {
         do {
             child = try PipedChild.start(path, arguments: arguments, environment: environment, maxLine: MCPClient.mostBytes, group: true, onLine: { [weak self] d in
                 guard let self else { return }
-                if let d { self.got { self.answers.append(d) } } else { self.got { self.over = .strange } }
+                if let d {
+                    self.got {
+                        self.answers.append(d)
+                        self.waiting += d.count
+                        // Nobody asked for so much.
+                        if self.waiting > MCPClient.mostBytes { (self.answers, self.waiting, self.over) = ([], 0, .strange) }
+                    }
+                } else { self.got { self.over = .strange } }
             }, onExit: { [weak self] in
                 guard let self else { return }
                 self.got { self.over = self.over ?? .gone }
@@ -146,6 +157,7 @@ public final class MCPProgram: MCPWire {
         while true {
             while !answers.isEmpty {
                 let d = answers.removeFirst()
+                waiting -= d.count
                 if MCPClient.isAnswer(d, to: id) { return d }
             }
             if let over { throw over }

@@ -109,6 +109,15 @@ public final class Receiver {
         }
     }
 
+    /// The computer woke up or has a network again.
+    func retryNow() {
+        sync {
+            guard case .waiting = current else { return }
+            retries = 0
+            launch()
+        }
+    }
+
     /// The new list of approved computers. The session of a computer that is
     /// no longer on it ends at once.
     public func setDevices(_ devices: [ReceiverSettings.Device]) {

@@ -138,15 +138,49 @@ final class SASEWeb: NSObject, MCPWire, URLSessionDataDelegate, @unchecked Senda
 
 /// A question to Check Point's API, and nothing followed to another address.
 enum SASEFetch {
-    private final class Stays: NSObject, URLSessionTaskDelegate {
-        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+    /// Under the lock of `Calls`.
+    private final class Call: @unchecked Sendable {
+        var status = 0, body = Data(), failed = false
+        /// More than any answer is: it was cut off, and can't be read.
+        var over = false
+        let done = DispatchSemaphore(value: 0)
     }
-    private final class Got: @unchecked Sendable { var value: (status: Int, body: Data)? }
+    private final class Calls: NSObject, URLSessionDataDelegate, @unchecked Sendable {
+        private let lock = NSLock()
+        private var all: [Int: Call] = [:]
+        private func with(_ t: URLSessionTask, _ body: (Call) -> Void) {
+            lock.lock()
+            defer { lock.unlock() }
+            if let c = all[t.taskIdentifier] { body(c) }
+        }
+        func add(_ c: Call, _ t: URLSessionTask) { lock.lock(); all[t.taskIdentifier] = c; lock.unlock() }
+        func remove(_ t: URLSessionTask) { lock.lock(); all[t.taskIdentifier] = nil; lock.unlock() }
+
+        func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest, completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+        func urlSession(_ session: URLSession, dataTask t: URLSessionDataTask, didReceive response: URLResponse, completionHandler: @escaping (URLSession.ResponseDisposition) -> Void) {
+            with(t) { $0.status = (response as? HTTPURLResponse)?.statusCode ?? 0 }
+            completionHandler(.allow)
+        }
+        func urlSession(_ session: URLSession, dataTask t: URLSessionDataTask, didReceive data: Data) {
+            with(t) { c in
+                guard !c.over else { return }
+                c.body += data
+                if c.body.count > MCPClient.mostBytes { c.over = true; t.cancel() }
+            }
+        }
+        func urlSession(_ session: URLSession, task t: URLSessionTask, didCompleteWithError error: Error?) {
+            with(t) { c in
+                c.failed = error != nil && !c.over
+                c.done.signal()
+            }
+        }
+    }
+    private static let calls = Calls()
     private static let session: URLSession = {
         let c = URLSessionConfiguration.ephemeral
         c.httpShouldSetCookies = false
         c.urlCache = nil
-        return URLSession(configuration: c, delegate: Stays(), delegateQueue: nil)
+        return URLSession(configuration: c, delegate: calls, delegateQueue: nil)
     }()
 
     /// Blocks.
@@ -155,17 +189,16 @@ enum SASEFetch {
         r.httpMethod = method
         r.httpBody = body
         for (k, v) in headers { r.setValue(v, forHTTPHeaderField: k) }
-        let got = Got(), done = DispatchSemaphore(value: 0)
-        let t = session.dataTask(with: r) { d, a, _ in
-            if let a = a as? HTTPURLResponse { got.value = (a.statusCode, d ?? Data()) }
-            done.signal()
-        }
+        let c = Call(), t = session.dataTask(with: r)
+        calls.add(c, t)
         t.resume()
-        guard done.wait(timeout: .now() + 30) == .success, let v = got.value else {
+        let came = c.done.wait(timeout: .now() + 30) == .success
+        calls.remove(t)
+        guard came, !c.failed, c.status != 0 else {
             t.cancel()
             throw URLError(.timedOut)
         }
-        return v
+        return (c.status, c.body)
     }
 }
 
@@ -291,6 +324,7 @@ final class SASEModel: ObservableObject {
     func checkNow(_ t: SASETenant) {
         guard !state(t.id).busy else { return }
         states[t.id, default: State()].detailed = .distantPast
+        for e in waiting(t.id) { polled[e.id] = .distantPast }
         read(t, now: Date())
     }
 
@@ -316,7 +350,8 @@ final class SASEModel: ObservableObject {
         switch r {
         case .success(let (new, also)):
             (s.problem, s.failures) = (nil, 0)
-            if detailed, also.problem == nil { s.detailed = Date() }
+            // A slow one isn't asked for all of it again at once.
+            if detailed, also.problem == nil || also.problem == .late { s.detailed = Date() }
             if more[id] != also { more[id] = also }
             let before = last(id)?.reading, now = new.after(before, now: Date())
             book.last[id.uuidString] = .init(reading: now, at: Date())
@@ -536,16 +571,26 @@ extension SASEModel {
         for e in journal.entries where e.state == .waiting {
             guard let w = e.wait, let t = tenant(e.tenant) else { finish(e.id, .done, nil); continue }
             if now.timeIntervalSince(e.at) > 1800 { finish(e.id, .failed, "Check Point didn\u{2019}t say whether it was done. Look in the portal."); continue }
-            guard !polling.contains(e.id), now.timeIntervalSince(polled[e.id] ?? e.at) >= Double(w.every) else { continue }
+            guard !polling.contains(e.id), now.timeIntervalSince(polled[e.id] ?? e.at) >= w.pause(after: now.timeIntervalSince(e.at)) else { continue }
             polling.insert(e.id)
             polled[e.id] = now
             let entry = e.id
-            away(t, { api, k in try api.check(k, w) }) { r in
+            away(t, { api, k -> (done: Bool, rules: JSON?) in
+                guard try api.check(k, w) == true else { return (false, nil) }
+                guard case .doc(let doc, _)? = e.undo else { return (true, nil) }
+                return (true, try? api.fresh(k, doc))
+            }) { r in
                 let m = SASEModel.shared
                 m.polling.remove(entry)
                 switch r {
-                case .success(let done): if done == true { m.finish(entry, .done, nil) }
-                case .failure(let f): if case .later = f { m.finish(entry, .failed, Wording.sase(f)) }
+                case .success(let x):
+                    guard x.done else { return }
+                    // What was kept of it is what was sent.
+                    if case .doc(let doc, _)? = e.undo, let sent = e.made, let i = m.journal.entries.firstIndex(where: { $0.id == entry }) { m.journal.entries[i].made = SASEPutBack.made(doc, sent: sent, read: x.rules) }
+                    m.finish(entry, .done, nil)
+                case .failure(let f):
+                    if case .later = f { m.finish(entry, .failed, Wording.sase(f)) }
+                    if f == .problem(.busy) { m.polled[entry] = Date().addingTimeInterval(60) }
                 }
             }
         }
@@ -591,11 +636,13 @@ extension SASEModel {
         do { _ = try doc.body(e.now(on: onTop).doc) } catch { return then(.failed((error as? SASEForm.Wrong)?.say ?? "These rules can\u{2019}t be saved.")) }
         let count = pending(id, doc).count, title = title(doc, id)
         sending.insert(id)
-        away(t, { api, k -> (now: JSON, wait: SASEWait?, sent: Bool) in
+        away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, sent: Bool) in
             let now = try api.fresh(k, doc)
-            guard now == e.base || now == onTop else { return (now, nil, false) }
-            guard let call = try? doc.body(e.now(on: now).doc) else { throw SASEFailure.notAllowed }
-            return (now, try api.run(k, call).wait, true)
+            guard now == e.base || now == onTop else { return (now, nil, nil, false) }
+            let new = e.now(on: now).doc
+            guard let call = try? doc.body(new) else { throw SASEFailure.notAllowed }
+            let wait = try api.run(k, call).wait
+            return (now, wait, Self.made(api, k, doc, new, wait), true)
         }) { r in
             let m = SASEModel.shared
             m.sending.remove(id)
@@ -606,15 +653,27 @@ extension SASEModel {
             case .success(let x):
                 guard x.sent else { return then(.changed(theirs: SASEEdits.differences(doc, from: e.base, to: x.now), lost: e.now(on: x.now).lost, now: x.now)) }
                 m.edits[id]?[doc] = nil
-                m.write(.init(tenant: id, at: Date(), title: title, say: count == 1 ? "1 change saved" : "\(count) changes saved", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now)))
+                m.write(.init(tenant: id, at: Date(), title: title, say: count == 1 ? "1 change saved" : "\(count) changes saved", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
                 if x.wait == nil { m.refresh(id) }
                 then(.done)
             }
         }
     }
 
-    /// Undoes a change that was made from here.
-    func putBack(_ entry: UUID, then: @escaping @MainActor (String?) -> Void) {
+    /// The list after a change. Until Check Point has made it, what was sent.
+    private nonisolated static func made(_ api: SASEAPI, _ key: String, _ doc: SASEDoc, _ sent: JSON, _ wait: SASEWait?) -> JSON? {
+        wait != nil ? sent : SASEPutBack.made(doc, sent: sent, read: try? api.fresh(key, doc))
+    }
+
+    /// What putting a list of rules back does, going by how it is now.
+    func look(_ entry: UUID, then: @escaping @MainActor (Result<SASEPutBack, SASEFailure>) -> Void) {
+        guard let e = journal.entries.first(where: { $0.id == entry }), case .doc(let doc, let old)? = e.undo, let t = tenant(e.tenant) else { return then(.failure(.notAllowed)) }
+        away(t, { api, k in SASEPutBack(doc, old: old, made: e.made, now: try api.fresh(k, doc)) }, then: then)
+    }
+
+    /// Undoes a change that was made from here. A list of rules goes back
+    /// only if it is still as the person saw it: `seen`.
+    func putBack(_ entry: UUID, seen: JSON?, changed: @escaping @MainActor (SASEPutBack) -> Void, then: @escaping @MainActor (String?) -> Void) {
         guard let e = journal.entries.first(where: { $0.id == entry }), let undo = e.undo, let t = tenant(e.tenant), mayChange(t.id) else { return then("This can\u{2019}t be put back from here.") }
         func used() { if let i = SASEModel.shared.journal.entries.firstIndex(where: { $0.id == entry }) { SASEModel.shared.journal.entries[i].undo = nil } }
         switch undo {
@@ -626,9 +685,11 @@ extension SASEModel {
         case .doc(let doc, let old):
             guard let call = try? doc.body(old) else { return then("Check Point wants at least one rule here, and there was none.") }
             sending.insert(t.id)
-            away(t, { api, k -> (now: JSON, wait: SASEWait?) in
+            away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, sent: Bool) in
                 let now = try api.fresh(k, doc)
-                return (now, try api.run(k, call).wait)
+                guard now == seen else { return (now, nil, nil, false) }
+                let wait = try api.run(k, call).wait
+                return (now, wait, Self.made(api, k, doc, old, wait), true)
             }) { r in
                 let m = SASEModel.shared
                 m.sending.remove(t.id)
@@ -637,9 +698,10 @@ extension SASEModel {
                     if f == .problem(.unreachable) { m.refresh(t.id) }
                     then(Wording.saseChange(f))
                 case .success(let x):
+                    guard x.sent else { return changed(SASEPutBack(doc, old: old, made: e.made, now: x.now)) }
                     used()
                     m.edits[t.id]?[doc] = nil
-                    m.write(.init(tenant: t.id, at: Date(), title: e.title, say: "Put back as it was", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now)))
+                    m.write(.init(tenant: t.id, at: Date(), title: e.title, say: "Put back as it was", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
                     if x.wait == nil { m.refresh(t.id) }
                     then(nil)
                 }

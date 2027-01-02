@@ -660,6 +660,86 @@ final class SASETests: XCTestCase {
         XCTAssertFalse(SASEAPI.isID("../users"))
     }
 
+    func testASlowTenantIsNotReadForEver() throws {
+        let reading = try SASEReading(networks: Data(networks.utf8), applications: Data("[]".utf8))
+        var asked = 0
+        let api = SASEAPI(tenant()) { method, _, _, _ in
+            asked += 1
+            if method == "POST" { return (200, Data(#"{"data":{"accessToken":"T"}}"#.utf8)) }
+            usleep(30_000)
+            return (200, Data(#"{"data":[]}"#.utf8))
+        }
+        api.longest = 0.1
+        var before = SASEMore()
+        before.docs[.web] = ["webRules": [["id": "a"]]]
+        let m = api.read("k", reading, before: before, all: true)
+        XCTAssertEqual(m.problem, .late)
+        XCTAssertLessThan(asked, 9)
+        XCTAssertEqual(m.docs, before.docs, "what it said before stays")
+        // A change isn't held to the time that a reading has.
+        XCTAssertNoThrow(try api.fresh("k", .web))
+        // An answer that was cut off because it is too large says nothing, and the others count.
+        let big = Data(count: MCPClient.mostBytes + 1)
+        let b = SASEAPI(tenant()) { method, u, _, _ in method == "POST" ? (200, Data(#"{"data":{"accessToken":"T"}}"#.utf8)) : (200, u.path.hasSuffix("/groups") ? big : Data(#"{"data":[]}"#.utf8)) }.read("k", reading, before: nil, all: true)
+        XCTAssertNil(b.problem)
+        XCTAssertEqual(b.gaps[.groups], .failed)
+        XCTAssertNil(b.gaps[.members])
+    }
+
+    /// A program that says more than anybody asked for is ended, and so is a list of tools without an end.
+    func testAProgramThatNeverStops() throws {
+        let p = try MCPProgram("/bin/sh", ["-c", "read a; yes '{\"method\":\"x\",\"params\":{}}' | head -c 40000000; sleep 20"], environment: ["PATH": "/usr/bin:/bin"])
+        defer { p.end() }
+        _ = try p.send(Data("{}".utf8), id: nil, timeout: 1)
+        sleep(3)
+        XCTAssertThrowsError(try p.send(Data("{}".utf8), id: 1, timeout: 20)) { XCTAssertEqual($0 as? MCPClient.Problem, .strange) }
+
+        final class Endless: MCPWire {
+            var n = 0
+            func send(_ m: Data, id: Int?, timeout: TimeInterval) throws -> Data? {
+                n += 1
+                usleep(60_000)
+                return id.map { Data(#"{"id":\#($0),"result":{"tools":[],"nextCursor":"more"}}"#.utf8) }
+            }
+            func end() {}
+        }
+        let w = Endless()
+        XCTAssertThrowsError(try MCPClient(w, version: "1", timeout: 0.2)) { XCTAssertEqual($0 as? MCPClient.Problem, .slow) }
+        XCTAssertLessThan(w.n, 8)
+    }
+
+    func testPuttingRulesBack() {
+        func list(_ r: [(String, String, Bool)]) -> JSON { ["webRules": .array(r.map { ["id": .string($0.0), "name": .string($0.1), "status": $0.2 ? "active" : "inactive"] })] }
+        let old = list([("a", "Ads", true)]), sent = list([("a", "Ads", false)])
+        XCTAssertEqual(SASEPutBack.made(.web, sent: sent, read: sent), sent)
+        XCTAssertNil(SASEPutBack.made(.web, sent: sent, read: list([("a", "Other", true)])), "somebody was faster, or it isn't there yet")
+        XCTAssertNil(SASEPutBack.made(.web, sent: sent, read: nil))
+        // Nobody else was there.
+        var p = SASEPutBack(.web, old: old, made: sent, now: sent)
+        XCTAssertEqual(p.since, [])
+        XCTAssertEqual(p.does, [.init(kind: .changed, name: "Ads", say: "Was off, now on")])
+        // Somebody added a rule since, which goes.
+        p = SASEPutBack(.web, old: old, made: sent, now: list([("a", "Ads", false), ("b", "News", true)]))
+        XCTAssertEqual(p.since, [.init(kind: .added, name: "News", say: "")])
+        XCTAssertEqual(p.does.map(\.kind), [.changed, .removed])
+        // Kept by an earlier version, which didn't write it down.
+        XCTAssertNil(SASEPutBack(.web, old: old, made: nil, now: sent).since)
+        XCTAssertTrue(SASEPutBack(.web, old: old, made: sent, now: old).does.isEmpty)
+    }
+
+    func testHowOftenAChangeIsAskedAbout() throws {
+        let slow = try XCTUnwrap(SASEWait(["statusUrl": "/networks/status/x", "samplingTime": 120])), quick = try XCTUnwrap(SASEWait(["statusUrl": "/networks/status/x", "samplingTime": 5]))
+        XCTAssertEqual([slow.pause(after: 0), slow.pause(after: 299), slow.pause(after: 300)], [15, 15, 120])
+        XCTAssertEqual([quick.pause(after: 0), quick.pause(after: 900)], [10, 10])
+    }
+
+    func testACommandWithAVersion() {
+        let v = SASETenant.packageVersion
+        XCTAssertEqual(SASETenant.pinned("npx -y @chkp/harmony-sase-mcp"), "npx -y @chkp/harmony-sase-mcp@\(v)")
+        XCTAssertEqual(SASETenant.pinned("npx -y '@chkp/harmony-sase-mcp' --x"), "npx -y '@chkp/harmony-sase-mcp@\(v)' --x")
+        for c in [SASETenant.command, "npx -y @chkp/harmony-sase-mcp@1.2.0", "npx -y @chkp/harmony-sase-mcp-other", "node /opt/@chkp/harmony-sase-mcp", "node server.js", ""] { XCTAssertNil(SASETenant.pinned(c), c) }
+    }
+
     func testAnswersFromAWebAddress() {
         let a = #"{"jsonrpc":"2.0","id":2,"result":{}}"#
         XCTAssertNotNil(MCPClient.answer(in: Data(a.utf8), to: 2))

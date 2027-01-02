@@ -47,6 +47,8 @@ public struct SASETenant: Codable, Equatable, Identifiable, Sendable {
         case otherServer
         case keyRefused
         case unreachable
+        /// It answers, and takes too long for all of it.
+        case late
         case busy
         /// What its API answered.
         case status(Int)
@@ -80,6 +82,16 @@ public struct SASETenant: Codable, Equatable, Identifiable, Sendable {
     public var apiAddress: String { region == .other ? host ?? "" : "https://api.\(region.ending)/api" }
     /// The tenant's own address, which is also its portal.
     public var portal: String { region == .other ? origin ?? "" : "https://\(workspace).\(region.ending)" }
+
+    /// The command with a version of Check Point's package, so that the same
+    /// one starts each time. Nil when it names one, or runs something else.
+    public static func pinned(_ command: String) -> String? {
+        command.range(of: #"(?<![^\s"'])\#(package)(?=["'\s]|$)"#, options: .regularExpression).map { command.replacingCharacters(in: $0, with: package + "@" + packageVersion) }
+    }
+    static let package = "@chkp/harmony-sase-mcp"
+    /// The one that this version of Tunnels was tried with.
+    public static let packageVersion = "1.3.15"
+    public static var command: String { "npx -y \(package)@\(packageVersion)" }
 
     private static func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
 
@@ -189,8 +201,9 @@ public struct SASETenant: Codable, Equatable, Identifiable, Sendable {
     }
 
     /// Everything that is shown of it. `known` has the applications' details
-    /// from before, which are asked again only when they are old. Blocks.
-    public func read(key: String, version: String, known: SASEReading? = nil, packages: URL = MCPPackage.folder, web: (URL, [String: String]) -> MCPWire) throws -> SASEReading {
+    /// from before, which are asked again only when they are old. Those that
+    /// can't be had within `details` seconds are left for the next time. Blocks.
+    public func read(key: String, version: String, known: SASEReading? = nil, packages: URL = MCPPackage.folder, details: TimeInterval = 120, web: (URL, [String: String]) -> MCPWire) throws -> SASEReading {
         guard !key.isEmpty else { throw Problem.noKey }
         do {
             // The first start of a command may have to fetch it.
@@ -200,10 +213,11 @@ public struct SASETenant: Codable, Equatable, Identifiable, Sendable {
             guard c.tools.contains(Tool.networks.rawValue), c.tools.contains(Tool.applications.rawValue) else { throw Problem.otherServer }
             var r = try SASEReading(networks: c.call(Tool.networks.rawValue), applications: c.call(Tool.applications.rawValue))
             let before = Dictionary((known?.applications ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            let end = Date().addingTimeInterval(details)
             for i in r.applications.indices {
                 if let b = before[r.applications[i].id], b.isDetailed { r.applications[i].takeDetails(of: b); continue }
                 // A slow tenant shows its list without the rest of them.
-                guard c.tools.contains(Tool.application.rawValue), i < 200, let d = try? c.call(Tool.application.rawValue, ["application_id": r.applications[i].id], timeout: 15) else { continue }
+                guard c.tools.contains(Tool.application.rawValue), i < 200, end.timeIntervalSinceNow > 0, let d = try? c.call(Tool.application.rawValue, ["application_id": r.applications[i].id], timeout: 15) else { continue }
                 r.applications[i].details(d)
             }
             return r
@@ -548,6 +562,7 @@ extension Wording {
         case .otherServer?: return "This MCP server isn\u{2019}t the one for Check Point SASE, so Tunnels can\u{2019}t read it."
         case .keyRefused?: return "The API key was refused. It may have expired."
         case .unreachable?: return "Check Point can\u{2019}t be reached from here."
+        case .late?: return "Check Point answers too slowly to read all of it now."
         case .busy?: return "Check Point asks to wait before the next reading."
         case .status(let s)?: return "Check Point answered with an error (\(s)). Check where it is hosted, and the workspace."
         case .strange?: return "Its answer can\u{2019}t be read."

@@ -39,7 +39,7 @@ tunnels, policies, members and groups, from Check Point's API with the same key.
    | Choice | When |
    | --- | --- |
    | **Package file** | You have Check Point's package for Claude Desktop, a file that ends in `.mcpb`. Get it from Check Point itself: Tunnels shows the maker that the package names, and can't verify it |
-   | **Command** | You have Node.js: `npx -y @chkp/harmony-sase-mcp` fetches and starts the newest one each time. Write `@` and a version after it to stay with one you know |
+   | **Command** | You have Node.js: `npx -y @chkp/harmony-sase-mcp@1.3.15` fetches and starts that version, the one Tunnels was tried with. Without `@` and a version it gets the newest one each time |
    | **Web address** | It runs elsewhere. It gets your API key, so use only one you trust |
 
 3. Paste the API key. It is kept in your Keychain, and only Check Point and the MCP server you chose get it.
@@ -158,7 +158,8 @@ from Tunnels.
 Under **Settings**, they list what was changed from this Mac in the last 30 days. **Put back…** returns a
 list of rules, a group's members, a name, split tunneling, private DNS, a route, an address, the inspection
 settings, the blocked page, internet protection or the support options to what they were before that
-change. It writes over whatever was changed since.
+change. For a list of rules it first shows what was changed since, and what putting it back does. Everything
+else is written over as it is.
 
 ## What is kept, and where
 
