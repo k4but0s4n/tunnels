@@ -66,6 +66,8 @@ public struct SASETenant: Codable, Equatable, Identifiable, Sendable {
     public var changes: Bool?
     /// Whether deleting asks for Touch ID or the password first. On when not said.
     public var guarded: Bool?
+    /// The organization it is managed in, together with others. Nil when it is on its own.
+    public var organization: String?
     public var canChange: Bool { changes == true }
 
     public init(id: UUID = UUID(), name: String, source: Source, region: Region = .us, workspace: String = "", host: String? = nil, origin: String? = nil) {
@@ -160,7 +162,7 @@ public struct SASETenant: Codable, Equatable, Identifiable, Sendable {
         let known = before?.networkIDs ?? []
         var t = self
         let same = !isElsewhere(than: old) && (!newKey || !known.isDisjoint(with: now.networkIDs))
-        (t.changes, t.guarded) = same ? (old.changes, old.guarded) : (nil, nil)
+        (t.changes, t.guarded, t.organization) = same ? (old.changes, old.guarded, old.organization) : (nil, nil, nil)
         return (t, same)
     }
 
@@ -529,6 +531,7 @@ public struct SASEBook: Codable, Equatable, Sendable {
     public mutating func remove(_ id: UUID) {
         tenants.removeAll { $0.id == id }
         last[id.uuidString] = nil
+        settle()
     }
 
     /// The packages that are in use.

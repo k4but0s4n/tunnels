@@ -149,7 +149,8 @@ public struct SASEFacts: Sendable {
 }
 
 public enum SASEWhat: Equatable, Sendable {
-    case newNetwork, network(String), region(String), gateway(network: String, region: String), units(network: String, region: String)
+    /// With the addresses to start from.
+    case newNetwork(String?), network(String), region(String), gateway(network: String, region: String), units(network: String, region: String)
     case tunnel(network: String, region: String, gateway: String?), editTunnel(network: String, tunnel: String)
     case split(String), dns(String), route(network: String, id: String?, subnets: [String])
     case application
@@ -225,10 +226,10 @@ extension SASEWhat {
     public func form(_ f: SASEFacts) -> SASEForm {
         let connect = "People can connect", connectSay = "Off, it is set up and nobody is sent there yet."
         switch self {
-        case .newNetwork:
+        case .newNetwork(let range):
             return SASEForm(title: "New network", button: "Create network", fields: [
                 .choice("kind", "Kind", [("standard", "Standard"), ("enhanced", "Enhanced")]),
-                .text("name", "Name", hint: "Asia"), .text("subnet", "Subnet", "10.255.0.0/16", say: "For the people who connect. It can\u{2019}t be changed later, and must not overlap your other networks."),
+                .text("name", "Name", hint: "Asia"), .text("subnet", "Subnet", range ?? "10.255.0.0/16", say: "For the people who connect. It can\u{2019}t be changed later, and must not overlap your other networks."),
                 .tokens("tags", "Tags", hint: "production"),
                 .picks("standard", "Regions", f.options("standard")).when("kind", "standard"), .picks("enhanced", "Regions", f.options("enhanced")).when("kind", "enhanced"),
                 .toggle("connect", connect, true, say: connectSay),

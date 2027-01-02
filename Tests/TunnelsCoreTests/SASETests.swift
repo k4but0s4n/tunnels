@@ -394,14 +394,14 @@ final class SASETests: XCTestCase {
         XCTAssertEqual(Wording.saseChange(.refused(404, "")), Wording.sase(.refused(404, "")))
 
         // A network, and its name put back.
-        var n = SASEWhat.newNetwork.form(f)
+        var n = SASEWhat.newNetwork(nil).form(f)
         (n["name"], n["subnet"]) = ("Asia", "10.251.0.0/16")
-        XCTAssertEqual(wrong(.newNetwork, n, f), "name")
+        XCTAssertEqual(wrong(.newNetwork(nil), n, f), "name")
         n["name"] = "Asia Pacific"
-        XCTAssertEqual(wrong(.newNetwork, n, f), "standard")
+        XCTAssertEqual(wrong(.newNetwork(nil), n, f), "standard")
         n.set("standard", ["tokyo"])
         n["connect"] = "false"
-        XCTAssertEqual(calls(try SASEWhat.newNetwork.plan(n, f)).first, SASECall("POST", "/networks/standard", ["network": ["name": "Asia Pacific", "subnet": "10.251.0.0/16", "tags": []], "regions": [["harmonySaseRegionId": "tokyo", "idle": true]]]))
+        XCTAssertEqual(calls(try SASEWhat.newNetwork(nil).plan(n, f)).first, SASECall("POST", "/networks/standard", ["network": ["name": "Asia Pacific", "subnet": "10.251.0.0/16", "tags": []], "regions": [["harmonySaseRegionId": "tokyo", "idle": true]]]))
         var r = SASEWhat.network("n1").form(f)
         XCTAssertEqual([r["name"], r.list("tags").joined()], ["Europe", "office"])
         r["name"] = "United States"
@@ -620,7 +620,7 @@ final class SASETests: XCTestCase {
         odd.reading.regions[0].networkID = "n1/../../users?x="
         XCTAssertThrowsError(try api.facts("k", .split("n1/../../users?x="), odd.reading, odd.more)) { XCTAssertEqual($0 as? SASEFailure, .notAllowed) }
         answers["GET /networks/standard/harmony-sase-regions"] = (200, #"[{"id":"tokyo","displayName":"Tokyo"},{"id":"paris","displayName":"Paris"}]"#)
-        XCTAssertEqual(try api.facts("k", .newNetwork, f.reading, f.more).options("standard").map(\.name), ["Paris", "Tokyo"])
+        XCTAssertEqual(try api.facts("k", .newNetwork(nil), f.reading, f.more).options("standard").map(\.name), ["Paris", "Tokyo"])
     }
 
     func testWhatWasChanged() throws {
