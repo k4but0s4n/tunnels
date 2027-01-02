@@ -17,11 +17,12 @@ import TunnelsCore
                 }
             }
             func load(_ n: Int) { m.demo(SASEDemo.book(n)) }
-            await wait(4)
-            AppModel.shared.show(.main(.sase))
-            await wait(2)
-            for w in NSApp.windows where w.frame.width > 700 { w.setFrame(NSRect(x: 0, y: 0, width: 1280, height: 860), display: true) }
-            NSApp.activate(ignoringOtherApps: true)
+            // A window of its own: nothing else of Tunnels is started.
+            let win = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 1060, height: 800), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+            win.title = "Tunnels pictures"
+            win.contentView = NSHostingView(rootView: SASEPage().environmentObject(AppModel.shared).background(Tint.window))
+            win.orderBack(nil)
+            await wait(1)
             load(1); await shoot("01-one")
             var two = SASEDemo.book(5); for i in two.tenants.indices { two.tenants[i].organization = nil }
             m.demo(two); await shoot("02-asks")
@@ -41,7 +42,7 @@ import TunnelsCore
             NSApp.appearance = NSAppearance(named: .darkAqua)
             await shoot("13-dark"); m.showsPlan = true; await shoot("14-dark-plan"); m.showsPlan = false
             NSApp.appearance = NSAppearance(named: .aqua)
-            for w in NSApp.windows where w.frame.width > 700 { w.setFrame(NSRect(x: 0, y: 0, width: 1060, height: 620), display: true) }
+            win.setContentSize(NSSize(width: 840, height: 620))
             m.opened = [t]; await shoot("15-small"); m.opened = []
             load(1)
             for (k, a) in ["belongs", "manage", "last"].enumerated() {

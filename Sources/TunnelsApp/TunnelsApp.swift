@@ -203,6 +203,10 @@ struct MenuBarLabel: View {
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
+        if Shots.on != nil {
+            MainActor.assumeIsolated { NSApp.setActivationPolicy(.accessory); Shots.start() }
+            return
+        }
         // Started at login, Tunnels stays in the menu bar.
         if let e = NSAppleEventManager.shared().currentAppleEvent, e.eventID == AEEventID(kAEOpenApplication),
            e.paramDescriptor(forKeyword: AEKeyword(keyAEPropData))?.enumCodeValue == OSType(keyAELaunchedAsLogInItem) {
@@ -219,7 +223,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         MainActor.assumeIsolated { Appearance.current.apply() }
         // Signed automatic updates, only in builds that carry a feed and key.
         MainActor.assumeIsolated { Updates.shared.start() }
-        MainActor.assumeIsolated { AppModel.shared.start(); Shots.start() }
+        MainActor.assumeIsolated { AppModel.shared.start() }
         MainActor.assumeIsolated { PanelHotkey.shared.start() }
         MainActor.assumeIsolated { WidgetRestart.afterUpdate() }
         // `kill`, logout and Ctrl-C quit like the Quit command, so every ssh
