@@ -328,8 +328,7 @@ public final class SASEAPI: @unchecked Sendable {
         var used: Set<String> = []
         for doc in [SASEDoc.web, .inspection, .files] {
             guard let o = try part(.internet, &m, { try json(doc.path, key) }) else { continue }
-            var d = doc.document(o)
-            d[doc.rules] = .array(d[doc.rules].list.sorted { $0["priority"].int ?? 0 < $1["priority"].int ?? 0 })
+            let d = doc.sorted(doc.document(o))
             m.docs[doc] = d
             if d["controlledBy"].text == "quantum" { m.locked = [.web, .inspection, .files] }
             for rule in d[doc.rules].list { used.formUnion(doc.ends(rule, "destinations").map(\.kind)) }
@@ -398,37 +397,22 @@ public final class SASEAPI: @unchecked Sendable {
     /// A list of rules as it is now.
     public func fresh(_ key: String, _ doc: SASEDoc) throws -> JSON {
         if case .firewall(let n) = doc, !Self.isID(n) { throw SASEFailure.notAllowed }
-        var d = doc.document(try words { try json(doc.path, key) })
-        if !doc.isFirewall { d[doc.rules] = .array(d[doc.rules].list.sorted { $0["priority"].int ?? 0 < $1["priority"].int ?? 0 }) }
-        return d
+        return doc.sorted(doc.document(try words { try json(doc.path, key) }))
     }
 
-    /// Sends a whole list of rules and looks at what became of it. The order
-    /// decides which rule wins: one that comes back turned round is sent once
-    /// more, the other way. `made` is the list as it is now, or what was
-    /// sent while Check Point is at it. `inOrder` is nil when that couldn't be
-    /// seen. Blocks.
+    /// Sends a whole list of rules and looks at what became of it, because the
+    /// order can decide which rule wins. `made` is the list as it is now, or
+    /// what was sent while Check Point is at it. `inOrder` is nil when that
+    /// couldn't be seen. Blocks.
     public func save(_ key: String, _ doc: SASEDoc, _ new: JSON) throws -> (wait: SASEWait?, made: JSON?, inOrder: Bool?) {
-        var list = new, turned = doc == .files
-        for again in [false, true] {
-            guard let call = try? doc.body(list, turned: turned) else { throw SASEFailure.notAllowed }
-            do {
-                if let w = try run(key, call).wait { return (w, new, true) }
-            } catch {
-                // The first one was made.
-                if again { return (nil, nil, false) }
-                throw error
-            }
-            guard let now = try? fresh(key, doc) else { return (nil, nil, again ? false : nil) }
-            let order = doc.order(new, now)
-            if order == .same { return (nil, now, true) }
-            guard order == .turned, !again, !doc.isFirewall else { return (nil, nil, order == .unknown ? nil : false) }
-            // With the ids that new rules got.
-            list = now
-            list[doc.rules] = .array(now[doc.rules].list.reversed())
-            turned.toggle()
+        guard let call = try? doc.body(new) else { throw SASEFailure.notAllowed }
+        if let w = try run(key, call).wait { return (w, new, true) }
+        guard let now = try? fresh(key, doc) else { return (nil, nil, nil) }
+        switch doc.order(new, now) {
+        case .same: return (nil, now, true)
+        case .other: return (nil, nil, false)
+        case .unknown: return (nil, nil, nil)
         }
-        return (nil, nil, false)
     }
 
     /// How a tunnel of an enhanced network is set up, under the names that the

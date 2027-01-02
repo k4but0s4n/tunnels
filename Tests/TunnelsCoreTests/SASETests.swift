@@ -752,52 +752,40 @@ final class SASETests: XCTestCase {
         XCTAssertEqual([r["sources"], r["destinations"]], [[["type": "groups", "value": ["g1"]]], []])
     }
 
-    /// Which rule wins depends on the order, so it has to come back as it was
-    /// sent, whichever way round Check Point takes it.
+    /// The order can decide which rule wins, so the list has to read as the
+    /// portal shows it. What Check Point gives back was seen on a real tenant.
     func testRulesKeepTheirOrder() throws {
         func rule(_ n: String, _ id: String? = nil) -> JSON { var r: JSON = ["name": .string(n), "action": "block", "status": "active", "sources": [], "destinations": []]; if let id { r["id"] = .string(id) }; return r }
-        // It numbers from 0 and gives new rules an id, as it was seen to.
-        func tenantThat(turns: Bool, fails: Bool = false) -> (SASEAPI, () -> Int) {
-            var kept: [JSON] = [], saves = 0
-            let api = SASEAPI(tenant()) { method, url, _, body in
+        /// It takes 1 for the first, and gives numbers from 0. `turns`: with the highest for the first.
+        func tenantThat(turns: Bool) -> SASEAPI {
+            var kept: [JSON] = []
+            return SASEAPI(tenant()) { method, url, _, body in
                 if url.path.hasSuffix("/authorize") { return (200, Data(#"{"data":{"accessToken":"T"}}"#.utf8)) }
                 if method == "POST" {
-                    saves += 1
-                    if fails, saves == 2 { return (500, Data("{}".utf8)) }
                     let b = JSON(body ?? Data()) ?? .null
                     var l = (b["fileAccessRules"].list + b["webRules"].list).sorted { $0["priority"].int! < $1["priority"].int! }
-                    if turns { l.reverse() }
-                    for i in l.indices { l[i]["priority"] = .number(Double(i)); if l[i]["id"].isNull { l[i]["id"] = .string("new\(saves)\(i)") } }
-                    kept = l
+                    for i in l.indices { l[i]["priority"] = .number(Double(turns ? l.count - 1 - i : i)); if l[i]["id"].isNull { l[i]["id"] = .string("new\(i)") } }
+                    kept = l.sorted { $0["priority"].int! < $1["priority"].int! }
                     return (200, Data("{}".utf8))
                 }
                 return (200, (["data": ["webRules": .array(kept), "fileAccessRules": .array(kept)]] as JSON).data)
             }
-            return (api, { saves })
         }
-        for (doc, turns, times) in [(SASEDoc.files, true, 1), (.files, false, 2), (.web, false, 1), (.web, true, 2)] {
-            let (api, saves) = tenantThat(turns: turns)
+        for (doc, turns, right) in [(SASEDoc.files, true, true), (.web, false, true), (.web, true, false)] {
+            let api = tenantThat(turns: turns)
             var list: JSON = [:]
             list[doc.rules] = [rule("A", "a"), rule("B"), rule("C", "c")]
             let s = try api.save("k", doc, list)
-            XCTAssertEqual(s.inOrder, true)
-            XCTAssertEqual(s.made?[doc.rules].list.map { $0["name"].text }, ["A", "B", "C"], "\(doc) \(turns)")
-            XCTAssertEqual(s.made?[doc.rules].list.first?["id"], "a")
-            XCTAssertEqual(saves(), times)
+            XCTAssertEqual(s.inOrder, right, "\(doc) \(turns)")
+            XCTAssertEqual(s.made?[doc.rules].list.map { $0["name"].text }, right ? ["A", "B", "C"] : nil)
         }
-        // The second try didn't get through: the order is the wrong one, and it says so.
-        let (api, _) = tenantThat(turns: true, fails: true)
-        let s = try api.save("k", .web, ["webRules": [rule("A"), rule("B")]])
-        XCTAssertEqual(s.inOrder, false)
-        XCTAssertNil(s.made)
         // Saved, and then it can't be read.
         let blind = SASEAPI(tenant()) { method, url, _, _ in url.path.hasSuffix("/authorize") ? (200, Data(#"{"data":{"accessToken":"T"}}"#.utf8)) : method == "POST" ? (200, Data("{}".utf8)) : (500, Data()) }
         XCTAssertNil(try blind.save("k", .web, ["webRules": [rule("A")]]).inOrder)
         // Two of the same name are told apart by what they do.
         var allow = rule("A")
         allow["action"] = "allow"
-        XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A"), rule("B"), allow]], ["webRules": [allow, rule("B"), rule("A")]]), .turned)
-        XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A"), rule("B"), allow]], ["webRules": [rule("B"), rule("A"), allow]]), .other)
+        XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A"), rule("B"), allow]], ["webRules": [allow, rule("B"), rule("A")]]), .other)
         XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A")]], ["webRules": []]), .unknown)
     }
 

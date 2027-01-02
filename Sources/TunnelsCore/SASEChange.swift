@@ -191,8 +191,19 @@ public enum SASEDoc: Codable, Hashable, Sendable {
         return .array(kinds.map { ["type": .string($0), "value": JSON(all[$0] ?? [])] })
     }
 
+    /// The rules of an answer with the one that counts first on top, as in
+    /// the portal. In an answer, file rules have the highest number on top,
+    /// although they are sent with 1 on top.
+    func sorted(_ d: JSON) -> JSON {
+        guard !isFirewall else { return d }
+        var d = d
+        let l = d[rules].list.sorted { $0["priority"].int ?? 0 < $1["priority"].int ?? 0 }
+        d[rules] = .array(self == .files ? l.reversed() : l)
+        return d
+    }
+
     /// How two lists with the same rules stand to each other.
-    enum Order { case same, turned, other, unknown }
+    enum Order { case same, other, unknown }
 
     /// Whether the rules that were read stand as they were sent. New rules
     /// get an id only at Check Point, so they are told by what they say.
@@ -205,17 +216,15 @@ public enum SASEDoc: Codable, Hashable, Sendable {
         for by in [words, { $0["name"].text }] {
             let a = sent[rules].list.map(by), b = read[rules].list.map(by)
             guard a.sorted() == b.sorted() else { continue }
-            return a == b ? .same : a == b.reversed() ? .turned : .other
+            return a == b ? .same : .other
         }
         return .unknown
     }
 
     /// What goes back: the rules in their order, and nothing of ours.
-    /// `turned`: with the last one first. File rules come back that way
-    /// round, so they are sent so.
-    public func body(_ doc: JSON, turned: Bool? = nil) throws -> SASECall {
+    /// The first one gets the number 1.
+    public func body(_ doc: JSON) throws -> SASECall {
         var rules = doc[self.rules].list
-        if turned ?? (self == .files) { rules.reverse() }
         for i in rules.indices {
             rules[i][SASEEdits.mark] = .null
             if !isFirewall {
