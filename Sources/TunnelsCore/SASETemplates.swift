@@ -259,7 +259,7 @@ public struct SASETemplate: Codable, Equatable, Identifiable, Sendable {
         l += side("destinations", list.to, old?.destinations ?? [:], list == .web ? "To" : "To, and nothing chosen means anything")
         if list == .firewall { l.append(SASEForm.Field.picks("services", "Services", options("services"), old?.services ?? []).under("With, and nothing chosen means any service")) }
         return SASEForm(title: old == nil ? "New \(list.rawValue) rule" : "Change the rule", button: old == nil ? "Add to the template" : "Save", fields: l,
-                        note: (list == .firewall ? "It goes into the firewall of every network, above the rules that are there. " : "It goes above the rules that are there. ") + "Nothing is sent until you look at it and press Send.")
+                        note: (list == .firewall ? "It goes into the firewall of every network, above the rules that are there. " : "It goes above the rules that are there. ") + "The upper rule wins, so an Allow here can let through what a tenant blocks. Nothing is sent until you look at it and press Send.")
     }
 
     /// The rule that was filled in.

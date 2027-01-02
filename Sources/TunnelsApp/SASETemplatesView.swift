@@ -327,7 +327,7 @@ struct SASESendSheet: View {
 
     var body: some View {
         if let t = model.templates?[template] {
-            let ids = t.everywhere, looks = Dictionary(uniqueKeysWithValues: ids.map { ($0, model.look(t, $0)) })
+            let ids = t.everywhere, looks = Dictionary(ids.map { ($0, model.look(t, $0)) }, uniquingKeysWith: { a, _ in a })
             let ready = ids.filter { looks[$0]??.canSend == true && model.holds($0, looks[$0] ?? nil) == nil }
             let go = ready.filter { !skipped.contains($0) }
             let long = ids.count + looks.values.reduce(0) { $0 + Self.lines($1) } > 9

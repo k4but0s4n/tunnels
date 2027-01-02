@@ -115,7 +115,8 @@ into each tenant that has it.
 
 - **Names.** A rule goes by the names of groups, addresses, services and categories. If a tenant has none with that
   name, you choose what stands for it there. Until then, nothing is sent to that tenant.
-- **Order.** New rules go above the rules that a tenant has. Its own rules stay under them.
+- **Order.** New rules go above the rules that a tenant has. Its own rules stay under them, and the upper
+  rule wins: an Allow in a template can let through what a tenant blocks.
 - **Later.** Each tenant says **Up to date**, or how many rules are missing or different, for example after
   somebody changed one in the portal. **Look at the changes…** brings them back. A rule that was renamed in the
   portal counts as missing.
