@@ -191,9 +191,31 @@ public enum SASEDoc: Codable, Hashable, Sendable {
         return .array(kinds.map { ["type": .string($0), "value": JSON(all[$0] ?? [])] })
     }
 
+    /// How two lists with the same rules stand to each other.
+    enum Order { case same, turned, other, unknown }
+
+    /// Whether the rules that were read stand as they were sent. New rules
+    /// get an id only at Check Point, so they are told by what they say.
+    func order(_ sent: JSON, _ read: JSON) -> Order {
+        func words(_ r: JSON) -> String {
+            let sides = ["sources", "destinations"].map { s in ends(r, s).filter { !$0.ids.isEmpty }.map { $0.kind + "=" + $0.ids.sorted().joined(separator: ",") }.sorted().joined(separator: ";") }
+            return ([r["name"].text, r["action"].text, "\(SASEEdits.isOn(r))"] + sides).joined(separator: "|")
+        }
+        // Check Point may write a rule in other words, and then its name has to do.
+        for by in [words, { $0["name"].text }] {
+            let a = sent[rules].list.map(by), b = read[rules].list.map(by)
+            guard a.sorted() == b.sorted() else { continue }
+            return a == b ? .same : a == b.reversed() ? .turned : .other
+        }
+        return .unknown
+    }
+
     /// What goes back: the rules in their order, and nothing of ours.
-    public func body(_ doc: JSON) throws -> SASECall {
+    /// `turned`: with the last one first. File rules come back that way
+    /// round, so they are sent so.
+    public func body(_ doc: JSON, turned: Bool? = nil) throws -> SASECall {
         var rules = doc[self.rules].list
+        if turned ?? (self == .files) { rules.reverse() }
         for i in rules.indices {
             rules[i][SASEEdits.mark] = .null
             if !isFirewall {
@@ -329,8 +351,7 @@ public struct SASEPutBack: Equatable, Sendable {
 
     /// The list that was read after a change, if it is the one that was sent.
     public static func made(_ doc: SASEDoc, sent: JSON, read: JSON?) -> JSON? {
-        func names(_ d: JSON) -> [String] { d[doc.rules].list.map { $0["name"].text } }
-        return read.flatMap { names($0) == names(sent) ? $0 : nil }
+        read.flatMap { doc.order(sent, $0) == .same ? $0 : nil }
     }
 }
 

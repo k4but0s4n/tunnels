@@ -752,6 +752,52 @@ final class SASETests: XCTestCase {
         XCTAssertEqual([r["sources"], r["destinations"]], [[["type": "groups", "value": ["g1"]]], []])
     }
 
+    /// Which rule wins depends on the order, so it has to come back as it was
+    /// sent, whichever way round Check Point takes it.
+    func testRulesKeepTheirOrder() throws {
+        func rule(_ n: String, _ id: String? = nil) -> JSON { var r: JSON = ["name": .string(n), "action": "block", "status": "active", "sources": [], "destinations": []]; if let id { r["id"] = .string(id) }; return r }
+        // It numbers from 0 and gives new rules an id, as it was seen to.
+        func tenantThat(turns: Bool, fails: Bool = false) -> (SASEAPI, () -> Int) {
+            var kept: [JSON] = [], saves = 0
+            let api = SASEAPI(tenant()) { method, url, _, body in
+                if url.path.hasSuffix("/authorize") { return (200, Data(#"{"data":{"accessToken":"T"}}"#.utf8)) }
+                if method == "POST" {
+                    saves += 1
+                    if fails, saves == 2 { return (500, Data("{}".utf8)) }
+                    let b = JSON(body ?? Data()) ?? .null
+                    var l = (b["fileAccessRules"].list + b["webRules"].list).sorted { $0["priority"].int! < $1["priority"].int! }
+                    if turns { l.reverse() }
+                    for i in l.indices { l[i]["priority"] = .number(Double(i)); if l[i]["id"].isNull { l[i]["id"] = .string("new\(saves)\(i)") } }
+                    kept = l
+                    return (200, Data("{}".utf8))
+                }
+                return (200, (["data": ["webRules": .array(kept), "fileAccessRules": .array(kept)]] as JSON).data)
+            }
+            return (api, { saves })
+        }
+        for (doc, turns, times) in [(SASEDoc.files, true, 1), (.files, false, 2), (.web, false, 1), (.web, true, 2)] {
+            let (api, saves) = tenantThat(turns: turns)
+            var list: JSON = [:]
+            list[doc.rules] = [rule("A", "a"), rule("B"), rule("C", "c")]
+            let s = try api.save("k", doc, list)
+            XCTAssertTrue(s.inOrder)
+            XCTAssertEqual(s.made?[doc.rules].list.map { $0["name"].text }, ["A", "B", "C"], "\(doc) \(turns)")
+            XCTAssertEqual(s.made?[doc.rules].list.first?["id"], "a")
+            XCTAssertEqual(saves(), times)
+        }
+        // The second try didn't get through: the order is the wrong one, and it says so.
+        let (api, _) = tenantThat(turns: true, fails: true)
+        let s = try api.save("k", .web, ["webRules": [rule("A"), rule("B")]])
+        XCTAssertFalse(s.inOrder)
+        XCTAssertNil(s.made)
+        // Two of the same name are told apart by what they do.
+        var allow = rule("A")
+        allow["action"] = "allow"
+        XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A"), rule("B"), allow]], ["webRules": [allow, rule("B"), rule("A")]]), .turned)
+        XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A"), rule("B"), allow]], ["webRules": [rule("B"), rule("A"), allow]]), .other)
+        XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A")]], ["webRules": []]), .unknown)
+    }
+
     func testHowOftenAChangeIsAskedAbout() throws {
         let slow = try XCTUnwrap(SASEWait(["statusUrl": "/networks/status/x", "samplingTime": 120])), quick = try XCTUnwrap(SASEWait(["statusUrl": "/networks/status/x", "samplingTime": 5]))
         XCTAssertEqual([slow.pause(after: 0), slow.pause(after: 299), slow.pause(after: 300)], [15, 15, 120])

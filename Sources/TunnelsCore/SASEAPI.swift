@@ -403,6 +403,33 @@ public final class SASEAPI: @unchecked Sendable {
         return d
     }
 
+    /// Sends a whole list of rules and looks at what became of it. The order
+    /// decides which rule wins: one that comes back turned round is sent once
+    /// more, the other way. `made` is the list as it is now, or what was
+    /// sent while Check Point is at it. Blocks.
+    public func save(_ key: String, _ doc: SASEDoc, _ new: JSON) throws -> (wait: SASEWait?, made: JSON?, inOrder: Bool) {
+        var list = new, turned = doc == .files
+        for again in [false, true] {
+            guard let call = try? doc.body(list, turned: turned) else { throw SASEFailure.notAllowed }
+            do {
+                if let w = try run(key, call).wait { return (w, new, true) }
+            } catch {
+                // The first one was made.
+                if again { return (nil, nil, false) }
+                throw error
+            }
+            guard let now = try? fresh(key, doc) else { return (nil, nil, !again) }
+            let order = doc.order(new, now)
+            if order == .same { return (nil, now, true) }
+            guard order == .turned, !again, !doc.isFirewall else { return (nil, nil, order == .unknown) }
+            // With the ids that new rules got.
+            list = now
+            list[doc.rules] = .array(now[doc.rules].list.reversed())
+            turned.toggle()
+        }
+        return (nil, nil, false)
+    }
+
     /// How a tunnel of an enhanced network is set up, under the names that the
     /// MCP has for the same. Its passphrase is in the answer, and not taken.
     static func facts(_ t: JSON) -> [SASEReading.Fact] {
