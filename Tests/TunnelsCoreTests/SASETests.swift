@@ -691,7 +691,7 @@ final class SASETests: XCTestCase {
 
     /// A program that says more than anybody asked for is ended, and so is a list of tools without an end.
     func testAProgramThatNeverStops() throws {
-        let p = try MCPProgram("/bin/sh", ["-c", "read a; yes '{\"method\":\"x\",\"params\":{}}' | head -c 40000000; sleep 20"], environment: ["PATH": "/usr/bin:/bin"])
+        let p = try MCPProgram("/bin/sh", ["-c", "read a; yes '{\"method\":\"x\",\"params\":\"\(String(repeating: "x", count: 4000))\"}' | head -c 40000000; sleep 20"], environment: ["PATH": "/usr/bin:/bin"])
         defer { p.end() }
         _ = try p.send(Data("{}".utf8), id: nil, timeout: 1)
         sleep(3)
