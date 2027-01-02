@@ -275,6 +275,8 @@ private struct Sidebar: View {
         if outgoing.macs.contains(where: { $0.state == "failed" }) { return "Stopped" }
         if networks.list.contains(where: { $0.state == "failed" }) { return "Needs you" }
         if n.on, case .failed = n.receiver { return "Stopped" }
+        // Computers that may connect can't right now, such as when this Mac's address changed.
+        if n.on, !n.computers.isEmpty, case .waiting = n.receiver { return "Waiting" }
         return Wording.connected(networks: networks.list.filter { $0.state == "up" }.count, computers: outgoing.macs.filter { $0.state == "up" }.count + (n.on ? n.connected.count : 0))
     }
 
