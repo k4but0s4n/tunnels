@@ -463,7 +463,11 @@ final class SASEModel: ObservableObject {
         if let key, !SASEKeychain.save(key, for: t.id) { problem = "The key could not be saved in the Keychain, so nothing was changed."; return false }
         let now = reading.after(same ? last(t.id)?.reading : nil, now: Date())
         guard change({ b in
-            if let i = b.tenants.firstIndex(where: { $0.id == t.id }) { b.tenants[i] = t } else { b.tenants.append(t) }
+            if let i = b.tenants.firstIndex(where: { $0.id == t.id }) { b.tenants[i] = t } else {
+                b.tenants.append(t)
+                // The second one is asked about before it gets here.
+                if b.tenants.count > 1 { b.asked = true }
+            }
             b.last[t.id.uuidString] = .init(reading: now, at: Date())
         }) else {
             if new { SASEKeychain.delete(t.id) }
@@ -546,6 +550,8 @@ extension SASEModel {
         return true
     }
     func arrange(_ name: String, _ members: Set<UUID>, replacing old: String? = nil) -> Bool { organize { $0.arrange(name, members, replacing: old) } }
+    /// Each on its own, as they were.
+    func keepApart() { _ = change { $0.asked = true } }
     func leave(_ id: UUID) -> Bool { organize { $0.leave(id) } }
     /// Into an organization that is there, or into a new one with others.
     func join(_ id: UUID, _ p: SASEGroupPick) -> Bool {

@@ -245,6 +245,9 @@ extension SASEBook {
     }
     public func organization(of id: UUID) -> String? { organizations.first { $0.tenants.contains { $0.id == id } }?.name }
 
+    /// Several tenants from before Tunnels asked, and nobody said whether they belong together.
+    public var asks: Bool { tenants.count > 1 && asked != true && organizations.isEmpty }
+
     /// As an organization's name is kept. Nil when it can't be one.
     public static func cleanName(_ s: String) -> String? {
         let n = s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -256,11 +259,13 @@ extension SASEBook {
         for i in tenants.indices {
             if members.contains(tenants[i].id) { tenants[i].organization = name } else if let old, tenants[i].organization == old { tenants[i].organization = nil }
         }
+        asked = true
         settle()
     }
     /// It is managed on its own from now on.
     public mutating func leave(_ id: UUID) {
         if let i = tenants.firstIndex(where: { $0.id == id }) { tenants[i].organization = nil }
+        asked = true
         settle()
     }
     /// One that is left alone is on its own.

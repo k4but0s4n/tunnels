@@ -114,7 +114,13 @@ final class SASETenantsTests: XCTestCase {
         b.tenants = [tenant("Corp"), tenant("Partner"), tenant("Retail"), tenant("Labs")]
         let id = b.tenants.map(\.id)
         XCTAssertTrue(b.organizations.isEmpty)
+        // From before Tunnels asked about it.
+        XCTAssertTrue(b.asks)
+        var apart = b
+        apart.leave(id[0])
+        XCTAssertFalse(apart.asks)
         b.arrange("Example Group", [id[0], id[2]])
+        XCTAssertFalse(b.asks)
         XCTAssertEqual(b.organizations.map(\.name), ["Example Group"])
         XCTAssertEqual(b.organizations[0].tenants.map(\.name), ["Corp", "Retail"])
         XCTAssertEqual(b.alone.map(\.name), ["Partner", "Labs"])
@@ -134,6 +140,7 @@ final class SASETenantsTests: XCTestCase {
         XCTAssertEqual(b.tenants.compactMap(\.organization), [])
         c.remove(id[0])
         XCTAssertEqual(c.tenants.compactMap(\.organization), [])
+        XCTAssertFalse(c.asks)
         XCTAssertEqual(SASEBook.cleanName("  Example \n"), "Example")
         XCTAssertNil(SASEBook.cleanName(" "))
         XCTAssertNil(SASEBook.cleanName(String(repeating: "a", count: 61)))
