@@ -1,0 +1,52 @@
+import AppKit
+import SwiftUI
+import TunnelsCore
+@MainActor enum Shots {
+    static let on = ProcessInfo.processInfo.environment["SHOTS"]
+    static func start() {
+        guard let dir = on else { return }
+        Task { @MainActor in
+            func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+            let m = SASEModel.shared
+            func shoot(_ name: String) async {
+                await wait(1.2)
+                for (i, w) in NSApp.windows.enumerated() where w.isVisible && w.frame.width > 200 && w.frame.height > 150 {
+                    guard let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
+                    v.cacheDisplay(in: v.bounds, to: r)
+                    try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(i).png"))
+                }
+            }
+            func load(_ n: Int) { m.demo(SASEDemo.book(n)) }
+            await wait(4)
+            AppModel.shared.show(.main(.sase))
+            await wait(2)
+            for w in NSApp.windows where w.frame.width > 700 { w.setFrame(NSRect(x: 0, y: 0, width: 1280, height: 860), display: true) }
+            NSApp.activate(ignoringOtherApps: true)
+            load(1); await shoot("01-one")
+            load(5); await shoot("02-networks")
+            let t = m.look.spots[0].network.tunnels[0].id
+            m.opened = [t]; await shoot("03-open"); m.opened = []
+            m.spot = m.look.spots[1].id; await shoot("04-overlap")
+            m.typed = "10.61.4.7"; await shoot("05-find"); m.typed = ""
+            m.showsPlan = true; await shoot("06-plan"); m.showsPlan = false
+            m.choose(m.tenants[4].id); await shoot("07-readonly")
+            m.half = .settings; await shoot("08-settings"); m.half = .networks; m.choose(nil)
+            m.sheet = .group(m.tenants[3].id); await shoot("09-group"); m.sheet = nil; await wait(1)
+            m.sheet = .group(m.tenants[0].id); await shoot("10-group-change"); m.sheet = nil; await wait(1)
+            NotificationCenter.default.post(name: .init("shot-pick"), object: nil); await shoot("11-picker")
+            NotificationCenter.default.post(name: .init("shot-pick"), object: nil); await wait(1)
+            m.onlyTroubled = true; await shoot("12-problems"); m.onlyTroubled = false
+            NSApp.appearance = NSAppearance(named: .darkAqua)
+            await shoot("13-dark"); m.showsPlan = true; await shoot("14-dark-plan"); m.showsPlan = false
+            NSApp.appearance = NSAppearance(named: .aqua)
+            for w in NSApp.windows where w.frame.width > 700 { w.setFrame(NSRect(x: 0, y: 0, width: 1060, height: 620), display: true) }
+            m.opened = [t]; await shoot("15-small"); m.opened = []
+            load(1)
+            for (k, a) in ["belongs", "manage", "last"].enumerated() {
+                TenantSheet.shot = a
+                m.sheet = .add; await shoot("2\(k)-ask-\(a)"); m.sheet = nil; await wait(1)
+            }
+            exit(0)
+        }
+    }
+}

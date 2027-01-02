@@ -13,3 +13,14 @@ jobs:
         run: |
           set -o pipefail
           swift build --product Tunnels 2>&1 | tee build.log | grep -E "error:|warning: .*SASE|Compiling|Build" | tail -80
+      - name: Pictures
+        run: |
+          mkdir -p /tmp/shots /tmp/home
+          B=$(swift build --product Tunnels --show-bin-path)
+          mkdir -p "$B/../Frameworks"; cp -R "$B/Sparkle.framework" "$B/../Frameworks/" || true
+          SHOTS=/tmp/shots TUNNELS_HOME=/tmp/home "$B/Tunnels" > /tmp/shots/log.txt 2>&1 & P=$!
+          for i in $(seq 90); do kill -0 $P 2>/dev/null || break; sleep 1; done
+          kill $P 2>/dev/null || true; tail -5 /tmp/shots/log.txt; ls /tmp/shots
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with: { name: shots, path: /tmp/shots, retention-days: 1 }

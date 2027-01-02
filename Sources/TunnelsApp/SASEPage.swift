@@ -379,7 +379,13 @@ struct TenantSheet: View {
         }
     }
 
+    static var shot: String?
     private func load() {
+        if let s = Self.shot, let t = SASEDemo.book(2).tenants.last {
+            (works, group) = ((t, "", SASEDemo.book(2).last.values.first!.reading, SASEMore()), SASEGroupPick(for: t.id))
+            ask = s == "belongs" ? .belongs : s == "manage" ? .manage : .last
+            group?.name = "Example Group"
+        }
         guard let t = old, name.isEmpty else {
             if name.isEmpty, model.tenants.isEmpty { name = "Check Point SASE" }
             // The same package does for the next tenant.

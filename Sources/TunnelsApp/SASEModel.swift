@@ -348,7 +348,14 @@ final class SASEModel: ObservableObject {
 
     // MARK: Reading
 
+    func demo(_ b: SASEBook) {
+        book = b
+        states = [:]
+        more = Dictionary(uniqueKeysWithValues: b.tenants.map { ($0.id, SASEDemo.more(b.last[$0.id.uuidString]!.reading)) })
+        choose(nil)
+    }
     func tick(_ now: Date) {
+        if Shots.on != nil { return }
         guard !tenants.isEmpty else { return }
         poll(now)
         var shown: Bool?

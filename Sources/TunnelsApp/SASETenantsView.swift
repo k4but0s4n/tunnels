@@ -43,6 +43,7 @@ struct SASEPicker: View {
         .buttonStyle(.pill(.soft, 32, padding: 10))
         .accessibilityLabel("Tenant: \(one?.name ?? "all \(model.tenants.count)")")
         .popover(isPresented: $open, arrowEdge: .bottom) { list }
+        .onReceive(NotificationCenter.default.publisher(for: .init("shot-pick"))) { _ in open.toggle() }
     }
 
     private func has(_ t: SASETenant) -> Bool {
