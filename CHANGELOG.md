@@ -15,6 +15,7 @@ For the Mac.
 
 - **SASE:** before **Put back** returns a list of rules to what it was, it shows what was changed since.
 - **SASE:** a tenant that starts with a command can stay with one version of Check Point's package.
+- **SASE:** who and what a rule is about stand one on a line, and a long list opens on a click.
 - **SASE:** drag a rule to change the order. Nothing is saved until you review it.
 - Sparkle, which installs new versions of Tunnels on the Mac, is now 2.11.2.
 

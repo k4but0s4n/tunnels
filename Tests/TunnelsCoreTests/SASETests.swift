@@ -251,6 +251,9 @@ final class SASETests: XCTestCase {
         XCTAssertFalse("\(m)".contains("hidden"))
         let f = try XCTUnwrap(m.networks["n1"]?.firewall)
         XCTAssertEqual(Wording.saseFirewall(f), "On, 2 rules")
+        let n = SASEAPI.Names()
+        XCTAssertEqual(n.ends([("domains", ["a.example.com", "b.example.com", "a.example.com"]), ("applications", ["com.example.chat", "x1"])]),
+                       [.init(kind: "domains", name: "a.example.com"), .init(kind: "domains", name: "b.example.com"), .init(kind: "applications", name: "com.example.chat"), .init(kind: "applications", name: "1 application")])
         XCTAssertEqual([f.rules[0].from, f.rules[0].to, f.rules[0].also, f.rules[0].action], ["kim@example.com, 1 more member, Admins", "Lab", "SSH", "allow"])
         XCTAssertEqual([f.rules[1].from, f.rules[1].also], ["Any", "Any"])
         XCTAssertEqual(m.web.map(\.name), ["First", "Second"])

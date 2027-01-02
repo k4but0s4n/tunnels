@@ -120,6 +120,40 @@ private extension SASEMore {
     var isRead: Bool { problem == nil || !members.isEmpty || !groups.isEmpty || !networks.isEmpty }
 }
 
+/// Who or what a rule names, one on a line. A long list opens on a click.
+private struct RuleEnds: View {
+    let ends: [SASEMore.End]
+    @State private var all = false
+    private static let few = 4
+
+    private func glyph(_ kind: String) -> Glyph {
+        switch kind {
+        case "users": return .laptop
+        case "groups": return .workspace
+        case "addresses": return .host
+        case "applications", "applicationControlApplications", "updatableObjects": return .box
+        case "categories": return .stack
+        default: return .share
+        }
+    }
+
+    var body: some View {
+        if ends.isEmpty { Text("Any").foregroundStyle(Tint.dim) } else {
+            // One more line is no longer than the button.
+            let long = ends.count > Self.few + 1
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(long && !all ? Array(ends.prefix(Self.few)) : ends, id: \.self) { e in
+                    HStack(spacing: 7) {
+                        Icon(glyph(e.kind), 13).foregroundStyle(Tint.dim).accessibilityHidden(true)
+                        Text(verbatim: e.name).lineLimit(1).truncationMode(.middle).help(e.name)
+                    }
+                }
+                if long { LinkButton(all ? "Show fewer" : "Show \(ends.count - Self.few) more", size: 12.5) { all.toggle() }.padding(.leading, 16) }
+            }
+        }
+    }
+}
+
 private struct RuleTable: View {
     let rules: [SASEMore.Rule], also: String
     /// Where they can be changed: the tenant and their list.
@@ -135,8 +169,8 @@ private struct RuleTable: View {
                 if !r.on { Text("Turned off").font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
             }
             .cell()
-            long(r.from).cell()
-            long(r.to).cell()
+            RuleEnds(ends: r.sources).cell()
+            RuleEnds(ends: r.destinations).cell()
             long(r.also).cell(116)
             HStack(spacing: 6) {
                 Circle().fill(r.on ? color(r.action) : Tint.dim).frame(width: 7, height: 7)

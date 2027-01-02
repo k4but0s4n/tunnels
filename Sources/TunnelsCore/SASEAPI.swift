@@ -31,11 +31,20 @@ public struct SASEMore: Equatable, Sendable {
         public var id: String, name: String, on: Bool
         /// allow, block, warning, bypass, inspect or inspectNoDecrypt.
         public var action: String
-        public var from: String, to: String
+        /// Who it is for and what it is about. Empty is anyone, or anything.
+        public var sources: [End], destinations: [End]
         /// Services, or when it applies.
         public var also: String
         /// What names it in its list.
         public var key = ""
+
+        public var from: String { Self.words(sources) }
+        public var to: String { Self.words(destinations) }
+        static func words(_ l: [End]) -> String { l.isEmpty ? "Any" : l.map(\.name).joined(separator: ", ") }
+    }
+    /// One that a rule names, such as a group, a category or a web address.
+    public struct End: Hashable, Sendable {
+        public var kind: String, name: String
     }
     public struct Firewall: Equatable, Sendable { public var on: Bool, allows: Bool, rules: [Rule] }
     public struct Check: Equatable, Sendable {
@@ -471,26 +480,31 @@ public final class SASEAPI: @unchecked Sendable {
     /// Ids in words.
     struct Names {
         var known: [String: [String: String]] = [:]
-        func list(_ all: [(kind: String, ids: [String])]) -> String {
+        func list(_ all: [(kind: String, ids: [String])]) -> String { SASEMore.Rule.words(ends(all)) }
+
+        /// Each of them once.
+        func ends(_ all: [(kind: String, ids: [String])]) -> [SASEMore.End] {
             let one = ["users": "member", "groups": "group", "addresses": "address", "services": "service", "applications": "application", "categories": "category", "updatableObjects": "object", "applicationControlApplications": "app", "customUrls": "web address list"]
             let many = ["addresses": "addresses", "categories": "categories"]
-            var out: [String] = []
+            var out: [SASEMore.End] = []
             for (kind, ids) in all {
+                func add(_ names: [String]) { for n in names where !out.contains(.init(kind: kind, name: n)) { out.append(.init(kind: kind, name: n)) } }
                 var ids = ids.filter { !$0.isEmpty }
                 // These stand for themselves.
-                guard let w = one[kind] else { out += ids; continue }
+                guard let w = one[kind] else { add(ids); continue }
                 let names = ids.compactMap { known[kind]?[$0] }.filter { !$0.isEmpty }
-                out += names
-                // A web address may stand there itself, and not the id of a list.
-                if kind == "customUrls" {
-                    out += ids.filter { $0.contains(".") && known[kind]?[$0] == nil }
+                add(names)
+                // A web address may stand there itself, and not the id of a
+                // list, and so may the name that a Mac gives a program.
+                if kind == "customUrls" || kind == "applications" {
+                    add(ids.filter { $0.contains(".") && known[kind]?[$0] == nil })
                     ids.removeAll { $0.contains(".") && known[kind]?[$0] == nil }
                 }
                 // What an id stands for may not be readable.
                 let rest = ids.count - names.count
-                if rest > 0 { out.append("\(rest) \(names.isEmpty ? "" : "more ")\(rest == 1 ? w : many[kind] ?? w + "s")") }
+                if rest > 0 { add(["\(rest) \(names.isEmpty ? "" : "more ")\(rest == 1 ? w : many[kind] ?? w + "s")"]) }
             }
-            return out.isEmpty ? "Any" : out.joined(separator: ", ")
+            return out
         }
     }
 }

@@ -382,7 +382,7 @@ extension SASEMore {
     public static func rules(_ doc: SASEDoc, _ data: JSON, _ known: [String: [String: String]]) -> [Rule] {
         let names = SASEAPI.Names(known: known)
         return data[doc.rules].list.enumerated().map { i, x in
-            func ends(_ side: String) -> String { names.list(doc.ends(x, side).map { ($0.kind, $0.ids) }) }
+            func ends(_ side: String) -> [End] { names.ends(doc.ends(x, side).map { ($0.kind, $0.ids) }) }
             var action = x["action"].text, also = ""
             switch doc {
             case .firewall:
@@ -397,7 +397,7 @@ extension SASEMore {
                 let kinds = x["fileConstraints"].list.flatMap { $0["value"].texts }
                 also = Wording.and(what) + (kinds.isEmpty ? "" : ": " + kinds.joined(separator: ", "))
             }
-            return Rule(id: "\(i) " + SASEEdits.key(x), name: x["name"].text, on: SASEEdits.isOn(x), action: action, from: ends("sources"), to: ends("destinations"), also: also, key: SASEEdits.key(x))
+            return Rule(id: "\(i) " + SASEEdits.key(x), name: x["name"].text, on: SASEEdits.isOn(x), action: action, sources: ends("sources"), destinations: ends("destinations"), also: also, key: SASEEdits.key(x))
         }
     }
 
