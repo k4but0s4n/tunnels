@@ -636,7 +636,7 @@ extension SASEModel {
         do { _ = try doc.body(e.now(on: onTop).doc) } catch { return then(.failed((error as? SASEForm.Wrong)?.say ?? "These rules can\u{2019}t be saved.")) }
         let count = pending(id, doc).count, title = title(doc, id)
         sending.insert(id)
-        away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, inOrder: Bool, sent: Bool) in
+        away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, inOrder: Bool?, sent: Bool) in
             let now = try api.fresh(k, doc)
             guard now == e.base || now == onTop else { return (now, nil, nil, true, false) }
             let s = try api.save(k, doc, e.now(on: now).doc)
@@ -655,12 +655,16 @@ extension SASEModel {
                 // The page shows it now, and not when all of the tenant was read again.
                 if x.wait == nil, let made = x.made { m.more[id]?.docs[doc] = made }
                 if x.wait == nil { m.refresh(id) }
-                then(x.inOrder ? .done : .failed(Self.otherOrder))
+                then(Self.order(x.inOrder).map { .failed($0) } ?? .done)
             }
         }
     }
 
-    private static let otherOrder = "It was saved, but Check Point has the rules in another order now. Look at the list before you go on: the order decides which rule wins."
+    /// What to say of the order after rules were saved. Nil when it is right.
+    private static func order(_ right: Bool?) -> String? {
+        right == true ? nil : right == false ? "It was saved, but Check Point has the rules in another order now. Look at the list before you go on: the order can decide which rule wins."
+            : "It was saved, but Tunnels couldn\u{2019}t check the order of the rules. Look at the list before you go on."
+    }
 
     /// What putting a list of rules back does, going by how it is now.
     func look(_ entry: UUID, then: @escaping @MainActor (Result<SASEPutBack, SASEFailure>) -> Void) {
@@ -682,7 +686,7 @@ extension SASEModel {
         case .doc(let doc, let old):
             guard (try? doc.body(old)) != nil else { return then("Check Point wants at least one rule here, and there was none.") }
             sending.insert(t.id)
-            away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, inOrder: Bool, sent: Bool) in
+            away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, inOrder: Bool?, sent: Bool) in
                 let now = try api.fresh(k, doc)
                 guard now == seen else { return (now, nil, nil, true, false) }
                 let s = try api.save(k, doc, old)
@@ -701,7 +705,7 @@ extension SASEModel {
                     m.write(.init(tenant: t.id, at: Date(), title: e.title, say: "Put back as it was", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
                     if x.wait == nil, let made = x.made { m.more[t.id]?.docs[doc] = made }
                     if x.wait == nil { m.refresh(t.id) }
-                    then(x.inOrder ? nil : Self.otherOrder)
+                    then(Self.order(x.inOrder))
                 }
             }
         }

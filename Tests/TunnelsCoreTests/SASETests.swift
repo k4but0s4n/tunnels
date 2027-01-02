@@ -780,7 +780,7 @@ final class SASETests: XCTestCase {
             var list: JSON = [:]
             list[doc.rules] = [rule("A", "a"), rule("B"), rule("C", "c")]
             let s = try api.save("k", doc, list)
-            XCTAssertTrue(s.inOrder)
+            XCTAssertEqual(s.inOrder, true)
             XCTAssertEqual(s.made?[doc.rules].list.map { $0["name"].text }, ["A", "B", "C"], "\(doc) \(turns)")
             XCTAssertEqual(s.made?[doc.rules].list.first?["id"], "a")
             XCTAssertEqual(saves(), times)
@@ -788,8 +788,11 @@ final class SASETests: XCTestCase {
         // The second try didn't get through: the order is the wrong one, and it says so.
         let (api, _) = tenantThat(turns: true, fails: true)
         let s = try api.save("k", .web, ["webRules": [rule("A"), rule("B")]])
-        XCTAssertFalse(s.inOrder)
+        XCTAssertEqual(s.inOrder, false)
         XCTAssertNil(s.made)
+        // Saved, and then it can't be read.
+        let blind = SASEAPI(tenant()) { method, url, _, _ in url.path.hasSuffix("/authorize") ? (200, Data(#"{"data":{"accessToken":"T"}}"#.utf8)) : method == "POST" ? (200, Data("{}".utf8)) : (500, Data()) }
+        XCTAssertNil(try blind.save("k", .web, ["webRules": [rule("A")]]).inOrder)
         // Two of the same name are told apart by what they do.
         var allow = rule("A")
         allow["action"] = "allow"

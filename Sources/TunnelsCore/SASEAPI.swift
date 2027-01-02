@@ -406,8 +406,9 @@ public final class SASEAPI: @unchecked Sendable {
     /// Sends a whole list of rules and looks at what became of it. The order
     /// decides which rule wins: one that comes back turned round is sent once
     /// more, the other way. `made` is the list as it is now, or what was
-    /// sent while Check Point is at it. Blocks.
-    public func save(_ key: String, _ doc: SASEDoc, _ new: JSON) throws -> (wait: SASEWait?, made: JSON?, inOrder: Bool) {
+    /// sent while Check Point is at it. `inOrder` is nil when that couldn't be
+    /// seen. Blocks.
+    public func save(_ key: String, _ doc: SASEDoc, _ new: JSON) throws -> (wait: SASEWait?, made: JSON?, inOrder: Bool?) {
         var list = new, turned = doc == .files
         for again in [false, true] {
             guard let call = try? doc.body(list, turned: turned) else { throw SASEFailure.notAllowed }
@@ -418,10 +419,10 @@ public final class SASEAPI: @unchecked Sendable {
                 if again { return (nil, nil, false) }
                 throw error
             }
-            guard let now = try? fresh(key, doc) else { return (nil, nil, !again) }
+            guard let now = try? fresh(key, doc) else { return (nil, nil, again ? false : nil) }
             let order = doc.order(new, now)
             if order == .same { return (nil, now, true) }
-            guard order == .turned, !again, !doc.isFirewall else { return (nil, nil, order == .unknown) }
+            guard order == .turned, !again, !doc.isFirewall else { return (nil, nil, order == .unknown ? nil : false) }
             // With the ids that new rules got.
             list = now
             list[doc.rules] = .array(now[doc.rules].list.reversed())
