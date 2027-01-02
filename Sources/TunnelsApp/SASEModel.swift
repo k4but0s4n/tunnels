@@ -668,7 +668,8 @@ extension SASEModel {
 
     /// What putting a list of rules back does, going by how it is now.
     func look(_ entry: UUID, then: @escaping @MainActor (Result<SASEPutBack, SASEFailure>) -> Void) {
-        guard let e = journal.entries.first(where: { $0.id == entry }), case .doc(let doc, let old)? = e.undo, let t = tenant(e.tenant) else { return then(.failure(.notAllowed)) }
+        guard let e = journal.entries.first(where: { $0.id == entry }), case .doc(let doc, let kept)? = e.undo, let t = tenant(e.tenant) else { return then(.failure(.notAllowed)) }
+        let old = doc.sorted(kept)
         away(t, { api, k in SASEPutBack(doc, old: old, made: e.made, now: try api.fresh(k, doc)) }, then: then)
     }
 
@@ -683,7 +684,9 @@ extension SASEModel {
                 if p == nil { used(); try? SASEModel.shared.journal.save() }
                 then(p)
             }
-        case .doc(let doc, let old):
+        case .doc(let doc, let kept):
+            // Versions before 5.5.1 kept it upside down.
+            let old = doc.sorted(kept)
             guard (try? doc.body(old)) != nil else { return then("Check Point wants at least one rule here, and there was none.") }
             sending.insert(t.id)
             away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, inOrder: Bool?, sent: Bool) in

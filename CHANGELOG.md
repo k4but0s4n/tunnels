@@ -15,6 +15,7 @@ For the Mac.
 
 - **SASE:** before **Put back** returns a list of rules to what it was, it shows what was changed since.
 - **SASE:** a tenant that starts with a command can stay with one version of Check Point's package.
+- **SASE:** drag a rule to change the order. Nothing is saved until you review it.
 - Sparkle, which installs new versions of Tunnels on the Mac, is now 2.11.2.
 
 ### Fixed
@@ -22,7 +23,10 @@ For the Mac.
 - **SASE:** "Check Point is working on…" goes away sooner after the work is done.
 - **SASE:** a slow or very large answer no longer holds up the page.
 - **SASE:** a new or changed file access rule can be saved. Check Point refused each of them.
-- **SASE:** file access rules show in the same order as in the portal. They were upside down.
+- **SASE:** Internet Access, HTTPS inspection and file access rules show in the same order as in the
+  portal. They were upside down, and saving a change in Tunnels turned them round at Check Point. If
+  you saved such rules with an older version, look at their order.
+- **SASE:** a rule without set times no longer says **at set times**.
 - **SASE:** after rules are saved, Tunnels checks that Check Point has them in the order you gave them.
 - **Connect** listens again as soon as your Mac has a network, and not up to a minute later.
 - **Connect** in the sidebar says how many networks and computers are connected. It said **On** when

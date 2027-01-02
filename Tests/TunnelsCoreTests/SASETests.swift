@@ -216,7 +216,7 @@ final class SASETests: XCTestCase {
         "/users?page=1&limit=500": #"{"data":[{"id":"u2","firstName":"Sam","lastName":"Example","email":"sam@example.com","roleName":"Admin","invitationToken":"hidden-5"},{"id":"u1","email":"kim@example.com","roleName":"Member"},{"id":"u3","email":"gone@example.com","terminated":true}],"page":1,"totalPage":1}"#,
         "/objects/addresses?page=1&limit=500": #"{"data":[{"id":"ad1","name":"Lab"}]}"#, "/objects/services?page=1&limit=500": #"{"data":[{"id":"se1","name":"SSH"}]}"#,
         "/networks/n1/firewall-policy": #"{"enabled":true,"allowed":false,"policyRules":[{"id":"p1","name":"Admins to the lab","enabled":true,"allowed":true,"sources":{"groups":["gr2"],"users":["u1","u7"]},"destinations":{"addresses":["ad1"]},"services":["se1"]},{"id":"p2","name":"Rest","enabled":false,"allowed":false,"sources":{},"destinations":{}}]}"#,
-        "/ia/access/policy": #"{"data":{"webRules":[{"id":"w2","name":"Second","appliedOn":"both","action":"warning","status":"inactive","priority":2,"sources":[],"destinations":[{"type":"customUrls","value":["example.org"]}],"conditions":[{}]},{"id":"w1","name":"First","appliedOn":"agents","action":"block","status":"active","priority":1,"sources":[{"type":"groups","value":["gr1"]}],"destinations":[{"type":"categories","value":["c1"]}],"conditions":[]}]}}"#,
+        "/ia/access/policy": #"{"data":{"webRules":[{"id":"w2","name":"Second","appliedOn":"both","action":"warning","status":"inactive","priority":1,"sources":[],"destinations":[{"type":"customUrls","value":["example.org"]}],"conditions":[{"type":"time","value":{"days":["monday"]}}]},{"id":"w1","name":"First","appliedOn":"agents","action":"block","status":"active","priority":2,"sources":[{"type":"groups","value":["gr1"]}],"destinations":[{"type":"categories","value":["c1"]}],"conditions":[{"type":"time","value":[]}]}]}}"#,
         "/objects/web-category": #"{"data":[{"id":"c1","name":"Gambling"}]}"#]
 
     func testWhatTheAPIAdds() throws {
@@ -597,7 +597,7 @@ final class SASETests: XCTestCase {
         XCTAssertNil(try api.run("k", SASECall("DELETE", "/objects/addresses/ad1")).wait)
 
         // Before a list of rules is saved it is read again, in its order.
-        answers["GET /ia/access/policy"] = (200, #"{"data":{"controlledBy":"hsase","webRules":[{"id":"b","priority":2},{"id":"a","priority":1}]}}"#)
+        answers["GET /ia/access/policy"] = (200, #"{"data":{"controlledBy":"hsase","webRules":[{"id":"b","priority":0},{"id":"a","priority":1}]}}"#)
         XCTAssertEqual(try api.fresh("k", .web)["webRules"].list.map { $0["id"].text }, ["a", "b"])
 
         // What a form needs is asked when it opens, and a tunnel comes without its key.
@@ -771,7 +771,7 @@ final class SASETests: XCTestCase {
                 return (200, (["data": ["webRules": .array(kept), "fileAccessRules": .array(kept)]] as JSON).data)
             }
         }
-        for (doc, turns, right) in [(SASEDoc.files, true, true), (.web, false, true), (.web, true, false)] {
+        for (doc, turns, right) in [(SASEDoc.files, true, true), (.web, true, true), (.web, false, false)] {
             let api = tenantThat(turns: turns)
             var list: JSON = [:]
             list[doc.rules] = [rule("A", "a"), rule("B"), rule("C", "c")]
@@ -787,6 +787,9 @@ final class SASETests: XCTestCase {
         allow["action"] = "allow"
         XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A"), rule("B"), allow]], ["webRules": [allow, rule("B"), rule("A")]]), .other)
         XCTAssertEqual(SASEDoc.web.order(["webRules": [rule("A")]], ["webRules": []]), .unknown)
+        // Numbers decide only where each rule has one: a rule that was just added has none.
+        XCTAssertEqual(SASEDoc.web.sorted(["webRules": [["id": "a", "priority": 0], ["id": "new"]]])["webRules"].list.map { $0["id"].text }, ["a", "new"])
+        XCTAssertEqual(SASEDoc.inspection.sorted(["bypassRules": [["id": "a", "priority": 0], ["id": "b", "priority": 1]]])["bypassRules"].list.map { $0["id"].text }, ["b", "a"])
     }
 
     func testHowOftenAChangeIsAskedAbout() throws {

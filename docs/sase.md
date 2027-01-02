@@ -119,7 +119,7 @@ SASE portal too: a change that the key may not make is refused by Check Point, a
 | --- | --- |
 | **Networks** | Add a network, change its name and tags, delete it. Add or remove a region, and a gateway of a standard network; change the scale units of an enhanced one. Add, change and delete tunnels: IPsec, IPsec to two gateways, WireGuard and OpenVPN. Set split tunneling, and for an enhanced network its private DNS and routes. |
 | **ZTNA** | Add an HTTPS, HTTP or remote desktop application. |
-| **Policies** | Add, change, move, turn off and delete firewall, Internet Access, HTTPS inspection and file access rules. Turn a network's firewall or internet protection on and off. Change the inspected ports, what happens to bad certificates, and the blocked page. |
+| **Policies** | Add, change, move, turn off and delete firewall, Internet Access, HTTPS inspection and file access rules. Drag a rule to move it. Turn a network's firewall or internet protection on and off. Change the inspected ports, what happens to bad certificates, and the blocked page. |
 | **Users** | Invite and remove members. Add and delete groups and choose their members. Add, change and delete your own roles. |
 | **Objects** | Add, change and delete addresses, services and lists of web addresses. |
 | **Settings** | Change what Check Point's app shows your members for support. |

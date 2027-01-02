@@ -192,13 +192,13 @@ public enum SASEDoc: Codable, Hashable, Sendable {
     }
 
     /// The rules of an answer with the one that counts first on top, as in
-    /// the portal. In an answer, file rules have the highest number on top,
-    /// although they are sent with 1 on top.
-    func sorted(_ d: JSON) -> JSON {
-        guard !isFirewall else { return d }
+    /// the portal. An answer gives that one the highest number, although it
+    /// is sent with 1. The firewall's rules have no numbers.
+    public func sorted(_ d: JSON) -> JSON {
+        let l = d[rules].list, numbers = l.compactMap { $0["priority"].int }
+        guard !isFirewall, numbers.count == l.count else { return d }
         var d = d
-        let l = d[rules].list.sorted { $0["priority"].int ?? 0 < $1["priority"].int ?? 0 }
-        d[rules] = .array(self == .files ? l.reversed() : l)
+        d[rules] = .array(zip(numbers, l).sorted { $0.0 > $1.0 }.map(\.1))
         return d
     }
 
@@ -365,6 +365,19 @@ public struct SASEPutBack: Equatable, Sendable {
 }
 
 extension SASEMore {
+    /// Whether a condition of a rule has anything in it. Check Point also
+    /// gives rules without one a condition that says nothing.
+    static func says(_ c: JSON) -> Bool {
+        switch c {
+        case .null: return false
+        case .bool(let b): return b
+        case .number: return true
+        case .string(let s): return !["", "none", "any", "always"].contains(s.lowercased())
+        case .array(let a): return a.contains(where: says)
+        case .object(let o): return o.contains { !["type", "id"].contains($0.key) && says($0.value) }
+        }
+    }
+
     /// The rules of a list in words.
     public static func rules(_ doc: SASEDoc, _ data: JSON, _ known: [String: [String: String]]) -> [Rule] {
         let names = SASEAPI.Names(known: known)
@@ -377,7 +390,7 @@ extension SASEMore {
                 also = names.list([("services", x["services"].texts)])
             case .web, .inspection:
                 let on = x["appliedOn"].text
-                also = (["sites": "Sites", "agents": "Agents", "both": "Agents and sites"][on] ?? on) + (x["conditions"].list.isEmpty ? "" : ", at set times")
+                also = (["sites": "Sites", "agents": "Agents", "both": "Agents and sites"][on] ?? on) + (x["conditions"].list.contains(where: says) ? ", at set times" : "")
                 if action.isEmpty { action = doc == .web ? "allow" : "bypass" }
             case .files:
                 let what = x["activity"].texts.map { $0 == "download" ? "Downloads" : $0 == "upload" ? "Uploads" : $0 }

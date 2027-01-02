@@ -12,6 +12,11 @@ struct SASETable<Row: Identifiable, Cells: View>: View {
     let rows: [Row]
     /// Its rows have buttons in them.
     var acts = false
+    /// Its rows can be dragged: how one is told from everything else that can
+    /// be dropped, and what to do with one that goes from here to there.
+    var drag: (code: (Row) -> String, name: (Row) -> String, move: (Int, Int) -> Void)?
+    @State private var held: Int?
+    @State private var over: Int?
     @ViewBuilder let cells: (Row) -> Cells
     var body: some View {
         VStack(spacing: 0) {
@@ -23,14 +28,39 @@ struct SASETable<Row: Identifiable, Cells: View>: View {
             .font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
             .padding(.horizontal, 16).padding(.vertical, 8)
             .accessibilityHidden(true)
-            ForEach(rows) { r in
+            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
                 Rule()
-                HStack(alignment: .top, spacing: 14) { cells(r) }
-                    .font(.system(size: 13)).foregroundStyle(Tint.text)
-                    .padding(.horizontal, 16).padding(.vertical, 9)
-                    .accessibilityElement(children: acts ? .contain : .combine)
+                if let drag {
+                    row(r)
+                        .contentShape(Rectangle())
+                        .overlay(alignment: (held ?? 0) < i ? .bottom : .top) {
+                            if over == i, let held, held != i { Rectangle().fill(Tint.blue).frame(height: 2).allowsHitTesting(false) }
+                        }
+                        .onDrag {
+                            held = i
+                            return NSItemProvider(object: drag.code(r) as NSString)
+                        } preview: {
+                            Text(verbatim: drag.name(r)).font(.system(size: 13.5, weight: .semibold)).padding(.horizontal, 12).padding(.vertical, 8)
+                        }
+                        .dropDestination(for: String.self) { codes, _ in
+                            held = nil
+                            over = nil
+                            guard let from = rows.firstIndex(where: { drag.code($0) == codes.first }), from != i else { return false }
+                            drag.move(from, i)
+                            return true
+                        } isTargeted: { on in
+                            if on { over = i } else if over == i { over = nil }
+                        }
+                } else { row(r) }
             }
         }
+    }
+
+    private func row(_ r: Row) -> some View {
+        HStack(alignment: .top, spacing: 14) { cells(r) }
+            .font(.system(size: 13)).foregroundStyle(Tint.text)
+            .padding(.horizontal, 16).padding(.vertical, 9)
+            .accessibilityElement(children: acts ? .contain : .combine)
     }
 }
 
@@ -97,7 +127,9 @@ private struct RuleTable: View {
     @ObservedObject private var model = SASEModel.shared
     private func color(_ a: String) -> Color { a == "allow" ? Tint.green : a == "block" ? Tint.red : a == "warning" ? Tint.amber : Tint.dim }
     var body: some View {
-        SASETable(titles: [("Rule", nil), ("From", nil), ("To", nil), (also, 116), ("Action", 104)] + (edit == nil ? [] : [("", 74)]), rows: rules, acts: edit != nil) { r in
+        let grips = edit != nil && rules.count > 1
+        SASETable(titles: (grips ? [(" ", 16)] : []) + [("Rule", nil), ("From", nil), ("To", nil), (also, 116), ("Action", 104)] + (edit == nil ? [] : [("", 74)]), rows: rules, acts: edit != nil, drag: grips ? drag : nil) { r in
+            if grips { Icon(.grip, 16, weight: 2.4).foregroundStyle(Tint.dim).frame(width: 16).help("Drag to change the order").accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: r.name.isEmpty ? "No name" : r.name).font(.system(size: 13.5, weight: .semibold))
                 if !r.on { Text("Turned off").font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
@@ -127,6 +159,13 @@ private struct RuleTable: View {
         }
     }
     private func long(_ s: String) -> some View { Text(verbatim: s).lineLimit(3).help(s) }
+    /// The same step as Move up and Move down, so it is reviewed before it is saved.
+    private var drag: (code: (SASEMore.Rule) -> String, name: (SASEMore.Rule) -> String, move: (Int, Int) -> Void)? {
+        guard let e = edit else { return nil }
+        return ({ "tunnels-rule \(e.tenant) \(e.doc.path) \($0.key)" }, { $0.name.isEmpty ? "No name" : $0.name }, { from, to in
+            if rules.indices.contains(from) { model.step(e.tenant, e.doc, .move(rules[from].key, to - from)) }
+        })
+    }
 }
 
 /// A line inside a card with something to do at its end.
