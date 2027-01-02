@@ -82,12 +82,13 @@ elif [ "$SIGN_IDENTITY" = "-" ]; then
 else
   echo "Go is needed to build Tunnels Connect's receiver. See docs/building.md." >&2; exit 1
 fi
+mkdir -p "$APP/Contents/Resources/Licences"
+cp LICENSE "$APP/Contents/Resources/Licences/LICENSE-Tunnels"
 # Networks through a firewall's OpenVPN server: a Go program and openvpn itself.
 if command -v go >/dev/null; then
   ARCHS="$ARCHS" scripts/build-network.sh
   ARCHS="$ARCHS" scripts/build-openvpn.sh
   install -m 755 build/tunnels-network build/tunnels-openvpn build/tunnels-device "$APP/Contents/Helpers/"
-  mkdir -p "$APP/Contents/Resources/Licences"
   cp build/LICENSE-Network build/LICENSE-OpenVPN "$APP/Contents/Resources/Licences/"
 elif [ "$SIGN_IDENTITY" = "-" ]; then
   echo "warning: Networks left out: Go is not installed." >&2

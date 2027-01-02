@@ -109,7 +109,7 @@ final class SettingsPane: Pane {
         func link(_ s: String, _ url: String) -> W { pressable(hbox(8, wide(text(s, "sb")), drawn(.open, 16)), "row", name: s) { openLink(url) } }
         let repo = "https://github.com/" + UpdateCheck.repository
         let title = text("Tunnels \(TunnelsVersion.string)", "b xl")
-        return [center(css("acc", drawn(.tunnel, 56))), center(title), center(text("Free and open source, MIT License", "dim s")),
+        return [center(css("acc", drawn(.tunnel, 56))), center(title), center(text("Free and open source, MIT License", "dim s")), center(text("Copyright (c) 2026 Gianluca Busco Arre", "dim s")),
                 v.map { note(Wording.updateReady($0) + ". Update it the way you installed it; “tunnels update” in a terminal does that too.", .info, button("See it", nil, .link) { openLink(UpdateCheck.releasePage(v!)) }) },
                 heading("Updates"),
                 card([line("Look for new versions once a day", "Asks GitHub for the newest version's number. Nothing about you is sent.", toggle(Preferences.load().checkUpdates, "Look for new versions once a day") { on in
@@ -117,7 +117,7 @@ final class SettingsPane: Pane {
                     Service.shared.ask(ControlRequest(command: "update-reload"))
                 })]),
                 heading("Links"),
-                card([link("What's new", repo + "/releases"), link("Documentation", repo + "#readme"), link("Report a problem", repo + "/issues"),
+                card([link("What's new", repo + "/releases"), link("Documentation", repo + "#readme"), link("Report a problem", repo + "/issues"), link("Read the license", repo + "/blob/main/LICENSE"),
                       line("Diagnostics for a bug report", "Versions and states. Server names are left out.", button("Copy", .copy) {
                           Service.shared.ask(ControlRequest(command: "diagnostics")) { r in if let t = r?.message, r?.ok == true { copy(t, toast: "Copied. Read it before you paste it anywhere.") } else { MainWindow.shared.toast(r?.message ?? Service.notRunning) } }
                       })]),
