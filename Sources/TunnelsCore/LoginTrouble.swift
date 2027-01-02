@@ -3,7 +3,7 @@ import Foundation
 /// Why the last session to a server didn't get in, in Tunnels' own words. What
 /// ssh or the server wrote is only looked at, never shown.
 public enum LoginTrouble: Equatable, Sendable {
-    case password, key, noAnswer, closed, unknownIdentity, changedIdentity, other
+    case password, key, noAnswer, closed, unknownIdentity, changedIdentity, encryption, other
 
     /// `lines`: what ssh said before a shell was open. `byPassword`: how the
     /// host logs in.
@@ -14,6 +14,7 @@ public enum LoginTrouble: Equatable, Sendable {
         case .closedBeforeLogin: return .closed
         case .hostKeyUnknown: return .unknownIdentity
         case .hostKeyChanged: return .changedIdentity
+        case .noEncryption: return .encryption
         default: return .other
         }
     }
@@ -26,6 +27,7 @@ public enum LoginTrouble: Equatable, Sendable {
         case .closed: return "The server closed the connection"
         case .unknownIdentity: return "Its identity isn\u{2019}t known yet"
         case .changedIdentity: return "Its identity has changed"
+        case .encryption: return "No encryption method that you allow"
         case .other: return "The login didn\u{2019}t work"
         }
     }
@@ -38,6 +40,7 @@ public enum LoginTrouble: Equatable, Sendable {
         case .closed: return "It may be limiting logins for a while."
         case .unknownIdentity: return "Open a session to check it once."
         case .changedIdentity: return "It may be another machine now, or someone is in between. Open a session to compare it."
+        case .encryption: return "Keys, Servers shows what it can do, and what helps."
         case .other: return "Open a session to see what it said."
         }
     }
@@ -51,6 +54,7 @@ public enum LoginTrouble: Equatable, Sendable {
         case .closed: return "Connection closed"
         case .unknownIdentity: return "Identity not known"
         case .changedIdentity: return "Identity changed"
+        case .encryption: return "Encryption not allowed"
         case .other: return "Login failed"
         }
     }

@@ -65,6 +65,18 @@ final class EncryptionRulesTests: XCTestCase {
         XCTAssertEqual(FailureClassifier.classify(lines: ["command-line line 0: Bad SSH2 KexAlgorithms 'mlkem768x25519-sha256'."], authenticated: false, exitCode: 255), .noEncryption(here: true))
     }
 
+    func testWhatASessionSays() {
+        let no = ["Unable to negotiate with 192.0.2.1 port 22: no matching key exchange method found. Their offer: curve25519-sha256", ""]
+        XCTAssertEqual(EncryptionStop.find(lines: no, required: true), .server)
+        XCTAssertEqual(EncryptionStop.find(lines: no, required: false), .server)
+        XCTAssertEqual(EncryptionStop.find(lines: ["", " "], required: true), .unsaid)
+        XCTAssertNil(EncryptionStop.find(lines: [""], required: false, checked: .classical))
+        XCTAssertEqual(EncryptionStop.find(lines: [], required: true, checked: .classical), .server)
+        XCTAssertEqual(EncryptionStop.find(lines: [], required: true, checked: .standard), .unsaid)
+        XCTAssertNil(EncryptionStop.find(lines: ["me@192.0.2.1: Permission denied (publickey)."], required: true))
+        XCTAssertEqual(LoginTrouble.of(no, byPassword: false), .encryption)
+    }
+
     func testNewKeyTypes() {
         XCTAssertEqual(KeyFacts.named("ssh-mldsa44-ed25519"), "ML-DSA with Ed25519")
         XCTAssertFalse(KeyFacts(publicKey: "ssh-mldsa44-ed25519 AAAA").isWeak)

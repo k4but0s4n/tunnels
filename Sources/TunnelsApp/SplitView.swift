@@ -251,6 +251,13 @@ private struct PaneView: View {
                     }
                     .contentShape(Rectangle())
                     .onTapGesture { model.focus(tab) }
+                } else if case .ended = tab.phase, let stop = tab.encryption {
+                    EmptyNote(glyph: .shield, title: stop.title(tab.title), text: stop.text(required: EncryptionRules.load().requires(tab.host.server))) {
+                        Button("Show it in Keys") { KeyServersModel.shared.show(tab.host.server) }.buttonStyle(.pill(.primary, 32))
+                        Button("Try again") { model.reconnect(tab, byHand: true) }.buttonStyle(.pill(.soft, 32))
+                    }
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.focus(tab) }
                 } else {
                     if let v = tab.pane {
                         MarkedTerminal(tab: tab, marks: v.marks, focused: focused)

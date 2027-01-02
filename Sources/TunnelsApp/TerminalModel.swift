@@ -62,6 +62,8 @@ final class TerminalTab: ObservableObject, Identifiable {
     var tries = 0
     /// ssh stopped before the login, over who the server is.
     @Published var identity: IdentityStop?
+    /// ssh stopped before the login: no encryption method that is allowed.
+    @Published var encryption: EncryptionStop?
     var connectedAt: Date?
     /// ssh has put its terminal in raw mode, as it does while a shell runs.
     var wasRaw = false
@@ -188,6 +190,14 @@ final class TerminalModel: ObservableObject {
                 MainActor.assumeIsolated { if let tab, let v, self.tabs.contains(where: { $0 === tab }) { LoginTroubles.shared.failed(tab.host, v.firstLines) } }
             }
             tab.identity = IdentityStop.find(lines: v.firstLines, server: tab.host.server, saved: tab.host.saved)
+            // The same for the encryption, which may have no words at all.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak tab, weak v] in
+                MainActor.assumeIsolated {
+                    guard let tab, let v, case .ended = tab.phase, self.tabs.contains(where: { $0 === tab }) else { return }
+                    tab.encryption = LoginTroubles.encryption(tab.host, v.firstLines)
+                    if tab.encryption != nil { self.objectWillChange.send() }
+                }
+            }
             // ssh's exit can arrive before its last words do: look once more.
             if tab.identity == nil {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak tab, weak v] in

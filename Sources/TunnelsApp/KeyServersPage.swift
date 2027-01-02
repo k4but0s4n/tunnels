@@ -132,6 +132,13 @@ final class KeyServersModel: ObservableObject {
         do { try r.save(); rules = r } catch { AppModel.shared.showToast("The change couldn\u{2019}t be saved") }
     }
 
+    /// Opens the page at this server.
+    func show(_ t: Tunnel) {
+        tab = .servers
+        selected = ServerCheckBook.id(user: t.user, host: t.host, port: t.port)
+        MainNav.shared.go(.keys)
+    }
+
     /// Servers that were looked at and couldn't be reached with it on.
     var wouldStop: [KeyServer] { servers.filter { $0.cantCheck == nil && book.checks[$0.id].map { $0.encryption != .standard } == true } }
 

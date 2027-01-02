@@ -13,7 +13,11 @@ final class LoginTroubles: ObservableObject {
     private static func key(_ h: HostList.Host) -> ServerKey { ServerKey(host: h.server.host, port: h.server.port) }
 
     func failed(_ h: HostList.Host, _ lines: [String]) {
-        all[Self.key(h)] = (LoginTrouble.of(lines, byPassword: h.saved?.auth == .password), Date())
+        all[Self.key(h)] = (Self.encryption(h, lines) != nil ? .encryption : LoginTrouble.of(lines, byPassword: h.saved?.auth == .password), Date())
+    }
+    /// It ended because no encryption method is allowed on both sides.
+    static func encryption(_ h: HostList.Host, _ lines: [String]) -> EncryptionStop? {
+        EncryptionStop.find(lines: lines, required: EncryptionRules.load().requires(h.server), checked: KeyServersModel.shared.encryption(h.server)?.encryption)
     }
     func worked(_ h: HostList.Host) { clear(Self.key(h)) }
     func clear(_ k: ServerKey) { if all[k] != nil { all[k] = nil } }
