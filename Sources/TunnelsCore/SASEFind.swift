@@ -107,4 +107,6 @@ public struct SASEFolds: Codable, Equatable, Sendable {
         one = one.filter { !$0.key.hasPrefix(page + "\n") }
         all[page] = shut
     }
+    /// A tenant that is gone: the names of its networks are in the names of its sections.
+    public mutating func forget(_ tenant: UUID) { one = one.filter { !$0.key.contains(tenant.uuidString) } }
 }

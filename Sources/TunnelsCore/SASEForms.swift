@@ -75,7 +75,7 @@ public struct SASEForm: Equatable, Sendable {
     }
     static func isIP(_ s: String) -> Bool {
         let p = s.split(separator: ".", omittingEmptySubsequences: false)
-        return p.count == 4 && p.allSatisfy { !$0.isEmpty && $0.count <= 3 && $0.allSatisfy(\.isNumber) && Int($0)! <= 255 }
+        return p.count == 4 && p.allSatisfy { !$0.isEmpty && $0.count <= 3 && $0.allSatisfy { $0.isASCII && $0.isNumber } && (Int($0) ?? 256) <= 255 }
     }
     static func isNetwork(_ s: String) -> Bool {
         let p = s.split(separator: "/", omittingEmptySubsequences: false)

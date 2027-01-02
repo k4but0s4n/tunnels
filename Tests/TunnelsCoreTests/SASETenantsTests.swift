@@ -114,6 +114,27 @@ final class SASETenantsTests: XCTestCase {
         XCTAssertFalse(f.isShut("a", page: "Objects", otherwise: false))
         f.set("a", page: "Users", shut: false)
         XCTAssertFalse(try JSONDecoder().decode(SASEFolds.self, from: JSONEncoder().encode(f)).isShut("a", page: "Users", otherwise: true))
+        // A tenant that is gone leaves no name behind.
+        let gone = UUID(), stays = UUID()
+        f.set("\(gone) Firewall of Lab", page: "Policies", shut: true)
+        f.set("region \(gone) n1 r1", page: "Networks", shut: true)
+        f.set("\(stays) Firewall of Office", page: "Policies", shut: true)
+        f.forget(gone)
+        let kept = String(decoding: try JSONEncoder().encode(f), as: UTF8.self)
+        XCTAssertFalse(kept.contains(gone.uuidString) || kept.contains("Lab"))
+        XCTAssertTrue(f.isShut("\(stays) Firewall of Office", page: "Policies", otherwise: false))
+    }
+
+    /// Other scripts have digits too, and some of them are no number: neither
+    /// what is typed nor what a tenant says may stop the app.
+    func testDigitsOfOtherScripts() {
+        for s in ["10.0.0.\u{b2}", "\u{661}0.0.0.1", "10.0.0.\u{bd}/24", "\u{ff11}0.0.0.1", "10.0.0.0/\u{b2}"] {
+            XCTAssertNil(SASERange(s), s)
+            XCTAssertFalse(SASEForm.isIP(s) || SASEForm.isNetwork(s), s)
+            let t = tenant("Corp"), look = SASELook([t], [t.id: R(regions: [region("Office", s, "Oslo", ip: s)], applications: [])])
+            XCTAssertEqual(look.find(s).count, 1)
+            XCTAssertTrue(look.others.isEmpty)
+        }
     }
 
     func testWhatCantBeReadIsNotJudged() {

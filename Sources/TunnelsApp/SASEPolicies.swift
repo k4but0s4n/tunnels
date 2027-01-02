@@ -507,7 +507,8 @@ struct UsersPart: View {
                 }
                 .lineLimit(1).padding(.leading, 14).padding(.trailing, can ? 12 : 16).padding(.vertical, 7)
                 if open {
-                    let here = m.members.filter { $0.groups.contains(g.name) }
+                    // By their ids: two groups may have one name.
+                    let inIt = Set(g.users), here = m.members.filter { inIt.contains($0.id) }
                     VStack(alignment: .leading, spacing: 0) {
                         if here.isEmpty { SASENote(g.users.isEmpty ? "Nobody is in it yet." : "Its members can’t be read.") } else { table(here, can) }
                     }

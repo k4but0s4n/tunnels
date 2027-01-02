@@ -318,7 +318,7 @@ final class SASEModel: ObservableObject {
 
     /// Every network of every tenant.
     var look: SASELook {
-        SASELook(tenants, Dictionary(uniqueKeysWithValues: tenants.compactMap { t in last(t.id).map { (t.id, $0.reading) } }), old: Set(tenants.map(\.id).filter { state($0).problem != nil }))
+        SASELook(tenants, Dictionary(tenants.compactMap { t in last(t.id).map { (t.id, $0.reading) } }, uniquingKeysWith: { a, _ in a }), old: Set(tenants.map(\.id).filter { state($0).problem != nil }))
     }
 
     /// How a tenant is told from the others at a glance.
@@ -461,8 +461,11 @@ final class SASEModel: ObservableObject {
     /// could not be kept.
     func keep(_ t: SASETenant, key: String?, _ reading: SASEReading, _ also: SASEMore) -> Bool {
         guard !unreadable else { problem = Wording.sase(SASETenant.Problem.unreadable); return false }
+        guard !sending.contains(t.id) else { problem = Self.stillSending; return false }
         let old = tenant(t.id), new = old == nil
         let (t, same) = old.map { t.inPlace(of: $0, newKey: key != nil, reading, before: last(t.id)?.reading) } ?? (t, true)
+        // What can't be written down doesn't leave its key with the tenant as it was.
+        let keyBefore = key == nil || new ? nil : SASEKeychain.read(t.id)
         if let key, !SASEKeychain.save(key, for: t.id) { problem = "The key could not be saved in the Keychain, so nothing was changed."; return false }
         let now = reading.after(same ? last(t.id)?.reading : nil, now: Date())
         guard change({ b in
@@ -473,12 +476,13 @@ final class SASEModel: ObservableObject {
             }
             b.last[t.id.uuidString] = .init(reading: now, at: Date())
         }) else {
-            if new { SASEKeychain.delete(t.id) }
+            if let keyBefore { _ = SASEKeychain.save(keyBefore, for: t.id) } else if key != nil { SASEKeychain.delete(t.id) }
             return false
         }
         if !same {
             // What was prepared for the other tenant, and how to put it back, would go to this one.
             edits[t.id] = nil
+            folds.forget(t.id)
             journal.remove(tenant: t.id)
             try? journal.save()
         }
@@ -491,10 +495,15 @@ final class SASEModel: ObservableObject {
         return true
     }
 
+    /// What comes back of it is written down for the tenant, which has to be the same one then.
+    private static let stillSending = "A change is still being sent to this tenant. Try again in a moment."
+
     func remove(_ id: UUID) {
+        guard !sending.contains(id) else { problem = Self.stillSending; return }
         guard change({ $0.remove(id) }) else { return }
         SASEKeychain.delete(id)
         edits[id] = nil
+        folds.forget(id)
         journal.remove(tenant: id)
         try? journal.save()
         states[id] = nil
@@ -547,7 +556,7 @@ extension SASEModel {
 
     /// Which tenants are managed together. Nothing at Check Point changes.
     private func organize(_ body: (inout SASEBook) -> Void) -> Bool {
-        let before = Dictionary(uniqueKeysWithValues: tenants.map { ($0.id, $0) })
+        let before = Dictionary(tenants.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         guard change(body) else { return false }
         for t in tenants where before[t.id] != t { drop(t.id) }
         return true
