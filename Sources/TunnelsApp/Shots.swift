@@ -23,6 +23,8 @@ import TunnelsCore
             for w in NSApp.windows where w.frame.width > 700 { w.setFrame(NSRect(x: 0, y: 0, width: 1280, height: 860), display: true) }
             NSApp.activate(ignoringOtherApps: true)
             load(1); await shoot("01-one")
+            var two = SASEDemo.book(5); for i in two.tenants.indices { two.tenants[i].organization = nil }
+            m.demo(two); await shoot("02-asks")
             load(5); await shoot("02-networks")
             let t = m.look.spots[0].network.tunnels[0].id
             m.opened = [t]; await shoot("03-open"); m.opened = []
