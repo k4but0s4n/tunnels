@@ -37,36 +37,52 @@ private struct WebConsoleCard: View {
 
     var body: some View {
         let a = console, w = Wording.webEncryption(model.book.web[a.id]), plain = model.book.web[a.id]?.found == WebEncryption.none
-        HStack(spacing: 11) {
-            InfoDot(glyph: .share, kind: plain ? .bad : w.wrong ? .warn : w.title == "Post-quantum" ? .ok : .blue, size: 28)
-            TwoLines(a.name, "\(a.host), port \(a.port)", size: 13.5)
-            Spacer(minLength: 8)
-            VStack(alignment: .trailing, spacing: 1) {
-                if model.webChecking.contains(a.id) {
-                    Text("Checking\u{2026}").foregroundStyle(Tint.dim)
-                } else if let p = model.webProblems[a.id] {
-                    Text("Couldn\u{2019}t check").fontWeight(.semibold).foregroundStyle(Tint.amber)
-                    Text(p).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                } else {
-                    Text(w.title).fontWeight(.semibold).foregroundStyle(plain ? Tint.red : w.wrong ? Tint.amber : w.title == "Post-quantum" ? Tint.green : Tint.dim)
-                    if !w.text.isEmpty { Text(w.text).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
-                }
-            }
-            .font(.system(size: 13)).lineLimit(1)
-            .accessibilityElement(children: .combine)
-            if w.wrong {
-                Button("Make the tunnel\u{2026}") { model.makeTunnel(a) }.buttonStyle(.pill(.primary, 30)).fixedSize()
-                    .help("Your browser\u{2019}s traffic then travels inside post-quantum SSH")
-            }
-            Button { more.toggle() } label: { Icon(.info, 15) }.buttonStyle(.round(.ghost, 28))
-                .help("What this means").accessibilityLabel("About \(a.name)")
-                .popover(isPresented: $more, arrowEdge: .bottom) { WebConsoleFacts(console: a).padding(16).frame(width: 340) }
-            IconMenu(glyph: .more, label: "More for \(a.name)", size: 28) {
-                Button("Check again") { model.check(web: [a]) }.disabled(model.webChecking.contains(a.id))
-                Button("Remove from this list") { model.remove(web: a) }
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 11) { who(a, w, plain); Spacer(minLength: 16); found(a, w, plain, .trailing); make(a, w.wrong); buttons(a) }
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(spacing: 11) { who(a, w, plain); Spacer(minLength: 8); buttons(a) }
+                HStack(spacing: 11) { found(a, w, plain, .leading); Spacer(minLength: 8); make(a, w.wrong) }.padding(.leading, 39)
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 10).whiteCard()
+    }
+
+    @ViewBuilder private func who(_ a: WebApp, _ w: (title: String, text: String, wrong: Bool), _ plain: Bool) -> some View {
+        InfoDot(glyph: .share, kind: plain ? .bad : w.wrong ? .warn : w.title == "Post-quantum" ? .ok : .blue, size: 28)
+        TwoLines(a.name, "\(a.host), port \(a.port)", size: 13.5)
+    }
+
+    private func found(_ a: WebApp, _ w: (title: String, text: String, wrong: Bool), _ plain: Bool, _ side: HorizontalAlignment) -> some View {
+        VStack(alignment: side, spacing: 1) {
+            if model.webChecking.contains(a.id) {
+                Text("Checking\u{2026}").foregroundStyle(Tint.dim)
+            } else if let p = model.webProblems[a.id] {
+                Text("Couldn\u{2019}t check").fontWeight(.semibold).foregroundStyle(Tint.amber)
+                Text(p).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
+            } else {
+                Text(w.title).fontWeight(.semibold).foregroundStyle(plain ? Tint.red : w.wrong ? Tint.amber : w.title == "Post-quantum" ? Tint.green : Tint.dim)
+                if !w.text.isEmpty { Text(w.text).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
+            }
+        }
+        .font(.system(size: 13)).lineLimit(1)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private func make(_ a: WebApp, _ wrong: Bool) -> some View {
+        if wrong {
+            Button("Make the tunnel\u{2026}") { model.makeTunnel(a) }.buttonStyle(.pill(.primary, 30)).fixedSize()
+                .help("Your browser\u{2019}s traffic then travels inside post-quantum SSH")
+        }
+    }
+
+    @ViewBuilder private func buttons(_ a: WebApp) -> some View {
+        Button { more.toggle() } label: { Icon(.info, 15) }.buttonStyle(.round(.ghost, 28))
+            .help("What this means").accessibilityLabel("About \(a.name)")
+            .popover(isPresented: $more, arrowEdge: .bottom) { WebConsoleFacts(console: a).padding(16).frame(width: 340) }
+        IconMenu(glyph: .more, label: "More for \(a.name)", size: 28) {
+            Button("Check again") { model.check(web: [a]) }.disabled(model.webChecking.contains(a.id))
+            Button("Remove from this list") { model.remove(web: a) }
+        }
     }
 }
 
@@ -110,7 +126,7 @@ struct AddWebSheet: View {
         let a = WebApp(address: address, name: name), led = a.map { x in WebApp.withoutTunnel([x], tunnels: AppModel.shared.tunnels, model.book).isEmpty } == true
         SheetFrame(title: "Check a web console", width: 460, saysProblem: false) {
             Note("A console that you open in your browser. Tunnels connects to it once, without signing in, to see how it encrypts.", size: 13)
-            TextField("Address, such as https://192.0.2.30:5601", text: $address).textFieldStyle(.roundedBorder).accessibilityLabel("Address")
+            TextField(text: $address, prompt: Text(verbatim: "Address, such as https://192.0.2.30:5601")) { Text("Address") }.textFieldStyle(.roundedBorder).accessibilityLabel("Address")
             TextField(a?.name ?? "Name", text: $name).textFieldStyle(.roundedBorder).accessibilityLabel("Name")
             if led { Note("You already have a tunnel to it.", size: 13, color: Tint.text) }
             if !model.webSuggestions.isEmpty {
