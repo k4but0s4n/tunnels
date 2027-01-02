@@ -69,14 +69,15 @@ how a tenant is managed, choose **Change…** beside **Managed** under **Setting
 ### Networks
 
 The networks are on the left, by tenant if you have several. The chosen one is on the right: its firewall, the
-groups that may use it, and each gateway with its tunnels and what is at their other end. The page opens on a
-network that has a problem, if there is one.
+groups that may use it, and its regions with their gateways and tunnels. Regions without a tunnel are folded.
+The page opens on a network that has a problem, if there is one.
 
 - **Find** takes a name, a city, or an IP address. For an address, Tunnels says which network it belongs to, or
   which tunnel it is behind.
-- **Problems** shows only the networks that need a look: a failed gateway, a tunnel that is down, a gateway
-  that Check Point says nothing about (**Not reported**), or addresses that another network uses too, in a
-  tenant that you manage together with this one.
+- **Problems** shows only the networks with a failed gateway or a tunnel that is down.
+- **Overlap** says that another network uses the same addresses, in a tenant that you manage together with this
+  one. Both work, but they can't be linked. **Not reported** is a gateway or a tunnel that Check Point says
+  nothing about.
 - Click a tunnel for its details: the networks on both sides, how it signs in, its encryption, and when it was
   last changed. **Copy for the router** copies them as text, without the shared key.
 - A failed gateway shows the time when Tunnels first saw it fail. The sidebar says so too.
@@ -102,13 +103,21 @@ rules, with the names of the members, groups and addresses in them.
 
 ### Users
 
-The members with their role and groups, the groups with their networks and applications, and the roles.
+The groups with their networks and applications, and the members of each once you open it. **All members** shows
+everybody in one list. Find a member by a part of their name or email, or filter by group, network or role:
+**In no group of their own** shows who is only in the group that everyone is in.
 
 ![SASE, Users: the members with their role and groups, and the groups](images/sase-users.png)
 
 ### Objects
 
 The addresses, services and lists of web addresses that rules name, and how many rules use each.
+
+### Search, filters and folding
+
+**ZTNA**, **Policies**, **Users** and **Objects** have a search and filters at the top, which look in every tenant
+that shows. Click a section's name to fold it. It stays that way, also after you open Tunnels again. The button on
+the right folds or opens all sections of the page.
 
 ### Settings
 

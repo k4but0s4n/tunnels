@@ -47,19 +47,11 @@ extension SASEReading.Tunnel {
 
 /// Every network of some tenants.
 public struct SASELook: Equatable, Sendable {
-    /// What is wrong with a network, the worst first.
+    /// What doesn't work in a network now, the worst first. Addresses that two
+    /// have, and a gateway that isn't reported, are said beside it: both work.
     public enum Trouble: Equatable, Sendable {
-        case failed(Int), down(Int), overlap, unreported(Int)
-        var rank: Int {
-            switch self {
-            case .failed: return 0
-            case .down: return 1
-            case .overlap: return 2
-            case .unreported: return 3
-            }
-        }
-        /// Something doesn't work now.
-        public var isBad: Bool { rank < 2 }
+        case failed(Int), down(Int)
+        var rank: Int { if case .failed = self { return 0 } else { return 1 } }
     }
 
     /// One network, and the tenant it is in.
@@ -110,7 +102,7 @@ public struct SASELook: Equatable, Sendable {
                 }.map { spots[$0].id }
             }
             let n = spots[i].network, old = spots[i].old
-            spots[i].trouble = !old && n.failed > 0 ? .failed(n.failed) : !old && n.down > 0 ? .down(n.down) : !spots[i].twins.isEmpty ? .overlap : !old && n.unreported > 0 ? .unreported(n.unreported) : nil
+            spots[i].trouble = !old && n.failed > 0 ? .failed(n.failed) : !old && n.down > 0 ? .down(n.down) : nil
         }
     }
 
@@ -306,9 +298,7 @@ extension Wording {
         switch s.trouble {
         case .failed(let n)?: return count(n, "gateway") + " failed"
         case .down(let n)?: return count(n, "tunnel") + " down"
-        case .overlap?: return "Overlap"
-        case .unreported?: return "Not reported"
-        case nil: return s.old ? "Not read" : s.network.tunnels.isEmpty ? "No tunnel" : count(s.network.tunnels.count, "tunnel")
+        case nil: return s.old ? "Not read" : !s.twins.isEmpty ? "Overlap" : s.network.tunnels.isEmpty ? "No tunnel" : count(s.network.tunnels.count, "tunnel")
         }
     }
 
@@ -337,7 +327,25 @@ extension Wording {
     /// What its network's page says about addresses that two networks have.
     public static func saseTwins(_ s: SASELook.Spot, _ twins: [SASELook.Spot]) -> String {
         and(twins.map { "\($0.network.name) in \($0.tenant.name)" + ($0.network.subnet == s.network.subnet ? "" : " (\($0.network.subnet))") })
-            + (twins.count == 1 ? " has" : " have") + " the same addresses. Each works on its own, but the two can\u{2019}t be linked, and an address alone doesn\u{2019}t say which one is meant."
+            + (twins.count == 1 ? " has" : " have") + " the same addresses. Each works, but the two can\u{2019}t be linked."
+    }
+
+    /// What is behind a tunnel, in one line.
+    public static func saseBehind(_ t: SASEReading.Tunnel) -> String {
+        t.leads.map { $0 == "0.0.0.0/0" ? "Everything" : $0 }.joined(separator: ", ")
+    }
+
+    /// "4 gateways, 10 tunnels"
+    public static func saseRegion(_ r: SASEReading.Region) -> String {
+        [r.gateways.isEmpty ? "" : count(r.gateways.count, "gateway"), r.tunnels.isEmpty ? "" : count(r.tunnels.count, "tunnel")].filter { !$0.isEmpty }.joined(separator: ", ")
+    }
+    /// How a region is, and whether that needs a look.
+    public static func saseState(_ r: SASEReading.Region) -> (text: String, bad: Bool) {
+        let down = r.tunnels.filter { $0.status == .failed }.count, mute = r.gateways.filter { $0.status == .unknown }.count
+        let bad = [r.failed > 0 ? count(r.failed, "gateway") + " failed" : "", down > 0 ? count(down, "tunnel") + " down" : ""].filter { !$0.isEmpty }
+        if !bad.isEmpty { return (bad.joined(separator: ", "), true) }
+        if r.gateways.isEmpty { return ("", false) }
+        return (mute == r.gateways.count ? "Not reported" : mute > 0 ? "\(mute) not reported" : "OK", false)
     }
 
     /// What to look at when a tunnel is down.

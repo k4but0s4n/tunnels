@@ -753,7 +753,7 @@ public enum SASEDelete: Equatable, Sendable {
             return Ask(title: "Delete the group \(g?.name ?? "")?", say: "Its \(g?.users.count ?? 0) members lose what only this group gave them: \(g?.networks.count ?? 0) networks and \(g?.applications.count ?? 0) applications.", button: "Delete group")
         case .role(let id): return Ask(title: "Delete the role \(f.more.roles.first { $0.id == id }?.name ?? "")?", say: "Members who have it lose what it allowed.", button: "Delete role")
         case .address(let id), .service(let id), .urls(let id):
-            let all = f.more.addresses + f.more.services + f.more.urls, used = f.more.uses(id)
+            let all = f.more.addresses + f.more.services + f.more.urls, used = f.more.uses[id] ?? ""
             return Ask(title: "Delete \(all.first { $0.id == id }?.name ?? "it")?", say: used.isEmpty ? "No rule that Tunnels read uses it." : "It is used in \(used). Check Point may refuse to delete it until it isn\u{2019}t.", button: "Delete")
         }
     }

@@ -22,12 +22,15 @@ Tunnels and how a release is made.
   addresses in tenants that you manage together.
 - **SASE:** **Address plan** shows which ranges are used, which are free, and which are used twice. Press a
   free one to make a network there.
+- **SASE:** search and filters for members, objects, rules and applications, over all tenants that show.
+- **SASE:** every section folds, and stays the way you left it. One button folds or opens them all.
 - **SASE:** **Copy for the router** copies how a tunnel is set up, without its key.
 
 ### Changed
 
-- **SASE:** **Networks** has a list on the left and the chosen network on the right, with each tunnel from
-  its gateway to its other end. It opens on a network with a problem.
+- **SASE:** **Networks** has a list on the left and the chosen network on the right, by region, with each
+  tunnel on a line. It opens on a network with a problem.
+- **SASE:** **Users** shows members under their groups. **All members** shows them in one list.
 - **About and updates** shows the license and the copyright, with a link to the license.
 - On the Mac, Tunnels looks for a new version each time it opens, and not only every 6 hours.
 

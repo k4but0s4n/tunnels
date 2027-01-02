@@ -15,6 +15,9 @@ struct SASETable<Row: Identifiable, Cells: View>: View {
     /// Its rows can be dragged: how one is told from everything else that can
     /// be dropped, and what to do with one that goes from here to there.
     var drag: (code: (Row) -> String, name: (Row) -> String, move: (Int, Int) -> Void)?
+    /// So many show at first, and so many more with each press.
+    var most = 100
+    @State private var extra = 0
     @State private var held: Int?
     @State private var over: Int?
     @ViewBuilder let cells: (Row) -> Cells
@@ -28,7 +31,7 @@ struct SASETable<Row: Identifiable, Cells: View>: View {
             .font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim)
             .padding(.horizontal, 16).padding(.vertical, 8)
             .accessibilityHidden(true)
-            ForEach(Array(rows.enumerated()), id: \.element.id) { i, r in
+            ForEach(Array(rows.prefix(most + extra).enumerated()), id: \.element.id) { i, r in
                 Rule()
                 if let drag {
                     row(r)
@@ -53,13 +56,22 @@ struct SASETable<Row: Identifiable, Cells: View>: View {
                         }
                 } else { row(r) }
             }
+            if rows.count > most + extra {
+                Rule()
+                HStack(spacing: 8) {
+                    LinkButton("Show \(min(most, rows.count - most - extra)) more", size: 13) { extra += most }
+                    Text("\(most + extra) of \(rows.count)").font(.system(size: 12.5)).foregroundStyle(Tint.dim).monospacedDigit()
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 12).padding(.vertical, 5)
+            }
         }
     }
 
     private func row(_ r: Row) -> some View {
         HStack(alignment: .top, spacing: 14) { cells(r) }
             .font(.system(size: 13)).foregroundStyle(Tint.text)
-            .padding(.horizontal, 16).padding(.vertical, 9)
+            .padding(.horizontal, 16).padding(.vertical, 7)
             .accessibilityElement(children: acts ? .contain : .combine)
     }
 }
@@ -74,13 +86,21 @@ extension View {
 struct SASECard<C: View>: View {
     let glyph: Glyph, title: String, say: String
     var good: Bool?
+    /// Folded until somebody opens it.
+    var startsShut = false
+    /// Open whatever was said, such as while something is looked for in it.
+    var staysOpen = false
     @ViewBuilder let content: C
+    @ObservedObject private var model = SASEModel.shared
+    @Environment(\.saseTenant) private var tenant
+
     var body: some View {
+        let key = tenant + " " + title, shut = !staysOpen && model.isShut(key, otherwise: startsShut)
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 12) {
-                Icon(glyph, 18, weight: 1.9).foregroundStyle(Tint.link).frame(width: 34, height: 34)
-                    .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 9, style: .continuous)).accessibilityHidden(true)
-                Text(verbatim: title).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text)
+            SASEFoldButton(shut: shut, name: title) { model.fold(key, !shut) } content: {
+                Icon(glyph, 15, weight: 1.9).foregroundStyle(Tint.link).frame(width: 28, height: 28)
+                    .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 8, style: .continuous)).accessibilityHidden(true)
+                Text(verbatim: title).font(.system(size: 14, weight: .bold)).foregroundStyle(Tint.text)
                 Spacer(minLength: 8)
                 HStack(spacing: 6) {
                     if let good { Circle().fill(good ? Tint.green : Tint.dim).frame(width: 7, height: 7) }
@@ -88,11 +108,13 @@ struct SASECard<C: View>: View {
                 }
             }
             .lineLimit(1)
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            .padding(.horizontal, 14).padding(.vertical, 10)
+            .accessibilityAddTraits(.isHeader)
+            .padding(.horizontal, 14).padding(.vertical, 8)
             .background(Tint.side, in: Rectangle())
-            Rule()
-            content
+            if !shut {
+                Rule()
+                content
+            }
         }
         .whiteCard()
     }
@@ -158,10 +180,12 @@ private struct RuleTable: View {
     let rules: [SASEMore.Rule], also: String
     /// Where they can be changed: the tenant and their list.
     var edit: (tenant: UUID, doc: SASEDoc)?
+    /// These are all rules of the list, so their order can be changed.
+    var moves = true
     @ObservedObject private var model = SASEModel.shared
     private func color(_ a: String) -> Color { a == "allow" ? Tint.green : a == "block" ? Tint.red : a == "warning" ? Tint.amber : Tint.dim }
     var body: some View {
-        let grips = edit != nil && rules.count > 1
+        let grips = moves && edit != nil && rules.count > 1
         SASETable(titles: (grips ? [(" ", 16)] : []) + [("Rule", nil), ("From", nil), ("To", nil), (also, 116), ("Action", 104)] + (edit == nil ? [] : [("", 74)]), rows: rules, acts: edit != nil, drag: grips ? drag : nil) { r in
             if grips { Icon(.grip, 16, weight: 2.4).foregroundStyle(Tint.dim).frame(width: 16).help("Drag to change the order").accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 1) {
@@ -182,8 +206,8 @@ private struct RuleTable: View {
                     Toggle("\(r.name) is on", isOn: Binding(get: { r.on }, set: { model.step(e.tenant, e.doc, .turn(r.key, $0)) })).toggleStyle(Switch())
                     IconMenu(glyph: .more, label: "More for the rule \(r.name)", size: 24) {
                         Button("Change…") { model.open(e.tenant, .form(.rule(e.doc, r.key))) }
-                        Button("Move up") { model.step(e.tenant, e.doc, .move(r.key, -1)) }.disabled(r.id == rules.first?.id)
-                        Button("Move down") { model.step(e.tenant, e.doc, .move(r.key, 1)) }.disabled(r.id == rules.last?.id)
+                        Button("Move up") { model.step(e.tenant, e.doc, .move(r.key, -1)) }.disabled(!moves || r.id == rules.first?.id)
+                        Button("Move down") { model.step(e.tenant, e.doc, .move(r.key, 1)) }.disabled(!moves || r.id == rules.last?.id)
                         Divider()
                         Button("Delete", role: .destructive) { model.step(e.tenant, e.doc, .remove(r.key)) }
                     }
@@ -220,14 +244,18 @@ private struct SASEAct<A: View>: View {
 private struct RulesCard: View {
     let tenant: UUID, doc: SASEDoc, title: String, also: String, none: String
     let more: SASEMore
+    var startsShut = false
     @ObservedObject private var model = SASEModel.shared
 
     var body: some View {
-        let data = model.document(tenant, doc), rules = data.map { SASEMore.rules(doc, $0, more.known) } ?? []
+        let data = model.document(tenant, doc), every = data.map { SASEMore.rules(doc, $0, more.known) } ?? []
+        // A rule's place is among all of them, so what is found can't be moved.
+        let finds = model.find.isOn, rules = finds ? model.find.rules(every) : every
         let locked = more.locked.contains(doc), can = model.mayChange(tenant) && !locked && data != nil
         let pending = model.pending(tenant, doc)
         let firewall: (on: Bool, allows: Bool)? = doc == .web || doc == .inspection || doc == .files ? nil : data.map { ($0["enabled"].isOn ?? false, $0["allowed"].isOn ?? true) }
-        SASECard(glyph: firewall == nil ? .share : .shield, title: title, say: firewall.map { ($0.on ? "On" : "Off") + (rules.isEmpty ? "" : rules.count == 1 ? ", 1 rule" : ", \(rules.count) rules") } ?? (rules.isEmpty ? "" : rules.count == 1 ? "1 rule" : "\(rules.count) rules"), good: firewall?.on) {
+        SASECard(glyph: firewall == nil ? .share : .shield, title: title, say: firewall.map { ($0.on ? "On" : "Off") + (every.isEmpty ? "" : ", " + say(rules.count, every.count)) } ?? (every.isEmpty ? "" : say(rules.count, every.count)), good: firewall?.on,
+                 startsShut: startsShut && pending.isEmpty, staysOpen: finds && !rules.isEmpty) {
             if !pending.isEmpty {
                 HStack(spacing: 8) {
                     Icon(.edit, 15)
@@ -242,7 +270,9 @@ private struct RulesCard: View {
                 .background(Tint.amberBack, in: Rectangle())
                 Rule()
             }
-            if data == nil { SASENote("Check Point has nothing to read here for this tenant.") } else {
+            if data == nil { SASENote("Check Point has nothing to read here for this tenant.") } else if finds {
+                if rules.isEmpty { SASENote("Nothing fits here.") } else { RuleTable(rules: rules, also: also, edit: can ? (tenant, doc) : nil, moves: false) }
+            } else {
                 if let f = firewall {
                     if can {
                         SASEAct(text: f.on ? "The firewall of this network is on." : "The firewall of this network is off: nothing is filtered.") {
@@ -295,11 +325,12 @@ private struct RulesCard: View {
     }
 }
 
+private func say(_ shown: Int, _ all: Int) -> String { shown == all ? Wording.count(all, "rule") : "\(shown) of \(Wording.count(all, "rule"))" }
+
 private struct PolicyTabs: View {
     @ObservedObject private var model = SASEModel.shared
     var body: some View {
-        Picker("Which policy", selection: $model.policy) { ForEach(SASEModel.Policy.allCases, id: \.self) { Text($0.rawValue).tag($0) } }
-            .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.horizontal, 4)
+        SASEChoice(label: "Which policy", chosen: $model.policy, all: SASEModel.Policy.allCases.map { ($0, $0.rawValue) })
     }
 }
 
@@ -316,8 +347,9 @@ struct PoliciesPart: View {
                 if let g = m.gaps[.firewall] {
                     SASECard(glyph: .shield, title: "Firewall", say: "") { SASENote(Wording.sase(g, .firewall)) }
                 } else {
-                    ForEach(reading.byNetwork) { n in
-                        RulesCard(tenant: tenant.id, doc: .firewall(n.regions.first?.networkID ?? ""), title: "Firewall of \(n.name)", also: "Services", none: "No rules yet.", more: m)
+                    let l = reading.byNetwork
+                    ForEach(l) { n in
+                        RulesCard(tenant: tenant.id, doc: .firewall(n.regions.first?.networkID ?? ""), title: "Firewall of \(n.name)", also: "Services", none: "No rules yet.", more: m, startsShut: l.count > 1)
                     }
                 }
             case .web:
@@ -376,7 +408,8 @@ struct PoliciesPart: View {
 struct UsersPart: View {
     let tenant: SASETenant, reading: SASEReading, more: SASEMore?
     @ObservedObject private var model = SASEModel.shared
-    @State private var find = ""
+    /// The groups whose members show.
+    @State private var opened: Set<String> = []
 
     private func names(_ ids: [String], _ known: [String: String], _ one: String) -> String {
         let l = ids.compactMap { known[$0] }
@@ -397,62 +430,30 @@ struct UsersPart: View {
     var body: some View {
         if let m = more, m.isRead {
             let can = model.mayChange(tenant.id)
-            let f = find.trimmingCharacters(in: .whitespaces)
-            let shown = f.isEmpty ? m.members : m.members.filter { ([$0.name, $0.email, $0.role] + $0.groups).contains { $0.localizedCaseInsensitiveContains(f) } }
-            SASECard(glyph: .laptop, title: "Members", say: m.gaps[.members] != nil ? "" : m.members.count == 1 ? "1 member" : "\(m.members.count) members") {
-                if let g = m.gaps[.members] { SASENote(Wording.sase(g, .members)) } else {
-                    if m.members.isEmpty { SASENote("No members yet.") }
-                    if m.members.count > 8 {
-                        TextField("", text: $find, prompt: Text("Find a member, a role or a group")).textFieldStyle(.roundedBorder).font(.system(size: 13)).accessibilityLabel("Find a member")
-                            .padding(.horizontal, 16).padding(.vertical, 9)
-                        Rule()
-                    }
-                    if shown.isEmpty, !m.members.isEmpty { SASENote("Nobody matches.") } else if !shown.isEmpty {
-                        // A long list is found, not scrolled.
-                        SASETable(titles: [("Name", nil), ("Role", 150), ("Groups", nil)] + (can ? [("", 26)] : []), rows: Array(shown.prefix(200)), acts: can) { p in
-                            VStack(alignment: .leading, spacing: 1) {
-                                Text(verbatim: p.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
-                                if p.email != p.name, !p.email.isEmpty { Text(verbatim: p.email).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1).textSelection(.enabled) }
-                            }
-                            .cell()
-                            Text(verbatim: p.role.isEmpty ? "–" : p.role).lineLimit(2).cell(150)
-                            Text(verbatim: p.groups.isEmpty ? "–" : p.groups.joined(separator: ", ")).lineLimit(2).help(p.groups.joined(separator: ", ")).cell()
-                            if can {
-                                IconMenu(glyph: .more, label: "More for \(p.name)", size: 24) {
-                                    Button("Remove…", role: .destructive) { model.open(tenant.id, .delete(.member(p.id))) }
-                                }
-                                .cell(26)
-                            }
-                        }
-                        if shown.count > 200 {
-                            Rule()
-                            SASENote("\(shown.count - 200) more. Type a part of a name to find one.")
-                        }
-                    }
-                    if can { add("Add a member…", .member) }
-                }
-            }
             let networks = Dictionary(reading.byNetwork.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
             let apps = Dictionary(reading.applications.map { ($0.id, $0.name) }, uniquingKeysWith: { a, _ in a })
-            SASECard(glyph: .workspace, title: "Groups", say: m.gaps[.groups] != nil ? "" : m.groups.count == 1 ? "1 group" : "\(m.groups.count) groups") {
-                if let g = m.gaps[.groups] { SASENote(Wording.sase(g, .groups)) } else {
-                    if m.groups.isEmpty { SASENote("No groups yet.") } else {
-                        SASETable(titles: [("Group", nil), ("Members", 70), ("Networks", nil), ("Applications", nil)] + (can ? [("", 26)] : []), rows: m.groups, acts: can) { g in
-                            Text(verbatim: g.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1).cell()
-                            Text("\(g.users.count)").monospacedDigit().cell(70)
-                            Text(verbatim: names(g.networks, networks, "network")).lineLimit(2).cell()
-                            Text(verbatim: names(g.applications, apps, "application")).lineLimit(2).cell()
-                            if can {
-                                IconMenu(glyph: .more, label: "More for \(g.name)", size: 24) {
-                                    Button("Members…") { model.open(tenant.id, .form(.groupMembers(g.id))) }
-                                    Divider()
-                                    Button("Delete…", role: .destructive) { model.open(tenant.id, .delete(.group(g.id))) }.disabled(g.isDefault)
-                                }
-                                .cell(26)
-                            }
-                        }
+            let people = model.find.members(m, networks), all = m.members.count
+            let count = m.gaps[.members] != nil ? "" : people.count == all ? Wording.count(all, "member") : "\(people.count) of \(Wording.count(all, "member"))"
+            SASECard(glyph: .laptop, title: "Members", say: count + (m.groups.isEmpty ? "" : (count.isEmpty ? "" : ", ") + Wording.count(m.groups.count, "group"))) {
+                if let g = m.gaps[.members] { SASENote(Wording.sase(g, .members)) }
+                if let g = m.gaps[.groups] { SASENote(Wording.sase(g, .groups)) }
+                // A name is looked for among people, and each of them shows once.
+                let typed = !model.find.typed.trimmingCharacters(in: .whitespaces).isEmpty, groups = model.find.groups(m, networks)
+                if model.byGroup, m.gaps[.groups] == nil, !m.groups.isEmpty {
+                    if !groups.isEmpty, model.find.group != SASEFind.nobody, model.find.role == nil { grouped(groups, m, networks, apps, can) }
+                    if typed || groups.isEmpty || model.find.group == SASEFind.nobody || model.find.role != nil {
+                        if !groups.isEmpty, !people.isEmpty, typed { Rule() }
+                        list(people, m, can, none: groups.isEmpty)
                     }
-                    if can { add("New group…", .group) }
+                } else if m.gaps[.members] == nil { list(people, m, can, none: true) }
+                if can {
+                    Rule()
+                    HStack(spacing: 10) {
+                        if m.gaps[.members] == nil { LinkButton("Add a member…", size: 13) { model.open(tenant.id, .form(.member)) } }
+                        if m.gaps[.groups] == nil { LinkButton("New group…", size: 13) { model.open(tenant.id, .form(.group)) } }
+                        Spacer(minLength: 0)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 5)
                 }
             }
             if m.gaps[.roles] == .permission || !m.roles.isEmpty || can && m.gaps[.roles] == nil {
@@ -478,6 +479,73 @@ struct UsersPart: View {
             }
         } else { Waiting(more: more) }
     }
+
+    // MARK: Members
+
+    /// A group on a line, and its members under it once it is opened.
+    private func grouped(_ groups: [SASEMore.Group], _ m: SASEMore, _ networks: [String: String], _ apps: [String: String], _ can: Bool) -> some View {
+        LazyVStack(alignment: .leading, spacing: 0) {
+            ForEach(groups) { g in
+                let key = tenant.id.uuidString + " " + g.id, open = opened.contains(key)
+                if g.id != groups.first?.id { Rule() }
+                HStack(spacing: 10) {
+                    SASEFoldButton(shut: !open, name: g.name) { opened.formSymmetricDifference([key]) } content: {
+                        Text(verbatim: g.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text).truncationMode(.middle)
+                        if g.isDefault { WordTag("Everyone", .off) }
+                        Text(Wording.count(g.users.count, "member")).font(.system(size: 12.5)).foregroundStyle(Tint.dim).monospacedDigit().fixedSize()
+                        Spacer(minLength: 12)
+                        Text(verbatim: reach(g, networks, apps)).font(.system(size: 12.5)).foregroundStyle(Tint.dim).truncationMode(.tail)
+                            .help(names(g.networks, networks, "network") + "\n" + names(g.applications, apps, "application"))
+                    }
+                    if can {
+                        IconMenu(glyph: .more, label: "More for \(g.name)", size: 24) {
+                            Button("Members…") { model.open(tenant.id, .form(.groupMembers(g.id))) }
+                            Divider()
+                            Button("Delete…", role: .destructive) { model.open(tenant.id, .delete(.group(g.id))) }.disabled(g.isDefault)
+                        }
+                    }
+                }
+                .lineLimit(1).padding(.leading, 14).padding(.trailing, can ? 12 : 16).padding(.vertical, 7)
+                if open {
+                    let here = m.members.filter { $0.groups.contains(g.name) }
+                    VStack(alignment: .leading, spacing: 0) {
+                        if here.isEmpty { SASENote(g.users.isEmpty ? "Nobody is in it yet." : "Its members can’t be read.") } else { table(here, can) }
+                    }
+                    .background(Tint.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tint.line))
+                    .padding(EdgeInsets(top: 0, leading: 34, bottom: 10, trailing: 14))
+                }
+            }
+        }
+    }
+
+    /// "2 networks, 5 applications", or their names when there are few.
+    private func reach(_ g: SASEMore.Group, _ networks: [String: String], _ apps: [String: String]) -> String {
+        func few(_ ids: [String], _ known: [String: String], _ one: String) -> String { ids.isEmpty ? "" : ids.count > 2 ? Wording.count(ids.count, one) : names(ids, known, one) }
+        let l = [few(g.networks, networks, "network"), few(g.applications, apps, "application")].filter { !$0.isEmpty }
+        return l.isEmpty ? "No network or application" : l.joined(separator: ", ")
+    }
+
+    @ViewBuilder private func list(_ people: [SASEMore.Member], _ m: SASEMore, _ can: Bool, none: Bool) -> some View {
+        if people.isEmpty { if none { SASENote(m.members.isEmpty ? "No members yet." : "Nobody fits here.") } } else { table(people, can) }
+    }
+
+    private func table(_ people: [SASEMore.Member], _ can: Bool) -> some View {
+        // Many tenants give nobody a role of their own.
+        let roles = people.contains { !$0.role.isEmpty }
+        return SASETable(titles: [("Name", nil), ("Email", nil)] + (roles ? [("Role", 130)] : []) + [("Groups", nil)] + (can ? [("", 24)] : []), rows: people, acts: can, most: 50) { p in
+            Text(verbatim: p.name).fontWeight(.semibold).lineLimit(1).help(p.name).cell()
+            Text(verbatim: p.email.isEmpty || p.email == p.name ? "–" : p.email).foregroundStyle(Tint.dim).lineLimit(1).truncationMode(.middle).textSelection(.enabled).help(p.email).cell()
+            if roles { Text(verbatim: p.role.isEmpty ? "–" : p.role).lineLimit(1).help(p.role).cell(130) }
+            Text(verbatim: p.groups.isEmpty ? "–" : p.groups.joined(separator: ", ")).foregroundStyle(Tint.dim).lineLimit(1).help(p.groups.joined(separator: "\n")).cell()
+            if can {
+                IconMenu(glyph: .more, label: "More for \(p.name)", size: 22) {
+                    Button("Remove…", role: .destructive) { model.open(tenant.id, .delete(.member(p.id))) }
+                }
+                .padding(.vertical, -3).cell(24)
+            }
+        }
+    }
 }
 
 /// What rules name: addresses, services and lists of web addresses.
@@ -488,25 +556,27 @@ struct ObjectsPart: View {
     var body: some View {
         if let m = more, m.isRead {
             if let g = m.gaps[.objects] { SASECard(glyph: .stack, title: "Objects", say: "") { SASENote(Wording.sase(g, .objects)) } } else {
-                things("Addresses", "address", .host, m.addresses, m, "No addresses yet. An address names a server or a network, to use it in rules.") { .address($0) } delete: { .address($0) }
-                things("Services", "service", .ports, m.services, m, "No services yet. A service names ports, to use them in firewall rules.") { .service($0) } delete: { .service($0) }
-                things("Web addresses", "list", .open, m.urls, m, "No lists yet. A list names web addresses, to use them in Internet Access rules.") { .urls($0) } delete: { .urls($0) }
+                let uses = m.uses
+                things("Addresses", "address", .host, m.addresses, uses, "No addresses yet. An address names a server or a network, to use it in rules.") { .address($0) } delete: { .address($0) }
+                things("Services", "service", .ports, m.services, uses, "No services yet. A service names ports, to use them in firewall rules.") { .service($0) } delete: { .service($0) }
+                things("Web addresses", "list", .open, m.urls, uses, "No lists yet. A list names web addresses, to use them in Internet Access rules.") { .urls($0) } delete: { .urls($0) }
             }
         } else { Waiting(more: more) }
     }
 
-    private func things(_ title: String, _ one: String, _ glyph: Glyph, _ l: [SASEMore.Thing], _ m: SASEMore, _ none: String, what: @escaping (String?) -> SASEWhat, delete: @escaping (String) -> SASEDelete) -> some View {
+    private func things(_ title: String, _ one: String, _ glyph: Glyph, _ every: [SASEMore.Thing], _ uses: [String: String], _ none: String, what: @escaping (String?) -> SASEWhat, delete: @escaping (String) -> SASEDelete) -> some View {
         let can = model.mayChange(tenant.id)
-        return SASECard(glyph: glyph, title: title, say: l.isEmpty ? "" : "\(l.count)") {
-            if l.isEmpty { SASENote(none) } else {
-                SASETable(titles: [("Name", nil), ("What it is", nil), ("Used in", 170)] + (can ? [("", 26)] : []), rows: Array(l.prefix(300)), acts: can) { t in
+        let l = model.find.things(every, uses)
+        return SASECard(glyph: glyph, title: title, say: every.isEmpty ? "" : l.count == every.count ? "\(every.count)" : "\(l.count) of \(every.count)", staysOpen: model.find.isOn && !l.isEmpty) {
+            if l.isEmpty { SASENote(every.isEmpty ? none : "Nothing fits here.") } else {
+                SASETable(titles: [("Name", nil), ("What it is", nil), ("Used in", 170)] + (can ? [("", 26)] : []), rows: l, acts: can) { t in
                     VStack(alignment: .leading, spacing: 1) {
                         Text(verbatim: t.name).font(.system(size: 13.5, weight: .semibold)).lineLimit(1)
                         if !t.say.isEmpty { Text(verbatim: t.say).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(1) }
                     }
                     .cell()
                     Text(verbatim: t.value.isEmpty ? "–" : t.value).monospacedDigit().lineLimit(2).help(t.value).textSelection(.enabled).cell()
-                    Text(verbatim: m.uses(t.id).isEmpty ? "–" : m.uses(t.id)).foregroundStyle(Tint.dim).lineLimit(2).cell(170)
+                    Text(verbatim: uses[t.id] ?? "Not used").foregroundStyle(Tint.dim).lineLimit(2).cell(170)
                     if can {
                         IconMenu(glyph: .more, label: "More for \(t.name)", size: 24) {
                             if t.locked { Text("Managed in Check Point’s Infinity Portal") } else {
@@ -517,10 +587,6 @@ struct ObjectsPart: View {
                         }
                         .cell(26)
                     }
-                }
-                if l.count > 300 {
-                    Rule()
-                    SASENote("\(l.count - 300) more are in the portal.")
                 }
             }
             if can {

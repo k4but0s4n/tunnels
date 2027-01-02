@@ -40,8 +40,8 @@ final class SASETenantsTests: XCTestCase {
 
     func testWhatNeedsALook() {
         let (_, look) = three()
-        XCTAssertEqual(look.spots.map { Wording.saseSpot($0) }, ["Overlap", "1 tunnel down", "Overlap", "No tunnel", "No tunnel", "1 gateway failed", "Not reported"])
-        XCTAssertEqual(look.troubled.count, 5)
+        XCTAssertEqual(look.spots.map { Wording.saseSpot($0) }, ["Overlap", "1 tunnel down", "Overlap", "No tunnel", "No tunnel", "1 gateway failed", "No tunnel"])
+        XCTAssertEqual(look.troubled.count, 2)
         // The one on its own is nobody's twin, whatever its addresses are.
         XCTAssertEqual(look.spots[0].twins, [look.spots[2].id])
         XCTAssertEqual(look.spots[2].twins, [look.spots[0].id])
@@ -51,6 +51,69 @@ final class SASETenantsTests: XCTestCase {
         XCTAssertEqual(Wording.saseLook(look.spots, tenants: 3), "7 networks in 3 tenants, 7 gateways, 2 tunnels")
         XCTAssertEqual(Wording.saseLook([look.spots[1]], tenants: 1), "1 network, 1 gateway, 1 tunnel")
         XCTAssertTrue(Wording.saseTwins(look.spots[0], [look.spots[2]]).hasPrefix("Stores in Retail has the same addresses."))
+    }
+
+    func testRegionsInWords() {
+        let (_, look) = three()
+        func say(_ n: String) -> String { let r = look.spots.first { $0.network.name == n }!.network.regions[0], s = Wording.saseState(r); return Wording.saseRegion(r) + ": " + s.text + (s.bad ? "!" : "") }
+        XCTAssertEqual(["Office", "Services", "Main", "Lab"].map(say), ["1 gateway, 1 tunnel: 1 tunnel down!", "1 gateway: OK", "1 gateway: Not reported", "1 gateway: 1 gateway failed!"])
+        XCTAssertEqual(Wording.saseBehind(look.spots[1].network.tunnels[0]), "192.168.8.0/24, Everything")
+    }
+
+    func testFilters() {
+        var m = SASEMore()
+        m.groups = [.init(id: "g0", name: "Everyone", isDefault: true, users: ["a", "b", "c"], networks: [], applications: []),
+                    .init(id: "g2", name: "Team 10", isDefault: false, users: ["a"], networks: ["n1"], applications: []),
+                    .init(id: "g1", name: "Team 9", isDefault: false, users: ["b"], networks: ["n2"], applications: [])]
+        m.members = [.init(id: "a", name: "Ada Example", email: "ada@example.com", role: "Administrator", groups: ["Everyone", "Team 10"]),
+                     .init(id: "b", name: "Ben Example", email: "ben@example.com", role: "", groups: ["Everyone", "Team 9"]),
+                     .init(id: "c", name: "Cem Example", email: "cem@example.com", role: "", groups: ["Everyone"])]
+        let networks = ["n1": "Europe", "n2": "Asia"]
+        func who(_ set: (inout SASEFind) -> Void) -> [String] { var f = SASEFind(); set(&f); return f.members(m, networks).map(\.id) }
+        XCTAssertEqual(who { _ in }, ["a", "b", "c"])
+        XCTAssertEqual(who { $0.typed = " example BEN " }, ["b"])
+        XCTAssertEqual(who { $0.typed = "team 10" }, ["a"])
+        XCTAssertEqual(who { $0.group = "Team 9" }, ["b"])
+        XCTAssertEqual(who { $0.group = SASEFind.nobody }, ["c"])
+        XCTAssertEqual(who { $0.network = "Europe" }, ["a"])
+        XCTAssertEqual(who { $0.role = "Administrator"; $0.typed = "ben" }, [])
+        var f = SASEFind()
+        XCTAssertFalse(f.isOn)
+        XCTAssertEqual(f.groups(m, networks).map(\.name), ["Team 9", "Team 10", "Everyone"])
+        f.network = "Asia"
+        XCTAssertTrue(f.isFiltered)
+        XCTAssertEqual(f.groups(m, networks).map(\.name), ["Team 9"])
+
+        f = SASEFind()
+        f.typed = "  "
+        XCTAssertFalse(f.isOn)
+        f.action = "block"
+        f.on = true
+        let rules = [SASEMore.Rule(id: "1", name: "Guests", on: true, action: "block", sources: [.init(kind: "groups", name: "Team 9")], destinations: [], also: ""),
+                     SASEMore.Rule(id: "2", name: "Old", on: false, action: "block", sources: [], destinations: [], also: ""), SASEMore.Rule(id: "3", name: "Web", on: true, action: "allow", sources: [], destinations: [], also: "")]
+        XCTAssertEqual(f.rules(rules).map(\.id), ["1"])
+        f.typed = "team"
+        XCTAssertEqual(f.rules(rules).map(\.id), ["1"])
+
+        f = SASEFind()
+        f.used = false
+        let things = [SASEMore.Thing(id: "x", name: "Server", say: "", value: "10.60.0.7", raw: .null), SASEMore.Thing(id: "y", name: "Old", say: "", value: "10.60.0.8", raw: .null)]
+        XCTAssertEqual(f.things(things, ["x": "1 firewall rule"]).map(\.id), ["y"])
+        f = SASEFind()
+        f.typed = "0.7"
+        XCTAssertEqual(f.things(things, [:]).map(\.id), ["x"])
+    }
+
+    func testFoldedSectionsStayAsTheyWereLeft() throws {
+        var f = SASEFolds()
+        XCTAssertTrue(f.isShut("a", page: "Users", otherwise: true))
+        f.set("a", page: "Users", shut: false)
+        XCTAssertFalse(f.isShut("a", page: "Users", otherwise: true))
+        f.setAll(page: "Users", shut: true)
+        XCTAssertTrue(f.isShut("a", page: "Users", otherwise: false))
+        XCTAssertFalse(f.isShut("a", page: "Objects", otherwise: false))
+        f.set("a", page: "Users", shut: false)
+        XCTAssertFalse(try JSONDecoder().decode(SASEFolds.self, from: JSONEncoder().encode(f)).isShut("a", page: "Users", otherwise: true))
     }
 
     func testWhatCantBeReadIsNotJudged() {

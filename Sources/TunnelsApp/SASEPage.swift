@@ -38,13 +38,14 @@ struct SASEPage: View {
                 }
             }
             if model.tenants.isEmpty { SASEStart() } else if model.half == .networks { SASENetworksPage() } else {
+                if model.half != .settings { SASEFilterBar().padding(EdgeInsets(top: 0, leading: 24, bottom: 10, trailing: 16)) }
                 ScrollView {
-                    VStack(alignment: .leading, spacing: 10) {
+                    LazyVStack(alignment: .leading, spacing: 10) {
                         ForEach(model.shown) { t in
                             TenantPart(tenant: t, half: model.half).padding(.top, t.id == model.shown.first?.id ? 0 : 14)
                         }
                     }
-                    .padding(EdgeInsets(top: 0, leading: 24, bottom: 20, trailing: 20))
+                    .padding(EdgeInsets(top: 0, leading: 24, bottom: 20, trailing: 16))
                 }
             }
         }
@@ -59,24 +60,7 @@ struct SASEPage: View {
 
 private struct SASEHalves: View {
     @ObservedObject private var model = SASEModel.shared
-    var body: some View {
-        HStack(spacing: 2) {
-            ForEach(SASEModel.Half.allCases, id: \.self) { h in
-                let on = model.half == h
-                Button { model.half = h } label: {
-                    Text(h.rawValue).font(.system(size: 13, weight: .medium)).foregroundStyle(Tint.text)
-                        .padding(.horizontal, 11).frame(height: 26)
-                        .background { if on { ChosenHalf() } }
-                        .contentShape(Capsule())
-                }
-                .buttonStyle(.plain)
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
-        .padding(3)
-        .background(Tint.side, in: Capsule())
-        .fixedSize()
-    }
+    var body: some View { SASEChoice(label: "Pages of SASE", chosen: $model.half, all: SASEModel.Half.allCases.map { ($0, $0.rawValue) }) }
 }
 
 private struct SASEStart: View {
@@ -103,14 +87,14 @@ private struct TenantPart: View {
     let tenant: SASETenant
     let half: SASEModel.Half
     @ObservedObject private var model = SASEModel.shared
-    @EnvironmentObject private var app: AppModel
 
     var body: some View {
-        let t = tenant, s = model.state(t.id), last = model.last(t.id)
+        let t = tenant, last = model.last(t.id), key = "tenant " + t.id.uuidString
+        let several = model.tenants.count > 1, shut = several && model.isShut(key)
         VStack(alignment: .leading, spacing: 10) {
-            head(s)
+            TenantHead(tenant: t, half: half, shut: several ? shut : nil) { model.fold(key, !shut) }
             SASEStrips(tenant: t)
-            if let r = last?.reading {
+            if !shut, let r = last?.reading {
                 switch half {
                 case .networks: EmptyView()
                 case .ztna: applications(r)
@@ -121,33 +105,9 @@ private struct TenantPart: View {
                 }
             }
         }
+        .environment(\.saseTenant, t.id.uuidString)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(t.name)
-    }
-
-    private func head(_ s: SASEModel.State) -> some View {
-        let t = tenant, line = model.line(t, app.now)
-        return HStack(spacing: 10) {
-            if model.tenants.count > 1 { SASETile(tenant: t.id, size: 28) }
-            VStack(alignment: .leading, spacing: 1) {
-                Text(t.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1)
-                Text(line.text).font(.system(size: 12.5)).foregroundStyle(line.wrong ? Tint.red : Tint.dim).monospacedDigit().textSelection(.enabled)
-                    .fixedSize(horizontal: false, vertical: true)
-                if s.problem == nil, let p = model.more[t.id]?.problem {
-                    Text("Check Point’s API: " + Wording.sase(p)).font(.system(size: 12.5)).foregroundStyle(Tint.amber).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 8)
-            if s.busy { ProgressView().controlSize(.small) }
-            if model.mayChange(t.id), model.more[t.id] != nil {
-                if half == .ztna { Button { model.open(t.id, .form(.application)) } label: { Tag("New application…", .plus) }.buttonStyle(.pill(.soft, 28)) }
-            }
-            if s.needsKey { Button("New API key…") { model.ask(.key(t.id)) }.buttonStyle(.pill(.primary, 28)) }
-            else if s.problem != nil { Button("Try again") { model.checkNow(t) }.buttonStyle(.pill(.soft, 28)).disabled(s.busy) }
-            SASETenantMenu(tenant: t)
-        }
-        .padding(.horizontal, 4)
     }
 
     private func nothing(_ text: String) -> some View {
@@ -158,9 +118,10 @@ private struct TenantPart: View {
 
     @ViewBuilder private func applications(_ r: SASEReading) -> some View {
         if r.applications.isEmpty { nothing("This tenant has no ZTNA applications yet.") } else {
-            VStack(spacing: 0) {
-                ApplicationRow.head
-                ForEach(r.applications) { a in
+            let l = model.find.applications(r.applications), all = r.applications.count
+            SASECard(glyph: .box, title: "Applications", say: l.count == all ? "\(all)" : "\(l.count) of \(all)") {
+                if l.isEmpty { SASENote("Nothing fits here.") } else { ApplicationRow.head }
+                ForEach(l) { a in
                     Rule()
                     ApplicationRow(application: a, tenant: tenant)
                 }
@@ -174,8 +135,52 @@ private struct TenantPart: View {
                     .padding(.horizontal, 16).padding(.vertical, 7)
                 }
             }
-            .whiteCard()
         }
+    }
+}
+
+/// A tenant's name over its part of the page. On its own, for its age changes every second.
+private struct TenantHead: View {
+    let tenant: SASETenant
+    let half: SASEModel.Half
+    /// Nil when it can't be folded.
+    let shut: Bool?
+    let flip: () -> Void
+    @ObservedObject private var model = SASEModel.shared
+    @EnvironmentObject private var app: AppModel
+
+    var body: some View {
+        let t = tenant, s = model.state(t.id)
+        HStack(spacing: 10) {
+            if let shut {
+                SASEFoldButton(shut: shut, name: t.name, flip: flip) {
+                    SASETile(tenant: t.id, size: 28)
+                    names(t, s)
+                }
+            } else { names(t, s) }
+            Spacer(minLength: 8)
+            if s.busy { ProgressView().controlSize(.small) }
+            if model.mayChange(t.id), model.more[t.id] != nil {
+                if half == .ztna { Button { model.open(t.id, .form(.application)) } label: { Tag("New application…", .plus) }.buttonStyle(.pill(.soft, 28)) }
+            }
+            if s.needsKey { Button("New API key…") { model.ask(.key(t.id)) }.buttonStyle(.pill(.primary, 28)) }
+            else if s.problem != nil { Button("Try again") { model.checkNow(t) }.buttonStyle(.pill(.soft, 28)).disabled(s.busy) }
+            SASETenantMenu(tenant: t)
+        }
+        .padding(.horizontal, 4)
+    }
+
+    private func names(_ t: SASETenant, _ s: SASEModel.State) -> some View {
+        let line = model.line(t, app.now)
+        return VStack(alignment: .leading, spacing: 1) {
+                Text(t.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1)
+                Text(line.text).font(.system(size: 12.5)).foregroundStyle(line.wrong ? Tint.red : Tint.dim).monospacedDigit()
+                    .fixedSize(horizontal: false, vertical: true)
+                if s.problem == nil, let p = model.more[t.id]?.problem {
+                    Text("Check Point’s API: " + Wording.sase(p)).font(.system(size: 12.5)).foregroundStyle(Tint.amber).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .accessibilityElement(children: .combine).accessibilityAddTraits(.isHeader)
     }
 }
 

@@ -400,24 +400,6 @@ extension SASEMore {
             return Rule(id: "\(i) " + SASEEdits.key(x), name: x["name"].text, on: SASEEdits.isOn(x), action: action, sources: ends("sources"), destinations: ends("destinations"), also: also, key: SASEEdits.key(x))
         }
     }
-
-    /// In which rules something is named: "2 firewall rules, 1 internet rule".
-    public func uses(_ id: String) -> String {
-        var n: [String: Int] = [:]
-        func has(_ j: JSON) -> Bool {
-            switch j {
-            case .string(let s): return s == id
-            case .array(let a): return a.contains(where: has)
-            case .object(let o): return o.contains { $0.key != "id" && has($0.value) }
-            default: return false
-            }
-        }
-        for (doc, d) in docs {
-            let c = d[doc.rules].list.filter(has).count
-            if c > 0 { n[doc.isFirewall ? "firewall" : doc == .web ? "internet" : doc == .inspection ? "inspection" : "file", default: 0] += c }
-        }
-        return n.isEmpty ? "" : n.sorted { $0.key < $1.key }.map { "\($0.value) \($0.key) rule\($0.value == 1 ? "" : "s")" }.joined(separator: ", ")
-    }
 }
 
 // MARK: What was changed

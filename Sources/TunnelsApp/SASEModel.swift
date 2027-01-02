@@ -253,7 +253,15 @@ final class SASEModel: ObservableObject {
 
     @Published private(set) var book = SASEBook()
     @Published var states: [UUID: State] = [:]
-    @Published var half = Half.networks
+    @Published var half = Half.networks { didSet { if half != oldValue { find = SASEFind() } } }
+    /// What is looked for on this page.
+    @Published var find = SASEFind()
+    /// Members under their groups, or all of them in one list.
+    @Published var byGroup = true
+    /// What was folded, on every page. Not a secret, so it is with the other settings of the window.
+    @Published private(set) var folds: SASEFolds = UserDefaults.standard.data(forKey: "saseFolds").flatMap { try? JSONDecoder().decode(SASEFolds.self, from: $0) } ?? SASEFolds() {
+        didSet { if let d = try? JSONEncoder().encode(folds) { UserDefaults.standard.set(d, forKey: "saseFolds") } }
+    }
     /// The tenant that is looked at. Nil for all of them.
     @Published private(set) var scope: UUID?
     /// The network that was chosen under Networks, what was typed there, and what it shows.
@@ -261,8 +269,6 @@ final class SASEModel: ObservableObject {
     @Published var typed = ""
     @Published var onlyTroubled = false
     @Published var showsPlan = false
-    /// The tenants whose networks are folded away.
-    @Published var folded: Set<UUID> = []
     /// The tunnels whose details show.
     @Published var opened: Set<String> = []
     /// What Check Point's API adds, by the tenant. Not on disk: it has people in it.
@@ -303,8 +309,12 @@ final class SASEModel: ObservableObject {
     var shown: [SASETenant] { scope.flatMap(tenant).map { [$0] } ?? tenants }
     func choose(_ id: UUID?) {
         scope = id.flatMap(tenant)?.id
-        (spot, typed) = (nil, "")
+        (spot, typed, find) = (nil, "", SASEFind())
     }
+
+    func isShut(_ key: String, otherwise: Bool = false) -> Bool { folds.isShut(key, page: half.rawValue, otherwise: otherwise) }
+    func fold(_ key: String, _ shut: Bool) { folds.set(key, page: half.rawValue, shut: shut) }
+    func foldAll(_ shut: Bool) { folds.setAll(page: half.rawValue, shut: shut) }
 
     /// Every network of every tenant.
     var look: SASELook {
@@ -323,8 +333,8 @@ final class SASEModel: ObservableObject {
         if s.needsKey { return ("Needs a key", Tint.red) }
         if s.problem != nil { return ("Not read", Tint.amber) }
         guard last(t.id) != nil else { return ("Reading…", Tint.dim) }
-        guard let worst = SASELook.first(look.spots.filter { $0.tenant.id == t.id }), let w = worst.trouble else { return ("OK", Tint.green) }
-        return (Wording.saseSpot(worst), w.isBad ? Tint.red : Tint.amber)
+        guard let worst = SASELook.first(look.spots.filter { $0.tenant.id == t.id }), worst.trouble != nil else { return ("OK", Tint.green) }
+        return (Wording.saseSpot(worst), Tint.red)
     }
 
     /// Beside SASE in the sidebar.
