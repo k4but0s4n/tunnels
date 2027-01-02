@@ -48,6 +48,8 @@ public struct SASEForm: Equatable, Sendable {
     public var title: String, button: String
     public var fields: [Field]
     public var note = ""
+    /// Before one is there.
+    public static let empty = SASEForm(title: "", button: "", fields: [])
 
     public subscript(_ id: String) -> String {
         get { fields.first { $0.id == id }?.value.trimmingCharacters(in: .whitespacesAndNewlines) ?? "" }

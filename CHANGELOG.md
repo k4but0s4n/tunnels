@@ -17,6 +17,9 @@ Tunnels and how a release is made.
 - **SASE:** with two or more tenants, choose one at the top of the page, or look at all of them at once.
   When you add a second tenant, Tunnels asks if it belongs to the same organization, and if you want to
   manage them together or each on its own. Change it later under **Settings**.
+- **SASE:** **Templates**, under **Policies**, write the same Firewall and Internet Access rules into several
+  tenants that you manage together. Tunnels shows what changes in each tenant before it sends anything, and
+  later where a rule is missing or different.
 - **SASE:** **Networks** finds a name, a city or an IP address, says which network and tenant it
   belongs to, and can show only the networks with a problem. It points out two networks with the same
   addresses in tenants that you manage together.

@@ -228,6 +228,8 @@ final class SASEModel: ObservableObject {
         case edit(UUID), key(UUID), remove(UUID)
         /// Whether it is managed together with others.
         case group(UUID)
+        /// A template to fill in, and what it does to each tenant.
+        case template(UUID?), send(UUID)
         var id: String {
             switch self {
             case .add: return "add"
@@ -235,6 +237,8 @@ final class SASEModel: ObservableObject {
             case .key(let i): return "key \(i)"
             case .remove(let i): return "remove \(i)"
             case .group(let i): return "group \(i)"
+            case .template(let i): return "template \(i?.uuidString ?? "")"
+            case .send(let i): return "send \(i)"
             }
         }
     }
@@ -280,6 +284,8 @@ final class SASEModel: ObservableObject {
     @Published var work: Work?
     /// Rules that were changed here and not saved yet. Never on disk.
     @Published var edits: [UUID: [SASEDoc: SASEEdits]] = [:]
+    /// Rules for several tenants. Nil when they are there and can't be read.
+    @Published var templates = SASETemplates.load()
     /// What was changed from this Mac.
     @Published private(set) var journal = SASEJournal.load()
     /// The tenants that a change is being sent to.
@@ -403,6 +409,7 @@ final class SASEModel: ObservableObject {
             // A slow one isn't asked for all of it again at once.
             if detailed, also.problem == nil || also.problem == .late { s.detailed = Date() }
             if more[id] != also { more[id] = also }
+            settleTemplates(id)
             let before = last(id)?.reading, now = new.after(before, now: Date())
             book.last[id.uuidString] = .init(reading: now, at: Date())
             if now != before || Date().timeIntervalSince(saved) > 600 { save() }
@@ -482,6 +489,7 @@ final class SASEModel: ObservableObject {
         if !same {
             // What was prepared for the other tenant, and how to put it back, would go to this one.
             edits[t.id] = nil
+            leaveTemplates([t.id])
             folds.forget(t.id)
             journal.remove(tenant: t.id)
             try? journal.save()
@@ -503,6 +511,7 @@ final class SASEModel: ObservableObject {
         guard change({ $0.remove(id) }) else { return }
         SASEKeychain.delete(id)
         edits[id] = nil
+        leaveTemplates([id])
         folds.forget(id)
         journal.remove(tenant: id)
         try? journal.save()
@@ -559,6 +568,8 @@ extension SASEModel {
         let before = Dictionary(tenants.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         guard change(body) else { return false }
         for t in tenants where before[t.id] != t { drop(t.id) }
+        // On its own again, nothing that is done for the others reaches it.
+        leaveTemplates(book.alone.map(\.id))
         return true
     }
     func arrange(_ name: String, _ members: Set<UUID>, replacing old: String? = nil) -> Bool { organize { $0.arrange(name, members, replacing: old) } }
@@ -717,11 +728,13 @@ extension SASEModel {
     }
 
     /// Reads the list again first. If somebody changed it meanwhile nothing
-    /// is sent, unless `onTop` is that newer list.
-    func save(_ id: UUID, _ doc: SASEDoc, onTop: JSON? = nil, then: @escaping @MainActor (Saved) -> Void) {
-        guard mayChange(id), let t = tenant(id), let e = edits[id]?[doc] else { return then(.failed("There is nothing to save.")) }
+    /// is sent, unless `onTop` is that newer list. `made` are changes that
+    /// don't stand on the page, such as a template's, `by` whom, and what to
+    /// do as soon as they were sent.
+    func save(_ id: UUID, _ doc: SASEDoc, onTop: JSON? = nil, made given: (edits: SASEEdits, by: String, sent: @MainActor () -> Void)? = nil, then: @escaping @MainActor (Saved) -> Void) {
+        guard mayChange(id), let t = tenant(id), let e = given?.edits ?? edits[id]?[doc] else { return then(.failed("There is nothing to save.")) }
         do { _ = try doc.body(e.now(on: onTop).doc) } catch { return then(.failed((error as? SASEForm.Wrong)?.say ?? "These rules can\u{2019}t be saved.")) }
-        let count = pending(id, doc).count, title = title(doc, id)
+        let count = SASEEdits.differences(doc, from: e.base, to: e.now().doc).count, title = title(doc, id)
         sending.insert(id)
         away(t, { api, k -> (now: JSON, wait: SASEWait?, made: JSON?, inOrder: Bool?, sent: Bool) in
             let now = try api.fresh(k, doc)
@@ -737,8 +750,8 @@ extension SASEModel {
                 then(.failed(Wording.saseChange(f)))
             case .success(let x):
                 guard x.sent else { return then(.changed(theirs: SASEEdits.differences(doc, from: e.base, to: x.now), lost: e.now(on: x.now).lost, now: x.now)) }
-                m.edits[id]?[doc] = nil
-                m.write(.init(tenant: id, at: Date(), title: title, say: count == 1 ? "1 change saved" : "\(count) changes saved", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
+                if let given { given.sent() } else { m.edits[id]?[doc] = nil }
+                m.write(.init(tenant: id, at: Date(), title: title, say: (count == 1 ? "1 change saved" : "\(count) changes saved") + (given.map { ", from the template " + $0.by } ?? ""), state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
                 // The page shows it now, and not when all of the tenant was read again.
                 if x.wait == nil, let made = x.made { m.more[id]?.docs[doc] = made }
                 if x.wait == nil { m.refresh(id) }

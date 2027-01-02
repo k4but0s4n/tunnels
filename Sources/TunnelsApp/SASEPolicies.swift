@@ -180,6 +180,8 @@ private struct RuleTable: View {
     let rules: [SASEMore.Rule], also: String
     /// Where they can be changed: the tenant and their list.
     var edit: (tenant: UUID, doc: SASEDoc)?
+    /// The template that a rule came from.
+    var template: (SASEMore.Rule) -> String? = { _ in nil }
     /// These are all rules of the list, so their order can be changed.
     var moves = true
     @ObservedObject private var model = SASEModel.shared
@@ -190,6 +192,7 @@ private struct RuleTable: View {
             if grips { Icon(.grip, 16, weight: 2.4).foregroundStyle(Tint.dim).frame(width: 16).help("Drag to change the order").accessibilityHidden(true) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(verbatim: r.name.isEmpty ? "No name" : r.name).font(.system(size: 13.5, weight: .semibold))
+                if let t = template(r) { Text(verbatim: "Template: " + t).font(.system(size: 12.5)).foregroundStyle(Tint.dim).lineLimit(2).help("Change it in the template \(t), or the template writes it again when it is sent") }
                 if !r.on { Text("Turned off").font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
             }
             .cell()
@@ -247,6 +250,8 @@ private struct RulesCard: View {
     var startsShut = false
     @ObservedObject private var model = SASEModel.shared
 
+    private func template(_ r: SASEMore.Rule) -> String? { model.templates?.all.first { $0.owns(r.name, doc, tenant) }?.name }
+
     var body: some View {
         let data = model.document(tenant, doc), every = data.map { SASEMore.rules(doc, $0, more.known) } ?? []
         // A rule's place is among all of them, so what is found can't be moved.
@@ -271,7 +276,7 @@ private struct RulesCard: View {
                 Rule()
             }
             if data == nil { SASENote("Check Point has nothing to read here for this tenant.") } else if finds {
-                if rules.isEmpty { SASENote("Nothing fits here.") } else { RuleTable(rules: rules, also: also, edit: can ? (tenant, doc) : nil, moves: false) }
+                if rules.isEmpty { SASENote("Nothing fits here.") } else { RuleTable(rules: rules, also: also, edit: can ? (tenant, doc) : nil, template: template, moves: false) }
             } else {
                 if let f = firewall {
                     if can {
@@ -284,7 +289,7 @@ private struct RulesCard: View {
                         if !rules.isEmpty { Rule() }
                     }
                 }
-                if rules.isEmpty { if firewall == nil || can { SASENote(none) } } else { RuleTable(rules: rules, also: also, edit: can ? (tenant, doc) : nil) }
+                if rules.isEmpty { if firewall == nil || can { SASENote(none) } } else { RuleTable(rules: rules, also: also, edit: can ? (tenant, doc) : nil, template: template) }
                 if let f = firewall, f.on || can {
                     Rule()
                     if can {

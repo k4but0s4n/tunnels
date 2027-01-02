@@ -263,6 +263,8 @@ public struct SASEEdits: Equatable, Sendable {
         case set(String, JSON)
         /// As it was at another time.
         case whole(JSON)
+        /// A new one under the rule with this key, or on top.
+        case insert(JSON, after: String?)
     }
     public struct Line: Equatable, Identifiable, Sendable {
         public enum Kind: String, Sendable { case added = "Added", changed = "Changed", removed = "Removed", moved = "Moved" }
@@ -296,6 +298,7 @@ public struct SASEEdits: Equatable, Sendable {
         for op in ops {
             switch op {
             case .add(let r): rules.append(r)
+            case .insert(let r, let k): rules.insert(r, at: k.flatMap(at).map { $0 + 1 } ?? 0)
             case .change(let k, let r):
                 if let i = at(k) { rules[i] = r } else { lost.append(r["name"].text) }
             case .remove(let k): if let i = at(k) { rules.remove(at: i) }

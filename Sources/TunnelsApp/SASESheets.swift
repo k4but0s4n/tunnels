@@ -129,6 +129,17 @@ private struct SASEFormSheet: View {
     }
 
     private func fields(_ shown: [SASEForm.Field]) -> some View {
+        SASEFields(shown: shown, form: Binding(get: { form ?? .empty }, set: { form = $0 }), wrong: $wrong).disabled(busy)
+    }
+}
+
+/// The fields of a form, and under one what is wrong with it.
+struct SASEFields: View {
+    let shown: [SASEForm.Field]
+    @Binding var form: SASEForm
+    @Binding var wrong: SASEForm.Wrong?
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(shown) { f in
                 if !f.head.isEmpty { Text(f.head).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.dim).padding(.top, 4) }
@@ -144,14 +155,13 @@ private struct SASEFormSheet: View {
             }
         }
         .textFieldStyle(.roundedBorder).font(.system(size: 13))
-        .disabled(busy)
     }
 
     private func value(_ id: String) -> Binding<String> {
-        Binding(get: { form?[id] ?? "" }, set: { form?[id] = $0; if wrong?.field == id { wrong = nil } })
+        Binding(get: { form[id] }, set: { form[id] = $0; if wrong?.field == id { wrong = nil } })
     }
     private func values(_ id: String) -> Binding<[String]> {
-        Binding(get: { form?.list(id) ?? [] }, set: { form?.set(id, $0); if wrong?.field == id { wrong = nil } })
+        Binding(get: { form.list(id) }, set: { form.set(id, $0); if wrong?.field == id { wrong = nil } })
     }
 
     @ViewBuilder private func control(_ f: SASEForm.Field) -> some View {
@@ -163,7 +173,7 @@ private struct SASEFormSheet: View {
                 Picker(f.name, selection: value(f.id)) { ForEach(f.options) { Text(verbatim: $0.name).tag($0.id) } }.labelsHidden().fixedSize()
             }
         case .toggle:
-            Toggle(f.name, isOn: Binding(get: { form?.on(f.id) ?? false }, set: { form?[f.id] = $0 ? "true" : "false" })).toggleStyle(Switch()).padding(.top, 1)
+            Toggle(f.name, isOn: Binding(get: { form.on(f.id) }, set: { form[f.id] = $0 ? "true" : "false" })).toggleStyle(Switch()).padding(.top, 1)
         case .tokens: SASETokensField(name: f.name, hint: f.hint, values: values(f.id))
         case .picks: SASEPicksField(name: f.name, options: f.options, values: values(f.id))
         }
@@ -372,7 +382,7 @@ private struct SASEReviewSheet: View {
 }
 
 /// What changed in a list of rules, a line for each.
-private struct SASELines: View {
+struct SASELines: View {
     let l: [SASEEdits.Line]
     init(_ l: [SASEEdits.Line]) { self.l = l }
     var body: some View {

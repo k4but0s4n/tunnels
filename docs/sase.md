@@ -56,8 +56,8 @@ You can add several tenants. Each has its own key and its own settings.
 When you add a second tenant, Tunnels asks two questions once its key works:
 
 1. **Does it belong to the same organization as your other tenants?** A customer or a partner doesn't.
-2. **How do you want to manage them?** **Together** compares their networks and says when two use the same
-   addresses. **Each on its own** only shares the list. Each tenant keeps its own rules, members and key
+2. **How do you want to manage them?** **Together** compares their networks, says when two use the same
+   addresses, and lets a [template](#templates) write rules into several of them. **Each on its own** only shares the list. Each tenant keeps its own rules, members and key
    either way, and nothing changes at Check Point.
 
 With two or more tenants, the top of the page has a list to choose one, or **All tenants**. Each has two
@@ -100,6 +100,30 @@ The firewall rules of each network, and the **Internet Access**, **HTTPS inspect
 rules, with the names of the members, groups and addresses in them.
 
 ![SASE, Policies: the firewall rules of a network](images/sase-policies.png)
+
+#### Templates
+
+With two or more tenants that you manage [together](#several-tenants), **Templates** stands at the top of
+**Policies**. Check Point can't share a rule between tenants, so Tunnels keeps the template and writes its rules
+into each tenant that has it.
+
+1. Choose **New template…**, and give it a name.
+2. Add **Internet Access** or **Firewall** rules. A firewall rule goes into every network of a tenant.
+3. Choose the tenants, and then **Save and look at the changes**.
+4. Tunnels lists what it adds, changes and removes in each tenant. Untick a tenant to leave it out for now, and
+   press **Send**. Nothing is sent before that, and only to tenants set to **Read and change**.
+
+- **Names.** A rule goes by the names of groups, addresses, services and categories. If a tenant has none with that
+  name, you choose what stands for it there. Until then, nothing is sent to that tenant.
+- **Order.** New rules go above the rules that a tenant has. Its own rules stay under them.
+- **Later.** Each tenant says **Up to date**, or how many rules are missing or different, for example after
+  somebody changed one in the portal. **Look at the changes…** brings them back. A rule that was renamed in the
+  portal counts as missing.
+- **Rules of the tenant.** If it has a different rule with the same name, Tunnels asks before it writes over it.
+- **Taking away.** Take a rule or a tenant out of the template, and send it: the rules it wrote are removed there.
+  If you delete the template, they stay as the tenant's own.
+
+Each list that was sent is under **Settings** of its tenant, where you can put it back.
 
 ### Users
 
@@ -199,6 +223,7 @@ else is written over as it is.
 | The API key | Your Keychain, for this Mac only |
 | The tenants, and the networks, gateways, tunnels, applications and group names they said last | `sase.json`, which only you can read |
 | What you changed in the last 30 days | `sase-changes.json`, which only you can read |
+| Templates, with the names in their rules | `sase-templates.json`, which only you can read |
 | Members, groups and policies | In memory only |
 | Tokens, tunnel keys and passwords in Check Point's answers | Nowhere: dropped as they are read |
 

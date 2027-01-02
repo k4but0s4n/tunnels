@@ -287,7 +287,7 @@ struct SASEGroupSheet: View {
         SheetFrame(title: "How do you want to manage \(tenant.name)?", width: 600, saysProblem: false) {
             SASEGroupAnswers(together: $together, one: true)
             if together, let p = pick { SASEGroupFields(pick: Binding(get: { p }, set: { pick = $0 }), tenant: now == nil ? tenant.id : nil) }
-            SASESmall("Nothing changes at Check Point.")
+            SASESmall("Nothing changes at Check Point." + (!together && model.templates?.all.contains { $0.everywhere.contains(tenant.id) } == true ? " It leaves its templates, and keeps the rules it got from them as its own." : ""))
             if let p = model.problem { SASETrouble(p) }
         } foot: {
             Spacer(minLength: 0)
@@ -313,7 +313,7 @@ struct SASEGroupAnswers: View {
     var one = false
     var body: some View {
         HStack(alignment: .top, spacing: 10) {
-            SASEAnswer(title: "Together", say: "You look after them as one. Tunnels compares their networks, and says when two use the same addresses.", on: together) { together = true }
+            SASEAnswer(title: "Together", say: "You look after them as one. Tunnels compares their networks, says when two use the same addresses, and can write the same rules into several of them from a template.", on: together) { together = true }
             SASEAnswer(title: one ? "On its own" : "Each on its own", say: (one ? "It only stands beside your other tenants." : "They only stand beside each other.") + " A change in one never touches the other.", on: !together) { together = false }
         }
         .fixedSize(horizontal: false, vertical: true)

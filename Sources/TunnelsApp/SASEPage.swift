@@ -32,7 +32,7 @@ struct SASEPage: View {
             if model.sheet == nil, let p = model.problem { note(p) { Button("OK") { model.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
             if let p = networks.problem, networks.sheet == nil { note(p) { Button("OK") { networks.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
             if model.book.asks, !model.unreadable {
-                note("Do your \(model.tenants.count) tenants belong to the same organization? Managed together, Tunnels compares their networks. Nothing changes at Check Point.") {
+                note("Do your \(model.tenants.count) tenants belong to the same organization? Managed together, Tunnels compares their networks, and one template can write rules into several of them. Nothing changes at Check Point.") {
                     Button("Each on its own") { model.keepApart() }.buttonStyle(.pill(.soft, 28))
                     Button("Together…") { model.ask(.group(model.tenants[0].id)) }.buttonStyle(.pill(.primary, 28))
                 }
@@ -41,6 +41,7 @@ struct SASEPage: View {
                 if model.half != .settings { SASEFilterBar().padding(EdgeInsets(top: 0, leading: 24, bottom: 10, trailing: 16)) }
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: 10) {
+                        if model.half == .policies, model.tenants.count > 1 { SASETemplatesCard().padding(.bottom, 14) }
                         ForEach(model.shown) { t in
                             TenantPart(tenant: t, half: model.half).padding(.top, t.id == model.shown.first?.id ? 0 : 14)
                         }
@@ -259,6 +260,8 @@ private struct SASESheet: View {
             case .key(let id): if let t = model.tenant(id) { TenantSheet(old: t, onlyKey: true) { _ in model.sheet = nil } }
             case .remove(let id): if let t = model.tenant(id) { remove(t) }
             case .group(let id): if let t = model.tenant(id) { SASEGroupSheet(tenant: t) }
+            case .template(let id): SASETemplateSheet(old: id)
+            case .send(let id): SASESendSheet(template: id)
             }
         }
         .foregroundStyle(Tint.text)
