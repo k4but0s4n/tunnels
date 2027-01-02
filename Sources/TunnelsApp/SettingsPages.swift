@@ -623,7 +623,10 @@ private struct AboutPage: View {
                 }
             }
         }
-        Text("Tunnels connects only to your servers. No account, no tracking, no telemetry. Open source under the MIT License.")
+        SetGroup("License") {
+            SetRow("Open source under the MIT License", "Copyright (c) 2026 Gianluca Busco Arre", last: true) { link("Read the license", "/blob/main/LICENSE") }
+        }
+        Text("Tunnels connects only to your servers. No account, no tracking, no telemetry.")
             .font(.system(size: 12.5)).foregroundStyle(Tint.dim).multilineTextAlignment(.center)
             .frame(maxWidth: .infinity)
     }

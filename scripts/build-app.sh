@@ -57,7 +57,7 @@ cp "$BIN/tunnels-cli" "$APP/Contents/Helpers/tunnels"
 sed -e "s/__BUNDLE_ID__/$BUNDLE_ID/" \
     -e "s/__VERSION__/$VERSION/" \
     -e "s/__BUILD__/$BUILD_NUMBER/" \
-    -e "s/__COPYRIGHT__/© $(date +%Y)/" \
+    -e "s/__COPYRIGHT__/$(sed -n 's/^Copyright (c)/Copyright ©/p' LICENSE)/" \
     Resources/Info.plist > "$APP/Contents/Info.plist"
 # Automatic updates (Sparkle) are on only when both the feed and the public
 # key are given; otherwise the app never checks. See docs/releasing.md.

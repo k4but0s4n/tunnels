@@ -11,6 +11,7 @@ Tunnels and how a release is made.
 
 ### Changed
 
+- **About and updates** shows the license and the copyright, with a link to the license.
 - On the Mac, Tunnels looks for a new version each time it opens, and not only every 6 hours.
 
 ## [5.5.1] - 2027-01-02
