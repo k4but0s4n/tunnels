@@ -4,9 +4,9 @@ import TunnelsCore
 import UniformTypeIdentifiers
 
 // SASE: the tenants that Tunnels reads through Check Point's MCP and its API.
-// Networks goes from a network to its regions, their gateways and their
-// tunnels; ZTNA has the applications, each with its network and who may open
-// it. Policies and Users are in SASEPolicies.
+// Networks is in SASENetworksPage, and which tenant is looked at in
+// SASETenantsView; ZTNA has the applications, each with its network and who may
+// open it. Policies and Users are in SASEPolicies.
 
 struct SASEPage: View {
     @ObservedObject private var model = SASEModel.shared
@@ -14,14 +14,9 @@ struct SASEPage: View {
     @EnvironmentObject private var app: AppModel
 
     private var subtitle: String {
-        guard !model.tenants.isEmpty else { return "" }
-        // What could not be read now isn't counted as working.
-        let now = model.tenants.filter { model.state($0.id).problem == nil }.compactMap { model.last($0.id)?.reading }
-        switch model.half {
-        case .networks: return Wording.saseRegions(now, tenants: model.tenants.count, needKey: model.needKey)
-        case .ztna: return Wording.saseApplications(model.readings, tenants: model.tenants.count)
-        case .policies, .users, .objects, .settings: return model.tenants.count == 1 ? "1 tenant" : "\(model.tenants.count) tenants"
-        }
+        // With several, the choice of a tenant stands here.
+        guard model.tenants.count == 1 else { return "" }
+        return model.half == .ztna ? Wording.saseApplications(model.readings, tenants: 1) : model.tenants[0].name
     }
 
     var body: some View {
@@ -29,17 +24,18 @@ struct SASEPage: View {
             PageBar("SASE", subtitle) {
                 if !model.tenants.isEmpty {
                     SASEHalves()
-                    Button { model.ask(.add) } label: { Tag("Add a tenant…", .plus) }.buttonStyle(.pill(.primary, 32))
+                    if model.tenants.count == 1 { Button { model.ask(.add) } label: { Tag("Add a tenant…", .plus) }.buttonStyle(.pill(.soft, 32)) }
                 }
             }
+            .beside(model.tenants.count > 1 ? SASEPicker() : nil)
             if model.unreadable { note(Wording.sase(SASETenant.Problem.unreadable)) {} }
             if model.sheet == nil, let p = model.problem { note(p) { Button("OK") { model.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
             if let p = networks.problem, networks.sheet == nil { note(p) { Button("OK") { networks.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
-            if model.tenants.isEmpty { SASEStart() } else {
+            if model.tenants.isEmpty { SASEStart() } else if model.half == .networks { SASENetworksPage() } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
-                        ForEach(model.tenants) { t in
-                            TenantPart(tenant: t, half: model.half).padding(.top, t.id == model.tenants.first?.id ? 0 : 14)
+                        ForEach(model.shown) { t in
+                            TenantPart(tenant: t, half: model.half).padding(.top, t.id == model.shown.first?.id ? 0 : 14)
                         }
                     }
                     .padding(EdgeInsets(top: 0, leading: 24, bottom: 20, trailing: 20))
@@ -96,7 +92,7 @@ private struct SASEStart: View {
     }
 }
 
-/// One tenant: its name, and its regions or its applications.
+/// One tenant: its name, and what belongs to it.
 private struct TenantPart: View {
     let tenant: SASETenant
     let half: SASEModel.Half
@@ -107,12 +103,10 @@ private struct TenantPart: View {
         let t = tenant, s = model.state(t.id), last = model.last(t.id)
         VStack(alignment: .leading, spacing: 10) {
             head(s)
-            strips
+            SASEStrips(tenant: t)
             if let r = last?.reading {
-                // What it said before, when it can't be asked now.
-                let old = s.problem == nil ? nil : last?.at
                 switch half {
-                case .networks: regions(r, old)
+                case .networks: EmptyView()
                 case .ztna: applications(r)
                 case .policies: PoliciesPart(tenant: t, reading: r, more: model.more[t.id])
                 case .users: UsersPart(tenant: t, reading: r, more: model.more[t.id])
@@ -128,6 +122,7 @@ private struct TenantPart: View {
     private func head(_ s: SASEModel.State) -> some View {
         let t = tenant, line = model.line(t, app.now)
         return HStack(spacing: 10) {
+            if model.tenants.count > 1 { SASETile(tenant: t.id, size: 28) }
             VStack(alignment: .leading, spacing: 1) {
                 Text(t.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text).lineLimit(1)
                 Text(line.text).font(.system(size: 12.5)).foregroundStyle(line.wrong ? Tint.red : Tint.dim).monospacedDigit().textSelection(.enabled)
@@ -140,43 +135,13 @@ private struct TenantPart: View {
             Spacer(minLength: 8)
             if s.busy { ProgressView().controlSize(.small) }
             if model.mayChange(t.id), model.more[t.id] != nil {
-                if half == .networks { Button { model.open(t.id, .form(.newNetwork)) } label: { Tag("New network…", .plus) }.buttonStyle(.pill(.soft, 28)) }
                 if half == .ztna { Button { model.open(t.id, .form(.application)) } label: { Tag("New application…", .plus) }.buttonStyle(.pill(.soft, 28)) }
             }
             if s.needsKey { Button("New API key…") { model.ask(.key(t.id)) }.buttonStyle(.pill(.primary, 28)) }
             else if s.problem != nil { Button("Try again") { model.checkNow(t) }.buttonStyle(.pill(.soft, 28)).disabled(s.busy) }
-            IconMenu(glyph: .more, label: "More for \(t.name)", size: 26) {
-                Button("Check now") { model.checkNow(t) }.disabled(s.busy)
-                Button("Open the portal") { model.openPortal(t) }
-                Divider()
-                Button("Edit…") { model.ask(.edit(t.id)) }
-                Button("New API key…") { model.ask(.key(t.id)) }
-                Divider()
-                Button("Remove…", role: .destructive) { model.ask(.remove(t.id)) }
-            }
+            SASETenantMenu(tenant: t)
         }
         .padding(.horizontal, 4)
-    }
-
-    /// What is on its way to Check Point, or being made there.
-    @ViewBuilder private var strips: some View {
-        let waiting = model.waiting(tenant.id)
-        if model.sending.contains(tenant.id) {
-            NoteBar(text: "Sending your change to Check Point…") { ProgressView().controlSize(.small).padding(.trailing, 8) }
-        }
-        if !waiting.isEmpty {
-            NoteBar(text: "Check Point is working on " + Wording.and(waiting.prefix(3).map(\.title)) + (waiting.count > 3 ? " and \(waiting.count - 3) more" : "") + ". It takes a few minutes, and shows here when it is done.") {
-                ProgressView().controlSize(.small).padding(.trailing, 8)
-            }
-        }
-    }
-
-    // MARK: Regions
-
-    @ViewBuilder private func regions(_ r: SASEReading, _ old: Date?) -> some View {
-        let all = r.byNetwork
-        if all.isEmpty { nothing("This tenant has no regions yet.") }
-        ForEach(all) { NetworkCard(network: $0, tenant: tenant.id, more: model.more[tenant.id], old: old, alone: all.count == 1) }
     }
 
     private func nothing(_ text: String) -> some View {
@@ -205,354 +170,6 @@ private struct TenantPart: View {
             }
             .whiteCard()
         }
-    }
-}
-
-/// A network with its totals, and once it is opened its regions, their
-/// gateways and their tunnels side by side.
-private struct NetworkCard: View {
-    let network: SASEReading.Network
-    let tenant: UUID
-    let more: SASEMore?
-    /// When this was read, if it can't be read now.
-    let old: Date?
-    /// The only one there is: it is open at first.
-    let alone: Bool
-    @ObservedObject private var model = SASEModel.shared
-    @EnvironmentObject private var app: AppModel
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var key: String { "network " + network.id }
-    private var open: Bool { model.opened.contains(key) != alone }
-    private var also: SASEMore.Network? { network.regions.first?.networkID.flatMap { more?.networks[$0] } }
-
-    private var networkID: String? { network.regions.first?.networkID }
-    /// Whether it may be changed from here.
-    private var can: Bool { model.mayChange(tenant) && old == nil && also?.enhanced != nil }
-
-    private func menu(_ id: String) -> some View {
-        IconMenu(glyph: .more, label: "More for the network \(network.name)", size: 26) {
-            Button("Name and tags…") { model.open(tenant, .form(.network(id))) }
-            Button("Split tunneling…") { model.open(tenant, .form(.split(id))) }
-            if also?.enhanced == true {
-                Button("Private DNS…") { model.open(tenant, .form(.dns(id))) }
-                Button("Routes…") { model.open(tenant, .routes(id)) }
-            }
-            Button("Firewall rules") { (model.policy, model.half) = (.firewall, .policies) }
-            Divider()
-            Button("Add a region…") { model.open(tenant, .form(.region(id))) }
-            Divider()
-            Button("Delete network…", role: .destructive) { model.open(tenant, .delete(.network(id))) }
-        }
-    }
-
-    private var look: (Color, String) {
-        if old != nil { return (Tint.dim, "Unknown") }
-        if network.failed > 0 { return (Tint.red, network.failed == 1 ? "1 gateway failed" : "\(network.failed) gateways failed") }
-        if network.unreported > 0 { return (Tint.dim, "\(network.unreported) not reported") }
-        return network.gateways.isEmpty ? (Tint.dim, "No gateway") : (Tint.green, "OK")
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { model.opened.formSymmetricDifference([key]) } } label: { head }
-                .buttonStyle(.plain).help(open ? "Hide its regions" : "Show its regions, gateways and tunnels")
-                .overlay(alignment: .topTrailing) { if can, let id = networkID { menu(id).padding(.top, 12).padding(.trailing, 10) } }
-            if !groups.isEmpty { access }
-            if open {
-                Rule()
-                SASEColumns {
-                    Text("Regions")
-                } gateways: { Text("Gateways") } tunnels: { Text("Tunnels") }
-                    .font(.system(size: 12, weight: .semibold)).foregroundStyle(Tint.dim).padding(.vertical, 8).accessibilityHidden(true)
-                ForEach(network.regions) { r in
-                    Rule().padding(.leading, 16)
-                    RegionRows(region: r, tenant: tenant, old: old != nil, enhanced: also?.enhanced == true, can: can)
-                }
-                if can, let id = networkID {
-                    Rule().padding(.leading, 16)
-                    HStack {
-                        LinkButton("Add a region…", size: 13) { model.open(tenant, .form(.region(id))) }
-                        Spacer(minLength: 0)
-                    }
-                    .padding(.horizontal, 12).padding(.vertical, 5)
-                }
-            }
-        }
-        .whiteCard()
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(network.name)
-    }
-
-    private var groups: [String] { network.regions.first?.networkID.flatMap { more?.access($0) } ?? [] }
-
-    private var head: some View {
-        totals
-            .lineLimit(1)
-            .padding(.horizontal, 14).padding(.top, 11).padding(.bottom, groups.isEmpty ? 11 : 5)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Tint.side, in: Rectangle())
-            .contentShape(Rectangle())
-            .accessibilityElement(children: .combine)
-    }
-
-    /// Who may use it. A long list shows its first few, and opens.
-    private var access: some View {
-        let all = groups, key = "groups " + network.id, few = 6
-        let long = all.count > few + 2, whole = !long || model.opened.contains(key)
-        func flip() { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { model.opened.formSymmetricDifference([key]) } }
-        return HStack(alignment: .top, spacing: 10) {
-            Text(long ? "Access groups (\(all.count))" : "Access groups").font(.system(size: 12.5)).foregroundStyle(Tint.dim).padding(.vertical, 2).fixedSize()
-            FlowRow(spacing: 6) {
-                ForEach(Array((whole ? all : Array(all.prefix(few))).enumerated()), id: \.offset) { _, g in
-                    Text(verbatim: g).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.text)
-                        .padding(.horizontal, 10).padding(.vertical, 2)
-                        .background(Tint.card, in: Capsule(style: .circular)).overlay(Capsule(style: .circular).strokeBorder(Tint.edge))
-                }
-                if long {
-                    Button(action: flip) {
-                        Text(whole ? "Show fewer" : "+\(all.count - few) more").font(.system(size: 12.5, weight: .semibold)).foregroundStyle(Tint.link)
-                            .padding(.horizontal, 10).padding(.vertical, 2)
-                            .background(Tint.blueBack, in: Capsule(style: .circular)).contentShape(Capsule(style: .circular))
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(whole ? "Show fewer access groups" : "Show all \(all.count) access groups")
-                }
-            }
-        }
-        .lineLimit(1)
-        // Under the network's name.
-        .padding(.leading, 91).padding(.trailing, 14).padding(.bottom, 11)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tint.side, in: Rectangle())
-        .accessibilityElement(children: .contain)
-    }
-
-    private var totals: some View {
-        let n = network, look = look
-        return HStack(spacing: 14) {
-            Icon(open ? .down : .right, 15, weight: 2).foregroundStyle(Tint.dim)
-            Icon(.network, 18, weight: 1.9).foregroundStyle(Tint.link).frame(width: 34, height: 34)
-                .background(Tint.blueBack, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 7) {
-                    Text(verbatim: n.name.isEmpty ? "Network" : n.name).font(.system(size: 15, weight: .bold)).foregroundStyle(Tint.text).help(n.name)
-                    if also?.enhanced == true {
-                        Text("Enhanced").font(.system(size: 11, weight: .semibold)).foregroundStyle(Tint.link).padding(.horizontal, 7).padding(.vertical, 1).background(Tint.blueBack, in: Capsule()).fixedSize()
-                    }
-                }
-                Text(verbatim: ([n.subnet] + (also?.tags ?? [])).filter { !$0.isEmpty }.joined(separator: " · ")).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                HStack(spacing: 6) {
-                    Circle().fill(look.0).frame(width: 7, height: 7)
-                    Text(look.1).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(look.0)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            fact("Regions", "\(n.regions.count)", 52)
-            fact("Gateways", "\(n.gateways.count)", 62)
-            fact("Tunnels", n.down > 0 && old == nil ? "\(n.tunnels.count), \(n.down) down" : "\(n.tunnels.count)", 78, n.down > 0 && old == nil ? Tint.amber : Tint.text)
-            fact("Firewall", also?.firewall == nil ? "–" : Wording.saseFirewall(also?.firewall), 92)
-            // Where its menu is.
-            if can { Color.clear.frame(width: 22, height: 1) }
-        }
-    }
-
-    private func fact(_ name: String, _ value: String, _ width: CGFloat, _ color: Color = Tint.text) -> some View {
-        VStack(alignment: .leading, spacing: 3) {
-            Text(name).font(.system(size: 12)).foregroundStyle(Tint.dim)
-            Text(verbatim: value).font(.system(size: 13, weight: .semibold)).foregroundStyle(color).monospacedDigit()
-        }
-        .frame(width: width, alignment: .leading).help(value)
-    }
-}
-
-/// Regions, gateways and tunnels, each under its heading.
-private struct SASEColumns<R: View, G: View, T: View>: View {
-    @ViewBuilder let regions: R
-    @ViewBuilder let gateways: G
-    @ViewBuilder let tunnels: T
-    init(@ViewBuilder regions: () -> R, @ViewBuilder gateways: () -> G, @ViewBuilder tunnels: () -> T) {
-        self.regions = regions()
-        self.gateways = gateways()
-        self.tunnels = tunnels()
-    }
-    var body: some View {
-        HStack(alignment: .top, spacing: 14) {
-            regions.frame(width: 168, alignment: .leading)
-            gateways.frame(width: 206, alignment: .leading)
-            tunnels.frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .padding(.horizontal, 16)
-    }
-}
-
-/// One region: a line for each gateway, with its tunnels beside it.
-private struct RegionRows: View {
-    let region: SASEReading.Region
-    let tenant: UUID
-    let old: Bool
-    var enhanced = false
-    /// Whether it may be changed from here.
-    var can = false
-    @EnvironmentObject private var app: AppModel
-    @ObservedObject private var model = SASEModel.shared
-
-    private func newTunnel(_ g: String?) -> some View {
-        LinkButton("New tunnel…") { if let n = region.networkID { model.open(tenant, .form(.tunnel(network: n, region: region.id, gateway: g))) } }.padding(.leading, -4)
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            if region.gateways.isEmpty {
-                SASEColumns { name } gateways: { Text("No gateway").font(.system(size: 13)).foregroundStyle(Tint.dim) } tunnels: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        ForEach(region.tunnels) { SASETunnelRow(tunnel: $0, tenant: tenant, old: old, network: can ? region.networkID : nil) }
-                        if can, enhanced { newTunnel(nil) }
-                    }
-                }
-                .padding(.vertical, 10)
-            }
-            ForEach(region.gateways) { g in
-                SASEColumns {
-                    if g.id == region.gateways.first?.id { name } else { Color.clear.frame(height: 1) }
-                } gateways: { gateway(g) } tunnels: {
-                    VStack(alignment: .leading, spacing: 9) {
-                        if g.tunnels.isEmpty { Text("None").font(.system(size: 13)).foregroundStyle(Tint.dim) }
-                        ForEach(g.tunnels) { SASETunnelRow(tunnel: $0, tenant: tenant, old: old, network: can ? region.networkID : nil) }
-                        if can, !enhanced || g.id == region.gateways.first?.id { newTunnel(enhanced ? nil : g.id) }
-                    }
-                }
-                .padding(.vertical, 10)
-            }
-        }
-    }
-
-    private var name: some View {
-        HStack(spacing: 4) {
-            Text(verbatim: region.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(Tint.text).lineLimit(1).help(region.name)
-            Spacer(minLength: 0)
-            if can, let n = region.networkID {
-                IconMenu(glyph: .more, label: "More for the region \(region.name)", size: 22) {
-                    if enhanced { Button("Scale units…") { model.open(tenant, .form(.units(network: n, region: region.id))) } } else {
-                        Button("Add a gateway…") { model.open(tenant, .form(.gateway(network: n, region: region.id))) }
-                    }
-                    Divider()
-                    Button("Remove region…", role: .destructive) { model.open(tenant, .delete(.region(network: n, region: region.id))) }
-                }
-            }
-        }
-    }
-
-    private func gateway(_ g: SASEReading.Gateway) -> some View {
-        let (color, words): (Color, String) = old ? (Tint.dim, "Unknown") : g.status == .ok ? (Tint.green, "OK") : g.status == .unknown ? (Tint.dim, "Not reported") : (Tint.red, failed(g))
-        return HStack(alignment: .top, spacing: 9) {
-            Icon(.host, 16).foregroundStyle(Tint.dim)
-            VStack(alignment: .leading, spacing: 2) {
-                Text(verbatim: g.ip).font(.system(size: 13.5, weight: .medium)).foregroundStyle(Tint.text).monospacedDigit().textSelection(.enabled)
-                HStack(spacing: 6) {
-                    Circle().fill(color).frame(width: 7, height: 7).accessibilityHidden(true)
-                    Text(words).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(color).fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-        .help(g.name)
-        .accessibilityElement(children: .combine).accessibilityLabel("Gateway \(g.ip), \(words)")
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .overlay(alignment: .topTrailing) {
-            if can, !enhanced, let n = region.networkID {
-                IconMenu(glyph: .more, label: "More for the gateway \(g.ip)", size: 22) {
-                    Button("Remove gateway…", role: .destructive) { model.open(tenant, .delete(.gateway(network: n, region: region.id, gateway: g.id))) }
-                }
-            }
-        }
-    }
-
-    private func failed(_ g: SASEReading.Gateway) -> String {
-        guard let d = g.failedSince else { return "Failed" }
-        return "Failed since " + (Calendar.current.isDate(d, inSameDayAs: app.now) ? d.formatted(date: .omitted, time: .shortened) : d.formatted(date: .abbreviated, time: .omitted))
-    }
-}
-
-/// A tunnel, and how it is set up once it is opened.
-private struct SASETunnelRow: View {
-    let tunnel: SASEReading.Tunnel
-    let tenant: UUID
-    let old: Bool
-    /// Its network, when it may be changed from here.
-    var network: String?
-    @ObservedObject private var model = SASEModel.shared
-    @ObservedObject private var networks = NetworksModel.shared
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var look: (Color, String)? {
-        guard !old, let s = tunnel.status else { return nil }
-        return s == .ok ? (Tint.green, "Up") : s == .failed ? (Tint.red, "Down") : (Tint.dim, "Not reported")
-    }
-
-    var body: some View {
-        let t = tunnel, open = model.opened.contains(t.id)
-        let mine = model.network(at: t.id, of: tenant, in: networks.list)
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 10) {
-                Button { withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { model.opened.formSymmetricDifference([t.id]) } } label: {
-                    HStack(alignment: .top, spacing: 9) {
-                        Icon(.tunnel, 16).foregroundStyle(Tint.dim)
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 8) {
-                                Text(verbatim: t.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(Tint.text)
-                                if let l = look {
-                                    HStack(spacing: 5) {
-                                        Circle().fill(l.0).frame(width: 7, height: 7)
-                                        Text(l.1).font(.system(size: 12.5, weight: .semibold)).foregroundStyle(l.0)
-                                    }
-                                    .fixedSize()
-                                }
-                                HStack(spacing: 3) {
-                                    Text("Details").font(.system(size: 12.5, weight: .medium))
-                                    Icon(open ? .down : .right, 13, weight: 2)
-                                }
-                                .foregroundStyle(Tint.link).fixedSize()
-                            }
-                            Text(verbatim: Wording.saseTunnel(t)).font(.system(size: 12.5)).foregroundStyle(Tint.dim)
-                            if let n = mine { (Text("Your network ") + Text(verbatim: n.name).fontWeight(.semibold)).font(.system(size: 12.5)).foregroundStyle(Tint.dim) }
-                        }
-                        Spacer(minLength: 0)
-                    }
-                    .lineLimit(1).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).help(open ? "Hide its details" : "Show its details")
-                if let n = mine {
-                    Toggle("Connect to \(n.name)", isOn: Binding(get: { n.isOn }, set: { networks.turnFromMenu(n, on: $0) }))
-                        .toggleStyle(Switch()).disabled(networks.busy)
-                }
-                if let n = network {
-                    IconMenu(glyph: .more, label: "More for the tunnel \(t.name)", size: 22) {
-                        if SASEWhat.canChange(t) { Button("Change…") { model.open(tenant, .form(.editTunnel(network: n, tunnel: t.id))) } }
-                        Button("Delete…", role: .destructive) { model.open(tenant, .delete(.tunnel(network: n, tunnel: t.id))) }
-                    }
-                }
-            }
-            if open { details }
-        }
-    }
-
-    private var details: some View {
-        VStack(alignment: .leading, spacing: 5) {
-            ForEach(tunnel.facts ?? []) { f in
-                HStack(alignment: .firstTextBaseline, spacing: 10) {
-                    Text(f.name).foregroundStyle(Tint.dim).frame(width: 156, alignment: .leading)
-                    Text(verbatim: f.value.replacingOccurrences(of: #"(\d) (?=[a-z]{1,3}\b)"#, with: "$1\u{00A0}", options: .regularExpression)).foregroundStyle(Tint.text).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-                    Spacer(minLength: 0)
-                }
-                .accessibilityElement(children: .combine)
-            }
-            if tunnel.facts == nil { Text("They come with the next reading.").foregroundStyle(Tint.dim) }
-        }
-        .font(.system(size: 12.5))
-        .padding(.horizontal, 12).padding(.vertical, 10)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Tint.inset, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Tint.line))
     }
 }
 
@@ -630,6 +247,7 @@ private struct SASESheet: View {
             case .edit(let id): if let t = model.tenant(id) { TenantSheet(old: t) { _ in model.sheet = nil } }
             case .key(let id): if let t = model.tenant(id) { TenantSheet(old: t, onlyKey: true) { _ in model.sheet = nil } }
             case .remove(let id): if let t = model.tenant(id) { remove(t) }
+            case .group(let id): if let t = model.tenant(id) { SASEGroupSheet(tenant: t) }
             }
         }
         .foregroundStyle(Tint.text)
@@ -699,6 +317,13 @@ struct TenantSheet: View {
     @State private var works: (tenant: SASETenant, key: String, reading: SASEReading, more: SASEMore)?
     /// An answer for what was typed before doesn't count.
     @State private var turn = 0
+    /// What is asked about a second tenant, once it is known to work.
+    private enum Ask { case belongs, manage, last }
+    @State private var ask: Ask?
+    @State private var belongs = true
+    @State private var together = true
+    @State private var group: SASEGroupPick?
+    private var joins: SASEGroupPick? { belongs && together ? group : nil }
 
     private func clean(_ s: String) -> String { s.trimmingCharacters(in: .whitespacesAndNewlines) }
     private var typed: SASETenant? {
@@ -713,7 +338,7 @@ struct TenantSheet: View {
         }
         var t = SASETenant(id: old?.id ?? id, name: name, source: s, region: region, workspace: workspace, host: host, origin: origin)
         // What was allowed for it stays.
-        (t.changes, t.guarded) = (old?.changes, old?.guarded)
+        (t.changes, t.guarded, t.organization) = (old?.changes, old?.guarded, old?.organization)
         return t
     }
     private var ready: Bool {
@@ -729,6 +354,14 @@ struct TenantSheet: View {
     private var checked: Bool { works.map { $0.key == clean(key) && $0.tenant == (try? typed?.checked()) } ?? false }
 
     var body: some View {
+        // One view around both, so that the key is forgotten when the sheet closes and not before.
+        VStack(spacing: 0) { if let ask { questions(ask) } else { form } }
+            .foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue)
+            .onAppear(perform: load)
+            .onDisappear { key = ""; works = nil }
+    }
+
+    private var form: some View {
         SheetFrame(title: onlyKey ? "New API key for \(old?.name ?? "")" : old.map { "Edit \($0.name)" } ?? "Add a SASE tenant", width: onlyKey ? 540 : 600, saysProblem: false) {
             if !onlyKey { server }
             keyField
@@ -744,9 +377,6 @@ struct TenantSheet: View {
             Button("Cancel") { turn += 1; model.problem = nil; close(nil) }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
             Button(old == nil ? "Add" : "Save") { if checked { keep() } else { check(thenKeep: true) } }.buttonStyle(.pill(.primary, 32)).disabled(!ready).keyboardShortcut(.defaultAction)
         }
-        .foregroundStyle(Tint.text).background(Tint.card).tint(Tint.blue)
-        .onAppear(perform: load)
-        .onDisappear { key = ""; works = nil }
     }
 
     private func load() {
@@ -907,7 +537,68 @@ struct TenantSheet: View {
     }
 
     private func keep() {
-        guard let w = works, model.keep(w.tenant, key: w.key.isEmpty ? nil : w.key, w.reading, w.more) else { return }
+        guard let w = works else { return }
+        if old == nil, !model.tenants.isEmpty, ask == nil {
+            if group == nil { group = SASEGroupPick(for: w.tenant.id) }
+            return ask = .belongs
+        }
+        guard model.keep(w.tenant, key: w.key.isEmpty ? nil : w.key, w.reading, w.more) else { return }
+        // It is there now. If this can't be written down, it is on its own, and the page says why.
+        if old == nil, let g = joins { _ = model.join(w.tenant.id, g) }
         close(w.tenant.id)
+    }
+
+    // MARK: A second tenant
+
+    @ViewBuilder private func questions(_ now: Ask) -> some View {
+        let name = works?.tenant.name ?? ""
+        SheetFrame(title: "Add \(name)", width: 600, saysProblem: false) {
+            switch now {
+            case .belongs:
+                HStack(spacing: 8) {
+                    Icon(.check, 16, weight: 2.2).foregroundStyle(Tint.green)
+                    Text("The API key works. Two questions before it is added.").font(.system(size: 13))
+                }
+                .accessibilityElement(children: .combine)
+                head("Does it belong to the same organization as your other tenants?")
+                HStack(alignment: .top, spacing: 10) {
+                    SASEAnswer(title: "Yes, the same organization", say: "For example another country, brand or business unit.", on: belongs) { belongs = true }
+                    SASEAnswer(title: "No, a different one", say: "For example a customer or a partner. Nothing is ever shared between them.", on: !belongs) { belongs = false }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+            case .manage:
+                head("How do you want to manage them?")
+                SASEGroupAnswers(together: $together)
+                if together, let g = group { SASEGroupFields(pick: Binding(get: { g }, set: { group = $0 }), tenant: works?.tenant.id ?? id) }
+                Small("You can change this later for each tenant, under Settings.")
+            case .last:
+                if joins != nil {
+                    head("They will be managed together")
+                    Text("Nothing changes at Check Point. Networks shows them in one list, and says when two of them use the same addresses. Each tenant keeps its own rules, members and key.")
+                        .font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    head("\(name) will be managed on its own")
+                    Text("You switch between your tenants at the top of the page. A change in one never touches the other.").font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if let p = model.problem { Trouble(p) }
+        } foot: {
+            Button("Back") { ask = now == .last && belongs ? .manage : now == .belongs ? nil : .belongs }.buttonStyle(.pill(.soft, 32))
+            Spacer(minLength: 0)
+            Button("Cancel") { turn += 1; model.problem = nil; close(nil) }.buttonStyle(.pill(.soft, 32)).keyboardShortcut(.cancelAction)
+            Button(now == .last ? "Add the tenant" : "Next") {
+                switch now {
+                case .belongs: ask = belongs ? .manage : .last
+                case .manage: ask = .last
+                case .last: keep()
+                }
+            }
+            .buttonStyle(.pill(.primary, 32)).keyboardShortcut(.defaultAction)
+            .disabled(now == .manage && together && !(group?.ready ?? false))
+        }
+    }
+
+    private func head(_ s: String) -> some View {
+        Text(s).font(.system(size: 15, weight: .semibold)).fixedSize(horizontal: false, vertical: true).accessibilityAddTraits(.isHeader)
     }
 }

@@ -35,6 +35,12 @@ public struct SASERange: Equatable, Hashable, Sendable {
 extension SASEReading.Tunnel {
     /// The public address of its other end, if it has one.
     public var end: String? { facts?.first { $0.name == "Other end" }.map(\.value).flatMap { $0 == "Any address" ? nil : $0 } }
+    /// Only what it is, for "IPsec" without where it leads.
+    public static func kind(_ t: Self) -> Self {
+        var t = t
+        t.leads = []
+        return t
+    }
     /// The ranges behind it, without "everything".
     var behind: [SASERange] { leads.compactMap(SASERange.init).filter { !$0.isEverything } }
 }
@@ -265,8 +271,8 @@ extension SASEBook {
 }
 
 /// Two letters for each tenant, different ones as long as there are any.
-public enum SASETile {
-    public static func letters(_ names: [String]) -> [String] {
+public enum SASELetters {
+    public static func of(_ names: [String]) -> [String] {
         var used: Set<String> = []
         return names.map { name in
             let words = name.uppercased().split { !$0.isLetter && !$0.isNumber }.map(Array.init), all = words.flatMap { $0 }
@@ -329,9 +335,14 @@ extension Wording {
             + (twins.count == 1 ? " has" : " have") + " the same addresses. Each works on its own, but the two can\u{2019}t be linked, and an address alone doesn\u{2019}t say which one is meant."
     }
 
+    /// What to look at when a tunnel is down.
+    public static func saseDown(_ t: SASEReading.Tunnel) -> String {
+        "Check Point says this tunnel is down. See that the " + (t.end.map { "router at \($0)" } ?? "other end") + " is on and online, and that both ends have the same key, networks and encryption."
+    }
+
     /// A tunnel as text, for whoever looks after the router at its other end.
     public static func saseCopy(_ t: SASEReading.Tunnel, gateway: String) -> String {
-        let kind = saseTunnel(SASEReading.Tunnel(id: "", name: "", kind: t.kind, leads: []))
+        let kind = saseTunnel(.kind(t))
         let names = ["Networks at Check Point", "Networks there", "Other end", "ID of the other end", "Key exchange", "Phase 1", "Phase 2", "Looks for the other end"]
         let facts = names.compactMap { n in t.facts?.first { $0.name == n } }.map { "\($0.name): \($0.value)" }
         return (["Tunnel: \(t.name) (\(kind))", gateway.isEmpty ? "" : "Check Point\u{2019}s gateway: \(gateway)"].filter { !$0.isEmpty } + facts + ["The shared key is not in this text."]).joined(separator: "\n")

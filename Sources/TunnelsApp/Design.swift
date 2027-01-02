@@ -335,6 +335,8 @@ struct PageBar<Actions: View>: View {
     let title: String
     let subtitle: String
     @ViewBuilder let actions: Actions
+    /// Right of the title: what the page is about.
+    var beside: AnyView?
     init(_ title: String, _ subtitle: String = "", @ViewBuilder actions: () -> Actions) {
         self.title = title
         self.subtitle = subtitle
@@ -352,6 +354,7 @@ struct PageBar<Actions: View>: View {
             }
             .accessibilityElement(children: .combine)
             .accessibilityAddTraits(.isHeader)
+            beside
             Spacer(minLength: 8)
             actions
         }
@@ -360,6 +363,12 @@ struct PageBar<Actions: View>: View {
         .padding(.trailing, 16)
         .frame(height: 56)
         .background(WindowDrag())
+    }
+
+    func beside<V: View>(_ v: V?) -> Self {
+        var p = self
+        p.beside = v.map { AnyView($0.padding(.leading, 6)) }
+        return p
     }
 }
 

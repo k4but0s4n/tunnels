@@ -604,25 +604,7 @@ extension Wording {
         return g.isEmpty ? "Nobody yet" : g.joined(separator: ", ")
     }
 
-    /// Beside a network's name: "3 regions, 1 not reported".
-    public static func saseNetwork(_ n: SASEReading.Network) -> String {
-        let c = n.regions.count == 1 ? "1 region" : "\(n.regions.count) regions"
-        return n.failed > 0 ? "\(c), \(n.failed) failed" : n.unreported > 0 ? "\(c), \(n.unreported) not reported" : n.regions.contains { $0.status == .ok } ? "\(c), all OK" : c
-    }
-
     /// Beside the page's title.
-    public static func saseRegions(_ readings: [SASEReading], tenants: Int, needKey: Int) -> String {
-        let failed = readings.reduce(0) { $0 + $1.failed }
-        func n(_ c: Int, _ w: String) -> String { c == 1 ? "1 \(w)" : "\(c) \(w)s" }
-        var bad: [String] = []
-        if failed > 0 { bad.append("\(n(failed, "gateway")) failed") }
-        if needKey > 0 { bad.append(needKey == 1 ? "1 tenant needs a key" : "\(needKey) tenants need a key") }
-        if !bad.isEmpty { return bad.joined(separator: ", ") }
-        let networks = readings.reduce(0) { $0 + $1.byNetwork.count }
-        // Six tabs stand beside it, so it is short: the rest is in the rows.
-        return few(tenants, readings.isEmpty ? nil : n(networks, "network"))
-    }
-
     public static func saseApplications(_ readings: [SASEReading], tenants: Int) -> String {
         let a = readings.reduce(0) { $0 + $1.applications.count + $1.unlisted }
         return few(tenants, readings.isEmpty ? nil : a == 1 ? "1 application" : "\(a) applications")

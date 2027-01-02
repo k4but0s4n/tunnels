@@ -226,12 +226,15 @@ final class SASEModel: ObservableObject {
     enum Sheet: Identifiable, Equatable {
         case add
         case edit(UUID), key(UUID), remove(UUID)
+        /// Whether it is managed together with others.
+        case group(UUID)
         var id: String {
             switch self {
             case .add: return "add"
             case .edit(let i): return "edit \(i)"
             case .key(let i): return "key \(i)"
             case .remove(let i): return "remove \(i)"
+            case .group(let i): return "group \(i)"
             }
         }
     }
@@ -251,6 +254,15 @@ final class SASEModel: ObservableObject {
     @Published private(set) var book = SASEBook()
     @Published var states: [UUID: State] = [:]
     @Published var half = Half.networks
+    /// The tenant that is looked at. Nil for all of them.
+    @Published private(set) var scope: UUID?
+    /// The network that was chosen under Networks, what was typed there, and what it shows.
+    @Published var spot: String?
+    @Published var typed = ""
+    @Published var onlyTroubled = false
+    @Published var showsPlan = false
+    /// The tenants whose networks are folded away.
+    @Published var folded: Set<UUID> = []
     /// The tunnels whose details show.
     @Published var opened: Set<String> = []
     /// What Check Point's API adds, by the tenant. Not on disk: it has people in it.
@@ -286,6 +298,34 @@ final class SASEModel: ObservableObject {
     func last(_ id: UUID) -> SASEBook.Last? { book.last[id.uuidString] }
     var readings: [SASEReading] { book.tenants.compactMap { last($0.id)?.reading } }
     var needKey: Int { book.tenants.filter { state($0.id).needsKey }.count }
+
+    /// Those that are looked at.
+    var shown: [SASETenant] { scope.flatMap(tenant).map { [$0] } ?? tenants }
+    func choose(_ id: UUID?) {
+        scope = id.flatMap(tenant)?.id
+        (spot, typed) = (nil, "")
+    }
+
+    /// Every network of every tenant.
+    var look: SASELook {
+        SASELook(tenants, Dictionary(uniqueKeysWithValues: tenants.compactMap { t in last(t.id).map { (t.id, $0.reading) } }), old: Set(tenants.map(\.id).filter { state($0).problem != nil }))
+    }
+
+    /// How a tenant is told from the others at a glance.
+    func tile(_ id: UUID) -> (letters: String, colour: Int, together: Bool) {
+        guard let i = tenants.firstIndex(where: { $0.id == id }) else { return ("?", 7, false) }
+        return (SASELetters.of(tenants.map(\.name))[i], i, book.organization(of: id) != nil)
+    }
+
+    /// How a tenant is, in two or three words.
+    func note(_ t: SASETenant, _ look: SASELook) -> (text: String, colour: Color) {
+        let s = state(t.id)
+        if s.needsKey { return ("Needs a key", Tint.red) }
+        if s.problem != nil { return ("Not read", Tint.amber) }
+        guard last(t.id) != nil else { return ("Reading…", Tint.dim) }
+        guard let worst = SASELook.first(look.spots.filter { $0.tenant.id == t.id }), let w = worst.trouble else { return ("OK", Tint.green) }
+        return (Wording.saseSpot(worst), w.isBad ? Tint.red : Tint.amber)
+    }
 
     /// Beside SASE in the sidebar.
     var hint: String {
@@ -431,6 +471,8 @@ final class SASEModel: ObservableObject {
         apis[t.id] = nil
         more[t.id] = also
         states[t.id] = State(tried: Date(), detailed: Date(), turn: state(t.id).turn + 1)
+        // A new one is not hidden behind the one that was looked at.
+        if new { choose(nil) }
         tidy()
         return true
     }
@@ -444,6 +486,7 @@ final class SASEModel: ObservableObject {
         states[id] = nil
         more[id] = nil
         apis[id] = nil
+        if scope == id { choose(nil) }
         tidy()
         sheet = nil
     }
@@ -479,10 +522,29 @@ extension SASEModel {
     private func set(_ id: UUID, _ body: (inout SASETenant) -> Void) {
         guard change({ b in if let i = b.tenants.firstIndex(where: { $0.id == id }) { body(&b.tenants[i]) } }) else { return }
         if !mayChange(id) { edits[id] = nil }
-        // An answer for the tenant as it was is dropped, so nothing waits for it.
+        drop(id)
+    }
+    /// An answer for the tenant as it was is dropped, so nothing waits for it.
+    private func drop(_ id: UUID) {
         var s = state(id)
         (s.busy, s.turn) = (false, s.turn + 1)
         states[id] = s
+    }
+
+    /// Which tenants are managed together. Nothing at Check Point changes.
+    private func organize(_ body: (inout SASEBook) -> Void) -> Bool {
+        let before = Dictionary(uniqueKeysWithValues: tenants.map { ($0.id, $0) })
+        guard change(body) else { return false }
+        for t in tenants where before[t.id] != t { drop(t.id) }
+        return true
+    }
+    func arrange(_ name: String, _ members: Set<UUID>, replacing old: String? = nil) -> Bool { organize { $0.arrange(name, members, replacing: old) } }
+    func leave(_ id: UUID) -> Bool { organize { $0.leave(id) } }
+    /// Into an organization that is there, or into a new one with others.
+    func join(_ id: UUID, _ p: SASEGroupPick) -> Bool {
+        if let o = p.existing { return arrange(o, Set(book.organizations.first { $0.name == o }?.tenants.map(\.id) ?? []).union([id])) }
+        guard let n = SASEBook.cleanName(p.name) else { return false }
+        return arrange(n, p.with.union([id]))
     }
 
     /// Away from the main thread, with the tenant's key.

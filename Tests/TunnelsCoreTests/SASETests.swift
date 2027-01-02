@@ -90,13 +90,6 @@ final class SASETests: XCTestCase {
         let first = r.after(nil, now: Date(timeIntervalSince1970: 100)), later = r.after(first, now: Date(timeIntervalSince1970: 900))
         XCTAssertEqual(later.regions[1].gateways[0].failedSince, Date(timeIntervalSince1970: 100))
         XCTAssertNil(later.regions[0].gateways[0].failedSince)
-        XCTAssertEqual(Wording.saseRegions([r], tenants: 2, needKey: 1), "1 gateway failed, 1 tenant needs a key")
-        XCTAssertEqual(Wording.saseRegions([], tenants: 1, needKey: 0), "1 tenant")
-        var ok = r
-        ok.regions.removeAll { $0.failed > 0 }
-        XCTAssertEqual(Wording.saseRegions([ok], tenants: 1, needKey: 0), "1 network")
-        ok.regions.removeAll { $0.status == .unknown }
-        XCTAssertEqual(Wording.saseRegions([ok], tenants: 1, needKey: 0), "1 network")
     }
 
     func testRegionsByNetwork() throws {
@@ -105,7 +98,6 @@ final class SASETests: XCTestCase {
         var r = try SASEReading(networks: Data(two.utf8), applications: Data("[]".utf8))
         XCTAssertEqual(r.byNetwork.map(\.id), ["n2", "n1"])
         XCTAssertEqual(r.byNetwork.map { $0.regions.map(\.name) }, [["Madrid", "Paris"], ["Madrid", "Oslo"]])
-        XCTAssertEqual(r.byNetwork.map(Wording.saseNetwork), ["2 regions, 1 failed", "2 regions, 1 not reported"])
         // As the first test version kept it.
         let kept = String(decoding: try JSONEncoder().encode(r), as: UTF8.self)
         let old = kept.replacingOccurrences(of: #","networkID":"n\d""#, with: "", options: .regularExpression).replacingOccurrences(of: #""networkID":"n\d","#, with: "", options: .regularExpression)

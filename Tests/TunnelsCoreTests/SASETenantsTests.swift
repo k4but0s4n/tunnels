@@ -146,8 +146,8 @@ final class SASETenantsTests: XCTestCase {
     }
 
     func testTiles() {
-        XCTAssertEqual(SASETile.letters(["Corp", "Core", "Retail", "New Brands", "X", "X", "北京", "--"]), ["CO", "CR", "RE", "NB", "X", "X2", "北京", "?"])
-        XCTAssertEqual(Set(SASETile.letters(Array(repeating: "Aa", count: 12))).count, 12)
+        XCTAssertEqual(SASELetters.of(["Corp", "Core", "Retail", "New Brands", "X", "X", "北京", "--"]), ["CO", "CR", "RE", "NB", "X", "X2", "北京", "?"])
+        XCTAssertEqual(Set(SASELetters.of(Array(repeating: "Aa", count: 12))).count, 12)
     }
 
     func testCopyForTheRouter() {

@@ -26,6 +26,21 @@ struct SASETrouble: View {
     }
 }
 
+/// Which tenant is about to be changed, when there are several.
+struct SASEIn: View {
+    let tenant: UUID
+    @ObservedObject private var model = SASEModel.shared
+    var body: some View {
+        if model.tenants.count > 1, let t = model.tenant(tenant) {
+            HStack(spacing: 8) {
+                SASETile(tenant: t.id, size: 20)
+                (Text("In ") + Text(verbatim: t.name).fontWeight(.semibold)).font(.system(size: 13)).lineLimit(1)
+            }
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
 struct SASEWorkSheet: View {
     let work: SASEModel.Work
     @ObservedObject private var model = SASEModel.shared
@@ -59,6 +74,7 @@ private struct SASEFormSheet: View {
 
     var body: some View {
         SheetFrame(title: form?.title ?? "Asking Check Point…", width: 580, saysProblem: false) {
+            SASEIn(tenant: tenant)
             if let f = form {
                 let shown = f.fields.filter(f.shows)
                 if shown.count > 8 {
@@ -262,6 +278,7 @@ private struct SASEDeleteSheet: View {
     var body: some View {
         let ask = model.facts(tenant).map { what.ask($0) }
         SheetFrame(title: ask?.title ?? "Delete it?", width: 500, saysProblem: false) {
+            SASEIn(tenant: tenant)
             if let a = ask {
                 Text(a.say).font(.system(size: 13)).lineSpacing(2).fixedSize(horizontal: false, vertical: true)
                 if let t = a.type, !t.isEmpty {
