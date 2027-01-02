@@ -9,7 +9,10 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
-For the Mac.
+## [5.5.1] - 2027-01-02
+
+For the Mac. Fixes the order of **SASE** rules, which older versions showed upside down and could turn
+round when they saved them. Rules are also easier to read, and can be dragged.
 
 ### Changed
 
@@ -1441,7 +1444,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.5.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.5.1...HEAD
+[5.5.1]: https://github.com/k4but0s4n/tunnels/compare/v5.5.0...v5.5.1
 [5.5.0]: https://github.com/k4but0s4n/tunnels/compare/v5.4.0...v5.5.0
 [5.4.0]: https://github.com/k4but0s4n/tunnels/compare/v5.3.0...v5.4.0
 [5.3.0]: https://github.com/k4but0s4n/tunnels/compare/v5.2.0...v5.3.0
