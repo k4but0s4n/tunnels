@@ -51,17 +51,39 @@ tunnels, policies, members and groups, from Check Point's API with the same key.
 
 You can add several tenants. Each has its own key and its own settings.
 
+### Several tenants
+
+When you add a second tenant, Tunnels asks two questions once its key works:
+
+1. **Does it belong to the same organization as your other tenants?** A customer or a partner doesn't.
+2. **How do you want to manage them?** **Together** compares their networks and says when two use the same
+   addresses. **Each on its own** only shares the list. Each tenant keeps its own rules, members and key
+   either way, and nothing changes at Check Point.
+
+With two or more tenants, the top of the page has a list to choose one, or **All tenants**. Each has two
+letters in a colour: square when it is managed together with others, round when it is on its own. To change
+how a tenant is managed, choose **Change…** beside **Managed** under **Settings**.
+
 ## What each part shows
 
 ### Networks
 
-A card for each network: its regions, gateways and tunnels, its firewall, and the groups that may use
-it. Click one for its **Regions**, **Gateways** and **Tunnels** side by side.
+The networks are on the left, by tenant if you have several. The chosen one is on the right: its firewall, the
+groups that may use it, and each gateway with its tunnels and what is at their other end. The page opens on a
+network that has a problem, if there is one.
 
-- Networks with a failed gateway come first, with the time when Tunnels first saw it fail. The sidebar
-  says so too. A gateway that Check Point says nothing about is **Not reported**.
-- **Details**, on a tunnel, shows how it is set up: the networks on both sides, the other end, how it
-  signs in, its encryption, and when it was last changed.
+- **Find** takes a name, a city, or an IP address. For an address, Tunnels says which network it belongs to, or
+  which tunnel it is behind.
+- **Problems** shows only the networks that need a look: a failed gateway, a tunnel that is down, a gateway
+  that Check Point says nothing about (**Not reported**), or addresses that another network uses too, in a
+  tenant that you manage together with this one.
+- Click a tunnel for its details: the networks on both sides, how it signs in, its encryption, and when it was
+  last changed. **Copy for the router** copies them as text, without the shared key.
+- A failed gateway shows the time when Tunnels first saw it fail. The sidebar says so too.
+
+**Address plan** shows the private ranges in blocks of 65,536 addresses (/16), for all your tenants: what is
+in each, and what is free. A range counts as used when it is behind a tunnel too. Press a free one to make a
+network there.
 
 ### ZTNA
 
