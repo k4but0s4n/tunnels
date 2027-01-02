@@ -347,7 +347,7 @@ extension SASEWhat {
             if doc == .files {
                 let c = old["fileConstraints"].list
                 func of(_ t: String) -> [String] { c.filter { $0["type"].text == t }.flatMap { $0["value"].texts } }
-                l.append(F.picks("families", "Kinds of file", ["executable", "archive", "document", "spreadsheet", "script", "image", "video", "audio", "pdf"].map { SASEForm.Option($0, $0.prefix(1).uppercased() + $0.dropFirst()) }, of("family")).under("Files, and nothing chosen means any file"))
+                l.append(F.picks("families", "Kinds of file", ["executable", "archive", "document", "spreadsheet", "script", "image", "video", "audio", "pdf"].map { SASEForm.Option($0, $0.prefix(1).uppercased() + $0.dropFirst()) }, of("family")).under("Files, at least one kind or ending"))
                 l.append(.tokens("extensions", "Endings", of("customExtension"), hint: "docx"))
             }
             return SASEForm(title: key == nil ? "New rule" : "Change the rule", button: "Done", fields: l, note: "It is saved with the other changes, after you looked at them.")
@@ -589,6 +589,7 @@ extension SASEWhat {
                 r["activity"] = form["activity"] == "both" ? ["download", "upload"] : [.string(form["activity"])]
                 let ends = form.list("extensions").map { $0.hasPrefix(".") ? String($0.dropFirst()) : $0 }
                 r["fileConstraints"] = .array((form.list("families").isEmpty ? [] : [["type": "family", "value": JSON(form.list("families"))]]) + (ends.isEmpty ? [] : [["type": "customExtension", "value": JSON(ends)]]))
+                try form.need(!r["fileConstraints"].list.isEmpty, "families", "Choose at least one kind of file, or type an ending.")
             }
             if !doc.isFirewall, r["status"].isNull { r["status"] = "active" }
             if let key { return .op(doc, .change(key, r)) }

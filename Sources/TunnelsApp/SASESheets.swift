@@ -62,7 +62,8 @@ private struct SASEFormSheet: View {
             if let f = form {
                 let shown = f.fields.filter(f.shows)
                 if shown.count > 8 {
-                    ScrollView { fields(shown).padding(.trailing, 12) }.frame(height: 430)
+                    // Room for the line around the field that is typed in, which would be cut off at the edge.
+                    ScrollView { fields(shown).padding(EdgeInsets(top: 5, leading: 5, bottom: 5, trailing: 12)) }.frame(height: 430).padding(.leading, -5)
                 } else { fields(shown) }
                 if !f.note.isEmpty { SASESmall(f.note) }
             } else if problem == nil {

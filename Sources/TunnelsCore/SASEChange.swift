@@ -171,9 +171,6 @@ public enum SASEDoc: Codable, Hashable, Sendable {
         case .files: return ["customUrls", "categories", "applicationControlApplications", "updatableObjects"]
         }
     }
-    /// Sources as {users: […]}, and not as [{type, value}].
-    var keyed: Bool { self == .files || isFirewall }
-
     /// The document in an answer.
     public func document(_ answer: JSON) -> JSON {
         let d = answer["data"]
@@ -189,11 +186,8 @@ public enum SASEDoc: Codable, Hashable, Sendable {
 
     func ends(_ all: [String: [String]], _ side: String) -> JSON {
         let kinds = (side == "sources" ? from : to).filter { !(all[$0] ?? []).isEmpty }
-        if keyed {
-            // The firewall wants a kind left out when it is empty; file rules want each of them.
-            let use = isFirewall ? kinds : (side == "sources" ? from : to)
-            return .object(Dictionary(use.map { ($0, JSON(all[$0] ?? [])) }, uniquingKeysWith: { a, _ in a }))
-        }
+        // The firewall takes {users: […]}, without the empty ones, and the others [{type, value}].
+        if isFirewall { return .object(Dictionary(kinds.map { ($0, JSON(all[$0] ?? [])) }, uniquingKeysWith: { a, _ in a })) }
         return .array(kinds.map { ["type": .string($0), "value": JSON(all[$0] ?? [])] })
     }
 
@@ -202,7 +196,14 @@ public enum SASEDoc: Codable, Hashable, Sendable {
         var rules = doc[self.rules].list
         for i in rules.indices {
             rules[i][SASEEdits.mark] = .null
-            if !isFirewall { rules[i]["priority"] = .number(Double(i + 1)); continue }
+            if !isFirewall {
+                rules[i]["priority"] = .number(Double(i + 1))
+                // However they were read, they go back in the form that is taken.
+                for side in ["sources", "destinations"] {
+                    if case .object = rules[i][side] { rules[i][side] = ends(Dictionary(ends(rules[i], side).map { ($0.kind, $0.ids) }, uniquingKeysWith: { a, _ in a }), side) }
+                }
+                continue
+            }
             // The firewall takes no empty list: what isn't named is left out.
             if rules[i]["services"].list.isEmpty { rules[i]["services"] = .null }
             for side in ["sources", "destinations"] { rules[i][side] = .object(rules[i][side].dict.filter { !$0.value.list.isEmpty }) }

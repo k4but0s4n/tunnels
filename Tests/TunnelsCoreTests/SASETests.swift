@@ -727,6 +727,31 @@ final class SASETests: XCTestCase {
         XCTAssertTrue(SASEPutBack(.web, old: old, made: sent, now: old).does.isEmpty)
     }
 
+    /// Check Point wants lists for both sides, and at least one kind of file.
+    func testAFileRule() throws {
+        var f = try facts()
+        f.doc = ["fileAccessRules": []]
+        let what = SASEWhat.rule(.files, nil)
+        var form = what.form(f)
+        form["name"] = "Programs"
+        XCTAssertThrowsError(try what.plan(form, f)) { XCTAssertEqual(($0 as? SASEForm.Wrong)?.field, "families") }
+        form.set("families", ["executable"])
+        guard case .op(let doc, let op) = try what.plan(form, f) else { return XCTFail() }
+        var e = SASEEdits(doc, f.doc)
+        e.ops.append(op)
+        func sent(_ d: JSON) throws -> JSON { try XCTUnwrap(try doc.body(d).body?["fileAccessRules"].list.first) }
+        var r = try sent(e.now().doc)
+        XCTAssertEqual([r["sources"], r["destinations"]], [[], []])
+        XCTAssertEqual(r["fileConstraints"], [["type": "family", "value": ["executable"]]])
+        XCTAssertEqual(r["priority"], 1)
+        form.set("sources.groups", ["g1"])
+        guard case .op(_, .add(let g)) = try what.plan(form, f) else { return XCTFail() }
+        XCTAssertEqual(g["sources"], [["type": "groups", "value": ["g1"]]])
+        // One that was read in the other form goes back as a list too.
+        r = try sent(["fileAccessRules": [["id": "x", "name": "Old", "sources": ["users": [], "groups": ["g1"]], "destinations": ["categories": []]]]])
+        XCTAssertEqual([r["sources"], r["destinations"]], [[["type": "groups", "value": ["g1"]]], []])
+    }
+
     func testHowOftenAChangeIsAskedAbout() throws {
         let slow = try XCTUnwrap(SASEWait(["statusUrl": "/networks/status/x", "samplingTime": 120])), quick = try XCTUnwrap(SASEWait(["statusUrl": "/networks/status/x", "samplingTime": 5]))
         XCTAssertEqual([slow.pause(after: 0), slow.pause(after: 299), slow.pause(after: 300)], [15, 15, 120])

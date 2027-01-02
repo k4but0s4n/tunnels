@@ -654,6 +654,8 @@ extension SASEModel {
                 guard x.sent else { return then(.changed(theirs: SASEEdits.differences(doc, from: e.base, to: x.now), lost: e.now(on: x.now).lost, now: x.now)) }
                 m.edits[id]?[doc] = nil
                 m.write(.init(tenant: id, at: Date(), title: title, say: count == 1 ? "1 change saved" : "\(count) changes saved", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
+                // The page shows it now, and not when all of the tenant was read again.
+                if x.wait == nil, let made = x.made { m.more[id]?.docs[doc] = made }
                 if x.wait == nil { m.refresh(id) }
                 then(.done)
             }
@@ -702,6 +704,7 @@ extension SASEModel {
                     used()
                     m.edits[t.id]?[doc] = nil
                     m.write(.init(tenant: t.id, at: Date(), title: e.title, say: "Put back as it was", state: x.wait == nil ? .done : .waiting, wait: x.wait, undo: .doc(doc, x.now), made: x.made))
+                    if x.wait == nil, let made = x.made { m.more[t.id]?.docs[doc] = made }
                     if x.wait == nil { m.refresh(t.id) }
                     then(nil)
                 }
