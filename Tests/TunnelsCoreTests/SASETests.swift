@@ -686,7 +686,8 @@ final class SASETests: XCTestCase {
         let p = try MCPProgram("/bin/sh", ["-c", "read a; yes '{\"method\":\"x\",\"params\":\"\(String(repeating: "x", count: 4000))\"}' | head -c 40000000; sleep 20"], environment: ["PATH": "/usr/bin:/bin"])
         defer { p.end() }
         _ = try p.send(Data("{}".utf8), id: nil, timeout: 1)
-        sleep(3)
+        // Long enough to read more than the most, in a debug build too: asking sooner takes the lines away again.
+        sleep(10)
         XCTAssertThrowsError(try p.send(Data("{}".utf8), id: 1, timeout: 20)) { XCTAssertEqual($0 as? MCPClient.Problem, .strange) }
 
         final class Endless: MCPWire {
