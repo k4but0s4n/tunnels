@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+## [5.5.0] - 2027-01-02
+
+For the Mac. **Whole network** keeps your traffic inside the tunnel on a Wi-Fi you can't trust, and
+**Keys** shows how your servers encrypt and log you in, and helps you move to post-quantum
+encryption and away from passwords. Linux has almost nothing new in this version and skips it.
+
 ### Added
 
 - **Whole network** now blocks what belongs in the tunnel and tries to leave outside it, on the
@@ -1410,7 +1416,8 @@ tagged but not published as a download.
 - The control socket test failed on macOS because the socket path was longer
   than macOS allows (104 bytes).
 
-[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.4.0...HEAD
+[Unreleased]: https://github.com/k4but0s4n/tunnels/compare/v5.5.0...HEAD
+[5.5.0]: https://github.com/k4but0s4n/tunnels/compare/v5.4.0...v5.5.0
 [5.4.0]: https://github.com/k4but0s4n/tunnels/compare/v5.3.0...v5.4.0
 [5.3.0]: https://github.com/k4but0s4n/tunnels/compare/v5.2.0...v5.3.0
 [5.2.0]: https://github.com/k4but0s4n/tunnels/compare/v5.1.0...v5.2.0

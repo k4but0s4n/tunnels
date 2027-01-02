@@ -2,5 +2,5 @@
 /// is the source of truth; `scripts/bump-version.sh` keeps this in step, and
 /// a test fails if the two differ.
 public enum TunnelsVersion {
-    public static let string = "5.4.0"
+    public static let string = "5.5.0"
 }
