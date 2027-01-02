@@ -33,6 +33,23 @@ final class IncomingPageTests: XCTestCase {
         XCTAssertEqual(s.list(c).prefix(2).map(\.isSSH), [true, true])
     }
 
+    func testHowAComputerEncrypts() {
+        var c = computer([]), s = Incoming.Snapshot()
+        s.computers = [c]
+        s.exchanges = [c.id: "curve25519-sha256"]
+        XCTAssertNil(s.encryptionNote(c), "not connected")
+        s.connected = [c.id]
+        XCTAssertTrue(s.encryptionNote(c)?.hasPrefix("vm connects with standard encryption.") == true)
+        XCTAssertEqual(s.encryptionLine(c), "Standard, X25519")
+        s.exchanges = [c.id: "mlkem768x25519-sha256"]
+        XCTAssertNil(s.encryptionNote(c))
+        XCTAssertEqual(s.encryptionLine(c), "Post-quantum, ML-KEM-768 with X25519")
+        (s.connected, s.tooWeak) = ([], [c.id])
+        XCTAssertNil(s.encryptionNote(c), "no longer required")
+        c.postQuantum = true
+        XCTAssertTrue(s.encryptionNote(c)?.hasPrefix("vm was kept out") == true)
+    }
+
     func testPortsToPropose() {
         let free: (Int) -> Bool = { $0 != 2223 && $0 != 3000 }
         XCTAssertEqual(IncomingPorts.suggest(for: [.ssh, .ssh, web, db, .init(name: "a", host: "127.0.0.1", port: 80), .init(name: "b", host: "127.0.0.1", port: 65535),

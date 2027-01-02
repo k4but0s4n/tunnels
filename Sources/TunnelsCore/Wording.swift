@@ -221,6 +221,8 @@ public enum Wording {
         case .disconnected: return ("\(who) disconnected", disconnectReason(a.reason))
         case .loginRefused where a.reason == "already-connected":
             return ("\(who) logged in twice" + times, "The second login was refused" + (a.from.map { ", from " + SafeText.line($0) } ?? "") + ". Another computer may have a copy of its key")
+        case .loginRefused where a.reason == "encryption":
+            return ("\(who) was kept out" + times, "You require post-quantum encryption, and it didn't have that" + (a.from.map { ". From " + SafeText.line($0) } ?? ""))
         case .loginRefused:
             let why = a.reason == "unknown-key" ? "A key \(here) doesn't know" : "It did not log in correctly"
             return ("Login refused" + times, why + (a.from.map { ", from " + SafeText.line($0) } ?? ""))
@@ -257,6 +259,7 @@ public enum Wording {
         case "no-answer": return "It stopped answering, as when it sleeps"
         case "replaced": return "It connected again"
         case "revoked": return "You revoked it"
+        case "encryption": return "You require post-quantum encryption, and it didn't have that"
         case "stopped": return "The receiver stopped"
         case "too-many-requests": return "It asked for too much at once"
         default: return "The connection ended"

@@ -83,6 +83,8 @@ First values, to be confirmed by the tests in stages C and F.
   send requests to `127.0.0.1`. Tunnels says so when sharing HTTP or a database
   without a password.
 - **Key exchange is post-quantum** where the connector's OpenSSH supports it.
-  The signatures (Ed25519) are not.
+  The signatures (Ed25519) are not. The receiver says which exchange was used,
+  and the owner can require the post-quantum one for a computer: its session
+  then ends, and its logins are refused, while it has less.
 - **The current forwarding on port 2222 does not change** when Connect is
   turned on, off or revoked.

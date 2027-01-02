@@ -263,6 +263,12 @@ private struct ComputerGroup: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .background(Tint.redBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
             }
+            if let t = model.now.encryptionNote(computer) {
+                Text(t).font(.system(size: 13)).fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 13).padding(.vertical, 11)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Tint.amberBack, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            }
             VStack(spacing: 0) {
                 if list.isEmpty {
                     Text("It offers nothing yet. Add a service on \(computer.name), under Connect.")
@@ -292,6 +298,7 @@ private struct ComputerActions: View {
     var body: some View {
         Button("Rename…") { model.problem = nil; model.sheet = .rename(computer) }
         Button("Copy its key's fingerprint") { AppModel.shared.copy(computer.fingerprint, toast: "Copied the fingerprint") }
+        Toggle("Require post-quantum encryption", isOn: Binding(get: { computer.postQuantum == true }, set: { model.requirePostQuantum(computer, $0) }))
         Divider()
         Button("Revoke…", role: .destructive) { model.problem = nil; model.sheet = .revoke(computer) }
     }
@@ -374,6 +381,7 @@ private struct ServiceDetails: View {
                         }
                         Fact("Goes to", "\(SSHCommandBuilder.bracket(service.service.host)):\(service.service.port), as \(computer.name) reports", lines: 2)
                         Fact("Paired", computer.pairedAt.formatted(date: .abbreviated, time: .shortened))
+                        if let e = model.now.encryptionLine(computer) { Fact("Encryption", e, lines: 2) }
                         Fact("Its key", computer.fingerprint, lines: 3)
                     }
                     if service.isSSH {

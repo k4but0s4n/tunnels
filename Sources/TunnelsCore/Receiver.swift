@@ -258,7 +258,7 @@ public final class Receiver {
             if let wanted = s.identity.publicKey, wanted != key { return fail("wrong-identity") }
             listeningSince = Date()
             set(.listening(address: address, hostKey: key))
-        case .connected(let device, let session, let from):
+        case .connected(let device, let session, let from, _):
             // Not on the list: it was sent just before the receiver read a
             // new one, and the session is ending.
             guard s.devices.contains(where: { $0.id == device }) else { return }

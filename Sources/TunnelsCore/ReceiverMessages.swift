@@ -11,10 +11,13 @@ public struct ReceiverSettings: Sendable {
         /// What the owner approved for it, and the port on 127.0.0.1 here
         /// that leads to each. No port belongs to two computers.
         public let services: [ApprovedService]
-        public init(id: String, key: String, services: [ApprovedService] = []) {
+        /// It gets in only with post-quantum encryption.
+        public let postQuantum: Bool?
+        public init(id: String, key: String, services: [ApprovedService] = [], postQuantum: Bool? = nil) {
             self.id = id
             self.key = key
             self.services = services
+            self.postQuantum = postQuantum
         }
     }
 
@@ -138,7 +141,8 @@ public struct PairingRequest: Codable, Equatable, Sendable {
 public enum ReceiverEvent: Equatable, Sendable {
     case listening(address: String, hostKey: String)
     case devices
-    case connected(device: String, session: UInt64, from: String)
+    /// `exchange`: how the keys were agreed on, such as "mlkem768x25519-sha256".
+    case connected(device: String, session: UInt64, from: String, exchange: String? = nil)
     case disconnected(device: String, session: UInt64, reason: String)
     /// A login, or something a connected computer (`device`) asked for.
     /// `skipped`: refusals left out since the last one reported.
@@ -177,7 +181,7 @@ public enum ReceiverEvent: Equatable, Sendable {
     private struct Raw: Decodable {
         var event: String
         var version: Int?, address: String?, hostKey: String?, device: String?
-        var session: UInt64?, from: String?, fingerprint: String?, reason: String?, skipped: Int?
+        var session: UInt64?, from: String?, exchange: String?, fingerprint: String?, reason: String?, skipped: Int?
         var request: UInt64?, key: String?, name: String?, system: String?, services: [ConnectService]?
         var port: Int?, state: String?, speaks: String?, data: String?
     }
@@ -194,7 +198,8 @@ public enum ReceiverEvent: Equatable, Sendable {
         case "devices": return .devices
         case "connected":
             guard let d = r.device, let s = r.session, let f = r.from, isAddress(f) else { return nil }
-            return .connected(device: d, session: s, from: f)
+            if let x = r.exchange, x.utf8.count > 64 || !isPrintable(x) { return nil }
+            return .connected(device: d, session: s, from: f, exchange: r.exchange)
         case "disconnected":
             guard let d = r.device, let s = r.session, isWord(reason) else { return nil }
             return .disconnected(device: d, session: s, reason: reason)

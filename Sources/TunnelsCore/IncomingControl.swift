@@ -21,9 +21,11 @@ extension Incoming {
         public var address: String?
         public var port: Int?
         public var everyNetwork: Bool?
+        /// Only with post-quantum encryption, or not.
+        public var postQuantum: Bool?
 
         public init(id: UUID? = nil, request: PairingRequest? = nil, name: String? = nil, service: ConnectService? = nil, ports: [Int]? = nil,
-                    address: String? = nil, port: Int? = nil, everyNetwork: Bool? = nil) {
+                    address: String? = nil, port: Int? = nil, everyNetwork: Bool? = nil, postQuantum: Bool? = nil) {
             self.id = id
             self.request = request
             self.name = name
@@ -32,6 +34,7 @@ extension Incoming {
             self.address = address
             self.port = port
             self.everyNetwork = everyNetwork
+            self.postQuantum = postQuantum
         }
     }
 
@@ -43,7 +46,7 @@ extension Incoming {
         public var activity: [ConnectActivity]?
     }
 
-    public static let commands = ["status", "on", "off", "address", "invite", "cancel", "approve", "refuse", "revoke", "allow", "rename", "new-key", "activity"]
+    public static let commands = ["status", "on", "off", "address", "invite", "cancel", "approve", "refuse", "revoke", "allow", "rename", "encryption", "new-key", "activity"]
         .map { "incoming-" + $0 }
 
     public func handle(_ r: ControlRequest) -> ControlResponse {
@@ -82,6 +85,9 @@ extension Incoming {
             case "incoming-rename":
                 guard let id = c.id, let n = c.name else { throw Problem.badName }
                 try rename(id, to: n)
+            case "incoming-encryption":
+                guard let id = c.id, let on = c.postQuantum else { throw Problem.notFound }
+                try requirePostQuantum(id, on)
             case "incoming-new-key": try newIdentity()
             default: return ControlResponse(ok: false, message: "Unknown command.")
             }

@@ -994,6 +994,9 @@ then `ssh -p 2223 you@127.0.0.1`.
   files or commands there. And you reach only what is switched on at the other
   end.
 - A service offered later waits for your approval.
+- A note says when a computer connects with standard encryption, which someone could record today and
+  read later with a quantum computer. **Require post-quantum encryption**, in its **…** menu, keeps it
+  out until it can do better.
 - **Revoke…** ends a computer's connection at once, and its key never works
   again. **Forget…**, on the computer that is used, deletes its key.
 - **Who can reach this Mac…** starts at this Mac and its virtual machines only

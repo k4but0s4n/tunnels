@@ -146,7 +146,12 @@ final class Receive {
 
     func menu(_ c: ConnectFile.PairedComputer) -> [MenuItem] {
         [.item("Rename…") { [self] in askLine("Rename \(SafeText.line(c.name))", "Name", c.name, yes: "Rename") { self.send("rename", .init(id: c.id, name: $0.trimmingCharacters(in: .whitespaces))) } },
-         .item("Copy its key's fingerprint") { copy(c.fingerprint, toast: "Copied the fingerprint") }, .line,
+         .item("Copy its key's fingerprint") { copy(c.fingerprint, toast: "Copied the fingerprint") },
+         .item(c.postQuantum == true ? "Don\u{2019}t require post-quantum encryption" : "Require post-quantum encryption") { [self] in
+             send("encryption", .init(id: c.id, postQuantum: c.postQuantum != true)) { p, _ in
+                 MainWindow.shared.toast(p ?? (c.postQuantum == true ? "Standard encryption is allowed again" : "Only post-quantum encryption gets in now"))
+             }
+         }, .line,
          .item("Revoke…", danger: true) { [self] in revoke(c) }]
     }
 

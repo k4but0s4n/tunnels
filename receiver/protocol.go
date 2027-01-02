@@ -83,6 +83,8 @@ type deviceEntry struct {
 	// What the owner approved for it: each service it offers, and the port
 	// on 127.0.0.1 here that leads to it.
 	Services []approvedService `json:"services,omitempty"`
+	// It gets in only with post-quantum encryption.
+	PostQuantum bool `json:"postQuantum,omitempty"`
 }
 
 // device is a computer that may connect.
@@ -90,6 +92,7 @@ type device struct {
 	id       string
 	ports    map[uint16]bool
 	services []approvedService
+	quantum  bool // only with post-quantum encryption
 }
 
 // readCommand reads one line. An unknown field or command is an error: a
@@ -166,7 +169,7 @@ func parseDevices(list []deviceEntry) (map[string]device, error) {
 		if err := checkServices(services); err != nil {
 			return nil, err
 		}
-		keys[wire], ids[d.ID] = device{d.ID, ports, d.Services}, true
+		keys[wire], ids[d.ID] = device{d.ID, ports, d.Services, d.PostQuantum}, true
 	}
 	return keys, nil
 }
@@ -184,6 +187,7 @@ type event struct {
 	Device      string `json:"device,omitempty"`
 	Session     uint64 `json:"session,omitempty"`
 	From        string `json:"from,omitempty"`
+	Exchange    string `json:"exchange,omitempty"` // connected: how the keys were agreed on
 	Fingerprint string `json:"fingerprint,omitempty"`
 	Reason      string `json:"reason,omitempty"`
 	// refused: how many like it were left out since the last one

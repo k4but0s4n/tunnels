@@ -257,6 +257,7 @@ final class ConnectPage: Pane {
         let l = n.list(c)
         return vbox(4, hbox(8, text(name, "b"), text(seen, up ? "ok s" : "dim s"), spacer(), more),
                     n.twice.contains(c.id) ? note(Wording.loggedInTwice(c.name), .bad) : nil,
+                    n.encryptionNote(c).map { note($0, .warn) },
                     l.isEmpty ? card([css("row", para("It offers nothing yet. Add a service on \(name), under Connect.", "dim"))]) : card(l.map { row($0, c) }))
     }
 

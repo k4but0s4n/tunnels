@@ -14,6 +14,11 @@ public final class Incoming: @unchecked Sendable {
         public var connected: Set<UUID> = []
         /// A second computer tried to use the same key while they were connected.
         public var twice: Set<UUID> = []
+        /// How each connected computer and this one agreed on their keys, as
+        /// ssh names it.
+        public var exchanges: [UUID: String]?
+        /// Kept out, because it can't do the post-quantum encryption that the owner requires.
+        public var tooWeak: Set<UUID>?
         /// Each connected computer's ports here, as the receiver last said.
         /// One that is approved and missing wasn't asked for.
         public var services: [UUID: [Int: ReceiverEvent.ServiceState]] = [:]
@@ -223,6 +228,8 @@ public final class Incoming: @unchecked Sendable {
         receiver.stop()
         now.receiver = .off
         now.connected = []
+        now.exchanges = nil
+        now.tooWeak = nil
         now.services = [:]
         now.offers = [:]
     }
@@ -304,6 +311,8 @@ public final class Incoming: @unchecked Sendable {
             receiver.setDevices(devices)
             now.connected.remove(id)
             now.twice.remove(id)
+            now.tooWeak?.remove(id)
+            now.exchanges?[id] = nil
             now.services[id] = nil
             now.offers[id] = nil
             now.computers = file.incoming.computers
@@ -359,6 +368,20 @@ public final class Incoming: @unchecked Sendable {
         }
     }
 
+    /// Lets a computer in only with post-quantum encryption. A connection that
+    /// has less ends at once.
+    public func requirePostQuantum(_ id: UUID, _ on: Bool) throws {
+        try sync {
+            guard file.incoming.computers.contains(where: { $0.id == id }) else { throw Problem.notFound }
+            try change { f in
+                for i in f.incoming.computers.indices where f.incoming.computers[i].id == id { f.incoming.computers[i].postQuantum = on ? true : nil }
+            }
+            if !on { now.tooWeak?.remove(id) }
+            receiver.setDevices(devices)
+            tell()
+        }
+    }
+
     public func rename(_ id: UUID, to name: String) throws {
         try sync {
             guard ConnectService.isLabel(name, max: 64) else { throw Problem.badName }
@@ -374,7 +397,7 @@ public final class Incoming: @unchecked Sendable {
 
     private var devices: [ReceiverSettings.Device] {
         (file.incoming.computers + (approving.map { [$0.computer] } ?? [])).map {
-            .init(id: $0.id.uuidString, key: $0.key, services: $0.services.map(ReceiverSettings.ApprovedService.init))
+            .init(id: $0.id.uuidString, key: $0.key, services: $0.services.map(ReceiverSettings.ApprovedService.init), postQuantum: $0.postQuantum)
         }
     }
 
@@ -384,6 +407,7 @@ public final class Incoming: @unchecked Sendable {
         if case .listening = s {} else {
             // The invitation was in the receiver's memory only.
             now.connected = []
+            now.exchanges = nil
             now.services = [:]
             now.offers = [:]
             unconfirmed = 0
@@ -439,7 +463,12 @@ public final class Incoming: @unchecked Sendable {
             guard let r = now.asking, r.id == id else { break }
             dropPairing()
             note(reason == "refused" ? .refused : .pairingEnded, r.name, reason: reason, fingerprint: r.fingerprint)
-        case .connected(let device, _, let from):
+        case .connected(let device, _, let from, let exchange):
+            // Just approved, it may not be on the list here yet.
+            if let id = UUID(uuidString: device) {
+                now.exchanges = (now.exchanges ?? [:]).filter { $0.key != id }.merging(exchange.map { [id: $0] } ?? [:]) { $1 }
+                now.tooWeak?.remove(id)
+            }
             guard let i = index(device) else { break }
             now.connected.insert(file.incoming.computers[i].id)
             now.services[file.incoming.computers[i].id] = [:]
@@ -450,9 +479,11 @@ public final class Incoming: @unchecked Sendable {
             // A new session may have replaced this one already.
             if !receiver.sessions.values.contains(where: { $0.device == device }) {
                 now.connected.remove(file.incoming.computers[i].id)
+                now.exchanges?[file.incoming.computers[i].id] = nil
                 now.services[file.incoming.computers[i].id] = nil
                 now.offers[file.incoming.computers[i].id] = nil
             }
+            if reason == "encryption" { now.tooWeak = (now.tooWeak ?? []).union([file.incoming.computers[i].id]) }
             seen(i)
             note(.disconnected, file.incoming.computers[i].name, reason: reason)
         case .offer(let device, let session, let services):
@@ -469,6 +500,7 @@ public final class Incoming: @unchecked Sendable {
         case .refused(let reason, let from, let fingerprint, let device, let port, let skipped):
             let one = device.flatMap(index).map { file.incoming.computers[$0] }, computer = one?.name
             if reason == "already-connected", let one { now.twice.insert(one.id) }
+            if reason == "encryption", let one, one.postQuantum == true { now.tooWeak = (now.tooWeak ?? []).union([one.id]) }
             var a = ConnectActivity(date: Date(), kind: port == nil ? .loginRefused : .portRefused, computer: computer,
                                     reason: reason, fingerprint: fingerprint, from: from, port: port)
             a.count += skipped

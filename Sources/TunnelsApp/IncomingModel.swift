@@ -196,6 +196,8 @@ final class IncomingModel: ObservableObject {
         }
     }
 
+    func requirePostQuantum(_ c: ConnectFile.PairedComputer, _ on: Bool) { change { try $0.requirePostQuantum(c.id, on) } }
+
     func rename(_ c: ConnectFile.PairedComputer, to name: String) { change({ try $0.rename(c.id, to: name) }) { self.sheet = nil } }
 
     func setPort(_ s: IncomingService, _ port: Int) { change({ try $0.allow(s.service, of: s.id.computer, at: port) }) { self.sheet = nil } }

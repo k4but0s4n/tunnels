@@ -119,6 +119,8 @@ final class ReceiverTests: XCTestCase {
         let f = "SHA256:" + String(repeating: "a", count: 43)
         XCTAssertEqual(parse(#"{"event":"listening","version":1,"address":"127.0.0.1:8443","hostKey":"\#(Self.key)"}"#), .listening(address: "127.0.0.1:8443", hostKey: Self.key))
         XCTAssertEqual(parse(#"{"event":"connected","device":"a","session":1,"from":"fe80::1%en0"}"#), .connected(device: "a", session: 1, from: "fe80::1%en0"))
+        XCTAssertEqual(parse(#"{"event":"connected","device":"a","session":1,"from":"127.0.0.1","exchange":"curve25519-sha256"}"#), .connected(device: "a", session: 1, from: "127.0.0.1", exchange: "curve25519-sha256"))
+        XCTAssertNil(parse(#"{"event":"connected","device":"a","session":1,"from":"127.0.0.1","exchange":"a\u001bb"}"#))
         XCTAssertEqual(parse(#"{"event":"disconnected","device":"a","session":1,"reason":"no-answer"}"#), .disconnected(device: "a", session: 1, reason: "no-answer"))
         XCTAssertEqual(parse(#"{"event":"refused","from":"127.0.0.1","fingerprint":"\#(f)","reason":"unknown-key","skipped":3}"#), .refused(reason: "unknown-key", from: "127.0.0.1", fingerprint: f, device: nil, port: nil, skipped: 3))
         XCTAssertEqual(parse(#"{"event":"service","device":"a","session":1,"port":2223,"state":"available","speaks":"ssh"}"#), .service(device: "a", session: 1, port: 2223, state: .available(ssh: true)))

@@ -9,6 +9,12 @@ Tunnels and how a release is made.
 
 ## [Unreleased]
 
+### Added
+
+- **Connect** says when a computer that connects to yours uses only standard encryption, and what to
+  update there. **Require post-quantum encryption**, in the computer's **…** menu, keeps it out until
+  it can do better.
+
 ### Changed
 
 - **About and updates** shows the license and the copyright, with a link to the license.

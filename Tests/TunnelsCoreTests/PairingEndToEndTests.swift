@@ -167,6 +167,34 @@ final class PairingEndToEndTests: XCTestCase {
         XCTAssertFalse(all.contains("tunnels1-") || all.contains("PRIVATE KEY"))
     }
 
+    /// The owner sees how a computer encrypts, and can keep out one that
+    /// only does it in the classical way.
+    func testPostQuantumCanBeRequired() throws {
+        try on()
+        let t = try connector(try pair()), sup = supervisor()
+        defer { sup.shutdown() }
+        sup.apply([t])
+        waitUntil(10, "connected") { !incoming.snapshot.connected.isEmpty }
+        let c = incoming.snapshot.computers[0]
+        let good = KeyExchange(try XCTUnwrap(incoming.snapshot.exchanges?[c.id])) == .standard
+        XCTAssertEqual(incoming.snapshot.encryptionNote(c) == nil, good)
+        try incoming.requirePostQuantum(c.id, true)
+        XCTAssertEqual(try ConnectStore(url: mac.appendingPathComponent("connect.json")).load().incoming.computers[0].postQuantum, true)
+        if good {
+            sleep(1)
+            XCTAssertEqual(incoming.snapshot.connected, [c.id])
+        } else {
+            waitUntil(5, "kept out") { incoming.snapshot.connected.isEmpty && incoming.snapshot.tooWeak == [c.id] }
+            waitUntil(10, "refused") { incoming.activity.contains { $0.kind == .loginRefused && $0.reason == "encryption" && $0.computer == c.name } }
+            XCTAssertEqual(incoming.snapshot.connected, [])
+            XCTAssertTrue(incoming.snapshot.encryptionNote(incoming.snapshot.computers[0])?.contains("kept out") == true)
+        }
+        try incoming.requirePostQuantum(c.id, false)
+        waitUntil(10, "back") { incoming.snapshot.connected == [c.id] }
+        XCTAssertNil(incoming.snapshot.computers[0].postQuantum)
+        XCTAssertThrowsError(try incoming.requirePostQuantum(UUID(), true))
+    }
+
     /// From start to end: a program on the Mac reaches a service on the
     /// other computer, and only the one that was approved.
     func testAnApprovedServiceIsReachedUntilItIsRevoked() throws {

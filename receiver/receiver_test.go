@@ -341,6 +341,47 @@ func TestRemovingAKeyEndsItsSessionAtOnce(t *testing.T) {
 	}
 }
 
+func TestPostQuantumCanBeRequired(t *testing.T) {
+	k, pub, _ := newKey(t)
+	a := ready(t, quick(), pub)
+	classical := func() (*ssh.Client, error) {
+		return ssh.Dial("tcp", a.addr, &ssh.ClientConfig{User: connectUser, Auth: []ssh.AuthMethod{ssh.PublicKeys(k)},
+			Config: ssh.Config{KeyExchanges: []string{ssh.KeyExchangeCurve25519}}, HostKeyCallback: ssh.FixedHostKey(a.host), Timeout: 5 * time.Second})
+	}
+	c, err := classical()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if e := a.next("connected"); e.Exchange != ssh.KeyExchangeCurve25519 {
+		t.Fatalf("%+v", e)
+	}
+	// Asked for while it is connected: that ends the session.
+	a.send(strings.Replace(devicesLine(pub), `"id"`, `"postQuantum":true,"id"`, 1))
+	got := map[string]event{}
+	for range 2 {
+		e := <-a.events
+		got[e.Event] = e
+	}
+	if got["disconnected"].Reason != "encryption" || got["devices"].Event == "" {
+		t.Fatalf("%+v", got)
+	}
+	c.Wait()
+	if c, err := classical(); err == nil {
+		defer c.Close()
+	}
+	if e := a.next("refused"); e.Reason != "encryption" || e.Device != "device-1" {
+		t.Fatalf("%+v", e)
+	}
+	a.connect(k)
+	if e := a.next("connected"); e.Exchange != ssh.KeyExchangeMLKEM768X25519 {
+		t.Fatalf("%+v", e)
+	}
+	// What is good enough stays when the list is sent again.
+	a.send(strings.Replace(devicesLine(pub), `"id"`, `"postQuantum":true,"id"`, 1))
+	a.next("devices")
+	a.quiet(200 * time.Millisecond)
+}
+
 func TestSecondLoginIsRefusedWhileTheFirstIsAlive(t *testing.T) {
 	k, pub, _ := newKey(t)
 	a := ready(t, quick(), pub)

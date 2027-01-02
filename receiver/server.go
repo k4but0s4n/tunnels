@@ -274,8 +274,9 @@ func (s *server) handle(c net.Conn) {
 		drain(chans, reqs)
 		conn.Close()
 		e := event{Reason: problem, From: from(c), Fingerprint: fingerprint(key)}
-		if problem == "already-connected" {
-			// Two computers may have the same key: the owner has to know whose.
+		if problem == "already-connected" || problem == "encryption" {
+			// Two computers may have the same key, and one that is kept out
+			// for its encryption can be helped: the owner has to know whose.
 			s.mu.Lock()
 			e.Device = s.devices[key].id
 			s.mu.Unlock()
@@ -343,10 +344,28 @@ func (s *server) tooManyFailures() bool {
 	return len(s.failed) >= s.lim.failures && time.Since(s.failed[0]) < s.lim.failWindow
 }
 
+// exchange says how the keys of a connection were agreed on.
+func exchange(conn *ssh.ServerConn) string {
+	if c, ok := conn.Conn.(ssh.AlgorithmsConnMetadata); ok {
+		return c.Algorithms().KeyExchange
+	}
+	return ""
+}
+
+// tooWeak says whether the owner asks this device for more than the
+// connection has.
+func (d device) tooWeak(conn *ssh.ServerConn) bool {
+	return d.quantum && exchange(conn) != ssh.KeyExchangeMLKEM768X25519
+}
+
 // admit starts the session, unless the key was removed while it logged in or
 // a session with the same key is still alive.
 func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 	s.mu.Lock()
+	if s.devices[key].tooWeak(conn) {
+		s.mu.Unlock()
+		return nil, "encryption"
+	}
 	old := s.sessions[key]
 	if old != nil && s.takeovers[key] {
 		s.mu.Unlock()
@@ -379,6 +398,9 @@ func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 	if !known || s.stopped {
 		return nil, "unknown-key"
 	}
+	if d.tooWeak(conn) {
+		return nil, "encryption"
+	}
 	if now := s.sessions[key]; now != nil && now != old {
 		// Another login with this key got here first.
 		return nil, "already-connected"
@@ -389,7 +411,7 @@ func (s *server) admit(conn *ssh.ServerConn, key string) (*session, string) {
 	se.ports = newForwards(s, se)
 	se.news(d.services)
 	s.sessions[key] = se
-	s.report.send(event{Event: "connected", Device: d.id, Session: se.number, From: from(conn)})
+	s.report.send(event{Event: "connected", Device: d.id, Session: se.number, From: from(conn), Exchange: exchange(conn)})
 	return se, ""
 }
 
@@ -403,14 +425,17 @@ func (s *server) leave(se *session) {
 }
 
 // setDevices replaces the list. A session whose key is no longer on it ends
-// at once, and so does a port that is no longer approved.
+// at once, and so does a port that is no longer approved, and a session whose
+// encryption is no longer enough.
 func (s *server) setDevices(devices map[string]device) {
 	s.mu.Lock()
 	s.devices = devices
-	var gone, stay []*session
+	var gone, weak, stay []*session
 	for key, se := range s.sessions {
 		if devices[key].id != se.device {
 			gone = append(gone, se)
+		} else if devices[key].tooWeak(se.conn) {
+			weak = append(weak, se)
 		} else {
 			stay = append(stay, se)
 		}
@@ -419,6 +444,10 @@ func (s *server) setDevices(devices map[string]device) {
 	for _, se := range gone {
 		se.end("revoked")
 		se.ports.shut() // before the app hears that the list is in force
+	}
+	for _, se := range weak {
+		se.end("encryption")
+		se.ports.shut()
 	}
 	for _, se := range stay {
 		se.ports.keep(devices[se.key].ports)

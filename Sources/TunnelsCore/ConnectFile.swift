@@ -102,6 +102,8 @@ public struct ConnectFile: Codable, Equatable, Sendable {
         public var services: [ApprovedService]
         /// Offered later, and the owner said no. Not asked about again.
         public var refused: [ConnectService]?
+        /// It gets in only with post-quantum encryption.
+        public var postQuantum: Bool?
     }
 
     /// What the owner allowed one computer to offer, and on which port here.

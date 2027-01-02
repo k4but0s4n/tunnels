@@ -70,6 +70,22 @@ extension Incoming.Snapshot {
     /// The computer that a port here leads to, when Connect opened it.
     public func leads(_ s: ConnectService) -> String? { ConnectFile.leads(s, computers) }
 
+    /// What the owner should know of a computer's encryption, if anything.
+    public func encryptionNote(_ c: ConnectFile.PairedComputer) -> String? {
+        let name = SafeText.line(c.name)
+        if tooWeak?.contains(c.id) == true, c.postQuantum == true {
+            return "\(name) was kept out: you require post-quantum encryption, and its ssh didn\u{2019}t offer the NIST standard. Update OpenSSH there to 9.9 or later."
+        }
+        guard connected.contains(c.id), let x = exchanges?[c.id], !KeyExchange(x).isPostQuantum else { return nil }
+        return "\(name) connects with standard encryption. Someone who records it today could read it later with a quantum computer. Update OpenSSH there to 9.9 or later, and connect again."
+    }
+
+    /// "Post-quantum, ML-KEM-768 with X25519". Nil while it isn't connected.
+    public func encryptionLine(_ c: ConnectFile.PairedComputer) -> String? {
+        guard connected.contains(c.id), let x = exchanges?[c.id] else { return nil }
+        return (KeyExchange(x).isPostQuantum ? "Post-quantum, " : "Standard, ") + KeyExchange.words(x)
+    }
+
     /// "2 of 3", or "" with nobody paired.
     public var countLine: String { computers.isEmpty ? "" : "\(connected.count) of \(computers.count)" }
 }
