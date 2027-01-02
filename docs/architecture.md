@@ -119,7 +119,7 @@ to run quickly, while the app always uses `Policy.standard`.
 | `TerminalModel.swift`, `TerminalPages.swift`, `HostLabels.swift`, `HostEditor.swift` | The sessions (they belong to the app, not to a view; one login per server at a time), the start page and a session's page, and a host's settings. |
 | `IncomingPage.swift`, `IncomingSheets.swift`, `IncomingModel.swift`, `ConnectIdentity.swift`, `Outgoing.swift` | Connect in both directions, its questions, and the receiver's key in the Keychain. |
 | `FilesView.swift` | Files beside a session's terminal, and its questions. |
-| `LibraryPages.swift`, `KeychainView.swift`, `KeyServersPage.swift`, `WebAppsPage.swift` | Shared links, Snippets, Keys with its servers and web apps, and Known servers. |
+| `LibraryPages.swift`, `KeychainView.swift`, `KeyServersPage.swift` | Shared links, Snippets, Keys with its servers, and Known servers. |
 | `FindOverlay.swift` | ⌘K. |
 | `Design.swift`, `Glyphs.swift` | The colours (light and dark), buttons, switches, badges and icons that every page uses. |
 | `NetworksPage.swift` | Networks under Connect with their settings and the graph, and the profiles in the Keychain. |

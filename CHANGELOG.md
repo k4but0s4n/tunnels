@@ -26,7 +26,8 @@ Tunnels and how a release is made.
 - **Require post-quantum encryption**, for one server or all of them.
 - **Found on your servers** lists the keys of other computers that can log in, and removes one from
   every server.
-- **Web apps** checks consoles such as Kibana and Proxmox, and makes a tunnel for one that needs it.
+- **Check a web console…**, on the Tunnels page, says whether your browser's traffic to Kibana,
+  Proxmox and the like is encrypted, and makes a tunnel for one that needs it.
 - Keys with ML-DSA, where this computer's ssh has them (OpenSSH 10.6).
 - `tunnels vpn pause`, `protect` and `here`, and `tunnels vpn route NAME --block on|off`.
 

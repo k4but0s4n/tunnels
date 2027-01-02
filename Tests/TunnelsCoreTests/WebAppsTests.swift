@@ -36,19 +36,24 @@ final class WebAppsTests: XCTestCase {
         for bad in ["", "ssh://x", "https://me@x.example.com", "a b", "https://"] { XCTAssertNil(at(bad), bad) }
     }
 
-    func testRows() {
+    func testThoseWithoutATunnel() {
         let t = Tunnel(name: "Metrics", host: "m.example.com", user: "ops", keyPath: "~/.ssh/a", forwards: [.local(3000, 3000), .local(5601, to: "192.0.2.30", 5601), .local(5432, 5432)])
         var book = ServerCheckBook()
-        let apps = [WebApp(name: "Kibana", host: "192.0.2.30", port: 5601), WebApp(name: "Wiki", host: "nas", port: 8080)]
+        let apps = [WebApp(name: "Kibana", host: "192.0.2.30", port: 5601), WebApp(name: "Files", host: "files", port: 443), WebApp(name: "Wiki", host: "nas", port: 8080), WebApp(name: "Grafana", host: "M.example.com", port: 3000)]
         book.web["nas:8080"] = WebCheck(found: .none)
-        var rows = WebRow.all(tunnels: [t], apps: apps, book)
-        XCTAssertEqual(rows.map(\.name), ["Grafana", "Kibana", "Wiki"])
-        XCTAssertEqual(Wording.webEncryption(rows[2], book).title, "Not encrypted")
-        XCTAssertEqual(Wording.webEncryption(rows[1], book).title, "Through a tunnel")
-        book.checks[ServerCheckBook.id(user: "ops", host: "m.example.com", port: 22)] = .init(at: Date(), software: .init("OpenSSH_10.0"), exchange: "mlkem768x25519-sha256", offers: [], hostKey: "", fingerprint: "", identity: .known, logins: [])
-        rows = WebRow.all(tunnels: [t], apps: apps, book)
-        XCTAssertEqual(rows.map(\.name), ["Wiki", "Grafana", "Kibana"])
+        XCTAssertEqual(WebApp.withoutTunnel(apps, tunnels: [t], book).map(\.name), ["Wiki", "Files"])
+        XCTAssertEqual(WebApp.withoutTunnel(apps, tunnels: [], book).map(\.name), ["Wiki", "Kibana", "Files", "Grafana"])
+        XCTAssertEqual(Wording.webEncryption(book.web["nas:8080"]).title, "Not encrypted")
+        XCTAssertEqual(Wording.webEncryption(nil).title, "Not checked")
         XCTAssertEqual(try JSONDecoder().decode(ServerCheckBook.self, from: JSONEncoder().encode(book)), book)
+    }
+
+    func testWhichServerToGoThrough() {
+        func way(_ h: String, _ l: [String]) -> String? { WebApp(name: "", host: h, port: 1).way(among: l) { $0 } }
+        XCTAssertEqual(way("192.0.2.30", ["a", "192.0.2.7", "192.0.2.30"]), "192.0.2.30")
+        XCTAssertEqual(way("192.0.2.30", ["a", "198.51.100.30", "192.0.2.7"]), "192.0.2.7")
+        XCTAssertEqual(way("nas", ["a", "192.0.2.7"]), "a")
+        XCTAssertNil(way("nas", []))
     }
 
     /// Against real servers, when they are there: "post-quantum=127.0.0.1:1 classical=…"

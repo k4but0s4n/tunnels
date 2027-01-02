@@ -478,14 +478,6 @@ For a computer you lost, use **Remove from … servers…**. Tunnels logs in to 
 key first, and only then takes the other one out. It keeps a copy of the file next to it
 (`authorized_keys.tunnels-old`). Someone who is logged in at that moment stays logged in.
 
-### Web apps
-
-**Keys**, **Web apps** does the same for consoles that you open in the browser, such as Kibana or
-Proxmox. Add one with its address. Tunnels connects once, without signing in, and says whether a recent browser
-gets post-quantum encryption there. If not, **Make the tunnel…** fills in a tunnel through a
-server that can. The browser's traffic then travels inside it. How the app talks to other machines
-behind it, such as Elasticsearch, isn't visible from here.
-
 ### Post-quantum keys
 
 Logging in with a post-quantum key (ML-DSA) needs OpenSSH 10.6 on both sides. When your Mac's ssh has
@@ -641,6 +633,19 @@ as one of the 3 logins allowed per server in 10 minutes (10 on your own
 network). The command it runs only reads: `ss`
 (or `netstat`, or `lsof`) and `docker ps`. A server that is itself a Mac lists
 only your own user's programs.
+
+## Web consoles without a tunnel
+
+On the Mac, **Check a web console…** on the **Tunnels** page looks at a console that you open in the
+browser without a tunnel, such as Kibana or Proxmox. Tunnels connects once, without signing in, and
+says whether it is encrypted, and whether a recent browser gets post-quantum encryption there. It
+then stays under your tunnels, in **Without a tunnel**.
+
+**Make the tunnel…** fills in a tunnel to it: through its own machine when that is one of your
+servers, else through one beside it that has post-quantum encryption. Look at the server before you
+save, because it has to reach the console. The browser's traffic then travels inside the tunnel, up
+to that server, and the console leaves this list. How it talks to other machines behind it, such as
+Elasticsearch, isn't visible from here.
 
 ## New ports and Open with
 

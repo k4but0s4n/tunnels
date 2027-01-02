@@ -195,60 +195,36 @@ public struct WebCheck: Codable, Equatable, Sendable {
     public init(at: Date = Date(), found: WebEncryption) { (self.at, self.found) = (at, found) }
 }
 
-/// A line of the Web apps page.
-public struct WebRow: Equatable, Sendable, Identifiable {
-    public enum Way: Equatable, Sendable {
-        case direct(WebApp)
-        /// The tunnel, and how its server encrypts, when that was checked.
-        case tunnel(UUID, KeyExchange?)
-    }
-    public var id: String
-    public var name: String
-    public var place: String
-    public var way: Way
-
-    /// Those that open through a tunnel, then the others. One that a tunnel
-    /// leads to isn't listed twice.
-    public static func all(tunnels: [Tunnel], apps: [WebApp], _ book: ServerCheckBook) -> [WebRow] {
-        var out: [WebRow] = [], led = Set<String>()
+extension WebApp {
+    /// Those that no tunnel leads to. One that needs a look comes first.
+    public static func withoutTunnel(_ apps: [WebApp], tunnels: [Tunnel], _ book: ServerCheckBook) -> [WebApp] {
+        var led = Set<String>()
         for t in tunnels where t.shareRelay == nil && t.receiver == nil {
-            let first = t.jumpChain.first.map { ServerCheckBook.id(user: $0.user, host: $0.host, port: $0.port) } ?? ServerCheckBook.id(user: t.user, host: t.host, port: t.port)
-            for f in t.forwards where f.localURL != nil && f.targetSocket == nil {
-                let near = ["localhost", "127.0.0.1", "::1"].contains(f.targetHost.lowercased()), host = near ? t.host : f.targetHost
-                led.insert("\(host.lowercased()):\(f.targetPort)")
-                out.append(WebRow(id: f.id.uuidString, name: f.label ?? WebApp.guess(f.targetPort) ?? t.name, place: "\(Wording.shortHost(host)), port \(f.targetPort)", way: .tunnel(t.id, book.checks[first]?.encryption)))
+            for f in t.forwards where f.kind == .local && f.targetSocket == nil {
+                let near = ["localhost", "127.0.0.1", "::1"].contains(f.targetHost.lowercased())
+                led.insert("\((near ? t.host : f.targetHost).lowercased()):\(f.targetPort)")
             }
         }
-        for a in apps where !led.contains(a.id) { out.append(WebRow(id: a.id, name: a.name, place: "\(a.host), port \(a.port)", way: .direct(a))) }
-        // What needs a look comes first.
-        return out.enumerated().sorted { ($0.element.isFine(book) ? 1 : 0, $0.offset) < ($1.element.isFine(book) ? 1 : 0, $1.offset) }.map(\.element)
+        func rank(_ a: WebApp) -> Int { Wording.webEncryption(book.web[a.id]).wrong ? 0 : 1 }
+        return apps.filter { !led.contains($0.id) }.enumerated().sorted { (rank($0.element), $0.offset) < (rank($1.element), $1.offset) }.map(\.element)
     }
 
-    public func isFine(_ book: ServerCheckBook) -> Bool {
-        switch way {
-        case .direct(let a): return book.web[a.id]?.found.isPostQuantum == true
-        case .tunnel(_, let e): return e?.isPostQuantum == true
-        }
+    /// The server to go through: the app's own machine, else one beside it,
+    /// else any.
+    public func way<S>(among servers: [S], host: (S) -> String) -> S? {
+        func net(_ h: String) -> Substring? { h.split(separator: ".").count == 4 && h.allSatisfy { $0.isNumber || $0 == "." } ? h[..<h.lastIndex(of: ".")!] : nil }
+        return servers.first { host($0).lowercased() == self.host.lowercased() } ?? servers.first { net(self.host) != nil && net(host($0)) == net(self.host) } ?? servers.first
     }
 }
 
 extension Wording {
     /// "Classical", "HTTPS with X25519", and whether it needs a look.
-    public static func webEncryption(_ r: WebRow, _ book: ServerCheckBook) -> (title: String, text: String, wrong: Bool) {
-        switch r.way {
-        case .tunnel(_, let e):
-            switch e {
-            case .standard?, .other?: return ("Post-quantum", "Through a tunnel", false)
-            case .classical?: return ("Classical", "Through a tunnel with old encryption", true)
-            case nil: return ("Through a tunnel", "Its server wasn\u{2019}t checked yet", false)
-            }
-        case .direct(let a):
-            guard let c = book.web[a.id] else { return ("Not checked", "", false) }
-            switch c.found {
-            case .none: return ("Not encrypted", "HTTP", true)
-            case .old: return ("Classical", "HTTPS with TLS 1.2", true)
-            case .tls: return (c.found.isPostQuantum ? "Post-quantum" : "Classical", "HTTPS with \(c.found.method)", !c.found.isPostQuantum)
-            }
+    public static func webEncryption(_ c: WebCheck?) -> (title: String, text: String, wrong: Bool) {
+        guard let c else { return ("Not checked", "", false) }
+        switch c.found {
+        case .none: return ("Not encrypted", "HTTP", true)
+        case .old: return ("Classical", "HTTPS with TLS 1.2", true)
+        case .tls: return (c.found.isPostQuantum ? "Post-quantum" : "Classical", "HTTPS with \(c.found.method)", !c.found.isPostQuantum)
         }
     }
 }

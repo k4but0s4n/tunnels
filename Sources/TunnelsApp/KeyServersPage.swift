@@ -10,14 +10,13 @@ import TunnelsCore
 final class KeyServersModel: ObservableObject {
     static let shared = KeyServersModel()
 
-    enum Tab: String, CaseIterable { case servers = "Servers", web = "Web apps", keys = "Keys" }
+    enum Tab: String, CaseIterable { case servers = "Servers", keys = "Keys" }
     enum Sheet: Identifiable {
-        case check, move, web, refuse([KeyServer]), fix(KeyServer), through(KeyServer, KeyServer), remove(ForeignKey), name(ForeignKey)
+        case check, move, refuse([KeyServer]), fix(KeyServer), through(KeyServer, KeyServer), remove(ForeignKey), name(ForeignKey)
         var id: String {
             switch self {
             case .check: return "check"
             case .move: return "move"
-            case .web: return "web"
             case .refuse: return "refuse"
             case .fix(let s): return "fix" + s.id
             case .through(let s, _): return "through" + s.id
@@ -48,7 +47,6 @@ final class KeyServersModel: ObservableObject {
     @Published private(set) var removals: [String: Removal] = [:]
     /// Which servers may only be reached with post-quantum encryption.
     @Published private(set) var rules = EncryptionRules.load()
-    @Published var webSelected: String?
     @Published private(set) var webChecking: Set<String> = []
     @Published private(set) var webProblems: [String: String] = [:]
     /// Trying the way through another server.
@@ -148,12 +146,11 @@ final class KeyServersModel: ObservableObject {
         return book.checks[first.map { ServerCheckBook.id(user: $0.user, host: $0.host, port: $0.port) } ?? ServerCheckBook.id(user: t.user, host: t.host, port: t.port)]
     }
 
-    // MARK: Web apps
+    // MARK: Web consoles, on the Tunnels page
 
     func add(web a: WebApp) {
         book.apps.removeAll { $0.id == a.id }
         book.apps.append(a)
-        webSelected = a.id
         write()
         check(web: [a])
     }
@@ -162,7 +159,6 @@ final class KeyServersModel: ObservableObject {
         book.apps.removeAll { $0.id == a.id }
         book.web[a.id] = nil
         webProblems[a.id] = nil
-        webSelected = nil
         write()
     }
 
@@ -186,12 +182,12 @@ final class KeyServersModel: ObservableObject {
     /// The editor, filled in with a server whose encryption is good. The
     /// person looks at it and saves it.
     func makeTunnel(_ a: WebApp) {
+        look()
         let good = servers.filter { s in
             if case .key = s.login { return s.cantCheck == nil && book.checks[s.id]?.encryption == .standard }
             return false
         }
-        // The app's own machine is the best one to end at.
-        let s = good.first { $0.host.lowercased() == a.host.lowercased() } ?? good.first
+        let s = a.way(among: good) { $0.host }
         let used = Set(AppModel.shared.tunnels.flatMap { $0.forwards.map(\.listenPort) })
         let wanted = a.port < 1024 ? a.port + 8000 : a.port
         let port = (wanted...min(65535, wanted + 200)).first { !used.contains($0) } ?? wanted
@@ -660,7 +656,6 @@ struct KeyServerSheets: ViewModifier {
             switch s {
             case .check: CheckSheet()
             case .move: MoveSheet()
-            case .web: AddWebSheet()
             case .refuse(let l): RefuseSheet(servers: l)
             case .fix(let s): FixSheet(server: s)
             case .through(let s, let o): ThroughSheet(server: s, other: o)
