@@ -18,6 +18,7 @@ final class IncomingPageTests: XCTestCase {
         XCTAssertEqual(s.list(c).map(\.look), [.notConnected, .notConnected, .off])
         XCTAssertEqual(s.list(c).map(\.canAllow), [true, true, false], "what isn't offered now can't be allowed")
         XCTAssertEqual(s.countLine, "0 of 1")
+        XCTAssertEqual([Wording.connected(networks: 0, computers: 0), Wording.connected(networks: 1, computers: 0), Wording.connected(networks: 1, computers: 1)], ["", "1 connected", "2 connected"])
         s.connected = [c.id]
         XCTAssertEqual(s.list(c).map(\.look), [.checking, .checking], "no longer offered: not shown")
         let new = ConnectService(name: "New", host: "192.168.1.9", port: 80)

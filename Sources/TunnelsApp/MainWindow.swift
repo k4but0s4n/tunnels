@@ -268,14 +268,14 @@ private struct Sidebar: View {
         .overlay(alignment: .trailing) { Tint.line.frame(width: 1) }
     }
 
-    /// "2 of 3", "On", or "" when it is off.
+    /// What is connected, or what stands in the way. Waiting for others to
+    /// connect is not a connection, so it says nothing.
     private var connectHint: String {
         let n = incoming.now
         if outgoing.macs.contains(where: { $0.state == "failed" }) { return "Stopped" }
         if networks.list.contains(where: { $0.state == "failed" }) { return "Needs you" }
-        if !n.on { return outgoing.macs.contains { $0.state == "up" } || networks.list.contains { $0.state == "up" } ? "On" : "" }
-        if case .failed = n.receiver { return "Stopped" }
-        return n.countLine.isEmpty ? "On" : n.countLine
+        if n.on, case .failed = n.receiver { return "Stopped" }
+        return Wording.connected(networks: networks.list.filter { $0.state == "up" }.count, computers: outgoing.macs.filter { $0.state == "up" }.count + (n.on ? n.connected.count : 0))
     }
 
     private func row(_ g: Glyph, _ title: String, _ hint: String, _ p: MainNav.Place, _ color: Color = Tint.blue, bad: Bool = false) -> some View {

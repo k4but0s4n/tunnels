@@ -22,6 +22,8 @@ For the Mac.
 - **SASE:** "Check Point is working on…" goes away sooner after the work is done.
 - **SASE:** a slow or very large answer no longer holds up the page.
 - **Connect** listens again as soon as your Mac has a network, and not up to a minute later.
+- **Connect** in the sidebar says how many networks and computers are connected. It said **On** when
+  your Mac only waited for others.
 - The terminal no longer shows through **About this connection**.
 
 ## [5.5.0] - 2027-01-02

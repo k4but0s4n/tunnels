@@ -546,6 +546,9 @@ public enum SASEPace {
 }
 
 extension Wording {
+    /// Beside Connect in the sidebar: "2 connected", networks and computers alike.
+    public static func connected(networks: Int, computers: Int) -> String { networks + computers == 0 ? "" : "\(networks + computers) connected" }
+
     public static func sase(_ e: Error) -> String {
         switch e as? SASETenant.Problem {
         case .badName?: return "Give the tenant a name."
