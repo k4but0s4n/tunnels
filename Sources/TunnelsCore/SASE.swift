@@ -512,6 +512,8 @@ public struct SASEBook: Codable, Equatable, Sendable {
     public var tenants: [SASETenant] = []
     /// By the tenant's id.
     public var last: [String: Last] = [:]
+    /// Whether it was said how the tenants are managed. Not in a list of an earlier version.
+    public var asked: Bool?
     public init() {}
 
     public static var url: URL { AppPaths.directory.appendingPathComponent("sase.json") }

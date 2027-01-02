@@ -31,6 +31,12 @@ struct SASEPage: View {
             if model.unreadable { note(Wording.sase(SASETenant.Problem.unreadable)) {} }
             if model.sheet == nil, let p = model.problem { note(p) { Button("OK") { model.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
             if let p = networks.problem, networks.sheet == nil { note(p) { Button("OK") { networks.problem = nil }.buttonStyle(.pill(.soft, 28)) } }
+            if model.book.asks, !model.unreadable {
+                note("Do your \(model.tenants.count) tenants belong to the same organization? Managed together, Tunnels compares their networks. Nothing changes at Check Point.") {
+                    Button("Each on its own") { model.keepApart() }.buttonStyle(.pill(.soft, 28))
+                    Button("Together…") { model.ask(.group(model.tenants[0].id)) }.buttonStyle(.pill(.primary, 28))
+                }
+            }
             if model.tenants.isEmpty { SASEStart() } else if model.half == .networks { SASENetworksPage() } else {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
