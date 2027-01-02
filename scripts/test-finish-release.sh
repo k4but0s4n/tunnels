@@ -79,6 +79,9 @@ grep -q 'newest version is \[4.3.0\]' "$HUB/v4.1.0/.body"
 [ "$(tail -n 1 "$HUB/v4.1.0/.body")" = "Notes of 4.1.0" ]
 [ "$(wc -l <"$HUB/v4.1.0/.body")" -eq 3 ]
 release 4.4.0 linux;    finish 4.4.0 linux; offers 4.4.0 4.3.0
+echo '| A Mac | [old](old) |' >>"$HUB/v4.4.0/.body"
+release 4.4.1 mac 140;  finish 4.4.1 mac;   offers 4.4.0 4.4.1
+grep -q '^| A Mac | \[Tunnels-4.4.1.dmg\](.*/v4.4.1/Tunnels-4.4.1.dmg) |$' "$HUB/v4.4.0/.body"
 release 4.5.0 both 150; finish 4.5.0 both;  offers 4.5.0 4.5.0
 
 release 4.6.0 mac 140;  refuses "isn't newer" 4.6.0 mac

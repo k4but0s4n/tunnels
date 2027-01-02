@@ -29,12 +29,13 @@ mkdir "$tmp/new" "$tmp/live"
 
 latest() { gh api "repos/$repo/releases/latest" --jq .tag_name; }
 value() { sed -n "s:.*<sparkle\:$2>\(.*\)</sparkle\:$2>.*:\1:p" "$1"; } # FILE NAME
-# Puts "what Mac users should download" first in a release's notes.
+# Puts "what Mac users should download" first in a release's notes, and in its table.
 mac_note() { # TAG MAC_VERSION
   gh release view "$1" --repo "$repo" --json body --jq .body >"$tmp/body"
   {
     echo "**On a Mac**, the newest version is [$2]($page/tag/v$2): [download it]($page/download/v$2/Tunnels-$2.dmg). <!-- mac -->"
-    awk 'NR == 1 && /<!-- mac -->/ { skip = 1; next } skip && /^[[:space:]]*$/ { skip = 0; next } { skip = 0; if (!n++) print ""; print }' "$tmp/body"
+    awk 'NR == 1 && /<!-- mac -->/ { skip = 1; next } skip && /^[[:space:]]*$/ { skip = 0; next } { skip = 0; if (!n++) print ""; print }' "$tmp/body" |
+      sed "s#^| A Mac |.*#| A Mac | [Tunnels-$2.dmg]($page/download/v$2/Tunnels-$2.dmg) |#"
   } >"$tmp/notes"
   gh release edit "$1" --repo "$repo" --notes-file "$tmp/notes" >/dev/null
 }

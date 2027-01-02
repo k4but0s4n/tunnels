@@ -327,7 +327,7 @@ a separate public repository named `homebrew-tap`, so people can run
 After each release for the Mac:
 
 ```sh
-scripts/update-cask.sh X.Y.Z          # sets version and sha256 from build/Tunnels-X.Y.Z.dmg
+scripts/update-cask.sh X.Y.Z          # the cask, and the Mac download in README.md and docs/installing.md
 ```
 
 then copy `packaging/homebrew/tunnels.rb` to `Casks/tunnels.rb` in the tap
