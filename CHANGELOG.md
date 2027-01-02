@@ -14,9 +14,20 @@ Tunnels and how a release is made.
 - **Connect** says when a computer that connects to yours uses only standard encryption, and what to
   update there. **Require post-quantum encryption**, in the computer's **…** menu, keeps it out until
   it can do better.
+- **SASE:** with two or more tenants, choose one at the top of the page, or look at all of them at once.
+  When you add a second tenant, Tunnels asks if it belongs to the same organization, and if you want to
+  manage them together or each on its own. Change it later under **Settings**.
+- **SASE:** **Networks** finds a name, a city or an IP address, says which network and tenant it
+  belongs to, and can show only the networks with a problem. It points out two networks with the same
+  addresses in tenants that you manage together.
+- **SASE:** **Address plan** shows which ranges are used, which are free, and which are used twice. Press a
+  free one to make a network there.
+- **SASE:** **Copy for the router** copies how a tunnel is set up, without its key.
 
 ### Changed
 
+- **SASE:** **Networks** has a list on the left and the chosen network on the right, with each tunnel from
+  its gateway to its other end. It opens on a network with a problem.
 - **About and updates** shows the license and the copyright, with a link to the license.
 - On the Mac, Tunnels looks for a new version each time it opens, and not only every 6 hours.
 
