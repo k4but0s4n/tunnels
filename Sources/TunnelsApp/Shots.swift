@@ -6,9 +6,9 @@ import TunnelsCore
     static func start() {
         guard let dir = on else { return }
         Task { @MainActor in
-            func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
+            @MainActor func wait(_ s: Double) async { try? await Task.sleep(nanoseconds: UInt64(s * 1e9)) }
             let m = SASEModel.shared
-            func shoot(_ name: String) async {
+            @MainActor func shoot(_ name: String) async {
                 await wait(1.2)
                 for (i, w) in NSApp.windows.enumerated() where w.isVisible && w.frame.width > 200 && w.frame.height > 150 {
                     guard let v = w.contentView?.superview ?? w.contentView, let r = v.bitmapImageRepForCachingDisplay(in: v.bounds) else { continue }
@@ -16,7 +16,7 @@ import TunnelsCore
                     try? r.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: "\(dir)/\(name)-\(i).png"))
                 }
             }
-            func load(_ n: Int) { m.demo(SASEDemo.book(n)) }
+            @MainActor func load(_ n: Int) { m.demo(SASEDemo.book(n)) }
             // A window of its own: nothing else of Tunnels is started.
             let win = NSWindow(contentRect: NSRect(x: 40, y: 40, width: 1060, height: 800), styleMask: [.titled, .resizable], backing: .buffered, defer: false)
             win.title = "Tunnels pictures"
