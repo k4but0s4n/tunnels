@@ -2,6 +2,8 @@ module github.com/k4but0s4n/tunnels/network
 
 go 1.27.4
 
+toolchain go1.27.5
+
 require (
 	golang.org/x/sys v0.50.0
 	gvisor.dev/gvisor v0.0.0-20261230075105-b7ef2534a0ae
