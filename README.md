@@ -8,7 +8,7 @@
 ![Apple silicon and Intel](https://img.shields.io/badge/Apple%20silicon%20%2B%20Intel-universal-black.svg)
 ![Linux x86_64 and arm64](https://img.shields.io/badge/Linux-x86__64%20%2B%20arm64-black.svg)
 
-[Download for the Mac](https://github.com/k4but0s4n/tunnels/releases/download/v5.5.0/Tunnels-5.5.0.dmg) ·
+[Download for the Mac](https://github.com/k4but0s4n/tunnels/releases/download/v5.5.1/Tunnels-5.5.1.dmg) ·
 [Install on Linux](docs/linux.md#install) ·
 [User guide](docs/user-guide.md) ·
 [All documentation](docs/README.md) ·
@@ -91,7 +91,7 @@ or newer, Arch or Omarchy.
 
 ### macOS
 
-- **Download:** get [Tunnels-5.5.0.dmg](https://github.com/k4but0s4n/tunnels/releases/download/v5.5.0/Tunnels-5.5.0.dmg), open it
+- **Download:** get [Tunnels-5.5.1.dmg](https://github.com/k4but0s4n/tunnels/releases/download/v5.5.1/Tunnels-5.5.1.dmg), open it
   and drag Tunnels onto Applications. It is notarized by Apple, so it opens
   without a Gatekeeper warning. Each release lists the DMG's SHA-256.
   Tunnels then updates itself.

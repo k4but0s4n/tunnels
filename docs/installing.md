@@ -22,7 +22,7 @@ brew install --cask k4but0s4n/tap/tunnels
 This installs the app and the `tunnels` command. Tunnels then updates itself.
 Or by hand:
 
-1. Download [Tunnels-5.5.0.dmg](https://github.com/k4but0s4n/tunnels/releases/download/v5.5.0/Tunnels-5.5.0.dmg).
+1. Download [Tunnels-5.5.1.dmg](https://github.com/k4but0s4n/tunnels/releases/download/v5.5.1/Tunnels-5.5.1.dmg).
 2. Open the DMG, then drag **Tunnels** onto **Applications**.
 3. Open Tunnels from Applications. Its window opens, and its icon shows in the
    menu bar, at the top right of the screen, for a glance and quick switches.
