@@ -197,7 +197,7 @@ private struct NetworkList: View {
     }
 
     private func row(_ s: SASELook.Spot, _ inside: Bool) -> some View {
-        let on = s.id == chosen, colour = Look.colour(s)
+        let on = s.id == chosen, colour = SpotLook.colour(s)
         return Button { model.spot = s.id } label: {
             HStack(spacing: 9) {
                 Circle().fill(colour).frame(width: 8, height: 8)
@@ -217,7 +217,7 @@ private struct NetworkList: View {
     }
 }
 
-private enum Look {
+private enum SpotLook {
     static func colour(_ s: SASELook.Spot) -> Color { s.trouble.map { $0.isBad ? Tint.red : Tint.amber } ?? (s.old || s.network.gateways.isEmpty ? Tint.dim : Tint.green) }
 }
 
